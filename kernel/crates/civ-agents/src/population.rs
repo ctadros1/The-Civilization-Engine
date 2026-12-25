@@ -9,6 +9,7 @@ use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use civ_core::laps;
 use civ_core::time::{DAYS_PER_YEAR, MINUTES_PER_DAY};
 use civ_core::{FastMap, GenTable, Handle, IdAllocator, PermanentId, Rng64, SimTime};
 use civ_grammar::{BuildingSpec, Expansion, Stage, StageNeeds};
@@ -44,6 +45,8 @@ mod boating;
 mod bottlenecks;
 mod cases;
 mod contagion;
+#[doc(hidden)]
+pub mod counted;
 mod crime;
 mod crossings;
 mod deposits;
@@ -65,6 +68,7 @@ mod founding;
 mod gas;
 mod giving_up;
 pub use giving_up::{PlanView, outlook_night};
+mod held;
 mod holds;
 mod ideology;
 mod influence;
@@ -72,6 +76,7 @@ mod inoculation;
 mod knowledge;
 mod lamps;
 mod land;
+mod landmarks;
 mod learning;
 mod letters;
 mod levees;
@@ -97,8 +102,10 @@ mod seed_probe;
 mod sewers;
 mod shortfall;
 mod sowing;
+mod stake;
 mod telegraph;
 mod tips;
+mod told;
 mod trains;
 mod transit;
 mod trying;
@@ -136,6 +143,7 @@ mod polity;
 mod privileges;
 mod reapers;
 pub use reapers::{FieldHire, HARVEST_BID_PER_DAY};
+mod memory;
 mod register;
 mod relations;
 mod residence;
@@ -178,7 +186,8 @@ mod transfer;
 mod travelled;
 mod trust;
 
-use drive::{crew_of, engine_kw, engine_work, power_kw_of, units_by_power};
+use drive::crew_of;
+pub use drive::{DRIVE_HOURS, DriveBy, DriveDay, turning};
 use knowledge::Gate;
 pub use knowledge::{LOST_AWARE, LOST_MADE_REMAIN};
 
@@ -214,49 +223,6 @@ const BANKS_KNOWN: usize = 3;
 const BANK_APART_M: f32 = 100.0;
 /// Minutes a person waits before deciding again when a walk cannot be routed.
 const WAIT_AFTER_FAILURE_MIN: u32 = 10;
-/// Cells beyond the ground people have walked that route searches are bounded by landmarks
-/// over ([`civ_world::nav::NavGrid::landmarks`]): half a wear tile, 256 m on 8 m cells.
-const LANDMARK_MARGIN_CELLS: usize = 32;
-
-/// Landmarks by region of walked ground: the regions as last surveyed (each with its margin; one,
-/// the walked area, since M10a slice DO), and each region's landmarks once a search has asked for
-/// them, with the box of cells they read ([`NavGrid::landmark_reach`]). Derived.
-#[derive(Debug, Default)]
-struct RegionLandmarks {
-    /// The paths survey the regions were drawn from ([`civ_land::paths::Wear::rev`]).
-    wear_rev: u32,
-    regions: Vec<CellBox>,
-    built: Vec<Option<(std::sync::Arc<civ_world::nav::Landmarks>, CellBox)>>,
-    /// Landmarks let go since the regions were drawn because ground they read changed, newest
-    /// first, at most [`SPARE_LANDMARKS`]: taken up again where that ground comes back as it was
-    /// (a ford a flood closed opens again), as landmarks over the same ground are the same.
-    spare: Vec<SpareLandmarks>,
-}
-
-/// Landmarks let go ([`RegionLandmarks::spare`]): of the region at `region`, with the digests of
-/// the tiles they read ([`NavGrid::tile_digests`]) as they were built on.
-#[derive(Debug)]
-struct SpareLandmarks {
-    region: usize,
-    digests: Vec<u64>,
-    landmarks: std::sync::Arc<civ_world::nav::Landmarks>,
-}
-
-/// Most landmarks kept to be taken up again ([`RegionLandmarks::spare`]). Each is the same as
-/// the landmarks it saves building, so how many changes how fast the world lives, never what
-/// happens; each holds 64 bytes a cell of its region.
-const SPARE_LANDMARKS: usize = 3;
-
-/// The digests in `digests` (one a tile of `tile` cells, `tiles_x` to a row) of the tiles that
-/// cells of `reads` lie in, row by row.
-fn digests_read(digests: &[u64], (tile, tiles_x): (usize, usize), reads: CellBox) -> Vec<u64> {
-    let ((x0, y0), (x1, y1)) = reads;
-    let tile = tile.max(1);
-    (y0 / tile..=y1 / tile)
-        .flat_map(|ty| (x0 / tile..=x1 / tile).map(move |tx| ty * tiles_x + tx))
-        .map(|k| digests.get(k).copied().unwrap_or(0))
-        .collect()
-}
 /// Fewest routes the route cache keeps in each of its two generations: when the newer is full it
 /// becomes the older, and the older is let go. A route found again is the route let go (the same
 /// paths, the same search), so its size changes how fast the world lives, never what happens.
@@ -844,12 +810,13 @@ pub struct Population {
     /// CL's measurement). Not saved.
     pub view_counts: (u64, u64, u64),
     /// Lower bounds for route searches on the paths as surveyed ([`NavGrid::landmarks`]), by
-    /// region of walked ground, each built at the first search after a survey to a cell in it.
+    /// region of walked ground, each built at the first search after a survey, or after a deck
+    /// opened or fell, to a cell in it.
     /// Derived.
-    landmarks: Option<RegionLandmarks>,
+    landmarks: Option<landmarks::RegionLandmarks>,
     /// What walking reads in each wear tile at `routes_rev` ([`NavGrid::tile_digests`]): where
-    /// a new revision leaves a tile's digest as it was, fields and landmarks that read only such
-    /// tiles are kept (M10a slice DO). Derived.
+    /// a new revision leaves a tile's digest as it was, fields that read only such tiles are
+    /// kept (M10a slice DO). Derived.
     route_tiles: Vec<u64>,
     /// Per activity, what a trip is expected to bring from each patch today.
     priors: Vec<Prior>,
@@ -951,6 +918,10 @@ pub struct Population {
     /// of what has faded ([`Self::remember_patch`]): cleared again that day, they would lose
     /// nothing. Derived; forgotten when the household's places come from elsewhere.
     known_pruned: FastMap<(PermanentId, u16), i64>,
+    /// While the day's reviews of where people belong are held ([`Self::factions_day`]), what the
+    /// people of each settlement bought elsewhere within a year, listed at the first review that
+    /// asks. Never saved.
+    bought_today: Option<stake::BoughtToday>,
     /// The fields each household works, by index into the land's fields, in order, for the
     /// first `fields_indexed` of them ([`Self::fields_of`]). Brought up to date at midnight;
     /// emptied when a field changes hands. Derived.
@@ -986,6 +957,10 @@ pub struct Population {
     /// ([`Self::refresh_kin`]). Derived.
     children: FastMap<PermanentId, Vec<PermanentId>>,
     children_indexed: usize,
+    /// Counts every record made and every death and change of home noted in one
+    /// ([`Self::records`]): what the year's accounts kept between snapshots are read against
+    /// ([`Self::year_accounts`]). Derived, never saved.
+    accounts_moved: u64,
     /// What became of the goods of households that are no more (counters, not saved).
     pub flows_gone: Flows,
     /// What moved between households, by channel (counters, not saved).
@@ -1078,6 +1053,8 @@ pub struct Population {
     pub fire_trust: Vec<crate::caution::FireTrust>,
     /// The deposits each settlement knows, in the order they were found (ADR-0010 §1).
     pub deposits_known: Vec<DepositKnown>,
+    /// What the drives of each holder that has turned any have given today (B17).
+    pub drive_days: BTreeMap<PermanentId, DriveDay>,
     /// The ground each settlement's prospectors have looked over (ADR-0043 §2).
     pub ground_looked: deposits::GroundLooked,
     /// What each person remembers of others (ADR-0014).
@@ -2249,6 +2226,24 @@ impl Population {
             .filter_map(|&h| self.households.get(h))
     }
 
+    /// The households of settlement `s`, from the index as [`Self::households_in`] or, where
+    /// households were changed by hand since it was made (tests only), by a scan of them all: for
+    /// what is told of the world between advances.
+    pub fn homes_in(&self, s: PermanentId) -> impl Iterator<Item = &Household> + '_ {
+        let stale = self.settled_stale;
+        let indexed = (!stale).then(|| self.households_in(s));
+        let scanned = stale.then(|| {
+            self.households
+                .iter()
+                .map(|(_, x)| x)
+                .filter(move |x| x.settlement == Some(s))
+        });
+        indexed
+            .into_iter()
+            .flatten()
+            .chain(scanned.into_iter().flatten())
+    }
+
     /// The households of any of `settlements`, in the order a scan of every household finds
     /// them.
     pub(crate) fn households_in_any(&self, settlements: &[PermanentId]) -> Vec<&Household> {
@@ -3072,6 +3067,7 @@ impl Population {
         self.forget_offers();
         self.boat_fields.clear();
         self.across_fields.clear();
+        self.floods.forget_open();
     }
 
     /// Starts a person's life in the simulation: they decide what to do first.
@@ -3199,30 +3195,7 @@ impl Population {
             f.rev = revision;
             f.day = i64::MIN;
         }
-        match self.landmarks.as_mut() {
-            Some(by_region) if by_region.wear_rev == wear.rev() => {
-                for (region, built) in by_region.built.iter_mut().enumerate() {
-                    if built.as_ref().is_some_and(|(_, reach)| !untouched(*reach)) {
-                        // Kept with the ground it was built on: the digests before this change.
-                        if let Some((landmarks, reads)) = built.take()
-                            && self.route_tiles.len() == digests.len()
-                        {
-                            let digests = digests_read(&self.route_tiles, (tile, tiles_x), reads);
-                            by_region.spare.insert(
-                                0,
-                                SpareLandmarks {
-                                    region,
-                                    digests,
-                                    landmarks,
-                                },
-                            );
-                            by_region.spare.truncate(SPARE_LANDMARKS);
-                        }
-                    }
-                }
-            }
-            _ => self.landmarks = None,
-        }
+        self.drop_old_landmarks(ctx);
         self.route_tiles = digests;
     }
 
@@ -3611,10 +3584,7 @@ impl Population {
     /// Brings the index of buildings by household up to the land's buildings: those added since
     /// are added to it, and it is made again if any it holds was taken out since.
     fn index_buildings(&mut self, land: &civ_land::Land) {
-        let n = self.buildings_indexed;
-        let stands = n <= land.buildings.len()
-            && n.checked_sub(1).map(|i| land.buildings[i].id) == self.buildings_last;
-        if !stands {
+        if !self.building_index_stands(land) {
             self.buildings_moved();
         }
         for (i, b) in land
@@ -3984,8 +3954,7 @@ impl Population {
         if let Some(&drop) = drops.get(&key) {
             return drop;
         }
-        let bed = |x: f64, y: f64| civ_land::earth::bed_height(map, (x, y));
-        let drop = civ_land::earth::drop_across(rect, &bed);
+        let drop = civ_land::earth::bed_drop_across(map, rect);
         if drops.len() >= MOST_KEPT {
             drops.clear();
         }
@@ -5547,6 +5516,15 @@ impl Population {
         }
     }
 
+    /// A part of a weighing is done: told to a bench only while a household's day is weighed, so
+    /// that an event's own decisions stay the event's ([`laps`]).
+    #[inline]
+    fn weighed(&self, part: &'static str) {
+        if self.planning {
+            laps::lap(part);
+        }
+    }
+
     fn decide(&mut self, ctx: &mut Ctx, h: Handle<Person>, depth: u32) {
         // Someone of a household-resolved settlement decides nothing: their day is lived at
         // midnight (ADR-0032 §2).
@@ -5705,11 +5683,21 @@ impl Population {
             MINUTES_PER_DAY - minute + needs::daylight(params.latitude_deg, doy + 1).0
         };
         let evening_end = (sun.1 + 240).min(MINUTES_PER_DAY);
-        let evening_start = sun.1 - 60;
+        let evening_start = sun.1 - needs::EVENING_BEFORE_SUNSET_MIN;
         let evening = if minute >= evening_start && minute < evening_end {
             1.0
         } else {
             0.0
+        };
+        // What sits at the hearth this evening (a gathering, a forum, a petition, a poll) is asked
+        // of as the minute stands; but a household-resolved day weighs its evening once, an hour
+        // after sunset, for all of it from sunset on: by then a gathering is ending, and nobody
+        // could ever have come. Its planning asks at sunset, when that evening begins (ADR-0032,
+        // amended 2026-12-24).
+        let hearth_minute = if self.planning {
+            minute.min(sun.1)
+        } else {
+            minute
         };
         // The food that would see the household through to its next harvest, with a margin
         // (research 08-01 §2.3: a seasonal reserve until the next reliable food, plus 0-90 days).
@@ -5855,8 +5843,8 @@ impl Population {
             // A gathering, or a forum's sitting, at the hearth tonight: one evening there serves
             // both (ADR-0025 §1).
             gathering: match (
-                self.gathering_facts(ctx, p.id, age, &hh, minute, evening_start),
-                self.sitting_facts(ctx, p.id, &hh, minute, evening_start),
+                self.gathering_facts(ctx, p.id, age, &hh, hearth_minute, evening_start),
+                self.sitting_facts(ctx, p.id, &hh, hearth_minute, evening_start),
             ) {
                 (Some(g), Some(t)) => Some(decide::GatheringFacts {
                     points: g.points.max(t.points),
@@ -5864,8 +5852,8 @@ impl Population {
                 }),
                 (g, t) => g.or(t),
             },
-            petition: self.petition_facts(ctx, p.id, age, &hh, minute, evening_start),
-            poll: self.poll_facts(ctx, p.id, age, &hh, minute, evening_start),
+            petition: self.petition_facts(ctx, p.id, age, &hh, hearth_minute, evening_start),
+            poll: self.poll_facts(ctx, p.id, age, &hh, hearth_minute, evening_start),
             campaign: self.campaign_points(ctx, p.id),
             hearth_rain: hh.settlement.map_or(0.0, |s| self.hearth_rain(ctx, s)),
             watch: self.watch_facts(ctx, p.id, &hh, dark),
@@ -5907,6 +5895,7 @@ impl Population {
                 > 0.0,
             shelter: hearth,
         };
+        self.weighed("household days: weighing, how things stand");
         let limits = Limits {
             sleep_needed_min: needs::minutes_to_rest(&params.sleep, f64::from(p.sleep_pressure)),
             sleep_min: params.sleep.min_hours * 60.0,
@@ -6031,6 +6020,7 @@ impl Population {
             }
             Err(_) => (Vec::new(), 0.0, Vec::new()),
         };
+        self.weighed("household days: weighing, field and home");
         // Tools: what the household wants for its working members, what of it is free (not in
         // the hands of members at work), and what the tools it lacks are made of.
         let catalog = ctx.catalog;
@@ -6055,7 +6045,7 @@ impl Population {
                 .clone()
         };
         let mut wants = make::tool_wants_for(catalog, &ages, params.family.independent_age, &knows);
-        self.cap_power_wants(ctx, &hh, &knows, &mut wants);
+        self.cap_power_wants(ctx, &hh, &knows, &costs, &mut wants);
         self.cap_unpaid_wants(ctx, &hh, &stores, &knows, &costs, &mut wants);
         // As the market would ask them again for the purchase weighed below.
         let tool_wants = wants.clone();
@@ -6225,6 +6215,7 @@ impl Population {
                 fuel: tool_fuel,
             },
         );
+        self.weighed("household days: weighing, goods wanted");
         let knows_any = |t: usize| knows(t);
         let home = self.homes.get(&field_key);
         // Where to gather, dig and pick is sought from the field with the boat, if any.
@@ -6792,7 +6783,7 @@ impl Population {
             let curing = p
                 .building
                 .filter(|_| cast)
-                .and_then(|id| ctx.land.buildings.iter().find(|b| b.id == id))
+                .and_then(|id| ctx.land.building(id))
                 .and_then(|b| build::curing_until(def, &catalog.goods, b));
             if curing.is_some_and(|until| ctx.now < until) {
                 return Err(Reason::NoWork);
@@ -7125,8 +7116,20 @@ impl Population {
             if let Some(&t) = r.tools.iter().find(|&&t| {
                 free_tools.get(t).copied().unwrap_or(0.0) < decide::MIN_TOOL
                     && shop.is_none_or(|f| self.station_for(goods, f, t) < decide::MIN_TOOL)
+                    && !self.place_filled(ctx, shop.unwrap_or(hh_id), r, t)
             }) {
-                return Err((Reason::NoTool, Some(t)));
+                let place = drive::is_place(goods, r, t);
+                let why = if place {
+                    Reason::NoDrive
+                } else {
+                    Reason::NoTool
+                };
+                return Err((why, Some(t)));
+            }
+            // Nor is one begun that nothing would turn now (B17): a dry river, an engine without
+            // its fuel.
+            if !self.turns(ctx, shop.unwrap_or(hh_id), r) {
+                return Err((Reason::NoDrive, None));
             }
             // A material made toward a tool (bar for an instrument) is worth a session the same
             // however long it is, while its effort grows with its hours, so one works the
@@ -8029,18 +8032,7 @@ impl Population {
             );
         }
         let (from_cell, to_cell) = (key.0 as usize, key.1 as usize);
-        let width = ctx.map.width as usize;
-        let (tx, ty) = (to_cell % width, to_cell / width);
-        let landmarks = self
-            .landmarks
-            .as_ref()
-            .filter(|_| fresh)
-            .and_then(|by_region| {
-                let k = by_region.regions.iter().position(|&((x0, y0), (x1, y1))| {
-                    (x0..=x1).contains(&tx) && (y0..=y1).contains(&ty)
-                })?;
-                by_region.built.get(k)?.as_ref().map(|b| &*b.0)
-            });
+        let landmarks = self.landmarks_laid_to(ctx, to_cell);
         match ctx.nav.route_with(
             &ctx.map.elevation,
             (from_cell, to_cell),
@@ -8090,69 +8082,14 @@ impl Population {
                 // Planned on the paths as last surveyed; with no worn ground the search can
                 // assume off-trail walking everywhere and stays tight. Where people walk,
                 // landmarks bound it more tightly still (M5a slice AL).
-                // One region round all walked ground: landmarks per settlement's ground
-                // (ADR-0028 §4) left walks between settlements unbounded and were slower
-                // (M10a slice DO, measured), so the regions are the one walked area.
-                let by_region = self.landmarks.get_or_insert_with(|| {
-                    let m = LANDMARK_MARGIN_CELLS;
-                    let regions: Vec<CellBox> = wear
-                        .walked_area()
-                        .into_iter()
-                        .map(|((x0, y0), (x1, y1))| {
-                            (
-                                (x0.saturating_sub(m), y0.saturating_sub(m)),
-                                (x1 + m, y1 + m),
-                            )
-                        })
-                        .collect();
-                    RegionLandmarks {
-                        wear_rev: wear.rev(),
-                        built: vec![None; regions.len()],
-                        regions,
-                        spare: Vec::new(),
-                    }
-                });
-                let width = ctx.map.width as usize;
-                let (tx, ty) = (to_cell % width, to_cell / width);
-                let region = by_region.regions.iter().position(|&((x0, y0), (x1, y1))| {
-                    (x0..=x1).contains(&tx) && (y0..=y1).contains(&ty)
-                });
-                let route_tiles = &self.route_tiles;
-                let landmarks = region.map(|k| {
-                    let area = by_region.regions[k];
-                    &*by_region.built[k]
-                        .get_or_insert_with(|| {
-                            let reads = ctx.nav.landmark_reach(area);
-                            // Those let go over the same ground, if any, else built anew.
-                            let tile = civ_land::paths::TILE as usize;
-                            let tiles = (tile, width.div_ceil(tile));
-                            let digests = digests_read(route_tiles, tiles, reads);
-                            let spare = by_region
-                                .spare
-                                .iter()
-                                .position(|s| s.region == k && s.digests == digests);
-                            let built = match spare {
-                                Some(i) => by_region.spare.remove(i).landmarks,
-                                None => {
-                                    let trail = |c| wear.factor(c);
-                                    std::sync::Arc::new(ctx.nav.landmarks(
-                                        &ctx.map.elevation,
-                                        &trail,
-                                        area,
-                                    ))
-                                }
-                            };
-                            (built, reads)
-                        })
-                        .0
-                });
+                let landmarks = self.landmarks_to(ctx, to_cell);
                 let routed = ctx.nav.route_kept(
                     &ctx.map.elevation,
                     (from_cell, to_cell),
                     &|c| wear.factor(c),
                     wear.max_factor(),
                     ROUTE_BUDGET,
-                    landmarks,
+                    landmarks.as_deref(),
                     &mut self.steps,
                 );
                 let found = match routed {
@@ -9082,9 +9019,7 @@ impl Population {
                         let with = match act_target {
                             Target::Field(f) => ctx
                                 .land
-                                .fields
-                                .iter()
-                                .find(|x| x.id == f)
+                                .field(f)
                                 .map_or(act_target, |x| Target::Household(x.household)),
                             t => t,
                         };
@@ -9264,6 +9199,9 @@ impl Population {
         let Some(recipe) = def.recipe.and_then(|r| ctx.catalog.recipes.get(r)) else {
             return;
         };
+        if let Some(home) = self.people.get(h).map(|p| p.household) {
+            self.settle_yards(ctx, home, recipe);
+        }
         let Some(p) = self.people.get(h) else {
             return;
         };
@@ -9284,7 +9222,8 @@ impl Population {
         };
         let hours = f64::from(minutes) / 60.0;
         let mut units = make::units_in(recipe, f64::from(minutes), speed);
-        units = units_by_power(ctx, household, recipe, hours, units);
+        let session = self.session_at(ctx, household, recipe, hours, units);
+        units = session.units;
         // A machine its crew left idles (M10a slice DT).
         if !self.crewed(ctx, h, crew_of(goods, recipe)) {
             units = 0.0;
@@ -9328,7 +9267,7 @@ impl Population {
             }
             return;
         }
-        let mut lit = None;
+        let (mut lit, mut turned) = (None, 0.0);
         // Food made by someone shedding carries what they passed to it (ADR-0045 slice 2): what
         // was made, kept only while they shed.
         let who = self.people.get(h).map(|p| p.id);
@@ -9366,11 +9305,14 @@ impl Population {
             x.settle_stores(now, goods, &home_hearth(params, members));
             x.stores.resize(goods.len(), 0.0);
             let before = x.stores.clone();
-            let aside: Vec<f64> = hearth_kept
-                .iter()
-                .zip(x.stores.iter_mut())
-                .map(|(&keep, kg)| {
-                    let a = kg.max(0.0).min(keep);
+            // So is what an engine turning it will burn (B17).
+            let aside: Vec<f64> = x
+                .stores
+                .iter_mut()
+                .enumerate()
+                .map(|(g, kg)| {
+                    let keep = hearth_kept.get(g).copied().unwrap_or(0.0);
+                    let a = kg.max(0.0).min(keep + session.aside(household, g));
                     *kg -= a;
                     a
                 })
@@ -9399,6 +9341,7 @@ impl Population {
                     if !running {
                         let started =
                             make::start(recipe, &mut x.stores, goods, units, reserve_ok, protected);
+                        turned = started;
                         if started > 0.0 {
                             x.batches.push(Batch {
                                 recipe: ri,
@@ -9410,7 +9353,7 @@ impl Population {
                     }
                 }
                 None => {
-                    make::apply(
+                    turned = make::apply(
                         recipe,
                         &mut x.stores,
                         goods,
@@ -9436,7 +9379,7 @@ impl Population {
                     .collect();
             }
             let before = x.stores.clone();
-            for (g, kg) in make::wear(&mut x.stores, goods, &recipe.tools, hours) {
+            for (g, kg) in make::wear(&mut x.stores, goods, &session.worn(goods, recipe), hours) {
                 x.midden.discard(g, kg);
             }
             x.flows
@@ -9487,6 +9430,7 @@ impl Population {
         if self.order.lamp_first_lit.is_none() {
             self.order.lamp_first_lit = lit;
         }
+        self.settle_session(ctx, household, recipe, &session, turned);
         if let (true, Some(who)) = (!made.is_empty(), who) {
             self.food_made(ctx, who, household, &made, hours);
         }
@@ -9796,58 +9740,6 @@ impl Population {
         });
     }
 
-    /// Records what a trip found at a place: `(resource, place, units, hours, day)`, and for a
-    /// stock that only falls, `left`, what as many hours more there would have given as they left
-    /// it, which replaces what was seen before (ADR-0043 §1). Households of a settlement share
-    /// what they learn (they talk at the hearth), so every one of them remembers it; what has
-    /// faded to almost nothing is dropped.
-    fn remember_patch(
-        &mut self,
-        household: PermanentId,
-        (resource, patch, units, hours, day): (u16, u32, f64, f64, i64),
-        left: Option<f64>,
-        renewal_days: f64,
-    ) {
-        let settlement = self.household(household).and_then(|h| h.settlement);
-        for (_, hh) in self.households.iter_mut() {
-            if hh.id != household && (settlement.is_none() || hh.settlement != settlement) {
-                continue;
-            }
-            // What has faded is let go, once a day: a place seen since was seen that day, and
-            // has not faded (M5a slice AL).
-            if self.known_pruned.insert((hh.id, resource), day) != Some(day) {
-                hh.known.retain(|k| {
-                    k.resource != resource
-                        || k.weight(day, renewal_days) >= 0.05 * f64::from(k.hours)
-                });
-            }
-            match hh
-                .known
-                .iter_mut()
-                .find(|k| k.resource == resource && k.patch == patch)
-            {
-                Some(k) => match left {
-                    Some(l) => k.saw_left(units, l, hours, day),
-                    None => k.observe(units, hours, day, renewal_days),
-                },
-                None => {
-                    let mut k = KnownPatch {
-                        resource,
-                        patch,
-                        rate: 0.0,
-                        hours: 0.0,
-                        seen_day: day,
-                    };
-                    match left {
-                        Some(l) => k.saw_left(units, l, hours, day),
-                        None => k.observe(units, hours, day, renewal_days),
-                    }
-                    hh.known.push(k);
-                }
-            }
-        }
-    }
-
     /// Household `giver` gives household `to`, which asked, food it can spare: up to what brings
     /// `to` to the days of food it tries to keep, and no more than one person carries home. The
     /// most perishable food goes first. No debt is kept (research 08-11 §5.4: need-based help).
@@ -10102,7 +9994,7 @@ impl Population {
         field: PermanentId,
     ) -> Option<f64> {
         let hh = *self.hh_index.get(&household)?;
-        let fi = ctx.land.fields.iter().position(|f| f.id == field)?;
+        let fi = ctx.land.field_at(field)?;
         self.walk_to_field_min(ctx, hh, fi)
     }
 
@@ -10115,10 +10007,8 @@ impl Population {
         field: PermanentId,
         hours: f64,
     ) {
-        let (Some(&hh), Some(fi)) = (
-            self.hh_index.get(&household),
-            ctx.land.fields.iter().position(|f| f.id == field),
-        ) else {
+        let (Some(&hh), Some(fi)) = (self.hh_index.get(&household), ctx.land.field_at(field))
+        else {
             return;
         };
         self.manure_field(ctx, hh, fi, hours);
@@ -10183,7 +10073,7 @@ impl Population {
         hours: f64,
     ) {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
-        let Some(fi) = ctx.land.fields.iter().position(|f| f.id == field) else {
+        let Some(fi) = ctx.land.field_at(field) else {
             return;
         };
         let Some(crop) = ctx.catalog.crops.get(usize::from(ctx.land.fields[fi].crop)) else {
@@ -10490,7 +10380,7 @@ impl Population {
     ) {
         let (now, params, catalog) = (ctx.now, ctx.params, ctx.catalog);
         let goods = &catalog.goods;
-        let Some(bi) = ctx.land.buildings.iter().position(|b| b.id == building) else {
+        let Some(bi) = ctx.land.building_at(building) else {
             return;
         };
         // Its own, or one it was asked to mend, or a home it was asked to build (research 11-04
@@ -10679,7 +10569,7 @@ impl Population {
             (x.sheltered, x.keeping) =
                 shelter_with(&self.letting.lets, ctx.land, ctx.catalog, params, owner);
         }
-        let Some(bi) = ctx.land.buildings.iter().position(|b| b.id == building) else {
+        let Some(bi) = ctx.land.building_at(building) else {
             return;
         };
         let first = !self
@@ -10987,16 +10877,15 @@ impl Population {
         goods: &[GoodDef],
     ) -> Option<f64> {
         let mut households: Vec<&Household> = self
-            .households
-            .iter()
-            .map(|(_, x)| x)
-            .filter(|x| x.settlement == Some(settlement) && !x.members.is_empty())
+            .homes_in(settlement)
+            .filter(|x| !x.members.is_empty())
             .collect();
         // A fixed order, so the sum is the same however the table is laid out.
         households.sort_by_key(|x| x.id);
+        let look = crate::person::FoodLook::of(goods);
         let (mut kcal, mut members) = (0.0, 0usize);
         for x in households {
-            kcal += stock_kcal(&stores_now(x, now, params, goods), goods);
+            kcal += x.stock_kcal_at(now, goods, &look, &home_hearth(params, x.members.len()));
             members += x.members.len();
         }
         (members > 0)
@@ -11119,39 +11008,54 @@ impl Population {
 
     pub fn on_day(&mut self, ctx: &mut Ctx) {
         self.ovens_day(ctx.catalog, ctx.now.day_index());
+        laps::lap("ovens_day");
         self.pay_for_work_given(ctx);
+        laps::lap("pay_for_work_given");
         self.close_travel_day(ctx);
+        laps::lap("close_travel_day");
         // What each money is worth to those who used it, afresh for the day (M10d slice EF).
         self.money_day(ctx);
+        laps::lap("money_day");
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         // Gates are opened at first light and kept at dusk (M6c slice BK).
         self.schedule_gates(ctx);
+        laps::lap("schedule_gates");
         // Gas is lit at dusk where mains are laid (M10b slice DY).
         self.schedule_gas(ctx);
+        laps::lap("schedule_gas");
         // Households see their options afresh each day (ADR-0011 §4), and a leisure block that
         // runs past midnight ends in a decision made afresh: nobody decides between midnight's
         // day of work and the day's first event, so a save there loses nothing.
         self.views.clear();
         self.switched.clear();
         self.index_fields(ctx.land);
+        laps::lap("index_fields");
         self.look_at_households(ctx);
+        laps::lap("look_at_households");
         // Those out for hire on a field, found afresh, letting go of those no longer.
         self.hired_hands = None;
         self.index_hired(ctx);
+        laps::lap("index_hired");
         // On the first of each month, ties to those no longer here are let go and standing is
         // worked out afresh (ADR-0014 §1, §3).
         if now.date().day == 1 {
             self.prune_ties();
+            laps::lap("prune_ties");
             self.prune_beliefs(now, params);
+            laps::lap("prune_beliefs");
             self.derive_standing(now, params);
+            laps::lap("derive_standing");
             // And where each stands on the questions content names is anchored afresh in their
             // household's lot (M4c slice AG, ADR-0016 §4).
             // Everyone holds each value content names, before their anchors are worked out from
             // them (M4c slice AG).
             self.values_month(ctx);
+            laps::lap("values_month");
             self.opinion_month(ctx);
+            laps::lap("opinion_month");
             // Everyone holds a state of each norm content names (M4c slice AG).
             self.norm_month(ctx);
+            laps::lap("norm_month");
         }
         // The season turns for every field: a sowing window passes, a crop left standing is lost.
         // A sown crop drowned under water is a loss its household saw (M6b slice BG): the seed
@@ -11230,6 +11134,7 @@ impl Population {
                 x.remember_flood_loss(loss);
             }
         }
+        laps::lap("fields' day");
         // A settlement's harvest is in once none of its fields has a crop growing or unthreshed.
         for i in 0..ctx.land.settlements.len() {
             let s = &ctx.land.settlements[i];
@@ -11270,14 +11175,17 @@ impl Population {
             let (name, place) = (s.name.clone(), s.hearth_m);
             self.chronicle_push(now, kind, Vec::new(), Some(id), Some(place), days, name);
         }
+        laps::lap("harvests and food days");
         // Each settlement's polity: founded under the custom, its gathering decided, word of its
         // laws gone round, its review held (ADR-0013).
         self.polity_day(ctx);
         // The fields under plans in force that take or pay for them (M8c slice CU, fifth part).
         self.claim_plan_fields(ctx);
+        laps::lap("claim_plan_fields");
         // Takings found, word of them gone round, and what households taken from choose and are
         // owed (ADR-0015).
         self.crime_day(ctx);
+        laps::lap("crime_day");
         self.band_day(ctx);
         // The yearly land review (ADR-0007 §2): fields given out by need, or ground nobody holds
         // any more taken up.
@@ -11287,13 +11195,16 @@ impl Population {
                 self.review_land(ctx, s);
             }
         }
+        laps::lap("review_land");
         // A month of weather on every building, on the first of the month (ADR-0009 §4), and
         // each day every building weighed against what it carries (§5). What stood out in the
         // weather just lived goes into the chronicle (ADR-0012).
         if now.date().day == 1 {
             self.wear_buildings(ctx);
+            laps::lap("wear_buildings");
             // A month's rot at the foot of every palisade's posts (M6c slice BK).
             self.wear_enclosures(ctx);
+            laps::lap("wear_enclosures");
             // Each household's midden grows with its members and wastes (M3c slice V).
             for (_, h) in self.households.iter_mut() {
                 let members = h.members.len();
@@ -11315,110 +11226,158 @@ impl Population {
                 );
             }
         }
+        laps::lap("middens and weather notes");
         self.floods_day(ctx);
+        laps::lap("floods_day");
         self.check_buildings(ctx);
+        laps::lap("check_buildings");
         // Homes of brick or tile that cannot be had in time are made in what is at hand (B27).
         self.homes_at_hand(ctx);
+        laps::lap("homes_at_hand");
         // The minutes at which each home's fires in use may escape today (M6b slice BD).
         self.plan_ignitions(ctx, day);
+        laps::lap("plan_ignitions");
         self.fire_month(ctx);
+        laps::lap("fire_month");
         // And the crossings over water (M5c slice AW): rot and failure, then the households
         // whose day it is weigh building one where their people wade.
         if !ctx.land.crossings.list.is_empty() {
             self.crossings_day(ctx);
+            laps::lap("crossings_day");
         }
         if !self.fords.households.is_empty() {
             self.crossing_reviews(ctx, day);
+            laps::lap("crossing_reviews");
         }
         // What households wanted across the water, faded below its least, let go of (the ferry
         // brief, stage 1).
         self.forget_wants(ctx, day);
+        laps::lap("forget_wants");
         // Lines of track weighed and trains timetabled (M10b slices DV and DW), every day
         // whether or not anyone has waded (M10b slice DX, second part: they had been weighed only
         // where someone had).
         self.line_reviews(ctx, day);
+        laps::lap("line_reviews");
         self.engine_runs(ctx, day);
+        laps::lap("engine_runs");
         // Gas mains weighed by the works whose day it is (M10b slice DY, fourth part).
         self.main_reviews(ctx, day);
+        laps::lap("main_reviews");
         // Refuse drawn from tips by the destructors' keepers, before their stations are weighed
         // (M11f, fourth part; ADR-0038 §5).
         self.refuse_draws(ctx);
+        laps::lap("refuse_draws");
         // The wire's homes hooked up, and lines weighed by the stations whose day it is (M11a).
         self.wire_reviews(ctx, day);
+        laps::lap("wire_reviews");
         // Telegraph wires weighed by the offices whose day it is (M11c).
         self.telegraph_reviews(ctx, day);
+        laps::lap("telegraph_reviews");
         // Road lines weighed by the motor carts' keepers whose day it is (M11b, third part).
         self.transit_reviews(ctx, day);
+        laps::lap("transit_reviews");
         // Refuse rounds kept by law, weighed by the carts' keepers whose day it is, and run on
         // their days (M11f, third part; ADR-0038 §4).
         self.refuse_day(ctx, day);
+        laps::lap("refuse_day");
         // A child sent to learn a craft the household buys (M10c slice EB, second part).
         self.enrol_reviews(ctx, day);
+        laps::lap("enrol_reviews");
         // And the wells (M6a slice AY, step three): what was drawn taken from the water table, a
         // month's rot on their linings, then the households whose day it is weigh one.
         if !ctx.land.wells.list.is_empty() {
             self.wells_day(ctx);
+            laps::lap("wells_day");
             if now.date().day == 1 {
                 self.wells_month(ctx);
+                laps::lap("wells_month");
             }
         }
         self.well_reviews(ctx, day);
+        laps::lap("well_reviews");
         // A month's wear on the sewers' walls, as wet as their ground and the month just lived
         // were (ADR-0044 §5).
         if now.date().day == 1 {
             self.sewers_month(ctx);
+            laps::lap("sewers_month");
             self.gone_households_month(ctx);
+            laps::lap("gone_households_month");
             self.vehicles_left_month(ctx);
+            laps::lap("vehicles_left_month");
         }
         // And the ditches (M6b slice BG): the households whose day it is weigh one, and every
         // ditch's intake is opened or shut for the day.
         self.ditches_day(ctx, day);
+        laps::lap("ditches_day");
+        // What turns machines: the day's tallies begun, lifts given their work, and engines' mills
+        // opened for the neighbours (B17), whose toll a mill of one's own is weighed against.
+        self.drives_day(ctx);
+        laps::lap("drives_day");
         // And the mills (M10a slice DR): the households whose day it is weigh one.
         self.mills_day(ctx, day);
+        laps::lap("mills_day");
         // And the engines at pits pump them (M10a slice DS, third part); the households whose
         // day it is weigh one (its fourth part).
         self.engine_reviews(ctx, day);
+        laps::lap("engine_reviews");
         // Water wheels pump their holders' pits near them first (M10a slice DT, fifth part).
         if !ctx.land.installations.is_empty() && !ctx.land.pit_water.is_empty() {
             self.wheels_day(ctx);
+            laps::lap("wheels_day");
         }
         if !ctx.land.engines.is_empty() {
             self.engines_day(ctx);
+            laps::lap("engines_day");
         }
         // A month ended: its asks and prices per pair of settlements are recorded (M5b slice AQ).
         self.record_convergence(ctx);
+        laps::lap("record_convergence");
         // Households whose day it is review what they offer and on what terms.
         self.review_offers(ctx, day);
+        laps::lap("review_offers");
         // Telegrams handed in at the reviews queued and paid for (M11c).
         self.telegrams_handed(ctx);
+        laps::lap("telegrams_handed");
         // Rooms let to households with no roof of their own, before what they leave in custody
         // (ADR-0040).
         self.letting_day(ctx, day);
+        laps::lap("letting_day");
         // Goods kept for households with no roof of their own (M10d slice EG, second part).
         self.custody_day(ctx, day);
+        laps::lap("custody_day");
         // Those that found a boat would save them more walking over its life than making it
         // takes begin one (M8b slice CO, third part).
         self.begin_boats(ctx);
+        laps::lap("begin_boats");
         // Households whose day it is and whose seed is short at the window put grain into seed,
         // before they weigh borrowing (brief `seed-for-sowing` §3 A).
         self.seed_from_grain(ctx, day, false);
+        laps::lap("seed_from_grain");
         // Households whose day it is weigh borrowing, and loans due are paid (M7d slice CA).
         self.credit_day(ctx, day);
+        laps::lap("credit_day");
         // Households bring metal to their polity's mint (M7d slice CE2b).
         self.bring_to_mints(ctx);
+        laps::lap("bring_to_mints");
         self.reconcile_coin(ctx);
+        laps::lap("reconcile_coin");
         // A workshop whose firm closed goes to another firm of its household that has none.
         self.hand_on_workshops(ctx.land, ctx.catalog);
+        laps::lap("hand_on_workshops");
         // Births, deaths, couples and the households they make.
         self.live_day(ctx);
+        laps::lap("live_day");
         // Children who have reached the age of their household's work learn it (ADR-0008 §4).
         self.bring_up(ctx);
+        laps::lap("bring_up");
         // The households of a migration wave whose day it is come (M5a slice AN).
         if !self.influences.waves.is_empty() {
             crate::found::wave_arrivals(self, ctx);
+            laps::lap("wave_arrivals");
         }
         // Hours given to common works today are paid for (M7d slice CE3a).
         self.pay_for_work_given(ctx);
+        laps::lap("pay_for_work_given");
     }
 }
 

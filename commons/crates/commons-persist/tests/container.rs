@@ -279,6 +279,129 @@ fn publication_never_overwrites_and_leaves_no_temp_files() {
     reader.verify_all().expect("valid");
 }
 
+/// What is in a folder, by name.
+fn names(dir: &std::path::Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(dir)
+        .expect("read dir")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_snapshot_over_the_limits_is_refused_in_words_and_leaves_nothing() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let saves = SaveDir::create(dir.path(), "save").expect("save dir");
+    let mut info = info();
+    let good = saves
+        .publish(SaveKind::Autosave, &mut info, &sections())
+        .expect("within the default limits");
+    let before = names(dir.path());
+
+    let small = saves.clone().with_limits(Limits {
+        max_chunk_raw_len: 4095,
+        ..Limits::default()
+    });
+    let few = saves.clone().with_limits(Limits {
+        max_chunks: 3,
+        ..Limits::default()
+    });
+    // Refused only once it is compressed: too large as stored, though not as given.
+    let packed = saves.clone().with_limits(Limits {
+        max_chunk_stored_len: 2047,
+        ..Limits::default()
+    });
+    for (saves, words) in [
+        (
+            small,
+            "section `terrain` chunk 0 is 4096 bytes, more than the 4095 allowed",
+        ),
+        (few, "snapshot has 4 chunks, more than the 3 allowed"),
+        (
+            packed,
+            "section `noise` chunk 0 is 2048 bytes, more than the 2047 allowed",
+        ),
+    ] {
+        for _ in 0..10 {
+            let refused = saves
+                .publish(SaveKind::Autosave, &mut info, &sections())
+                .expect_err("over the limits");
+            assert_eq!(refused.to_string(), words);
+        }
+        assert_eq!(names(dir.path()), before);
+        assert!(
+            saves
+                .prune(SaveKind::Autosave, 1)
+                .expect("prune")
+                .is_empty()
+        );
+    }
+    SnapshotReader::open_file(&good.path, Limits::default())
+        .and_then(|mut r| r.verify_all())
+        .expect("the good save still loads");
+}
+
+#[test]
+fn sizes_are_checked_before_a_temp_file_is_made() {
+    // In a folder that is not there, making the temp file is what would fail.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let gone = dir.path().join("gone");
+    // One byte over what a reader accepts by default. Zeroed pages are not touched, so this
+    // takes no real memory.
+    let over = (Limits::default().max_chunk_raw_len + 1) as usize;
+    let large = [SectionData::new(
+        NOISE,
+        0,
+        1,
+        vec![0; over],
+        Compression::Zstd,
+    )];
+    assert!(matches!(
+        publish_file(&gone, "a.save", &info(), &large, 1),
+        Err(PersistError::ChunkTooLarge { index: 0, .. })
+    ));
+    let many: Vec<SectionData> = (0..=Limits::default().max_chunks)
+        .map(|i| SectionData::new(NOISE, i, 1, Vec::new(), Compression::Raw))
+        .collect();
+    assert!(matches!(
+        publish_file(&gone, "a.save", &info(), &many, 1),
+        Err(PersistError::TooManyChunks { .. })
+    ));
+    assert!(matches!(
+        publish_file(&gone, "a.save", &info(), &sections(), 1),
+        Err(PersistError::Io(_))
+    ));
+}
+
+#[test]
+fn the_writer_refuses_a_chunk_over_the_limits_and_writes_none_of_it() {
+    let mut writer = SnapshotWriter::new(Vec::new(), &info()).expect("header");
+    writer.set_limits(Limits {
+        max_chunks: 2,
+        max_chunk_raw_len: 10,
+        ..Limits::default()
+    });
+    assert!(matches!(
+        writer.add_chunk(CLOCK, 0, 1, &[1; 11], Compression::Zstd),
+        Err(PersistError::ChunkTooLarge { len: 11, .. })
+    ));
+    // The refused chunk's place is still free.
+    writer
+        .add_chunk(CLOCK, 0, 1, &[1; 10], Compression::Raw)
+        .expect("at the limit");
+    writer
+        .add_chunk(CLOCK, 1, 1, &[2; 10], Compression::Raw)
+        .expect("second");
+    assert!(matches!(
+        writer.add_chunk(CLOCK, 2, 1, &[3], Compression::Raw),
+        Err(PersistError::TooManyChunks { count: 3, max: 2 })
+    ));
+    let mut reader = open(writer.finish().expect("finish").out).expect("opens");
+    reader.verify_all().expect("whole");
+    assert_eq!(reader.chunks().len(), 2);
+}
+
 #[test]
 fn save_dirs_number_generations_and_prune_only_autosaves() {
     let dir = tempfile::tempdir().expect("tempdir");

@@ -839,7 +839,8 @@ fn a_household_that_digs_often_weighs_a_line_home_and_begins_it_and_its_wagon() 
     assert_eq!((wagon.owner, wagon.at), (household, home_end));
     assert!(!wagon.made() && wagon.labour_h > 0.0);
     // Its timber came out of the store.
-    assert!((timber_held(&sim, household) - 700.0).abs() < 1e-6);
+    let took = sim.rules().catalog.vehicles[wagon_vehicle(&sim)].material_kg;
+    assert!((timber_held(&sim, household) - (1_000.0 - took)).abs() < 1e-6);
     // Weighed again, nothing more is begun.
     sim.with_ctx_for_tests(|pop, ctx| pop.review_line_for_tests(ctx, household));
     assert_eq!(
@@ -977,7 +978,9 @@ fn a_household_whose_pushed_loads_fall_short_of_its_digging_weighs_an_engine_and
     for _ in 0..4 {
         add(&mut sim);
     }
-    set_store(&mut sim, household, "core:good/iron", 3_200.0);
+    // The iron an engine takes, and 200 kg over.
+    let iron_kg = sim.rules().catalog.vehicles[engine_v].material_kg + 200.0;
+    set_store(&mut sim, household, "core:good/iron", iron_kg);
     set_dig_days(&mut sim, household, seam, 200.0);
     let reckon = |sim: &mut Sim| {
         sim.with_ctx_for_tests(|pop, ctx| pop.engine_reckoning_for_tests(ctx, household))

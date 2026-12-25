@@ -23,13 +23,13 @@ use crate::Sim;
 /// spring may rise; 0 when it has neither.
 pub fn water_rev(sim: &Sim) -> u64 {
     let wells = &sim.land.wells.list;
-    let has_flood = sim.land.flood_depths.iter().any(|&d| d > 0.0);
     let mills = &sim.land.installations;
     if wells.is_empty()
         && mills.is_empty()
         && sim.land.tips.list.is_empty()
         && !sim.land.water.aquifer.seep.iter().any(Option::is_some)
-        && !has_flood
+        // Last, and so seldom asked: it looks at every cell of the map.
+        && !sim.land.flood_depths.iter().any(|&d| d > 0.0)
     {
         return 0;
     }

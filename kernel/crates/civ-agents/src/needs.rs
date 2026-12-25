@@ -17,6 +17,10 @@ pub enum Sex {
     Male,
 }
 
+/// Minutes before sunset the evening begins, and with it whatever sits at the hearth: a gathering,
+/// a forum, a petition, a poll.
+pub const EVENING_BEFORE_SUNSET_MIN: i64 = 60;
+
 /// Sunrise and sunset, minutes after midnight (local solar time), for a day of the year (0–364)
 /// at a latitude. Polar day and night clamp to 0 and 1440.
 pub fn daylight(latitude_deg: f64, day_of_year: i64) -> (i64, i64) {

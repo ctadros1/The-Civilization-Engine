@@ -1730,7 +1730,7 @@ first of each is coal: `good/coal`, the coal rule of `land/temperate_valley`,
 `activity/dig_coal` and `technique/coal_burning`. The second rule with `keyed_ids` is iron ore's
 (`activity/dig_iron_ore`), beside the bog ore picked from wet ground. **Add a deposit rule only at
 the end of the profile, with `keyed_ids`, and never reorder them:** a rule's bodies are drawn and
-numbered by its place. A world counts the rules laid in it (saves 233), so one saved before such a
+numbered by its place. A world counts the rules laid in it (saves 235), so one saved before such a
 rule gains its bodies once, on loading, where a new world of its seed has them; one without
 `keyed_ids` reaches new worlds only. **A good may have more than one rule** (B28): copper ore's
 second lays wide, poor, often covered beds in gentle low ground, beside the small rich bodies of
@@ -1946,6 +1946,17 @@ turned by the shaft of a wheel or an engine set beside it, delivering `efficienc
 work up to `rated_kw`. The first is `good/dynamo` (10 kW at 80 %, design priors), made by
 `recipe/build_dynamo` under `technique/dynamo`, found by smiths of iron and copper who know a wheel
 or a gas engine to turn it. A household's dynamo feeds its wires (`[wire]`, below).
+
+Content API 249 (breadth first, slice B17) adds two `[power]` sources, `sky` and `current`, and lets
+`rated_kw` be up to 10,000,000. A drive of the `sky` turns what is set beside it with no fuel, at
+its rating times its `share` (above 0, at most 1; required for it and refused for any other), what a
+day's wind or sun gives it through the year. One of `current` is a motor: it takes current from its
+holder's own dynamo, or from the line its home is hooked up to, paid for by the meter, and turns
+`efficiency` of it into work. A recipe's tool that carries `[power]` (a `water_wheel`) is a drive's
+place: a wheel at an installation fills it, and so does a drive of the sky's, an engine that names
+its `fuel`, or a motor, so no recipe names each. Every drive gives at most its rating over the 24
+hours of a day in all that is asked of it, and at most what its fuel holds. The core pack has no good
+of either new source yet.
 
 Content API 202 (M11a, third part; ADR-0036 §3) adds the land profile's optional `[wire]`: what
 laying a line of current takes and how it carries. `good` (must exist) and `good_kg_m` are the

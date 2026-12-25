@@ -657,8 +657,8 @@ impl Population {
         let knows = |t: usize| self.household_knows(&hh.members, t);
         let grown = ctx.params.family.independent_age;
         let mut wants = make::tool_wants_for(ctx.catalog, &ages, grown, &knows);
-        self.cap_power_wants(ctx, hh, &knows, &mut wants);
         let costs = || self.own_costs_of(ctx, hh);
+        self.cap_power_wants(ctx, hh, &knows, &costs, &mut wants);
         self.cap_unpaid_wants(ctx, hh, &stores, &knows, &costs, &mut wants);
         wants
     }
@@ -666,6 +666,7 @@ impl Population {
     /// What a household's goods cost it, hours of its own work per unit, at its best member's
     /// skills and from what it knows of the land.
     pub(crate) fn own_costs_of(&self, ctx: &Ctx, hh: &Household) -> Vec<Option<f64>> {
+        super::counted::own_costs();
         self.own_costs_with(
             ctx.catalog,
             ctx.params,
@@ -687,17 +688,10 @@ impl Population {
         now: SimTime,
     ) -> Vec<Option<f64>> {
         let members: Vec<&Person> = hh.members.iter().filter_map(|m| self.person(*m)).collect();
-        // A way that needs power is no way for a household without a working installation of its
-        // own (M10a slice DR): it cannot grind by a wheel it has no headrace for.
-        let powered = std::cell::OnceCell::new();
-        let powered = || {
-            *powered.get_or_init(|| {
-                land.installations
-                    .iter()
-                    .enumerate()
-                    .any(|(i, x)| x.owner == hh.id && land.installation_ready(i))
-            })
-        };
+        // A way that needs power is no way for a household with nothing to turn it (M10a slice DR;
+        // B17): it cannot grind by a wheel it has no headrace for.
+        let turned = std::cell::OnceCell::new();
+        let turned = || *turned.get_or_init(|| super::drive::turned_by(catalog, params, land, hh));
         // Each recipe at the skill of the best of the members who know it (ADR-0008: knowing is
         // the gate, skill is how well), or of them all if it needs no technique.
         // The techniques any of them knows, read once from their lists: a recipe of one nobody
@@ -712,7 +706,7 @@ impl Population {
             }
         }
         let level = |r: &RecipeDef| -> Option<f64> {
-            if r.kwh_per_unit > 0.0 && !powered() {
+            if r.kwh_per_unit > 0.0 && turned().is_none() {
                 return None;
             }
             let skill = |p: &&Person| r.skill.map_or(0.0, |k| p.skill(k));
@@ -758,7 +752,8 @@ impl Population {
             now.day_index(),
             &half_life,
         );
-        let mut costs = value::own_costs(catalog, &level, &gathered, &grown);
+        let by = || turned().flatten();
+        let mut costs = value::own_costs_turned(catalog, &level, &by, &gathered, &grown);
         value::food_by_energy(&catalog.goods, &mut costs);
         costs
     }
@@ -906,7 +901,7 @@ impl Population {
             None => {
                 let mut wants =
                     make::tool_wants_for(catalog, &ages, params.family.independent_age, &knows);
-                self.cap_power_wants(ctx, hh, &knows, &mut wants);
+                self.cap_power_wants(ctx, hh, &knows, &costs, &mut wants);
                 self.cap_unpaid_wants(ctx, hh, stores, &knows, &costs, &mut wants);
                 wants
             }
@@ -1013,7 +1008,7 @@ impl Population {
     /// what it builds with stays for that ([`Self::holding_with`]).
     pub(crate) fn housed(&self, ctx: &Ctx, hh: &Household) -> bool {
         let catalog = ctx.catalog;
-        let mine = || ctx.land.buildings.iter().filter(|b| b.household == hh.id);
+        let mine = || self.buildings_held(ctx.land, hh.id);
         let mending = |b: &civ_land::Building| {
             catalog
                 .building_index(&b.spec.program)

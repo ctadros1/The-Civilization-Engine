@@ -4,8 +4,9 @@
 # one person's 200 N moves it on the level at 75 W / 123 N ≈ 0.61 m/s, some six times a
 # handcart's load a second; a 1 % rise needs 368 N, more than they give. Track of one metre's
 # gauge (a design prior). Holding it back down: a person's 200 N against 2.5 t's weight, about 1 %
-# downhill at that C. Made of 300 kg of timber in 120 hours by two (tuning values), under wooden
-# railways; lasts 15 years.
+# downhill at that C. Made of 600 kg of timber in 120 hours by two (tuning values), under wooden
+# railways; a sixth of it, 100 kg, is hewn, sawn and bored away and the rest is the wagon (an
+# authoring prior: no report gives what shaping timber wastes). Lasts 15 years.
 kind = "vehicle"
 id = "core:vehicle/wagon"
 name = "Wagon"
@@ -14,7 +15,7 @@ technique = "core:technique/wooden_railway"
 skill = "core:skill/woodworking"
 tool = "core:good/axe"
 good = "core:good/timber"
-material_kg = 300.0
+material_kg = 600.0
 labour_h = 120.0
 crew = 2
 payload_kg = 2000.0

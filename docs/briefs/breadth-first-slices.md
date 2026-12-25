@@ -125,7 +125,7 @@ COMMON RULES. The kernel owns truth; the web only shows it. Plain words. Accessi
 
 ## B18. Iron in the ground, and new ores for worlds already saved
 
-**Built 2026-12-24** on `claude/iron-in-the-ground`, saves 233 (`PROJECT_PLAN.md` §7 M11 and §9,
+**Built 2026-12-24** on `claude/iron-in-the-ground`, saves 235 (`PROJECT_PLAN.md` §7 M11 and §9,
 "Iron in the ground"). It departs from the text below in one thing: a save with no count is taken as
 having counted no rules, not five, and gains the bodies of each keyed rule that has none in it, so
 a world from before coal gains coal too. The dashboard pair is still to be run.
@@ -145,7 +145,7 @@ REPORT. A test table: iron and copper ore within digging reach of default sites 
 
 Note in the slice's record that this is an authoring prior for a temperate valley, not a guarantee near any settlement: bodies are still found by walking within 50 m or by prospecting (population/deposits.rs).
 
-FILES THAT SAVE CHANGES TOUCH: tce_save.fbs, generated code, civ-schema/src/lib.rs, persist.rs, persist/agents.rs. Take the save number at landing (next free is 233 after batch 1223b).
+FILES THAT SAVE CHANGES TOUCH: tce_save.fbs, generated code, civ-schema/src/lib.rs, persist.rs, persist/agents.rs. Take the save number at landing (next free is 237 after batch 1224d).
 
 COMMON RULES. Older saves load. Never weaken a test.
 
@@ -263,8 +263,8 @@ COMMON RULES. Older saves load at pace 1. No dates, no guaranteed find.
 
 ## B30. Doors to metal
 
-**Written 2026-12-25** on `claude/doors-to-metal`, no new save, wire or content API number. **Nothing of it has been
-compiled, run or measured yet**, so the proof below, the reach report and the paired dashboard are all still to come.
+**Written 2026-12-25** on `claude/doors-to-metal`, no new save, wire or content API number. **It compiles
+and lints; none of it has been run or measured yet**, so the proof below, the reach report and the paired dashboard are all still to come.
 Where it departs from this spec, and why:
 
 - *The handful asks that a good be a material or a fuel,* and the first thing its recipe makes: nobody makes a handful of
@@ -286,8 +286,7 @@ household's stores once more. Firing, not touched here, is still tried only at m
 The scenes are in `kernel/crates/civ-sim/tests/doors.rs`. The long ones, three foundings of 120 people for up to ten
 years with everything in place and ten with a part taken out, are ignored and carry their command; how long they take is
 not known. The parts taken out are the handful and the new work. The third, whose turn it is, has no switch: the scene
-says which two files to put back to see it fail without. The spec's reasons are in `wave-h-prep.md`, which
-is on `claude/batch-1225a`.
+says which two files to put back to see it fail without. The spec's reasons are in `wave-h-prep.md`.
 
 - **Branch:** `claude/doors-to-metal`. **Size:** S to M. **Waits for:** B06, and a reading of where a default year's hours go (`claude/season-hours-diag`).
 - **Saves and wire:** none; the content API number at landing.
@@ -304,6 +303,9 @@ is on `claude/batch-1225a`.
 **Then B19 at once.** It edits the same files, so not beside this slice; before it, a find dies in one family and no arc reading can be judged.
 
 ## B17. Any drive, by the day
+
+**Built 2026-12-24** on its branch, saves 236 and content API 249; the paired dashboard is still to run
+(`PROJECT_PLAN.md` §7 M11 and §9, "Any drive, by the day").
 
 - **Branch:** `claude/any-drive`. **Size:** L. **Waits for:** B03.
 - **Saves and wire:** save: one additive table
@@ -340,6 +342,8 @@ COMMON RULES. Both day modes. Older saves load with an empty tally. Take the sav
 - **Files:** `decisions/ADR-0048-a-want-weighed-over-years.md`, `kernel/crates/civ-agents/src/population.rs`, `kernel/crates/civ-agents/src/population/shortfall.rs`, `kernel/crates/civ-agents/src/population/market.rs`, `kernel/crates/civ-agents/src/population/picking.rs`, `kernel/crates/civ-agents/src/decide.rs`, `kernel/crates/civ-sim/examples/m11_world.rs`
 
 GOAL. Remove the recorded reason that three taught settlements built no dynamo or engine in eight years (PROJECT_PLAN.md:18637, :18778; demos/m11). A trip for ore pulls w_tools x the share of ONE load, the same for a hoe as for a dynamo's 2,080 kg (civ-agents/src/decide.rs:1479-1486, 1563-1570), and loses to leisure (w_tools 4, w_play 3, w_social 5). ADR-0048 `a want weighed over years` (check the number).
+
+ALSO (2026-12-24, `wave-d-prep.md`): a held engine that burns fuel wants its fuel, as a whole lamp does (population/shortfall.rs, the lamp block), and never the fuel the hearth keeps. Proof: a household with the engine and no fuel goes and gets some, and one with no way to get it does not want the engine.
 
 COMMIT 1, digests equal: one list per household of good, amount short, worth, and for what, replacing the parallel arrays tool_material, _blocked and _raw in population/shortfall.rs, with the same amounts.
 
@@ -422,27 +426,32 @@ COMMON RULES. Older saves load. No world is given a craft by rule; it may still 
 
 **Proof.** Scenes: a neighbour's child learns weaving; a grown friend learns; a rival refuses; two tied households together find what neither could alone; a craft written down outlives its last knower. A count of households knowing a craft one, three and five years after its find, before and after. Paired dashboard, which may be batched.
 
-## B29. What a mill is worth
+## B29. Grain to a neighbour's mill, and what a mill is worth
 
-- **Branch:** `claude/what-a-mill-is-worth`. **Size:** S. **Waits for:** B17 (it holds `mills.rs`) and B06.
+**The survey is read and says go (2026-12-25; PROJECT_PLAN.md §9, "A mill is worth building in about one settlement in four").** It changes BUILD step 3: weigh each site at low flow, not at mean flow; price the race by the engine's own digging through the real ground, trying short races as well as the strongest; read a lake's surface and not its bed; and count the neighbours, without whom a mill repays its owner in 7 % of settlements against saddle querns and in none against rotary ones. Expect no mill in most settlements: that is right, not a fault.
+
+- **Branch:** `claude/what-a-mill-is-worth`. **Size:** M. **Waits for:** B17 for the trip; B17, B06 and the reading below for the worth.
 - **Saves and wire:** none expected.
-- **What changes in lived worlds:** Mills are weighed for the flour a settlement grinds, not for one household's.
-- **Files:** `kernel/crates/civ-agents/src/population/mills.rs`
+- **What changes in lived worlds:** In settlements lived by household days, families carry grain to a neighbour's mill as they do in detailed ones, and a mill is weighed for the flour its neighbours want too.
+- **Files:** `kernel/crates/civ-agents/src/population/resolution.rs`, `kernel/crates/civ-agents/src/population/mills.rs`, `kernel/crates/civ-sim/tests/mills.rs`, `decisions/0032-resolution-per-settlement.md`
 
-GOAL. The first machine a default world can reach is a water mill: it needs no metal. Today an ordinary household that knows how to build one still turns it down.
+GOAL. The first machine a default world can reach is a water mill: it needs no metal. Today an ordinary household that knows how to build one turns it down, and where settlements are lived by household days nobody but its owner can use it.
 
-TODAY (read 2026-12-24, `wave-c-prep.md`). `review_mill` counts only the owner's own flour, less 100 h of upkeep a year. By arithmetic a mill repays at about 515 kg of flour a year against a rotary quern and 247 kg against a saddle quern, near or above what most households grind.
+READ FIRST: `mill-and-scale-prep.md`, whose sceptic's verdict stands over the plan there.
+
+BEFORE BUILDING, a survey (read only, an example): over default sites and seeds, how many founded settlements have a site where a wheel grinds faster than a rotary quern, and than a saddle quern, AT LOW FLOW. A wheel that merely turns is not enough: at 0.17 kW a kilogram takes about 0.35 h of somebody's waiting, against 0.25 h at a rotary quern and 0.5 h at a saddle quern (arithmetic from the content).
 
 BUILD.
-1. Count the toll a household could expect from the neighbours who grind by hand within carrying distance, by what they really ground last season, as well as its own flour. Neighbours already served by a mill do not count.
-2. Split the review by output, so that a wheel driving something else than stones can be weighed later (B07's loom, B17's drives). No new drive here.
-3. Say on the page why a site was refused.
+1. The trip, pushable alone. `Behavior::Mill` leaves NOT_TAKEN and joins SHARED, not ONCE, so that a part of a trip is a shorter session. A repeat stops when the flour is full or the wheel's day is spent. It is lived through the detailed day's own facts, scoring and effect. Amend ADR-0032 section 2, which never excluded it by name.
+2. A short reading in both modes: trips, kilograms, toll, hours sat against hours of grinding saved. If nobody goes in detailed days either, mend the scoring or the wheel's figures for both modes first.
+3. The mill's worth: the wheel's real pace by B17's cost rule, for owner and neighbours alike; flour wanted from people and diet, never from `flows`, which restart at each load; only neighbours who would gain after the toll and the walk; each output reviewed apart, for B17's drives and B07's loom.
+4. Say on the page why a site was refused.
 
-NOT HERE. In a settlement lived by households nobody carries grain to a mill (`resolution.rs`, ADR-0032 section 2). Counting a toll there that nobody will pay would be a false promise, so count neighbours only where they can come, until that is decided.
-
-**Proof.** Scenes: a household with a site and few mouths builds for its neighbours and is paid; the same household alone does not build; a second mill beside a first is refused. Then the arc command at pace 1 and 10 on several seeds: who found each step, who learned it from whom, which sites were weighed and why they were refused.
+**Proof.** Scenes: neighbours grind at a mill in household days, and grain, flour and toll balance; one member's morning and afternoon stop at the wheel's day; a household with a strong site and few mouths builds for its neighbours and is paid, and alone does not; a weak wheel is not built. Then the arc command at pace 1 and 10 on several seeds: who found each step, who learned it from whom, which sites were weighed and why they were refused.
 
 ## B20. A second crop, flax and beasts
+
+**Changed 2026-12-24** (`wave-d-prep.md`; its sceptic's verdict wins over the text below): built in five landings. **B20a**, exact, now that B17 is about to land: field views, days to harvest, expected yield, the seed rule at threshing and the land review read each field's own crop (today a flax field would be farmed as emmer, and the first pulse threshed would nearly all be kept as seed). **B20b**: a field may change crop, and a harvest record knows its crop (a save number). **B20c**: the pulse takes a fixed share of the grain a family plans, on ground it already crops, never on ground it would rest. **B20d**: beasts as counts in a household's stores, with their own rules for moving, worth and whole kills, grazing with a winter, and a step on each household's review day; founding bands bring few and uneven beasts, and their provisions fall by the food value of what they bring. **B20e**, after B05: flax and wool, with a cost for by-products. Say how a family without beasts comes to have any.
 
 - **Branch:** `claude/crops-and-beasts`. **Size:** L. **Waits for:** B05.
 - **Saves and wire:** save: beasts by household, additive
@@ -488,7 +497,7 @@ The telling side of the press waits for B12, which makes `tell` live and adds th
 
 RULES. Every technique: domain among B02's skills, `requires` routes, `tried_in` or `[answers]`, e50_h in the same authored unit as core and at most 600,000. Every new way must beat the way before it in own hours at realistic use, or it will not be chosen (B03). At most two people to a machine. Sources cited, or `authoring prior` written.
 
-COST TABLE (test). For every good, the whole chain's hours, iron, copper and fuel. Fail any machine that would take one household more than a stated number of years of spare hours.
+COST TABLE (test). Built by K01 ([what-machines-cost.md](what-machines-cost.md)): add a line to `use_of` and one to `HELD` for each new tool. What was asked: for every good, the whole chain's hours, iron, copper and fuel. Fail any machine that would take one household more than a stated number of years of spare hours (built instead as exact named lists and held figures).
 
 START. One knowledge-only start, `Cloth and paper`, with the right skills (see resolve_starts, civ-content/src/lib.rs:1700-1797), for proof runs and for the watcher. It gives knowledge, skills and tools only, as owner policy of Dec 10 allows. web/e2e/founding.spec.ts:39 asserts the exact list of starts: change it to check that each expected start is present.
 
@@ -521,7 +530,9 @@ COMMON RULES. Default worlds that need none of these must not change: show it by
 
 ## B25. Steam, current and motors: the first working path to the motor age
 
-- **Branch:** `claude/steam-current-motors`. **Size:** L. **Waits for:** B07, B08, B17, B18, B19.
+**Changed 2026-12-24** (`wave-d-prep.md`; its sceptic's verdict wins over the text below): B25 is steam, a dynamo turned by steam, and the motor. Motor spirit, the four-stroke engine, the lorry and the car move to B23, which can choose and fuel them; battery, lamp, transformer, coal-tar fuel, telephone and radio go to the deepen-later list or to the slice that gives them something to do (B05's `serve`, B12's `tell`). A cost table comes first (K01, **built 2026-12-24**: [what-machines-cost.md](what-machines-cost.md)): every hour gathered and burned counted, and beside it the hours saved a year for one family and for ten customers. Metal for each kilowatt stays in line with the core's engines. B08 gives a held engine a want for its own fuel, and no engine may burn what the hearth keeps.
+
+- **Branch:** `claude/steam-current-motors`. **Size:** L. **Waits for:** B08, B17, B18, B19, B30 (not B07: only the parts dropped above needed its glass and wire).
 - **Saves and wire:** none
 - **What changes in lived worlds:** Worlds that get there can have steam power away from rivers, motors, electric light, telephones, radio and cars.
 - **Files:** `content/later/invention/*.toml`, `content/later/vehicle/*.toml`, `content/later/start/current_and_motors.toml`, `kernel/crates/civ-content/tests/later.rs`, `kernel/crates/civ-agents/tests/later_arc.rs`, `kernel/crates/civ-agents/tests/physics.rs`, `web/e2e/founding.spec.ts`
@@ -539,7 +550,7 @@ The dynamo, gas engine, road engine and telegraph are core and made findable by 
 
 PHYSICS (test). No drive gives more work than its fuel's heat; efficiencies within published ranges; fuel and tar mass balance.
 
-COST TABLE. Extend B07's. For scale: a dynamo by the bloomery is about 8,200 hours of labour with its charcoal (arithmetic from content, not measured). Fail any machine beyond the stated years of spare hours.
+COST TABLE. It is built (K01, `tests/later.rs`): add each machine's line to `use_of` and to `HELD` (its own hours, weight, life and power; more than half as much again off fails), and widen its metal range only with a source. For scale: a dynamo by the bloomery is about 9,500 hours of labour with its charcoal.
 
 START. A second knowledge-only start, `Current and motors`: knowledge, skills and tools only. Update the presence check in web/e2e/founding.spec.ts.
 
@@ -550,6 +561,8 @@ COMMON RULES. e50_h at most 600,000. No era word, no date, no guarantee: a world
 **Proof.** Reach check, cost table and physics table pass. Each good made and used once in a scene; a motor turns a loom on a line within the day's power. A default pair for harm and a second pair from the new start, three years or more, with counts of machines made. Arc runs at pace 1 and 10 after the wave.
 
 ## B09. Food for those who do not farm
+
+**Changed 2026-12-24** (`wave-e-prep.md`; its sceptic's verdict wins over the text below): three pushes, and no plough in them. It waits for B17, B08, B20a and L10. **Before any of it, readings only:** how many default worlds have a landless family at all, grain on offer by month and how many paid families it would feed, and the failed-harvest scene on today's code. **B09a, record only:** three saved numbers a household: food had for work or goods this year, net of what it resold or put into a workshop; the same for last year; and food sold from its own threshing, blended over years. They are copied at a move and shared at a marriage or an exile. Say what rent is. They fill the arc's `fed by pay or purchase`. **B09b:** last year's food by pay counts where the question is whether a family is in trouble (pressed, the outlook door, credit), and **never** in how long food should last: a pay family must go on buying in autumn with a month in hand (a test). **B09c:** farm to sell: a sale aim, own need first, a stepped fall in what a family grows for itself that binds sowing only, and unmet food (days not covered before the next pay or harvest, not a store below its target) divided among those who could sow for it. Slices of their own: siting a field beside another; the plough, teams and machines (after B20d and B05); moving for pay, once a visit leaves a saved record of pay at a place. By hoe this gives a minority living by pay in a village: promise no town. Beasts lent within a place stay in the first version (B20).
 
 - **Branch:** `claude/food-for-others`. **Size:** L. **Waits for:** B08, B20.
 - **Saves and wire:** save: food demand over three years, additive
@@ -583,6 +596,8 @@ COMMON RULES. Both day modes. Older saves load. Never weaken a food or hunger te
 
 ## B12. Goods and word between places in skipped time
 
+**Changed 2026-12-24** (`wave-d-prep.md`; its sceptic's verdict wins over the text below): no new model and no trips-per-pair number. The member's own weighed trips are lived as journeys: at most one a day, drawn by its own key, its minutes, energy and company charged when drawn, settled at the far end as queued work in id order that can stop and be saved. It comes **after L06**. First a paired reading of how often visits and fetches happen in a world of many settlements, both ways; then one batch with word first and goods on foot second, with a bound on the reports a household holds and tells. Grain to a mill is B29's. The walking grid is not part of it (a count goes into the live bench; mend changed cells in L05a if quiet days are common). Vehicles and `tell` come later.
+
 - **Branch:** `claude/skipped-links`. **Size:** L. **Waits for:** B08.
 - **Saves and wire:** save: trips under way, additive if a trip can span a save
 - **What changes in lived worlds:** In skipped years people still trade, move and hear news between settlements.
@@ -608,6 +623,14 @@ COMMON RULES. Goods conserved. Order of settlements fixed, own RNG keys. Never w
 **Proof.** Detailed runs keep exact digests with no `tell` goods. Goods and money conserved over a skip. A scene of two resolved settlements in which one's surplus grain feeds the other. The resolution comparison (Gate C) is no worse on any row. Wall time per skipped year rises by at most 10 %.
 
 ## B11. Works that hire, and gain
+
+**Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): not built as written, as nearly every step would change nothing: only tools are ever a works' line, nobody sets a machine in a works, and the weekly draw would take it home again. In this order.
+- **B11a, right after B17, faults in code that exists:** a machine's hours are counted once a shift, by one rule in both day modes (today N hands round one furnace of four run it N-3 times over); its wear too; and the crew enters the wage, the backlog and the works' own cost, which leave it out. Lived worlds should not move, as none sets a crew machine.
+- **B11b:** crew machines set in the works stay there. No pay without the inputs and a whole crew.
+- **B11c, after B05 and B08:** any good may be a line, with the demand for bar carried back to pig iron, and owners able to work at it. Hours are posted in whole shifts for a whole crew: the least of the backlog, the inputs, the pay a full crew needs and the machines held. The page names which one it was. The flat 21 hours stays for hand-tool workshops.
+- **B11d:** a further machine out of the gain, by B17's sum of what is needed a year. Without this, do not call it works that gain. Then the price and wage steps, on the mended cost.
+- Dropped for now: closing after a year at a loss, which could hardly ever fire. A household remembers its last closing, so that it does not open the same works again next day.
+- **Now, reading only:** open workshops by line, most hands at once, hours open and taken, in the arc report; and a table of how many families' wants keep one and ten hands busy.
 
 - **Branch:** `claude/works-that-gain`. **Size:** L. **Waits for:** B08, B09.
 - **Saves and wire:** save: posts, price and wage state, additive
@@ -639,6 +662,8 @@ COMMON RULES. Both day modes. Pay only from what the store holds. Older saves lo
 
 ## B13. Health, births and chemistry
 
+**Changed 2026-12-24** (`wave-e-prep.md`; its sceptic's verdict wins over the text below): smaller, and no longer waiting for B25. Dropped: dressings, surgery, sulfa and antibiotics (nobody has a wound or an illness they would act on: a wound kills at once or costs days, and no illness starts by itself), the water filter jar, acids, dyes, rubber, plastics, and the tractor (B23). **B13a, births, after B06:** a neutral factor on conception, then a craft of sparing births that founders do not know, found at everyday work that names `hunger` among what it answers, with a domain skill, learned at home; a couple who know it weigh the children living, her age and food, worked out each time and never saved. It is proved found, by count, in a long run. **B13b, soap, after B05, B06 and B20d** (it needs fat): the baseline's risks named in content, with an `other` share that nothing lowers; `health` made live in both of mortality's draws, scaled by the share of people one bar serves; soap lowers the gut and fever share. Neither waits for the other. Fertiliser waits until long runs show yields falling. Everyday disease and lasting wounds are on the deepen-later list, and medicines after them.
+
 - **Branch:** `claude/health-and-chemistry`. **Size:** L. **Waits for:** B09, B25.
 - **Saves and wire:** none expected; couples' choice additive if it must persist
 - **What changes in lived worlds:** Where people find and make them, medicines lower deaths, couples choose family size, and fertiliser feeds fields.
@@ -665,6 +690,8 @@ COMMON RULES. Older saves load; new ores reach them once through B18. e50_h at m
 
 ## B22. Arms and protection by content
 
+**Changed 2026-12-24** (`wave-h-prep.md`; its sceptic's verdict wins over the text below): in one piece with a reason to want it, after B05, B08 and B12, when a raided household can want protection and a band can set out in household days. **Now, useful by themselves:** `hurt_until` reads an index that catches up from the lists it has already read (exact); and one small lived change, so that worn tools and metal axes count in a fight: today a spear used for one hunt counts as bare hands, as whole tools are counted. (**Built 2026-12-25**, not yet compiled or run: a tool counts for as many as could work with it, and what serves as an axe at work serves as one in a fight.)
+
 - **Branch:** `claude/weapons-from-content`. **Size:** S. **Waits for:** B25.
 - **Saves and wire:** save: the content id of what is held, additive
 - **What changes in lived worlds:** Fights are decided by what each person holds and wears, up to firearms and armoured cars where they exist.
@@ -687,6 +714,14 @@ COMMON RULES. With only spear and axe present, results must be exactly as before
 **Proof.** The existing war suite passes unchanged, and a war scene with only spear and axe matches exactly. Unit tests of reach, protection and running out. An old save made in the middle of a war loads and ends. Every new weapon's chain is reachable.
 
 ## B23. Vehicles chosen by worth; ships and flight
+
+**Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): split, and most of it later. **No default world can make a handcart today:** founders do not know the wheel and axle, no start file gives it, and it takes 50,000 hours to find. Generated hearths lie 3 to 6 km apart, where motors gain nobody anything.
+- **Now:** the wagon, locomotive and road engine are given weights that agree with what they are made of (**built 2026-12-25**, [what-machines-cost.md](what-machines-cost.md); not yet compiled or run). And three readings: sheaves by length of walk, the share of fields a loaded handcart can reach, and the year the wheel is found on a B06 build.
+- **B23a, after B06, and only if the mean walk to a field is about 5 minutes or more:** a held cart carries the harvest home, by one travel field for carts a settlement, read alike by choice, work, offers and wages. In the same slice the wish for a cart is formed at the weekly review, apart from errands, with its timber wanted; without that there are no carts to use.
+- **B23b, later:** the choice between kinds, the lorry, the car and the powered boat wait for a road at least 2 m wide (B24), a want for fuel (B08), B25, B11 and a works or merchant with hundreds of tonnes a year to move.
+- **Flight** goes on the deepen-later list until maps pass about 100 km or something light and urgent has to travel. A **rocket** exists only inside B15's relay file.
+
+**Changed 2026-12-24** (`wave-d-prep.md`; its sceptic's verdict wins over the text below): takes motor spirit, the four-stroke engine, the lorry and the car over from B25, so that they land with somebody to choose them. A held vehicle wants its own fuel.
 
 - **Branch:** `claude/vehicles-by-worth`. **Size:** M. **Waits for:** B12, B25.
 - **Saves and wire:** save: additive only if a new mode needs state; wire additive for the new mode
@@ -711,6 +746,8 @@ COMMON RULES. Both day modes. Older saves load. No person in two places.
 **Proof.** Unit tests: the vehicle that saves most is chosen, a cart is replaced when it pays, none when it does not. With only core vehicles a default world's choice of first cart is unchanged. A scene in which a lorry carries grain to another settlement and one in which an aircraft carries word. Paired dashboard from the late start with counts of vehicles made.
 
 ## B16. Designs found in this world
+
+**Changed 2026-12-24** (`wave-e-prep.md`; its sceptic's verdict wins over the text below): not built as written, and after B14a. A random definition at every find has no bound over time and uses up the 65,535 technique numbers in about 20 years of a world of a million; the reader's list of 24 is the same in every world and runs dry. **Now, exact:** the sleeping-rows probe (rows nobody knows added to a catalog: what they cost, and what they change; a purchase between settlements must be in it, since `see_made_with` is expected to fail), and the pack name `world` reserved. **ADR-0049 is settled when the first thing comes that a file cannot list in advance:** a composed machine (B26) or a crop strain (after B20). The record is then designed for goods from the start, a design carries a link to its base read by finding, tallies, batches, seeing and teaching, identity takes coarse buckets of its numbers, a world has a limit on rows in use, and success is counted as households using a design outside its finder's. Its file is `decisions/0049-…`.
 
 - **Branch:** `claude/world-definitions`. **Size:** L. **Waits for:** B06, B08, B20.
 - **Saves and wire:** save: a definitions section, additive; wire: additive message
@@ -743,7 +780,9 @@ COMMON RULES. Determinism: own RNG key by world, person and day. Physics test on
 - **What changes in lived worlds:** None in ordinary worlds. A labelled scenario begins with a working town.
 - **Files:** `kernel/crates/civ-sim/src/equip.rs`, `kernel/crates/civ-sim/src/lib.rs`, `kernel/crates/civ-content/src/start.rs`, `kernel/crates/civ-schema/schema/*.fbs`, `content/later/start/mill_town.toml`, `content/later/start/motor_town.toml`, `web/src/**`, `web/e2e/founding.spec.ts`
 
-HELD: build on its branch, but do not merge until the owner answers the open question. Owner policy of Dec 10 says a start gives knowledge, skills and tools only, never industries or prosperous cities made automatically.
+APPROVED by the owner on 2026-12-23 as labelled scenarios, never the default. **Two landings** (Decided by Claude under standing owner authority, 2026-12-24; `mill-and-scale-prep.md`): the mill town first, after B17 and B29's survey and trip, from things the code already has; the motor town after B21 and B25. The mill town is three bands, gives the water wheel and the jointed frame but no rotary quern, one mill a settlement at its strongest site, and grain in place of most ready food. It is accepted only on flour ground by the wheel over a season lived in detail, with nobody starving; a wheel that stands and is not used is a failure.
+
+Owner policy of Dec 10 says a start gives knowledge, skills and tools only, never industries or prosperous cities made automatically.
 
 GOAL. Let the watcher open a town that already has machines and buildings, plainly marked, to see later life without waiting.
 
@@ -761,6 +800,10 @@ COMMON RULES. Older saves load without the mark. Nothing is topped up after the 
 **Proof.** Both scenarios live three years on three seeds with hunger, deaths and machines in use reported. Goods conserved from the first tick. The mark survives save, load and export and is on every page named. A refusal test on bad ground. End-to-end test of the dialog.
 
 ## B14. Paid research, and ways that get better
+
+**Changed 2026-12-24** (`wave-h-prep.md`; its sceptic's verdict wins over the text below): B14a as below, with these points settled. A place's level stays with the place. Movers bring its hours times the share of its knowers who moved, at most half, as the larger of the two and never a sum; old hours are read before any loss, and losses and carries are queued, saved and applied at one point at midnight after the day is lived. **First a reading** of how many hours a year each found craft is practised in one settlement: the hours that make half a level come from it, for a village and for a city. The firm's hiring sums (`population/firm.rs`, two places) change in the same commit, or practised towns would pay less. The ceiling sits a stated step above the skill's own top, so that a master gains too. The loader refuses levels on a technique no recipe uses. Fuel is a later slice of its own: too many places read a recipe's fuel, and asking prices would not show it.
+
+**Changed 2026-12-24** (`wave-e-prep.md`; its sceptic's verdict wins over the text below): the levels come first, and before B16. **B14a:** two numbers for each settlement and technique, hours and the fuel its content declares as fuel, each with a ceiling, and one function that applies level and skill together. No new rows, ids or wire words, and bounded for ever. It needs neither B11 nor paid research, which stay as **B14b**.
 
 - **Branch:** `claude/paid-research`. **Size:** L. **Waits for:** B11, B19.
 - **Saves and wire:** save: projects and levels, additive
@@ -783,6 +826,12 @@ COMMON RULES. Both day modes. Pay only from stores. Own RNG key. No guaranteed f
 **Proof.** Unit tests of the scarcest-speciality cap and of the ceiling on levels. A scene in which a works funds a project that succeeds, and one that is stopped. Pay conserved. Save and load in mid-project. Paired dashboards from the default and a late start, with projects begun, ended and found.
 
 ## B24. Shares, public works and services by law
+
+**Changed 2026-12-24** (`wave-h-prep.md`; its sceptic's verdict wins over the text below): no general service policy: school, watch, register, lamps, refuse, common store and sickhouse are laws already. **What stops them is that nobody can come to a gathering away from the view (LAWS1), not pay.** In this order.
+- LAWS1, then a census on m10's save lived on by household: laws of each kind proposed, passed and finished, and what stopped the rest.
+- **B24a**, only if the census shows work stopped for want of pay: the store pays in grain, above the 30-day reserve the code already keeps and less what notes promise; the forecast is capped by the hours the works ask; the template's id sorts after all others.
+- An election is not called where nobody is left to vote. Small now, and safe. The recall rule for small councils waits for the reading after LAWS1.
+- **B24b, roads between places,** after B12 and B23: new siting and worth, not a longer passing place. **B24c** school building, clinic and power house after B21 and B13; a town's own power station after B17 and B21. **B24d** shares, after B11.
 
 - **Branch:** `claude/services-and-shares`. **Size:** L. **Waits for:** B11, B13.
 - **Saves and wire:** save: shares and services, additive; policy codes appended
@@ -808,6 +857,14 @@ COMMON RULES. Both day modes. Accounts conserved. Never weaken a test. Take the 
 **Proof.** An older save's works keeps its owner and accounts. Pay-outs sum to the gain. Scenes: three households start a works none could alone; a settlement votes a clinic, it treats someone, then closes when the store is empty. Paired dashboards; inequality, hunger and tax reported. Arc runs after the wave.
 
 ## B15. Electronics and beyond
+
+**Changed 2026-12-24** (`wave-h-prep.md`; its sceptic's verdict wins over the text below): split, one row at a time, each only when it has something that reads it and somebody who wants it. Most of the list would do nothing today or be refused at load.
+- **First, for every row to come:** a decision walks only the goods, recipes and activities a household holds, knows or wants. Sixty more inventions made people's own code 30 % slower, whether or not anyone had them. Goes with the sleeping-rows probe agreed under B16.
+- **B15a transistor, then computer** (`know`, live since B06): waits for glass, pure sand and current, and for something that wants a good which helps knowing (schools, or B14b). It needs no valve.
+- **Wireless, telephone and home receiver:** after B12's journeys and `tell`, and only if a count shows more than a handful of errands a year that would ask. The research gives no reach for an early set: an authoring prior.
+- **Panels:** after the transistor, as a source of current. A lamp fed by a daily charge has to save the charge used, or its light is free.
+- **Robots** when `hands` has a reader. **Nuclear, relay, fusion, station, tank food, slower ageing:** the deepen-later list, with their limits written there. A labelled start (B10) is where to see them early.
+- **How the arc goes on without a list:** B14a's levels under physical ceilings first, then B26.
 
 - **Branch:** `claude/electronics-and-beyond`. **Size:** L. **Waits for:** B12, B13, B14, B23.
 - **Saves and wire:** none expected beyond existing tables
@@ -837,6 +894,8 @@ COMMON RULES. e50_h at most 600,000 as authored. Everything reachable. No era wo
 
 ## B26. Machines nobody wrote
 
+**Changed 2026-12-24** (`wave-h-prep.md`; its sceptic's verdict wins over the text below): it does not wait for B15. One slice, checker and living half together, once B20 makes `work` live. Before that only a throwaway table inside a test, printing which joins of motion, drive and material would be accepted: a fixed drive reaches no field, wood or pit, so the list may be no more than threshing and pounding, and then power has to be able to reach the field first. A drive's rated power is already what it delivers: do not take its losses twice. How a forgotten machine's row is used again is still unsolved; `wave-e-prep.md` says rows are never dropped at load.
+
 - **Branch:** `claude/composed-machines`. **Size:** L. **Waits for:** B15, B16.
 - **Saves and wire:** save: uses B16's definitions section, additive fields
 - **What changes in lived worlds:** People can build machines for their own heaviest work that no content file describes.
@@ -864,7 +923,8 @@ COMMON RULES. Determinism with its own RNG key. Older saves load. No person is r
 
 **Built 2026-12-23, amended 2026-12-24 after review** on its branch; the paired dashboard is still to run
 (`PROJECT_PLAN.md` §9, "Homes made of what they are designed in"). Tile is wanted where homes have burned and a household
-knows framing and firing; brick and stone walls are not yet, as their weight costs too much. Read tile and kilns made in
+knows framing and firing; brick walls only where one of the household of an age for the kiln is a skilled potter (F01; 0.8
+of skill was enough in a scene), and stone not yet, as their weight costs too much. Read tile and kilns made in
 the dashboard before counting the kiln branch open.
 
 - **Branch:** `claude/homes-of-what-they-are`. **Size:** M. **Waits for:** nothing.
@@ -881,6 +941,18 @@ THE CHOICE MUST KNOW ITS PRICE. A household may design in brick or tile only if 
 OLD WORLDS. Buildings that stand keep what they were charged; a building under way when an older save loads finishes in what it began with. Say how the two are told apart, and test both.
 
 **Proof.** A scene in which a household that knows firing and fears fire builds a tiled house: tiles are fired, carried and used up, mass closes, and no thatch is taken for the roof. The same for fired brick, mud brick and rubble walls. Each fails before the change. A household without the means still has a roof by winter. Older saves load, with a house half built. A paired fifty-year dashboard: people without a roof, building hours, brick and tile made, and techniques found.
+
+## F01. Firings that fit a day
+
+**Built 2026-12-24** on its branch (`PROJECT_PLAN.md` §9, "Firings that fit"). Found while B27 and B03 were read.
+
+- **Branch:** `claude/firings-that-fit`. **Size:** S. **Waits for:** B27.
+- **Saves and wire:** none.
+- **What changes in lived worlds:** Anybody who knows how can fire brick, tile, lime or clinker in a day, where only the skilled could. A household weighs brick, tile and lime at the pace of its own best potter of an age for the kiln.
+
+GOAL. A firing began with more hours than a beginner has in a day at the kiln, so a household that found firing could fire nothing. And what a home of brick or tile would cost was reckoned at a middling pace, whoever was to fire it.
+
+**Proof.** A household that fears fire, with a kiln, clay and wood and no brick to be had, reckons brick within its means, fires it and lays walls of it; a beginner burns lime in a day; and every recipe somebody works can be begun by one of no skill. Each fails without the change.
 
 ## Nudges to log
 

@@ -195,6 +195,27 @@ pub struct Wear {
 }
 
 impl Wear {
+    /// Bytes it holds ([`civ_core::heap`]): the worn tiles, and the views routes are planned on.
+    pub fn heap_bytes(&self) -> [(&'static str, usize); 2] {
+        use civ_core::heap::{list, map};
+        let tiles: usize = self
+            .tiles
+            .iter()
+            .map(|t| list(&t.wear) + list(&t.trail))
+            .sum();
+        let view = list(&self.view) + list(&self.view_index) + list(&self.view_trail);
+        [
+            (
+                "land: worn tiles",
+                list(&self.tiles) + map(&self.slot) + tiles,
+            ),
+            (
+                "land: worn ground a cell",
+                list(&self.view_cells) + list(&self.view_slot) + view,
+            ),
+        ]
+    }
+
     /// Untrodden ground for a map of `width` × `height` cells of `cell_m` metres.
     pub fn new(width: u32, height: u32, cell_m: f32) -> Self {
         let tiles_x = width.div_ceil(TILE);

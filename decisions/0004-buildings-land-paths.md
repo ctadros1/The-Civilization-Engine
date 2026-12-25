@@ -108,6 +108,8 @@ first load and every other section empty.
 - Routes, the landmarks that bound their search, and each settlement's travel field are kept
   against one routing revision, the paths' survey and the crossings' together, so a crossing that
   opens or falls is planned around at once rather than at the next survey (01-08 §4, §7).
+  *(2026-12-25, slice L05a: landmarks are laid for the survey and the decks alone, not for each
+  day's water; ADR-0028 §4.)*
 - A walk under way over a crossing that gives way stops where the walker is; whoever is on it
   falls. No cached route crosses a fallen crossing.
 - A diagonal step passes through one of the two cells at its corner, so it is walked no faster

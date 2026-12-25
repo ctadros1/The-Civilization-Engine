@@ -799,6 +799,7 @@ fn add_family(
         let mother = m.mother.map(|i| ids[i]);
         let father = m.father.map(|i| ids[i]);
         let id = ids[mi];
+        pop.records_moved();
         pop.records.insert(
             id,
             PersonRecord {
@@ -958,17 +959,17 @@ pub fn found_band(pop: &mut Population, ctx: &mut Ctx, size: u32) -> Result<Foun
     found_bands(pop, ctx, &[size]).map(|mut all| all.remove(0))
 }
 
-/// Brings founding groups of `sizes` people (at most [`MAX_FOUNDING_GROUPS`]) into the world,
-/// each a band of its own, at sites chosen together so that none counts on another's fields
-/// (ADR-0018 §6), and founds a settlement for each as [`found_band`] does. Fails when there is no
-/// ground to camp on, or no room for the groups apart. Of more than three groups, those listed
-/// first that find room are founded and the rest left out (fewer are returned than asked).
+/// Brings founding groups of `sizes` people into the world, each a band of its own (a world is made
+/// with at most [`MAX_FOUNDING_GROUPS`], which its maker sees to), at sites chosen together so
+/// that none counts on another's fields (ADR-0018 §6), and founds a settlement for each as
+/// [`found_band`] does. Fails when there is no ground to camp on, or no room for the groups apart.
+/// Of more than three groups, those listed first that find room are founded and the rest left out
+/// (fewer are returned than asked).
 pub fn found_bands(
     pop: &mut Population,
     ctx: &mut Ctx,
     sizes: &[u32],
 ) -> Result<Vec<Founded>, String> {
-    let sizes = &sizes[..sizes.len().min(MAX_FOUNDING_GROUPS)];
     let mut d = Draws(Rng64::from_key(&[
         ctx.seed,
         PURPOSE_BAND,

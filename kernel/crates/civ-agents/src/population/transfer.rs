@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use civ_core::{PermanentId, SimTime};
 
 use super::{Population, home_hearth};
-use crate::ledger::{Channel, Leg};
+use crate::ledger::{self, Channel, Heard, Leg};
 use crate::params::{GoodDef, PeopleParams};
 use crate::person::Flow;
 
@@ -531,6 +531,11 @@ impl Population {
                 stores[l.good] += moved;
                 flows.add(Flow::Received, l.good, moved);
             }
+            // A drive takes what it has given today with it (slice B17).
+            if from_kg > 0.0 && moved > 0.0 && goods[l.good].power.is_some() {
+                let (day, share) = (now.day_index(), moved / from_kg);
+                self.drive_changes_hands(day, (l.from, l.to), l.good, share);
+            }
             // Food carries what its maker passed to it (ADR-0045).
             if self.contagion.food_loaded() && goods[l.good].edible() {
                 self.food_moved(
@@ -542,6 +547,13 @@ impl Population {
                 );
             }
             self.transfers.add(channel, l.good, moved);
+            ledger::tell(Heard {
+                channel,
+                from: l.from,
+                to: l.to,
+                good: l.good,
+                amount: moved,
+            });
             // Coin moves issue by issue, the payer giving the oldest first (M7d slice CE).
             if let Some(m) = goods[l.good].money.as_ref().filter(|m| m.coin) {
                 // A payer who can assay gives the pieces holding least metal first (M7d slice

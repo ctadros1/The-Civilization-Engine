@@ -32,7 +32,9 @@ use crate::spreads::{self, spread};
 
 /// The last calendar year the runs live: from the first month to its end.
 pub const LAST_YEAR: i64 = 3;
-/// Runs with the tier and without it from each fixture.
+/// Runs with the tier and without it from each fixture: ten a side, from 2026-10-31 with the
+/// tolerances of [`AGGREGATES`] recalibrated for them (PROJECT_PLAN §9), and on `main` from
+/// 2026-12-16 (the owner's decision of 2026-12-10, item 1).
 pub const RUNS: usize = 10;
 /// Runs with the tier from each fixture when calibrating.
 pub const CALIBRATION_RUNS: usize = 12;
@@ -730,5 +732,16 @@ mod tests {
         );
         // Calibrating: nothing to grade.
         assert_eq!(report(Vec::new(), true).spreads_words(), None);
+    }
+
+    #[test]
+    fn ten_runs_a_side_under_the_tolerances_of_2026_10_31() {
+        // The owner's decision of 2026-12-10, item 1: ten runs a side, and no tolerance changed
+        // without a proposal of its own. `main` wrote this test with its tolerances of 2026-10-08
+        // (55, 40, 75 and 25 %); these are the ones recalibrated on 2026-10-31, which every run of
+        // this line since was judged by (PROJECT_PLAN §9).
+        assert_eq!(RUNS, 10);
+        let tolerances: Vec<f64> = AGGREGATES.iter().map(|a| a.tolerance).collect();
+        assert_eq!(tolerances, [1.05, 0.55, 0.85, 0.95]);
     }
 }

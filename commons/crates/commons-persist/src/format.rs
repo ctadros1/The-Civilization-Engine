@@ -32,7 +32,8 @@ pub const LABEL_LEN: usize = 48;
 
 const HEADER_DIGEST_AT: usize = HEADER_LEN - 8;
 
-/// Bounds the reader enforces before trusting any size declared by a file.
+/// Bounds the reader enforces before trusting any size declared by a file, and the writer before
+/// writing anything a reader would then refuse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Limits {
     /// Largest number of chunks in one snapshot.

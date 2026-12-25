@@ -9,7 +9,9 @@ use crate::crime::{Belief, Incident, KnownAmount, Outcome, Source, logistic, rep
 use crate::decide::BandFacts;
 use crate::polity::{LawStatus, PolicyKind};
 use crate::ties::Act;
-use crate::war::{Band, BandPurpose, BandStage, Clash, Ended, Fighter, Holding, Side, fight};
+use crate::war::{
+    Band, BandPurpose, BandStage, Clash, Ended, Fighter, Holding, Side, fight, holdings,
+};
 use crate::word::{Blamed, Claim, ClaimKind};
 
 /// Purpose tag for a person's reluctance to call a band (keyed per person and day).
@@ -80,9 +82,13 @@ impl Population {
                 b.since = minute;
             }
         }
+        laps::lap("band_day: stages");
         self.holds_day(ctx);
+        laps::lap("band_day: holds_day");
         self.bands_by_law(ctx);
+        laps::lap("band_day: bands_by_law");
         self.raid_reports(ctx);
+        laps::lap("band_day: raid_reports");
         if bp.review_days == 0 {
             return;
         }
@@ -106,6 +112,7 @@ impl Population {
             }
         }
         due.sort_unstable();
+        laps::lap("band_day: who is due");
         for (p, hh) in due {
             if self
                 .order
@@ -115,16 +122,20 @@ impl Population {
             {
                 continue;
             }
-            let Some(pros) = self.prospect(ctx, p, hh, None) else {
+            let pros = self.prospect(ctx, p, hh, None);
+            laps::lap("band_day: prospect");
+            let Some(pros) = pros else {
                 continue;
             };
             let worth = self.call_worth(ctx, p, hh, &pros);
+            laps::lap("band_day: call_worth");
             let [lo, hi] = bp.call_threshold;
             let u = Rng64::from_key(&[ctx.seed, PURPOSE_CALL, p.get(), day as u64]).next_f64();
             if worth <= lo + (hi - lo) * u {
                 continue;
             }
             self.call_band(ctx, p, hh, pros);
+            laps::lap("band_day: call_band");
         }
     }
 
@@ -1308,29 +1319,22 @@ impl Population {
             .is_some_and(|a| a.behavior == Behavior::Band)
     }
 
-    /// What each of `people` of household `household` holds into a fight: its spears first, then
-    /// its axes, one each, in the order given (ADR-0023 §4: equipment is goods).
+    /// What each of `people` of household `household` holds into a fight, in the order given
+    /// ([`holdings`]).
     fn holdings(&self, ctx: &Ctx, household: PermanentId, people: &[PermanentId]) -> Vec<Holding> {
-        let goods = &ctx.catalog.goods;
-        let count = |id: &str| {
-            goods
-                .iter()
-                .position(|g| g.id == id)
-                .and_then(|g| self.household(household).and_then(|x| x.stores.get(g)))
-                .map_or(0usize, |&n| n.max(0.0).floor() as usize)
-        };
-        let (spears, axes) = (count("core:good/spear"), count("core:good/axe"));
-        (0..people.len())
-            .map(|k| {
-                if k < spears {
-                    Holding::Spear
-                } else if k < spears + axes {
-                    Holding::Axe
-                } else {
-                    Holding::Hands
-                }
-            })
-            .collect()
+        let stores = self
+            .household(household)
+            .map(|x| x.stores.as_slice())
+            .unwrap_or_default();
+        holdings(&ctx.catalog.goods, stores, people.len())
+    }
+
+    /// For tests: band `band` meets whoever stands against it now, those who arrived being there.
+    #[doc(hidden)]
+    pub fn clash_for_tests(&mut self, ctx: &mut Ctx, band: u32) {
+        if let Some(bi) = self.order.bands.iter().position(|b| b.id == band) {
+            self.clash(ctx, bi);
+        }
     }
 
     /// Band `bi` has arrived (ADR-0023 §4): those of the household at home, and neighbours awake
@@ -1499,6 +1503,7 @@ impl Population {
         };
         let words = self.clash_words(ctx, &b, &record, &taken);
         self.order.clashes.push(record);
+        self.order.catch_up_hurts();
         {
             let band = &mut self.order.bands[bi];
             band.clash = Some(clash_id);

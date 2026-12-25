@@ -54,7 +54,7 @@ impl Population {
                 .is_some_and(|(pi, ti)| self.polities[pi].tips[ti].kg > 0.0)
     }
 
-    /// Each midnight, every household holding a whole engine that burns refuse draws from its
+    /// Each midnight, every household holding an engine that burns refuse and turns draws from its
     /// polity's open tip what its engines would burn at their rating over an evening, less the
     /// refuse it holds (ADR-0038 §5): the tip's decaying kilograms move into its store as
     /// `refuse`, and that share of each disease load at the tip moves to its refuse, recorded as
@@ -87,12 +87,7 @@ impl Population {
             .filter_map(|x| {
                 let evening: f64 = engines
                     .iter()
-                    .map(|&(g, kg)| {
-                        (x.stores.get(g).copied().unwrap_or(0.0) + 1e-9)
-                            .floor()
-                            .max(0.0)
-                            * kg
-                    })
+                    .map(|&(g, kg)| super::drive::turning(&x.stores, g) * kg)
                     .sum();
                 let want = evening - x.stores.get(refuse).copied().unwrap_or(0.0).max(0.0);
                 (want > 0.0).then_some((x.id, want))

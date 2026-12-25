@@ -26,6 +26,7 @@ use civ_core::SimTime;
 use civ_agents::knowledge::Pace;
 use civ_content::ContentRegistry;
 use civ_schema::{SAVE_EXTENSION, wire};
+use civ_sim::frames::kept::Kept;
 use civ_sim::{Mode, NewWorld, Sim, SimError, frames, persist};
 use civ_world::GenError;
 use commons_persist::{SaveDir, SaveKind};
@@ -35,9 +36,9 @@ use crate::protocol::{self, EventRecord, RecoveryOffer, Request, SnapshotParts, 
 use crate::session::{self, PathError, SessionMarker};
 
 /// Longest stretch of real time one clock step may cover.
-const MAX_STEP: Duration = Duration::from_millis(250);
+pub const MAX_STEP: Duration = Duration::from_millis(250);
 /// Least time between snapshots while only the clock is changing.
-const SNAPSHOT_INTERVAL: Duration = Duration::from_millis(100);
+pub const SNAPSHOT_INTERVAL: Duration = Duration::from_millis(100);
 /// Least time between progress reports from a worker.
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 /// Events kept for observers that connect later.
@@ -48,7 +49,7 @@ const RUN_AHEAD_SHARE: f64 = 0.8;
 /// Simulated minutes an Accelerated day is lived in at a call, so commands are answered within
 /// a tick however long a day takes (ADR-0028 §5; an engineering choice: about half a second a
 /// chunk at ten thousand people on the container).
-const ACCELERATED_CHUNK_MINUTES: i64 = 30;
+pub const ACCELERATED_CHUNK_MINUTES: i64 = 30;
 /// Longest run ahead asked for at once, simulated minutes (a hundred years).
 const MAX_RUN_AHEAD_MINUTES: i64 = 100 * civ_core::time::MINUTES_PER_YEAR;
 
@@ -278,6 +279,8 @@ pub struct Engine {
     changed: bool,
     urgent: bool,
     last_publish: Instant,
+    /// What the current world's last snapshot leaves for its next.
+    kept: Kept,
 }
 
 impl std::fmt::Debug for Engine {
@@ -359,7 +362,7 @@ impl Engine {
         let (snapshot_tx, snapshot_rx) = watch::channel(Arc::new(SnapshotOut {
             epoch: 0,
             sim_time: 0,
-            payload: protocol::snapshot_payload(&SnapshotParts::default()),
+            payload: protocol::snapshot_payload(&SnapshotParts::default(), &mut Kept::default()),
         }));
         let (events_tx, _) = broadcast::channel(256);
         let mut engine = Engine {
@@ -381,6 +384,7 @@ impl Engine {
             changed: false,
             urgent: true,
             last_publish: Instant::now(),
+            kept: Kept::default(),
         };
         engine.event(
             wire::EventKind::Info,
@@ -453,7 +457,12 @@ impl Engine {
     pub fn handle(&mut self, msg: Msg) {
         match msg {
             Msg::Request(request, reply) => {
+                let commands = !request.only_reads();
                 let answer = self.request(request);
+                // A page open on what was commanded is told at once.
+                if commands {
+                    self.kept.renew();
+                }
                 let _ = reply.send(answer);
             }
             Msg::Worker(report) => self.worker(report),
@@ -1154,6 +1163,7 @@ impl Engine {
             )
         };
         let date = sim.date();
+        self.kept = Kept::default();
         self.world = Some(World {
             sim,
             dir,
@@ -2124,13 +2134,14 @@ impl Engine {
     /// Publishes a snapshot of the current state.
     pub fn publish(&mut self) {
         let world = self.world.as_ref();
-        let payload = protocol::snapshot_payload(&SnapshotParts {
+        let parts = SnapshotParts {
             sim: world.map(|w| &w.sim),
             task: self.task.as_ref().map(|t| &t.view),
             recovery: self.recovery.as_ref(),
             last_error: self.last_error.as_deref(),
             last_autosave_unix_ms: world.map_or(0, |w| w.last_autosave_unix_ms),
-        });
+        };
+        let payload = protocol::snapshot_payload(&parts, &mut self.kept);
         let sim_time = world.map_or(0, |w| w.sim.now().minutes());
         self.snapshot_tx.send_replace(Arc::new(SnapshotOut {
             epoch: self.epoch,
@@ -2473,6 +2484,96 @@ mod tests {
         let world = h.engine.world.as_ref().expect("a world");
         assert!(world.sim.now() > start && world.sim.now() < target);
         assert!(world.sim.paused());
+    }
+
+    /// The number the snapshot now published gives the knowledge page.
+    fn knowledge_number(h: &Harness) -> u64 {
+        let out = h.engine.snapshot_rx.borrow().clone();
+        flatbuffers::root::<wire::Snapshot>(&out.payload)
+            .expect("decodes")
+            .knowledge_rev()
+    }
+
+    #[test]
+    fn a_technique_taught_while_paused_shows_on_the_knowledge_page() {
+        let mut h = Harness::new(None, None);
+        h.create("Taught");
+        // The last technique, of which nobody has heard, to three people in turn.
+        let (technique, people) = {
+            let sim = &h.engine.world.as_ref().expect("a world").sim;
+            let last = sim.rules().catalog.techniques.len() - 1;
+            let people: Vec<u64> = sim
+                .people()
+                .people
+                .iter()
+                .map(|(_, p)| p)
+                .filter(|p| p.knows.iter().all(|k| usize::from(k.technique) != last))
+                .map(|p| p.id.get())
+                .take(3)
+                .collect();
+            (last as u32, people)
+        };
+        let clock = |h: &mut Harness, paused: bool| {
+            let reply = h.ask(Request::SetClock {
+                paused,
+                speed: 60.0,
+            });
+            assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
+            h.engine.publish_if_due();
+        };
+        let teach = |h: &mut Harness, person: u64| {
+            let reply = h.ask(Request::IntroduceTechnique {
+                person,
+                technique,
+                aware_only: false,
+            });
+            assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
+            h.engine.publish();
+        };
+        let known_by = |h: &mut Harness| -> u32 {
+            let Reply::Response(bytes) = h.ask(Request::GetKnowledge) else {
+                panic!("the page is answered");
+            };
+            let response = flatbuffers::root::<wire::Response>(&bytes).expect("decodes");
+            let page = response.body_as_knowledge().expect("the knowledge page");
+            page.settlements()
+                .expect("settlements")
+                .iter()
+                .flat_map(|s| s.techniques().expect("techniques").iter())
+                .filter(|t| u32::from(t.technique()) == technique)
+                .filter_map(|t| t.knowers())
+                .map(|k| k.len() as u32)
+                .sum()
+        };
+        clock(&mut h, true);
+        let before = knowledge_number(&h);
+        teach(&mut h, people[0]);
+        let taught = knowledge_number(&h);
+        assert_ne!(
+            taught, before,
+            "an open page is told to ask again, though no time passes"
+        );
+        assert_eq!(known_by(&mut h), 1, "and finds who knows it");
+        // While the clock runs too: a command is told at once, not at the next hour.
+        clock(&mut h, false);
+        let running = knowledge_number(&h);
+        teach(&mut h, people[1]);
+        assert_ne!(knowledge_number(&h), running);
+        assert_eq!(known_by(&mut h), 2);
+        // What changes without a command waits for the hour, or for a pause.
+        let id = civ_core::PermanentId::from_raw(people[2]).expect("an id");
+        let name = content().catalog.techniques[technique as usize].id.clone();
+        let hour = knowledge_number(&h);
+        let world = h.engine.world.as_mut().expect("a world");
+        world
+            .sim
+            .introduce_technique(id, &name, false)
+            .expect("learnt");
+        h.engine.publish();
+        assert_eq!(knowledge_number(&h), hour, "the hour's number stands");
+        clock(&mut h, true);
+        assert_ne!(knowledge_number(&h), hour, "a pause tells the present");
+        assert_eq!(known_by(&mut h), 3);
     }
 
     #[test]

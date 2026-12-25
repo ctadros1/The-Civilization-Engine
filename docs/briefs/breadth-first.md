@@ -60,7 +60,8 @@ Paths are under `kernel/crates/civ-agents/src/` unless given.
    B18's figures.* Loose ore is never renewed: within a gathering walk of five default sites lay 0.7
    to 2.6 t of bog iron and 0.1 to 1.3 t of copper ore. By the bloomery a kilogram of bar takes 10 kg
    of ore, by the blast furnace 2.7; by that cheaper way a gas engine and its retort take 3.2 t of
-   iron ore (12 by the bloomery), a locomotive 8.1 and a rolling mill 13.5. A dynamo takes 0.54 t of iron ore and 2.4 of
+   iron ore (12 by the bloomery), a locomotive 14.0 (it was 8.1 until it was made of what it weighs)
+   and a rolling mill 13.5. A dynamo takes 0.54 t of iron ore and 2.4 of
    copper ore. B18 put bodies of iron ore within a digging walk of all five sites (1,666 t and more
    each). Copper ore had bodies near two of the five. B28 adds a second kind: with it 8 of 12 sites
    have a dynamo's copper in a body that shows, where 4 had, and all six worlds of three
@@ -191,7 +192,7 @@ prior": no history to check against.
 | Motor, electric light | dynamo, wire, glass | drives and evenings anywhere on a line | B25 | 07-13 E04, E08 |
 | Refined fuel, four-stroke engine | coal tar, later oil; gas engine | a drive that moves | B25 | 07-13 C01-C05 |
 | Lorry, car, powered boat, aircraft | engine, machine tools | loads and people farther in a day | B25, B23 | 07-13 C06-C08; flight authoring prior |
-| Telephone, radio | wire, telegraph | word without carrying it | B25 | 07-13 T03-T09 |
+| Telephone, radio | wire, telegraph; a valve or transistor | word without carrying it | after B12 (`tell`); see B15 | 07-13 T03-T09 |
 | Bow, blade, shield, firearm, armoured car | forging; powder; engine | harm and protection | B22 | 07-10 |
 | Works hall, storeyed rooms, power house | frames (core) | room for machines and people | B21 | authoring prior |
 | Acid, alkali, ammonia, fertiliser | salt, coal, gas liquor (core) | more from the same field | B13 | authoring prior; 03-04 `:276-280` |
@@ -229,30 +230,32 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | A | **B18** Iron in the ground (built 2026-12-24) | S | - | An iron body, and new ores for worlds already saved |
 | A | **B28** Copper in the beds (built 2026-12-24) | S | B18 | A second kind of copper body: larger, poorer, often covered |
 | A | **B27** Homes made of what they are designed in | M | - | Brick and tile are wanted, so kilns are lit |
+| A | **F01** Firings that fit a day (built 2026-12-24) | S | B27 | Anybody who knows how can fire brick, tile, lime and clinker |
 | B | **B05** Wants, and goods that meet them | L | B02, B03 | Clothes, blankets, soap: made, sold, worn out |
 | B | **B06** Trying at any trouble; the pace (built 2026-12-24, the first batch aside) | L | B02, B03 | Finds at a workable rate, shown and adjustable |
-| B | **B17** Any drive, by the day | L | B03 | Engines and motors do the wheel's work |
+| B | **B30** Doors to metal | S-M | B06 | Charcoal, copper and iron can be found by work people do |
+| B | **B17** Any drive, by the day (built 2026-12-24) | L | B03 | Engines and motors do the wheel's work |
 | B | **B19** Crafts pass between families | M | B06 | A find leaves the family that made it |
-| B | **B29** What a mill is worth | S | B17, B06 | A mill is weighed by its neighbours' flour too, not its owner's alone |
+| B | **B29** Grain to a neighbour's mill, and what a mill is worth | M | B17, B06 | A survey of sites first; then families use each other's mills in every mode, and a mill is weighed for all its flour |
 | C | **B08** Make what is short, weighed over its life | L | B05 | Big machines are worth starting; parts are sold |
 | C | **B20** A second crop, flax and beasts | L | B05 | Fibre, milk, wool, dung, pull |
 | C | **B07** Cloth, glass, paper and machine tools | L | B05, B06, B17 | The workshop age, content only |
 | C | **B21** Works halls, storeyed rooms, power houses | M | B03 | Later towns look like it |
-| D | **B25** Steam, current and motors | L | B07, B08, B17, B18, B19 | **The first working path to the motor age** |
-| D | **B09** Food for those who do not farm | L | B08, B20 | Surplus, farm machines, moving for pay |
-| D | **B12** Goods and word in skipped time | L | B08 | Long runs keep trade and news |
+| D | **B25** Steam, current and motors | M | B08, B17, B18, B19, B30 | **The first working path to current and motors**, away from rivers too; the car moves to B23 |
+| D | **B09** Food for those who do not farm | M | B08, B17, B20a, L10 | Farms that grow to sell, and families that live by pay without giving up |
+| D | **B12** Goods and word in skipped time | L | B08, L06 | Long runs and far towns keep trade and news, by the trips people already weigh |
 | E | **B11** Works that hire, and gain | L | B08, B09 | Factories, if people want them |
-| E | **B13** Health, births, chemistry | L | B09, B25 | Medicine, fertiliser, smaller families |
+| E | **B13** Births chosen; soap and health | M | B05, B06, B20d | Smaller families, and fewer deaths by a thing people make |
 | E | **B22** Arms and protection by content | S | B25 | No spears in a motor age |
-| E | **B23** Vehicles chosen by worth; ships and flight | M | B12, B25 | Lorries and aircraft get made and used |
-| E | **B16** Designs found in this world | L | B06, B08, B20 | A world's own engines, tools and strains |
+| E | **B23** Vehicles chosen by worth; ships and flight | L | B12, B25 | Motor fuel, lorries, cars and aircraft get made, fuelled and used |
+| F | **B16** Designs found in this world | L | B14a, B20, and B26 or a crop strain | A world's own machines and strains, kept and forgotten within a bound |
 | E | **B10** Equipped starts | M | B21, B25 | Labelled scenarios, approved by the owner on 2026-12-23 |
-| F | **B14** Paid research; ways that get better | L | B11, B19 | Researchers, and known ways improving |
+| D/F | **B14** Ways that get better (B14a, first); paid research (B14b) | L | B14a: B06, F01; B14b: B11, B19 | Known ways improving with use; later, researchers |
 | F | **B24** Shares, public works and services | L | B11, B13 | Companies, clinic, police, fire crew, post |
 | G | **B15** Electronics and beyond | L | B12, B13, B14, B23 | Computers, robots, nuclear, fusion, orbit |
 | H | **B26** Machines nobody wrote | L | B15, B16 | New machines joined from drive and motion |
 
-**The path to the motor age is B02, B03, B18, B28, B27, B17, B06, B19, B29, B05, B08, B07, B25.** The first machine is a water mill, reached by B29; the engine and dynamo come after B08. Read [wave-c-prep.md](wave-c-prep.md) for what stays shut. B19 was moved up on 2026-12-24, and wave B's specs were checked against the code then: read [wave-b-prep.md](wave-b-prep.md) with them. The go or no-go
+**The path to the motor age is B02, B03, B18, B28, B27, B17, F01, B06, B30, B19, B29, B05 (a want for evening light with it), B08, B25** (changed 2026-12-24; [wave-h-prep.md](wave-h-prep.md) for what stays shut and why). B07 is off it but for sand, glass and wire, which the transistor needs; B11a to B11c come before B25 if the price of iron is what stops the first engine. The first machine is a water mill, reached by B29; the engine and the dynamo come after B08, side by side, neither waiting for the other. The light want lands before B08 weighs a dynamo, which would otherwise shut a door that is open today. **Off the path, in any order beside it:** B07's rest, B09, B10, B12, B13, B14, B16, B20 to B24, B26. B19 was moved up on 2026-12-24, and wave B's specs were checked against the code then: read [wave-b-prep.md](wave-b-prep.md) with them. The go or no-go
 is between B08 and B25: `m11_world` is run again, and at least one taught settlement must build a
 dynamo or an engine. If none does, its record says what was short, and B08 is mended before B25
 lands.
@@ -261,7 +264,7 @@ lands.
 B08, D B09 (with `sowing.rs`), E B11, F B24. The save files (`tce_save.fbs`, its generated code,
 `civ-schema/src/lib.rs`, `persist.rs`, `persist/agents.rs`), the wire schema and the content API
 number are touched by many: **save- and wire-changing slices land one at a time**, and each takes
-its number at landing (233 is the next free after batch 1223b), regenerates, and reruns the old-save
+its number at landing (237 is the next free after batch 1224d), regenerates, and reruns the old-save
 tests. Receipt reasons are set aside once, by B03: 34-39 and 170-174.
 
 **Cost, for every slice** (the owner's aim of 2026-12-23: 50,000 to 1,000,000 people, live). Nothing
@@ -339,6 +342,18 @@ To deepen later, roughly in order:
 - Help from a mother settlement to its daughters.
 - Minds as persons (the owner's decision).
 - Settlements of 10,000 and of 100,000 people.
+- What a firing's reckoning still leaves rough (seen with F01, none built): spare fuel in the store is
+  credited once for each material that burns it (`population/made_of.rs`, `population/market.rs`),
+  which only puts its gathering off by one firing; a firing burns the same wood however full the
+  kiln; sessions are counted by a full kiln, not by what a day at it makes, in `value::way_h` and
+  what gathering is worth; hours are hired by the piece at a middling pace, with no setting up
+  (`population/firm.rs`); a home's goods are reckoned all at the best potter's hours, where everyone
+  who knows firing fires, each at their own pace and each firing on its full wood, so a household of
+  one master and beginners burns about twice the wood it reckoned; and a household's own cost of a
+  good, from which a workshop asks its price (`value::own_costs`), leaves out a session's setting up
+  and its wood, for every recipe: at a middling pace lime is costed at 14 hours a tonne of work (40
+  before F01) where a full kiln takes 27, and at none of its wood, and brick at 14 (8 before)
+  where a full kiln takes 16.
 
 ## 10. Challenged and kept
 
@@ -348,7 +363,7 @@ them, in whole or in part.
 - **"Iron ends the arc before the first dynamo": not the first.** Sedgehollow held 408 kg of iron
   and 3,997 kg of ore at year 8 of the last rerun (`PROJECT_PLAN.md:18778`), against 200 kg for a
   dynamo. What it lacked was copper. The iron body (B18, built) was still needed for engines and
-  works: 8.1 t of ore for a locomotive against 0.7 to 2.6 t loose about a site. B18's report bears out
+  works: 14.0 t of ore for a locomotive against 0.7 to 2.6 t loose about a site. B18's report bears out
   the copper: three of five default sites had no body of its ore within a digging walk and 128 to
   1,290 kg loose, against 2,400 for a dynamo. B28 answers it, and the go or no-go must read copper as
   well as iron.

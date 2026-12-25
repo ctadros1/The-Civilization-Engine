@@ -818,6 +818,7 @@ fn a_world_saved_before_a_deposit_rule_was_added_gains_its_bodies_once() {
 
     for (version, lacks) in [
         ((civ_schema::SAVE_SCHEMA_VERSION, 6), vec![beds]),
+        ((persist::SCHEMA_V236, 6), vec![beds]),
         ((persist::SCHEMA_V235, 6), vec![beds]),
         ((persist::SCHEMA_V234, 0), vec![ores, beds]),
         ((persist::SCHEMA_V232, 0), vec![ores, beds]),

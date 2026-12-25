@@ -131,6 +131,12 @@ pub struct WorldFloodplain {
 }
 
 impl WorldFloodplain {
+    /// Bytes it holds ([`civ_core::heap`]): its cells' reaches and heights, and its reaches'.
+    pub fn heap_bytes(&self) -> usize {
+        use civ_core::heap::list;
+        list(&self.cell_reach) + list(&self.cell_hand) + list(&self.reaches)
+    }
+
     /// Precomputes reach hydraulics and floodplain storage from a `WorldMap`.
     pub fn new(map: &WorldMap, params: &ManningParams) -> Self {
         let n = map.cell_count();

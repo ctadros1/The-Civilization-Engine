@@ -455,7 +455,10 @@ table Snapshot {
   paths_rev: ulong (id: 11);
   // M3a slice I: changes whenever a household posts terms, a trade is made or a want goes unmet
   // (0 = nothing offered or traded yet). Fetch the markets with GetMarkets when it differs from
-  // the revision last fetched.
+  // the revision last fetched. While the clock runs, this, `wealth_rev` and `knowledge_rev` may
+  // be up to a simulated hour old, being hashed over the whole world: a snapshot after a command,
+  // a load or a pause has them as they are. Compare one snapshot's with another's, not with the
+  // `rev` of the answer, which is as of the moment asked (live-scale slice L01).
   markets_rev: ulong (id: 12);
   // M3a slice J: changes whenever a workshop opens, closes, makes, sells, pays or is reviewed
   // (0 = no workshop yet). Fetch the workshops with GetFirms, and a workshop's page with GetFirm,

@@ -4,9 +4,11 @@
 # where a cart goes, on ways as wide as it is, never across open ground; its speed is its engine's
 # power over the pull its load needs on the way's roughness and grade, no faster than its top
 # speed; and a trip burns coal by the hours its engine runs. The figures are design priors of the
-# order of a mid-nineteenth-century traction engine (some 8 horsepower, 6 t, a walking pace's
-# limit on public roads), not measurements. Making one needs its technique, found by those
-# who know engines and wheels.
+# order of a small mid-nineteenth-century traction engine (some 8 horsepower, a walking pace's
+# limit on public roads), not measurements. It weighs what it is made of: 4,000 kg of iron, less a
+# twenty-fifth gone as scale, borings and trimmings (an authoring prior, as the locomotive's). Its
+# most pull is what its wheels hold before they slip, μ·m·g at the locomotive's μ = 0.2: some
+# 7,530 N. Making one needs its technique, found by those who know engines and wheels.
 kind = "vehicle"
 id = "core:vehicle/road_engine"
 name = "Road engine"
@@ -22,10 +24,10 @@ payload_kg = 4000.0
 width_m = 2.0
 life_years = 20.0
 handling_kg_min = 10.0
-tare_kg = 6000.0
+tare_kg = 3840.0
 way_resistance = 0.03
 trail_resistance = 0.08
-pull_n = 9000.0
+pull_n = 7530.0
 power_w = 6000.0
 brake_grade = 0.08
 

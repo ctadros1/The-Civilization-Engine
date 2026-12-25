@@ -633,12 +633,7 @@ impl Population {
                     .household(household)
                     .map(|x| self.midden_place(ctx, x, day)),
                 Node::Tip(tip) => self.tip_place(tip),
-                Node::Field(field) => ctx
-                    .land
-                    .fields
-                    .iter()
-                    .find(|f| f.id == field)
-                    .map(|f| f.rect.centre_m()),
+                Node::Field(field) => ctx.land.field(field).map(|f| f.rect.centre_m()),
                 // Ground someone shedding worked, from its cell's middle (ADR-0021 §4).
                 Node::Ground(cell) => Some(cell_centre(ctx.map, cell as usize)),
                 _ => None,

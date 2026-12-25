@@ -28,7 +28,8 @@ commons-persist = { workspace = true }
 commons-wire = { workspace = true }
 getrandom = "0.4.3"
 serde = { workspace = true }
-serde_json = { workspace = true }
+# float_roundtrip: a report read back to be combined keeps every float exactly (dashboard-combine).
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 tempfile = { workspace = true }
 tokio = { workspace = true }
 tower-http = { workspace = true }
@@ -39,6 +40,10 @@ ureq = { workspace = true }
 [dev-dependencies]
 futures-util = { workspace = true }
 tokio-tungstenite = "0.28.0"
+
+# The live bench reads the thread's and the process's own processor time (live-scale slice L01).
+[target.'cfg(unix)'.dev-dependencies]
+rustix = { version = "1.1.5", features = ["time"] }
 
 [lints]
 workspace = true

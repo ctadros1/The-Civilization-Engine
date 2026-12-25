@@ -11,10 +11,12 @@
 # and compares Accelerated mode's aggregates with Detailed mode's against tolerances fixed in
 # PROJECT_PLAN §9. It takes a few minutes, so it runs nightly and on pull requests into main.
 #
-# The notables' gate (ADR-0014 §4, M4a slice Z) lives two fixture worlds three years five times
-# with the notables' tier and five times with every adult deliberating, and compares their polities'
-# aggregates against tolerances fixed in PROJECT_PLAN §9. It takes about two minutes, so it runs
-# beside Gate B.
+# The notables' gate (ADR-0014 §4, M4a slice Z) lives two fixture worlds three years ten times
+# with the notables' tier and ten times with every adult deliberating, and compares their polities'
+# aggregates against tolerances fixed in PROJECT_PLAN §9, reporting each difference's t and what
+# the runs can detect beside it. Five runs a side took 10 to 16 minutes on a hosted runner
+# (December 2026), so ten take about 20 to 32, and with the build and Gate B about 45 of the job's
+# 60 at most.
 #
 # The run checks the model, not the platform, so it uses Linux. Actions are pinned as in ci.yml.
 name: Ten-year smoke

@@ -917,6 +917,69 @@ fn a_household_seeks_level_ground_before_it_levels_and_never_builds_on_ground_to
     assert_eq!(site(&|_| None), None);
 }
 
+/// A pit on the ground it would take sends a household beside it, clear of the pit: the search
+/// holds a plot only against the pits near home, which must be all that matter.
+#[test]
+fn a_household_seeks_ground_clear_of_a_pit_dug_where_it_would_build() {
+    use civ_land::earth::{EarthKind, Earthwork};
+    let sim = world(3);
+    let catalog = &content().catalog;
+    let hut = &catalog.buildings[program("core:building/hut")];
+    let home = sim
+        .people()
+        .households
+        .iter()
+        .min_by_key(|(_, h)| h.id)
+        .map(|(_, h)| h.home)
+        .expect("a household");
+    let shape = Shape::Round { radius: 250 };
+    let design_at = |at: (f32, f32)| build::design_shape(hut, &catalog.goods, shape, at, None);
+    let site = |land: &civ_land::Land| {
+        build::home_site(
+            land,
+            sim.map(),
+            sim.nav(),
+            hut,
+            &design_at,
+            home,
+            None,
+            30.0,
+            &|_| Some(0.0),
+        )
+        .map(|spec| build::plot_rect(&spec, hut))
+    };
+    let mut land = sim.land().clone();
+    land.earthworks.clear();
+    let first = site(&land).expect("a site");
+    let id = PermanentId::from_raw(1).expect("not nought");
+    let mut dig = |kind| {
+        land.earthworks = vec![Earthwork {
+            id,
+            kind,
+            rect: first,
+            level_cm: 0,
+            side_run_cm: 0,
+            plot: None,
+            deposit: None,
+            heap: None,
+            household: id,
+            cut_m3: 10.0,
+            done: 0.0,
+            version: 1,
+            begun: sim.now(),
+        }];
+        let taken = site(&land).expect("a site beside it");
+        assert!(build::plot_clear(&land, sim.map(), sim.nav(), &taken));
+        taken
+    };
+    for kind in [EarthKind::Pit, EarthKind::Spoil] {
+        let beside = dig(kind);
+        assert!(!beside.near(&first, 0), "{beside:?} on {first:?}");
+    }
+    // A platform is the ground of a plot, not a hole in it.
+    assert_eq!(dig(EarthKind::Platform), first);
+}
+
 /// Ground above the water a household remembers is taken before ground under it, level or not
 /// (ADR-0022 §8, amended 2026-12-18); under it all, the search is as it was.
 #[test]

@@ -620,10 +620,13 @@ pub const SCHEMA_V232: u32 = 232;
 /// laid down their bodies in it (schema 235, B18): a save of 234 or earlier gains on loading the
 /// bodies of each rule with keyed ids that has none in it.
 pub const SCHEMA_V234: u32 = 234;
-/// The deposit rules laid counted, before households kept what their life went to and a world its
-/// pace of finding (schema 237, slice B06): a save of 235 or earlier begins its tallies afresh and
-/// goes on at a pace of one.
+/// The deposit rules laid counted, before a day's work of each holder's drives was kept (schema
+/// 236, B17): a save of 235 or earlier loads as if they had given nothing on its day.
 pub const SCHEMA_V235: u32 = 235;
+/// A day's work of the drives kept, before households kept what their life went to and a world its
+/// pace of finding (schema 237, slice B06): a save of 236 or earlier begins its tallies afresh and
+/// goes on at a pace of one.
+pub const SCHEMA_V236: u32 = 236;
 
 /// Schema numbers this build does not read.
 #[derive(Clone, Copy, Debug)]
@@ -650,9 +653,10 @@ impl IntoIterator for Claimed {
 
 /// Schema numbers claimed on 2026-12-16 by partial sowing and the crowding calculation before they
 /// were renumbered (partial sowing is 229 here, the crowding calculation 230 and the ferry's hold
-/// 231), 233, which iron ore in the ground was built as and never released with (it is 235 here),
-/// and 236, taken by work not in this build: a save of one is refused, never guessed at. Every number past [`SAVE_SCHEMA_VERSION`] is refused too.
-pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed = Claimed(&[223..=224, 233..=233, 236..=236]);
+/// 231), and 233, which iron ore in the ground was built as and never released with (it is 235
+/// here): a save of one is refused, never guessed at. Every number past [`SAVE_SCHEMA_VERSION`] is
+/// refused too.
+pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed = Claimed(&[223..=224, 233..=233]);
 
 /// Section: identity and provenance.
 pub const SECTION_META: SectionTag = SectionTag::new("meta");
@@ -781,8 +785,9 @@ pub fn world_dir_name(meta: &WorldMeta) -> String {
     format!("{slug}-{}", &meta.world_id_hex()[..8])
 }
 
-/// Writes `sim` as a new generation in `dir`, verifies the written file, and records it as the
-/// state's last snapshot.
+/// Writes `sim` as a new generation in `dir` and records it as the state's last snapshot.
+/// Publishing reads the written file back before it takes a save's name, so a file that fails
+/// its check is never kept and what stood there before still stands.
 pub fn save(
     sim: &mut Sim,
     dir: &SaveDir,
@@ -798,8 +803,6 @@ pub fn save(
     info.label = clean_label(label);
     let sections = encode_sections(sim);
     let published = dir.publish(kind, &mut info, &sections)?;
-    // The plan's autosave rule: temp file, fsync, rename, verify checksum (§3.5).
-    SnapshotReader::open_file(&published.path, Limits::default())?.verify_all()?;
     sim.last_snapshot = Some(info.snapshot_id);
     sim.generation = info.generation;
     sim.dirty = false;
@@ -1481,7 +1484,7 @@ fn check_compatible(info: &SnapshotInfo) -> Result<(), LoadError> {
             "it uses world schema version {}; this build reads versions {SCHEMA_V1} to \
              {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V226}, {SCHEMA_V227}, {SCHEMA_V228}, \
              {SCHEMA_V229}, {SCHEMA_V230}, {SCHEMA_V231}, {SCHEMA_V232}, \
-             {SCHEMA_V234}, {SCHEMA_V235} and {SAVE_SCHEMA_VERSION}",
+             {SCHEMA_V234}, {SCHEMA_V235}, {SCHEMA_V236} and {SAVE_SCHEMA_VERSION}",
             info.schema_version
         )));
     }

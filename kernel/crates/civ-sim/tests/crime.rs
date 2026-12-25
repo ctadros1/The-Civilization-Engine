@@ -66,6 +66,11 @@ fn saves_and_goes_on_alike(sim: &mut Sim, content: &ContentRegistry, minutes: i6
             assert!(x.bytes == y.bytes, "section `{}` differs", x.tag);
         }
     };
+    // Who is kept from work is not saved, but read again from the blows that are.
+    let (kept, read) = (&sim.people().order, &loaded.people().order);
+    for h in kept.encounters.iter().flat_map(|e| &e.harms) {
+        assert_eq!(kept.hurt_until(h.to), read.hurt_until(h.to), "{h:?}");
+    }
     same(sim, &loaded);
     sim.advance_minutes(minutes).expect("advances");
     loaded.advance_minutes(minutes).expect("advances");

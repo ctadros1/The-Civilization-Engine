@@ -116,8 +116,8 @@ import {
   missingTrips,
   personPosition,
   pruneTrips,
-  spread,
 } from "../people.js";
+import { Dots, Picker, inView, spreadByGrid, type Point } from "./crowd.js";
 import {
   WATER_LAKE,
   WATER_LAND,
@@ -240,6 +240,23 @@ const HEARTH_COLOUR = 0xd9653b;
 const PERSON_PX = 4.5;
 /** How close a click must be to a person to select them, pixels. */
 const PICK_PX = 12;
+/** People this far outside the view are still drawn, pixels: more than a dot with the ring round
+ * the one selected. */
+const VIEW_MARGIN_PX = 12;
+
+/** Where everybody is drawn, worked out once and used by all that asks. */
+interface Places {
+  /** In the order of the people. */
+  at: Point[];
+  /** The minute and the zoom they were worked out for, and whether anybody is on a walk, so that
+   * another minute moves them. */
+  minute: number;
+  scale: number;
+  walking: boolean;
+  /** Made when first asked for. */
+  picker: Picker | null;
+  byId: Map<number, Point> | null;
+}
 
 const WATER_NAMES: Record<number, PointerInfo["water"]> = {
   [WATER_LAND]: "land",
@@ -344,7 +361,11 @@ export class MapView {
   private paths: PathsInfo | null = null;
   private trailScale = 0;
   private readonly settlementLayer = new Container();
+  /** Boats, carts and bands, beneath the people's dots; and the ring round the one selected. */
   private readonly peopleLayer = new Graphics();
+  private readonly dots = new Dots(() => this.app?.renderer.resolution ?? 1, PERSON_PX);
+  private readonly selectionLayer = new Graphics();
+  private places: Places | null = null;
   private people: PersonBrief[] = [];
   private bands: BandBrief[] = [];
   private settlements: SettlementBrief[] = [];
@@ -400,6 +421,8 @@ export class MapView {
       this.buildingsLayer,
       this.settlementLayer,
       this.peopleLayer,
+      this.dots.layer,
+      this.selectionLayer,
       this.lensLayer,
     );
     app.stage.addChild(this.world);
@@ -438,6 +461,7 @@ export class MapView {
     this.info = null;
     this.inFlight = 0;
     this.people = [];
+    this.places = null;
     this.bands = [];
     this.settlements = [];
     this.settlementsKey = "";
@@ -466,8 +490,8 @@ export class MapView {
     this.lensLayer.clear();
     this.groundSeen.clear();
     this.setPaths(null);
-    this.peopleLayer.clear();
     this.trips.clear();
+    this.drawPeople();
     this.clock = null;
     this.setStatus("empty");
   }
@@ -485,6 +509,7 @@ export class MapView {
     bands: BandBrief[] = [],
   ): void {
     this.people = people;
+    this.places = null;
     this.bands = bands;
     this.clock = clock;
     this.clockAt = performance.now();
@@ -576,11 +601,9 @@ export class MapView {
   }
 
   /** Where each person is drawn now, metres, by their id. */
-  private positionsById(): Map<number, [number, number]> {
-    const positions = this.drawnPositions();
-    const out = new Map<number, [number, number]>();
-    for (const [i, p] of this.people.entries()) out.set(p.id, positions[i]!);
-    return out;
+  private positionsById(): Map<number, Point> {
+    const places = this.drawnPlaces();
+    return (places.byId ??= new Map(this.people.map((p, i) => [p.id, places.at[i]!])));
   }
 
   /** Each boat as a hull about 6 m long, each cart as a box on two wheels about 2 m long, each
@@ -995,7 +1018,7 @@ export class MapView {
     if (this.followId === null || !app) return;
     const i = this.people.findIndex((p) => p.id === this.followId);
     if (i < 0) return;
-    const [x, y] = this.drawnPositions()[i]!;
+    const [x, y] = this.drawnPlaces().at[i]!;
     const s = this.scale;
     const wx = app.screen.width / 2 - x * s;
     const wy = app.screen.height / 2 - y * s;
@@ -1016,6 +1039,7 @@ export class MapView {
       const trips = await client.trips(wanted);
       if (generation !== this.generation) return;
       for (const trip of trips) this.trips.set(trip.id, trip);
+      this.places = null;
     } catch (e) {
       console.warn(`tce: trips could not be loaded: ${String(e)}`);
     } finally {
@@ -1057,81 +1081,78 @@ export class MapView {
     for (const marker of this.settlementLayer.children) marker.scale.set(s);
   }
 
-  /** Where each person is drawn now, metres: on their trips, with people at one spot spread
-   * apart by a few pixels. */
-  private drawnPositions(): [number, number][] {
-    const t = this.minuteNow();
-    const pxM = 1 / this.scale;
-    const at = this.people.map((p) => personPosition(p, this.trips, t));
-    return spread(at, 2.2 * PERSON_PX * pxM, 0.75);
+  /** Where each person is drawn, metres: on their trips at `minute`, with people at one spot
+   * spread apart by a few pixels. Without a minute, where they were last drawn. Worked out again
+   * only when somebody may have moved. */
+  private drawnPlaces(minute = this.places?.minute ?? this.minuteNow()): Places {
+    const { scale, places } = this;
+    if (places && places.scale === scale && (places.minute === minute || !places.walking)) return places;
+    const at = this.people.map((p) => personPosition(p, this.trips, minute));
+    this.places = {
+      at: spreadByGrid(at, (2.2 * PERSON_PX) / scale, 0.75),
+      minute,
+      scale,
+      walking: this.people.some((p) => p.trip !== 0),
+      picker: null,
+      byId: null,
+    };
+    return this.places;
   }
 
   private drawPeople(): void {
     const g = this.peopleLayer;
     g.clear();
-    if (this.people.length === 0 && this.vehicles.length === 0) return;
-    const pxM = 1 / this.scale;
-    const positions = this.drawnPositions();
-    let selectedAt: [number, number, number] | null = null;
-    // Boats and carts (M8b slice CP) beneath the people, so whoever has one out is drawn over it.
-    if (this.vehicles.length > 0) {
-      const byId = new Map<number, [number, number]>();
-      for (const [i, p] of this.people.entries()) byId.set(p.id, positions[i]!);
-      this.drawVehicles(g, byId, pxM);
-    }
-    // Each band out (wire 1.74): a line from each who goes with it to the home it goes to, and a
-    // ring there; a band still to muster is drawn faint.
-    if (this.bands.length > 0) {
-      const at = new Map<number, number>();
-      for (const [i, p] of this.people.entries()) at.set(p.id, i);
-      for (const b of this.bands) {
-        const alpha = b.out ? 0.7 : 0.25;
-        for (const m of b.members) {
-          const i = at.get(m);
-          if (i === undefined) continue;
-          const [x, y] = positions[i]!;
-          g.moveTo(x, y).lineTo(b.x, b.y).stroke({ width: pxM, color: BAND_COLOUR, alpha });
+    this.selectionLayer.clear();
+    this.dots.begin();
+    if (this.app && (this.people.length > 0 || this.vehicles.length > 0)) {
+      const pxM = 1 / this.scale;
+      // Boats and carts (M8b slice CP) beneath the people, so whoever has one out is drawn over it.
+      if (this.vehicles.length > 0) this.drawVehicles(g, this.positionsById(), pxM);
+      if (this.bands.length > 0) this.drawBands(g, this.positionsById(), pxM);
+      const { at } = this.drawnPlaces();
+      const { width, height } = this.app.screen;
+      for (const i of inView(at, this.camera(), width, height, VIEW_MARGIN_PX)) {
+        const p = this.people[i]!;
+        const [x, y] = at[i]!;
+        const r = (p.ageYears < 3 ? 0.55 : p.ageYears < 12 ? 0.72 : 1) * PERSON_PX;
+        this.dots.put(x, y, r, this.colours[p.activity] ?? 0xffffff, p.asleep, pxM);
+        if (p.id === this.selected) {
+          this.selectionLayer.circle(x, y, (r + 3) * pxM).stroke({ width: 2 * pxM, color: 0xffffff });
         }
-        g.circle(b.x, b.y, 6 * pxM).stroke({ width: 2 * pxM, color: BAND_COLOUR, alpha });
       }
     }
-    for (const [i, p] of this.people.entries()) {
-      const [x, y] = positions[i]!;
-      const r = (p.ageYears < 3 ? 0.55 : p.ageYears < 12 ? 0.72 : 1) * PERSON_PX * pxM;
-      g.circle(x, y, r).fill({
-        color: this.colours[p.activity] ?? 0xffffff,
-        alpha: p.asleep ? 0.6 : 1,
-      });
-      g.stroke({ width: pxM, color: 0x14181b, alpha: 0.9 });
-      if (p.id === this.selected) selectedAt = [x, y, r];
-    }
-    if (selectedAt) {
-      const [x, y, r] = selectedAt;
-      g.circle(x, y, r + 3 * pxM).stroke({ width: 2 * pxM, color: 0xffffff });
+    this.dots.end();
+  }
+
+  /** Each band out (wire 1.74): a line from each who goes with it to the home it goes to, and a
+   * ring there; a band still to muster is drawn faint. */
+  private drawBands(g: Graphics, positions: Map<number, Point>, pxM: number): void {
+    for (const b of this.bands) {
+      const alpha = b.out ? 0.7 : 0.25;
+      for (const m of b.members) {
+        const at = positions.get(m);
+        if (at) g.moveTo(at[0], at[1]).lineTo(b.x, b.y).stroke({ width: pxM, color: BAND_COLOUR, alpha });
+      }
+      g.circle(b.x, b.y, 6 * pxM).stroke({ width: 2 * pxM, color: BAND_COLOUR, alpha });
     }
   }
 
-  /** Screen positions of the people being drawn, for picking and tests. */
+  private camera(): { x: number; y: number; scale: number } {
+    return { x: this.world.x, y: this.world.y, scale: this.scale };
+  }
+
+  /** Screen positions of everybody as last drawn, in view or not, for tests. */
   peopleOnScreen(): { id: number; sx: number; sy: number }[] {
-    const positions = this.drawnPositions();
-    return this.people.map((p, i) => {
-      const [x, y] = positions[i]!;
-      return { id: p.id, sx: this.world.x + x * this.scale, sy: this.world.y + y * this.scale };
-    });
+    const { at } = this.drawnPlaces();
+    const { x, y, scale } = this.camera();
+    return this.people.map((p, i) => ({ id: p.id, sx: x + at[i]![0] * scale, sy: y + at[i]![1] * scale }));
   }
 
   /** The person nearest a screen point, within picking distance. */
   personAt(sx: number, sy: number): number | null {
-    let best: number | null = null;
-    let bestD = PICK_PX;
-    for (const p of this.peopleOnScreen()) {
-      const d = Math.hypot(p.sx - sx, p.sy - sy);
-      if (d <= bestD) {
-        best = p.id;
-        bestD = d;
-      }
-    }
-    return best;
+    const places = this.drawnPlaces();
+    places.picker ??= new Picker(places.at, PICK_PX, places.scale);
+    return this.people[places.picker.at(sx, sy, this.camera())]?.id ?? null;
   }
 
   /** Centres the view on a point, zooming in to at least `minScale` pixels per metre. */
@@ -1445,6 +1466,7 @@ export class MapView {
 
   private frame(): void {
     if (!this.info || !this.base) return;
+    this.drawnPlaces(this.minuteNow());
     this.keepFollowed();
     if (this.cameraChanged) {
       this.cameraChanged = false;
@@ -1748,7 +1770,7 @@ export class MapView {
       wornTiles: this.paths?.worn.length ?? 0,
       trails: this.paths?.trails.length ?? 0,
       selected: this.selected,
-      camera: { x: this.world.x, y: this.world.y, scale: this.scale },
+      camera: this.camera(),
       screen: this.app ? [this.app.screen.width, this.app.screen.height] : null,
       // M3c slice U: the season the land was last shaded for ("" for none).
       season: this.seasonShown,

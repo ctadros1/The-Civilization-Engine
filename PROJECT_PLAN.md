@@ -283,8 +283,8 @@ agent/firm/office decision         kernel state                     Unreal
   snapshots still load when the schema is compatible; the save browser notes
   when the content has changed since the save was made.
 - **Autosave:** rolling, every in-game month or 5 real minutes, whichever comes
-  first. Keep the last N. Writes are crash-safe (temp file, fsync, rename,
-  verify checksum).
+  first. Keep the last N. Writes are crash-safe (temp file, fsync, verify
+  checksum, rename).
 - **Schema migration:** explicit, versioned migrations. Anything else is
   refused with a clear message. The save browser shows compatibility.
 - **Crash policy:** a kernel panic writes a crash snapshot and a
@@ -5587,7 +5587,8 @@ and M6a gives rivers a daily flow.
         and a unit test fails if one is added without saying which. **Shared** besides DG's: paid
         work, crossings, wells, banks, ditches, palisades, ways, raising, boats and carts made,
         the watch, tending, taking, and coming to a gathering, poll or petition (counted as an
-        arrival there is: `attend`, `cast`, `join_petition`); paid work, taking, a round of the
+        arrival there is: `attend`, `cast`, `join_petition`; in fact nobody could, at any
+        minute the day was weighed at, until slice LAWS1 of 2026-12-24); paid work, taking, a round of the
         watch and each gathering at most once a day. **Never taken** (`NOT_TAKEN`): visits,
         fetching, carrying dues, bands and the four fire behaviours; options moved by boat or cart
         wait for slice DJ's journeys. **Lived apart:** the night, meals and water. Each step of a
@@ -13234,8 +13235,68 @@ and M6a gives rivers a daily flow.
     their making. *Vehicles* keep their own rule
     (the first by id; B23). *Nothing deeper than three steps back* is made for a store or a tool
     (B08).
+  - *Any drive, by the day (2026-12-24; breadth-first slice B17; saves 236, content API 249; no wire
+    change)* (§9, "Any drive, by the day"; ADR-0033 §5, amended). Machines were turned by falling
+    water alone, engines and motors having nothing to do but turn a dynamo; and a wheel could give
+    its whole rating to each session that asked, so a works' four hands, a neighbour's grinding and
+    the evening's light each had all of it. **Any drive in the drive's place:** a recipe's tool that
+    carries `[power]` is filled by falling water at a wheel, by the sky (`sky`, a share of its
+    rating), by an engine that names its fuel, or by a motor (`current`, from its holder's dynamo or
+    the line its home is on, paid for by the meter). No recipe is rewritten. **One function gives it**
+    (`Population::shaft`, in `population/drive.rs`) to own making, works and hired sessions, grinding
+    for others, lifts, evening light, and the rules that weigh ways of making; wheels and engines
+    pumping pits draw on the same day. **A day's tally** for each household or workshop: kilowatt-hours
+    by drive, the hours each wheel turned, and fuel burned, at most the rating over 24 hours, saved (the
+    `drives` section) and let go at midnight. **Fuel is burned by the work it gives**, from the household's stores, and set
+    aside first from what the recipe takes; at a works it is on the books. **The one cost rule**
+    (`value::way_h`) counts what a kilowatt-hour costs: fuel, the drive's wear, the meter. **Public
+    mills:** a household that knows the way and has an engine or motor grinds for its neighbours for
+    the usual toll on days when the toll is worth more to it than the fuel; at a wheel, neighbours
+    grind by its water alone. **Wanting one:** a household that knows how to make such a drive, and
+    could feed it, wants it where the hours it would save on its food and its workshop's sales, over
+    the drive's life and at most 20 years, are more than it costs. **Lifts:** each is given its day's
+    work at midnight, all of it or none, and runs that day only if it was. A
+    way that nothing would turn is left out as "nothing to drive the machine" (reason 171). A household's
+    and a workshop's pages say what their drives gave today and what fuel they burned.
+    **Found on the way:** nothing ever hands a mill's installation to a works, so no works in a lived
+    world had power, and no hammer, blast furnace, converter or rolling mill could have run in one:
+    a works is now turned by its owners' drives as well as its own, as their tools do its work.
+    **Scenes** (`drives::`, 13; one more in `mills::`; one changed in `tall::`; content and cost-rule
+    tests). **After review:** a lift ran on a line marked as served whether anything had turned it; an
+    engine was wanted where its fuel could not be had; and neighbours at a wheel could burn its
+    owner's fuel. All three are mended, with four smaller ones (§9).
+    **A mill lived beside the base's:** a village of 30 with a neighbour's water mill, 300 kg of grain
+    a household, for 40 days, with a wheel of 3 kW and of 0.1 kW, each with and without a flooded pit
+    beside it that the wheel pumps: the wheel's hours, flour, toll and water pumped are the same every
+    day, and every section of the save but `meta`, `content` and `drives`. The most the small wheel
+    was asked for in a day was 20.7 hours (12 at the pit, 8.7 at the stones), so its day never ran
+    out; where one would, the base gave more than it had and this does not, which the scenes hold.
+    **Checks** (`simcheck`): fmt; clippy `-D warnings` (workspace, all targets); `gen-schema.sh
+    --check`; civ-agents lib 377, civ-sim lib 41, civ-schema and civ-content whole (3 and 104);
+    scenes drives 9, mills 4, tall 7, works 8, wires 8, destructor 6, best_way 8, firms 8, coal 14,
+    steel 22, residues 8, gas 9, roundtrip 115, old_saves 2, going_on_alike 9, start 5, culture 6,
+    deposits 7, progress 5, iron 6, metal 30, made_of 15, lamps 7, letting 6, discovery 9, boats 11
+    and ditches 3. Both bench digests equal the base's in every section but `meta` and `content`,
+    and `drives` is the one added: no life in those worlds changed, as nobody there has a drive.
+    **Run again on the code as mended:** fmt; clippy; `gen-schema.sh --check`; the lib tests of
+    civ-agents, civ-sim and civ-schema; scenes drives 13, mills 5, tall 7, destructor 6, wires 8,
+    works 8, firms 8, letting 6, coal 14, start 5, roundtrip, old_saves and going_on_alike (134 with
+    wires, 3 more ignored as before); and both bench digests, equal as before. The other modules named
+    here were run before the review's changes.
+    **What the older scenes caught, all mended in the slice:** a wheel's day counted in
+    kilowatt-hours gave nothing more once the river fell, so it is counted in hours; an engine was
+    said to be in use after its gas had run out; and an engine's gas was read as leaked before the
+    stores were settled, so the stores are settled first. **Tests changed:** `roundtrip::` counts one
+    section more, and `start::` and `culture::` name 236 as the schema written and load a save of 235.
+    **Not yet:** the paired fifty-year dashboard, which the slice asks for; every other scene module,
+    civ-host's tests, the smoke seeds and the browser's (web untouched): the homelab chain's. No lived
+    world has yet been seen to set an engine to work: that waits on engines being invented and made
+    (B02, B08, B25). *Within an hour* two sessions may each run a drive at its full rating. *Lines*
+    keep no daily tally of their own. *Station machines* do not wear by the current they give. *An
+    engine's mill* asks no millstones. *The sky* gives one share of its rating whatever the weather,
+    and nothing in the core content uses it or a motor yet (B13, B15).
   - *Iron in the ground, and new ores for worlds already saved (2026-12-24; breadth-first slice B18;
-    saves 233; no wire or content API change)* (§9, "Iron in the ground"; ADR-0010 §1, amended). The
+    saves 235; no wire or content API change)* (§9, "Iron in the ground"; ADR-0010 §1, amended). The
     only iron was bog ore, little and never renewed. **Content:** the land profile's last
     `[[deposit]]` lays bodies of iron ore in the uplands, with ids of their own, and
     `activity/dig_iron_ore` digs them as copper ore is dug. Bog ore stays. It is an authoring prior
@@ -13482,6 +13543,83 @@ and M6a gives rivers a daily flow.
     roundtrip scenes.
     **Left to the homelab chain:** every other scene module, the civ-host and web tests, the browser tests
     and smoke. No paired dashboard was run: no life was seen to change.
+  - *Firings that fit (2026-12-24; breadth-first slice F01; no save, wire or content API number
+    changed)* (§9, "Firings that fit"). Reading B27 and B03 found that a household which had learned
+    to fire could fire nothing. **The fault:** firing brick (with ash or without) and burning lime
+    took 8 hours before the first piece, tile 6 and cement clinker 4, at a middling pace, where a
+    day at the kiln is 8 hours at most and a beginner works at half that pace. **Now** a firing takes
+    2 hours however small and a little for each piece, set so that anybody's day and a full kiln lie
+    inside the research's priors (07-05 §2.3: plain brick 10-80 person-hours a tonne on 0.2-1 kg of
+    dry wood a kilogram; quicklime 10-60 on 1-5). A day at the kiln, in kilograms:
+
+    | | Beginner | Middling | Master | Hours a tonne now, the three | A full kiln, h/t |
+    |---|---|---|---|---|---|
+    | Brick, with ash or without | 0 → 144 | 0 → 432 | 384 → 662 | 56, 19, 12 | 15.7 → 15.7 |
+    | Roof tile | 0 → 108 | 180 → 324 | 468 → 497 | 74, 25, 16 | 20.0 → 21.5 |
+    | Quicklime | 0 → 143 | 0 → 150 | 80 → 150 | 56, 27, 20 | 93.3 → 27.3 |
+    | Cement clinker | 0 → 62 | 133 → 188 | 240 → 288 | 128, 43, 28 | 34.0 → 34.0 |
+
+    The wood of a firing rises with it, so that a day's stays inside the same priors: brick 100 to
+    135 kg, tile 80 to 100, lime 120 to 150. Clinker the guard below found; its hours are not brick's
+    and are held to no figure. **The pace:** what a home's brick, tile or lime would cost was
+    reckoned at a middling pace (`population/made_of.rs`, `sessions_for`), whoever was to fire it. It
+    now takes the pace of the household's best at it, the one rule by which every way of making is
+    weighed (`population/ways.rs`). **Who is reckoned on (after review):** that rule asked who knew
+    the work and not who may do it, so a household whose only potter was a child of ten or a person
+    of 77 planned walls or a tiled roof no one would fire, and waited most of the building year for
+    them. It now counts only those of an age for an activity that works the recipe (at a workshop
+    anybody, since hired hands may do it), for every way of making and not only firings. Of
+    the other places that reckon a making's hours, a mill's toll (`population/mills.rs`) is right at
+    1, the wheel setting the pace; the hours a firm hires by the piece are not, and are left (below).
+    **What it opens, and what it does not:** a household that fears fire, with a kiln, clay and wood
+    and no brick to be had, reckons brick within its means, fires 28.2 t of it and is roofed over
+    brick walls by the seventh of the sixth month if all of it are masters at the kiln, and by the
+    fourth of the seventh if one has 0.8 of skill and the rest none. *One skilled potter of an age
+    for the kiln is enough*; middling potters choose mud brick, which is not fired; beginners keep
+    wattle under a tiled roof. So brick walls are now possible where homes have burned and a skilled
+    potter lives, and lime, tile and clinker are what this opens to ordinary people. No rule of what
+    is worth its hours was moved to make it otherwise.
+    **Tests:** `civ-content`: every recipe an activity works can be begun, in its longest session,
+    by somebody of no skill, or is listed with its reason (the list is empty); and the hours and
+    wood of the four firings against the research. Scenes: the household above; the best potter's
+    pace, at three levels of skill; one skilled potter among beginners, lived until the roof is on; a
+    sole potter of 10 and one of 77, whose households plan nothing fired and are roofed after 87 and
+    81 days (80 with no potter, 121 with one of 40 who fires brick); a beginner burning 143 kg of
+    lime in a day; and a save of schema 234 that keeps its rows (`going_on_alike`). With the old
+    recipes put back, both content tests and the scenes of brick, of the three levels and of lime
+    fail; with only the pace put back, the two scenes of brick fail; with the ages not asked, the
+    scene of the sole potters fails, the child's household planning a tiled roof and being roofed
+    after 231 days.
+    **Also:** the documents that still said saves 233 for iron's count say 235.
+    **Digests:** `bench_village --digest` against the base, `2f564505`: 500 people for 90 days and ten
+    settlements for 40 (`--known --max`), equal in every one of 66 and 114 sections but `meta` and
+    `content`, and equal again with the ages asked. So nobody fired any of these in them; longer
+    lives will differ.
+    **Checks** (`simcheck` where built for tests): fmt; clippy `-D warnings` (workspace, all
+    targets); the lib tests of `civ-agents` (377), `civ-sim` (41), `civ-schema` (3) and
+    `civ-content` (14), and its content tests (91); the scenes made_of 19, homes 22, best_way 8,
+    firms 9, going_on_alike 10 (three of a year's length ignored, not run), salvage 12, steel 22
+    (cement and concrete among them), sewers 26, lamps 7, rules 4, start 5, knowledge 13 (one
+    ignored), forum 30, sickness 25 (two ignored), style 4, old_saves 2, discovery 9, upkeep 12,
+    tall 7 and coal 14. **Left to the homelab chain:** every other scene module (cooking, fire,
+    hazard_tools and people speak of kilns too and were not run), `civ-host`'s and `civ-ffi`'s
+    tests, the ignored long ones, the smoke worlds and the browser's; web untouched. Since the ages
+    were asked, fmt, clippy, the lib tests of `civ-agents`, `civ-sim` and `civ-content`, its content
+    tests, the scenes made_of, homes, best_way, firms, steel, going_on_alike and old_saves, and both
+    digests were run again; the other scenes named here were run before that only, and are the
+    chain's to run on the final code.
+    **Not done:** the default-start dashboard pair, the integrator's. **Seen and left** (listed in
+    `docs/briefs/breadth-first.md` §9): spare fuel in the store is credited once for each material
+    that burns it, which only puts its gathering off by one firing; a firing burns the same wood
+    however full the kiln, so a full kiln of brick burns 0.13 kg a kilogram, under the research's 0.2;
+    sessions are counted by a full kiln, not by a day's, where a way is weighed and gathering is
+    valued; a firm hires by the piece's hours at a middling pace, with no setting up; a home's goods
+    are reckoned all at the best potter's hours though everyone who knows firing fires, so one master
+    among beginners burns about twice the wood reckoned (a review's probe: 14.8 t, the hearth's among
+    it, against 6.9); and a household's own cost of a good, from which a workshop asks its price
+    (`value::own_costs`), leaves out a session's setting up and wood, as it did before this slice, so
+    moving hours to the piece moved it: lime's work from 40 to 14 hours a tonne at a middling pace,
+    where a full kiln takes 27, and brick's from 8 to 14, where one takes 16.
   - *Breadth slice B06: trying at any trouble, and the pace of finding (2026-12-24; the owner's
     breadth-first direction of 2026-12-23; wire 1.125, saves 237, content API 250)* (§9, "Trying at any
     trouble"; `docs/briefs/breadth-first-slices.md` B06, `docs/briefs/wave-b-prep.md`). **What turns people
@@ -13602,6 +13740,33 @@ and M6a gives rivers a daily flow.
     nobody tries there now: **trying can put off a long chain of work by weeks**, a thing for the dashboard to
     watch. Each was run again alone, not with its whole module. The web's build, its unit tests (328) and the
     browser tests of the two pages touched (founding and progress, 5).
+    **What a review found, put right (2026-12-25).** *Fed households were tallied as hungry when their days
+    were lived by household*: the look is taken at midnight, when such a day still owes its meals, and counted
+    a body a day's food short. In one of seed 1's years 22 % of looks said hunger, which sent people to drying
+    while nobody drew on their body's reserve. A look now counts as hungry those the rest of the kernel does
+    (`may_eat_reserve`: a quarter of the reserve drawn, some two weeks without food). *Going without fuel was
+    kept against coal*, the first fuel by name, so the want of wood that burning coal answers was never felt;
+    it is kept against every fuel the household knows how to burn. *Engines and dynamos were counted as
+    missed* by early farmers, since no work needs them; a tool is missed now only if work the household knows
+    needs it. *Of troubles pressing alike the first in content won*; the session's draw chooses now, among all
+    their answers. *A household's page* names trying also where curiosity would turn to it. The same probe
+    since, one year of 40 founders (`trying_year -- 1 <seed> 40 1`, a mode it has now): by household, seeds 1
+    and 2 held 2,639 and 2,955 sessions, hunger in none of the last looks, plaiting (1,251 and 1,267 hours)
+    and framing (467 and 633) most tried at, and ended with 44 and 43 people and 263 and 270 days of food; in
+    detail seed 1 gave the table above again, session for session, with no hunger either. **The two kinds of
+    day now try at much the same things.** Sessions at what cannot come off are chosen and count toward nothing:
+    the 105 at coal and the 10 at metal above were such. Against the slice before the review `bench_village
+    --digest` differs in 30 of 66 sections and 32 of 114, all among those listed above; the first run still
+    has 505 people and 252 fields on day 90, with farming at 2.360 hours a person a day (2.349 before) and
+    trying at 0.092 (0.090).
+    Nine scenes hold what had no test: hunger in both kinds of day, fed and starved; the empty wood pile, in
+    both; an axe gone without; each of the four harms; a real illness at one home; the gap, 2.0 days at a hard
+    trouble and 7.0 at one just felt; troubles that press alike; sessions that come to nothing; and the page.
+    **Checks of it:** fmt, clippy (workspace, all targets); the lib tests of `civ-agents` (384), `civ-content`
+    (14) and `civ-sim` (41); `civ-content`'s content tests (98); the scenes trying and progress (22 together,
+    whole modules), and coal 14, discovery 9, inventions 3, telegraph 21, roundtrip 115 and old_saves 2, whole
+    modules too, so nothing mended above rests any longer on a run of its own. Saves, the wire and the web did
+    not change, and the web's tests were not run again.
     **Left to the homelab chain:** every other scene module (iron, metal, homes, copper, determinism and
     the rest, none run with trying as it is now), the rest of `civ-ffi`, the smoke worlds and the other
     browser tests.
@@ -13975,6 +14140,540 @@ lived-world change.
   saves untouched). **For whoever merges this with a slice that adds a field:** the build stops until
   the field has its line.
 
+**Live scale, slice L03a, a save is checked before it takes its name (2026-12-24;
+[live-scale-slices.md](docs/briefs/live-scale-slices.md) L03).** In `commons-persist` only. No life,
+save format, wire or content change; a save's bytes are what they were.
+
+- **Too large is refused first.** More chunks than a reader accepts (1,048,576), or one over 1 GiB,
+  is refused in words, naming the section, before any file is made. Before, such a save was written,
+  given its name, and only then found unreadable.
+- **The finished temp file is read back in full before the rename.** One that fails is removed and
+  never has a save's name, so it cannot count among the autosaves kept and push out a good one. The
+  message says that the snapshot was not kept and that those already there are untouched.
+- **Tests, each failing without its part of the change** (shown by taking the part out): a file
+  damaged between the writing and the rename (a byte, a page of zeroes, the end lost, nothing kept)
+  is refused, nothing is left behind, and the two older saves stand, survive a prune to two and
+  still read back whole; ten saves running over a small limit leave the folder as it was; the sizes are refused even
+  where no temp file could be made; the writer refuses a chunk over its limits and writes none of it.
+- **What the check costs:** 0.74 to 0.94 s (0.66 to 0.72 s of CPU) on a made-up file of 130 MB
+  holding 395 MB, three readings on a loaded machine, of 2.2 to 2.5 s for the whole publication. A
+  reviewer's three readings at the same size: 0.80 to 1.21 s (0.65 to 0.91 s of CPU). The kernel's own
+  check after the rename is gone, so a save pays this once, as it did before.
+- **Not done:** saves are **not** in many chunks; each section but the rasters is still one, and a
+  world past the limit still cannot be saved, it only fails cleanly. Bad files that earlier builds left under a save's name are still counted by a prune. The check shows
+  that the bytes are what was meant, not that the kernel can load them, nor that the disk has taken
+  them if the system answers from memory.
+- **Checks:** in `commons`: fmt, clippy `-D warnings` (workspace, all targets), and `commons-persist`'s
+  tests (4, 16 and one in the documents). The bench digests, scenes and web checks do not apply.
+  **The kernel was not built with this. Left to the homelab chain:** that, and every kernel, scene
+  and browser test.
+
+**Live scale, slice L08a, crowds on screen (2026-12-24;
+[live-scale-slices.md](docs/briefs/live-scale-slices.md) L08,
+[wave-d-prep.md](docs/briefs/wave-d-prep.md) L08).** In `web/` only: no kernel, host, save, wire or
+content change. **This alone does not make a world of 50,000 watchable:** the snapshot still sends
+and decodes everybody, up to ten times a second, and midnight still stops the clock.
+
+- **People are placed by grid** (`web/src/map/crowd.ts`), once a frame and only when somebody may
+  have moved; before, each person was compared with every spot, twice a frame while following. The
+  places are exactly those of `spread`, which stays as the plain statement of the rule. Drawing,
+  following, vehicles, bands and clicks all use the places last drawn, and a click finds its person
+  by grid.
+- **Only those in view are drawn,** with a margin of 12 pixels, as sprites kept from frame to frame
+  that share one sheet of looks (size, colour, awake or asleep). `briefs()`, `state().people` and
+  `peopleOnScreen()` are still everybody.
+- **The buildings are asked for less often in a large world.** Never while an answer is on its way,
+  and not before four times what an answer takes to come, be decoded and be drawn, or half a second
+  if that is longer. What an answer takes is the cheaper of the last two (`web/src/pace.ts`), so one
+  that the host held up does not count as a dear one. A world's first answer is counted without the frame that draws it, which
+  draws all else for the first time too. A failed ask is made again in its turn, so the last change
+  is fetched even if no snapshot follows; before, it was not.
+- **The map comes back whole after a reconnection or a retry** (an older fault, found in review).
+  Both empty the map, but each layer kept the revision it had last read, so buildings, fields, paths
+  and nine others stayed away until something about them changed, and for good in a paused world.
+  After a retry the people did too.
+- **Frame times** (ms; a throwaway page with made-up people, Chromium drawing in software, three
+  readings each, the machine's load 13 to 22 on 4 cores). Each reading is the middle of 3 to 21
+  frames: the page's own work and its drawing calls, without the wait for the software renderer. By
+  day four in ten walk; by night all are at home, where the places are kept from frame to frame and
+  worked out anew only at a snapshot.
+
+  | People | Day, all in view: before | after | Day, following: before | after | Night, all in view: before | after |
+  |---|---|---|---|---|---|---|
+  | 500 | 35 to 45 | 0.9 to 1.1 | 22 to 32 | 0.6 to 0.8 | 34 to 42 | 0.6 to 1.2 |
+  | 2,000 | 262 to 323 | 1.9 to 7.8 | 241 to 348 | 1.1 to 1.5 | 198 to 246 | 1.8 to 2.4 |
+  | 5,000 | 1,075 to 1,514 | 5.5 to 21 | 1,502 to 2,344 | 2.2 to 3.6 | 443 to 1,138 | 2.8 to 12 |
+  | 20,000 | 14,611 to 26,239 | 53 to 102 | 20,188 to 29,305 | 14 to 25 | 3,758 to 6,050 | 42 to 62 |
+
+  So 20,000 all in view at once is still far from smooth here, and most of what is left is the
+  drawing calls. The wait for the picture came on top: 188 to 362 ms by day for those 20,000
+  (2,198 to 4,065 before), which says nothing of a real graphics card.
+- **The same picture:** at 200 people, by day and night, near and far, at one and two device pixels
+  a pixel, everybody's place and 4,233 picks over the screen are the same before and after, and the
+  screenshots, looked at side by side, differ only in the smoothing of the dots' edges. Following
+  ends at the same camera, and real clicks select the same people.
+- **Buildings asked for** (the built page against a made-up host): 40 buildings, 10 asks where the
+  old page made 8 and 11; 4,000 buildings with 0.7 s to answer, 8 to 22 s apart where the old page
+  asked every 2 to 7 s, on a machine where drawing them took seconds. Never two at once; the last
+  change was always fetched; another world's buildings are asked for at once. Those are the figures
+  from when the last answer alone set the wait. With the cheaper of the last two: 40 buildings, gaps
+  of 500 to 547 ms after the first in one run and 500 to 529 ms in another; 4,000 buildings, 7 to
+  9.5 s apart (one run). An answer held for 3 s in a world of 40 had made the next change show
+  9.4 s after the host was free; it now shows after 0.1 s, as on the old page.
+- **Reconnection and retry** (the same made-up host, one run): the old page went from 40 buildings to
+  none and asked for no layer in 5 s; now all 12 layers are asked for once each and the buildings are
+  back in 0.1 s. The same after a retry.
+- **New looks reach the graphics card once a frame.** The sheet is sent whole, and had been sent for
+  each new look: 156 new looks in one frame took 1,723 ms, and now 36 ms (one run each, two device
+  pixels a pixel). Twelve screenshots before and after this are identical.
+- **Tests:** `web/tests/crowd.test.ts`, five: the grid against the old rule on 5,000 random crowds
+  (scattered, households of up to 40 on one spot, crowded, on a lattice of the spot's own reach, and
+  far from the corner), the cut against a scan on 1,500, and 15,000 picks against a scan. Five
+  faults put in on purpose each failed one. `web/tests/pace.test.ts`, five, on the wait between asks.
+  How `main.ts` uses it, and the reconnection, have no test in the repository, since `main.ts` cannot
+  be loaded by one; the made-up host was a throwaway.
+- **Not done, and known:** after two slow answers running, or a world's first if it is slow, the
+  buildings of any world stay as they were for up to four times as long; there is no upper limit.
+  Buildings are still sent, and drawn, all together
+  (L09). The pool of dots never shrinks. The rest of L08 (the reader in the kernel, the query, the
+  sample) is not begun.
+- **Checks:** `npm run build` (strict type check; the repository has no other linter for the web)
+  and `npm test`. The bench digests, scenes, `fmt` and clippy do not apply, and **the kernel was not
+  built. No end-to-end spec was run,** as they need `civ-host`. **Left to the homelab chain:** all of
+  them; those that touch what changed are `people`, `building`, `page-states`, `observer`, `panels`,
+  `fire`, `progress`, `resolution`, `influence`, `traffic` and `m9-demo`.
+
+**Breadth first, slice K01, what machines cost (2026-12-24;
+[what-machines-cost.md](docs/briefs/what-machines-cost.md)).** A test and a page; no content, life,
+save or wire change. `kernel/crates/civ-content/tests/later.rs` prints, for all 33 tools and vehicles, the
+hours to make one from the ground up (with works, and by the first makers' ways), its materials, and
+what it costs and saves one family and ten, with the years to win it back. It uses the kernel's own
+sum for a way of making (`value::way_h`).
+
+- **What it shows:** a dynamo is 9,521 hours with no works and 4,462 with them; the engine once
+  proposed for B25 14,700 to 17,000 with none. A water wheel pays one family; a dynamo with its wheel
+  needs 12, a tilt hammer 30, a blast furnace 37, a wagon on rails 42, as a handcart has already
+  saved most of the walking. The locomotive, road engine, gas light, destructor and iron hoe pay
+  nobody. A family takes 0.4 kg of new iron a year, so metalworks live by selling. The light rows
+  hang on how much game a family burns as tallow: one deer a year is assumed.
+- **Tests (seven):** weight and heat of every recipe, which the loader does not check; drives against
+  their fuel's heat and metal for each kilowatt; every machine's hours, weight, life and power held
+  within half as much again of a recorded figure, with a tenfold slip in each put in and caught;
+  the parts of every good adding up to its price; and the named lists (never pays ten families, not
+  said by hours, no way to be made), which fail on a missing name and on a stale one.
+- **Changed after review (2026-12-24):** vehicles were set against walking, not against a handcart,
+  so the wagon, locomotive and road engine looked far too good; a destructor was given 8.5 times the
+  refuse its families make; most tenfold slips passed; scrap was not counted; and wild places gave
+  the most an hour can, not what stands on them. The last made game nine times too cheap, so light
+  is now counted only for the hours a lamp was burnt.
+- **Not done:** nothing was tuned. Three vehicles weigh more than what they are made of, named and
+  left. Left out of the sums: a mill's headrace and its water, tending engines, water in pits,
+  by-products, tolls and carrying to a neighbour's mill. What B17's landing changes is listed on the
+  page, from reading its code, not from a run. `content/later` has no tool yet, so no row is from it.
+- **Checks:** civ-content alone: fmt, clippy `-D warnings` (all targets) and all its tests (14, 98 and
+  these 7). The bench digests, scenes and web checks do not apply, as nothing outside a test and the
+  documents changed. **Left to the homelab chain:** the rest of the kernel.
+
+**Live scale, slice L01, a live bench, and snapshots without repeated work (2026-12-24;
+[live-scale-slices.md](docs/briefs/live-scale-slices.md)).** No life, save, wire or content change
+(§9, "Snapshots without repeated work, and a live bench").
+
+- **Snapshots:** what is told of the settlements is read for all of them together: each one's
+  households by the kept index, and the buildings, contacts and a year's comings and goings in one
+  pass each, where every settlement had its own pass over everything. The year in words is kept until
+  someone is born, comes, goes or dies, or what it tells is a year past. Food is read from the food in
+  store alone. The numbers of the knowledge, market and wealth pages, hashed over everyone, are worked
+  out at most once a simulated hour while the clock runs, and at once after any command, a load or a
+  pause. Two more numbers read less: the water page's no longer looks at every cell of the map, nor the
+  earthworks' at every building for each work.
+- **The one thing an observer could notice:** those three pages, left open while the clock runs, may
+  be up to a simulated hour behind (some 40 seconds at 1x).
+- **`bench_live`** (`civ-host/examples`) lives a world as the host's engine thread does, waiting in
+  virtual time and autosaving as it does (every five minutes, and with each month's end), and tells the
+  longest holds and their cause, how long a request waits, the time the clock lost, midnight by system
+  with `polity_day` and `band_day` in parts, publishing, a save in four parts, and memory by structure
+  with bytes a cell; processor seconds beside wall seconds, and the load. Workloads `places`, `towns`, `hamlets`, `aged`, `vocabulary` and `ground`.
+  `tools/ci/bench-compare.sh` runs two small ones with `BENCH_LIVE=1`.
+- **Measured here** (four cores shared with other builders, load 5 to 18; one run each but where said, so no spread,
+  and midnights of one kind of world differ by up to twice between runs):
+
+  | World | A publish, CPU ms | Longest hold, CPU s | Mostly |
+  |---|---|---|---|
+  | 20,002 in ten places, all by household, 10x, first day after loading | 4.6 at the median, 14.6 at most | 26.9, midnight | household days 23.5, raids weighed (`prospect`) 2.9 |
+  | 10,054 in one town, by household, 10x, first day after loading | 2.3, 7.2 | 24.9, midnight | household days 22.9 |
+  | the 20,002 with one place Detailed, 1x, first day after loading, run twice | 4.8 and 8.6 (p99 8.6 and 14.0), 21.3 and 20.8 | 23.4 and 29.2, midnight | household days 20.6 and 25.4, raids weighed (`prospect`) 2.3 and 3.2 |
+  | 2,010 in ten places, one Detailed, 1x | 1.0, 3.0 | 0.7, midnight | household days |
+  | the same at 10x, a month's end | 0.9, 2.2 | 1.5, midnight | household days 0.8, its autosave 0.3, opinions 0.2 |
+  | 6,001 in 30 hamlets on 4,096 cells, 1x | 2.3, 6.8 | 3.7, midnight | household days |
+  | 4,500 in 45 hamlets on 4,096 cells, 1x (2.6 GB, 1.8 of it travel fields) | 1.6, 5.9 | 4.3, midnight | household days |
+  | 783 in six places, year 3, Detailed, four days at 1x | 0.4 to 0.6, 1.4 | 2.9, midnight | raids weighed 2.8 |
+
+  The probe of 2026-12-23 had 24 to 37 ms a publish at 20,000 people. The target was 20 or less: met at
+  the median and the 99th percentile in every run, and missed by about 1 ms by the day's longest, the one
+  at midnight, with a place Detailed on this loaded machine. The quiet runs settle that one.
+  **Autosaves** held the thread 3.2 to 4.0 CPU s each at 20,002 people (17 to 19 s of wall time at a load
+  of 18), three in a day at 1x, and raised the most memory held from 1.36 to 1.68 GB; 0.3 to 0.5 CPU s at
+  2,010. The rows of 10,054, 6,001, 4,500 and 783 people, and the first, are from before the bench
+  autosaved; their longest hold is a midnight without a month's end, so it stands.
+- **Mended after review (2026-12-24):** the bench left the midnight, the last hold of its day, out of the
+  time the clock lost, and made no autosave while a day was paced. No "clock lost" or request wait from
+  before that mend is to be used. Virtual time less time lost is now the day's own 900, 300 or 90 s.
+- **Seen by the bench, for later slices:** in the year 3 world route landmarks held 0.24 GB one day
+  after loading and 0.96 GB after four Detailed days (L05a), and each morning one person's step held
+  the thread 14 to 21 s of wall time at a load of 12, mostly on helper threads, as landmarks are
+  built (inferred); weighing raids was up to nine tenths of its midnight (L05b); the ground is 33
+  bytes a cell and one 32-byte-a-cell table of step times beside it; a travel field is 21 MB on
+  2,048 cells and 41 on 4,096; a pack that doubles goods and recipes raised the cost of living in a small young world from 0.8
+  to 2.9 ms a person-day.
+- **Not done:** the full measurements and their spread, which wait for a quiet machine (commands, time and
+  memory in live-scale.md §6; both are extrapolated from the small runs here); the lived-in world they
+  use has still to be made; `bench-compare.sh` was not run whole with `BENCH_LIVE=1`, only its
+  live summary on logs already made; with nothing kept, a world of one settlement tells its briefs a little slower
+  than before (1.2 ms against 0.7 at 10,054 people).
+- **Checks** (`simcheck` for tests): fmt; clippy `-D warnings` (workspace, all targets); schema check; lib
+  tests of civ-core (35), civ-world (69), civ-land (161), civ-agents (373),
+  civ-sim (41) and civ-host (132); scenes `settlements::`, `diffusion::` and `snapshots::` (65, three new).
+  **Lived worlds unchanged:** `bench_village --digest` against `41fa1275`: village500 (90 days) 65 of 66
+  sections equal and ten60 (40 days) 113 of 114, each differing only in `meta`; and a live world of
+  2,010 the same in all but `meta` with the bench's timers on and off, at 1x, 3x and 10x or 10x alone, and
+  with five autosaves or one. The scenes, lib tests, `bench_village` digests and the 45 hamlets ran on the
+  final kernel code; only the bench, its compare script and these pages changed after them.
+  **Left to the homelab chain:** every other scene module, civ-host's integration tests and the browser's (web
+  and saves untouched).
+
+**Live scale, slice L02's first part, a scheduler that can stop and an account of time (2026-12-24;
+[live-scale-slices.md](docs/briefs/live-scale-slices.md), [wave-c-prep.md](docs/briefs/wave-c-prep.md)).**
+**Nothing is wired yet, and a viewer sees no change:** `civ-sim`, the engine, the wire and the web call
+none of it. No life, save, wire or content change (§9, "A clock that can stop").
+
+- **The scheduler** (`civ-core/src/scheduler.rs`): `advance_to_or_stop` and
+  `advance_before_events_or_stop` do at least one piece of work, a cadence boundary or an event, ask
+  after each whether to stop, and say if they stopped with work left. The endless-loop count is kept
+  between calls. `cadences_left_now` tells a stop between two cadences of one instant, which
+  `settle_cadences` ends where the clock stands; `events_begun_now` tells a stop among an instant's
+  events, which only a later instant ends. The present advances are the same loop with a check that
+  never stops.
+- **The account** (`civ-host/src/pace.rs`, `Pace`): real time passed is owed until it is paid. At most
+  30 s is owed; the rest is dropped and counted. At most 1.25 times the chosen speed is paid, and
+  nothing while a paid minute is unlived. It gives the achieved speed and a word: keeping pace,
+  catching up or behind. It reads no clock. **Detailed speeds only:** at 60x and 600x the kernel lives
+  a day in chunks, one a tick, and throws paid time away, so even an empty world would be called
+  behind; at Max the speed is infinite.
+- **Shown by tests:** cut after every piece, and at random (96 cases), an advance equals one uncut and
+  the old loop (kept word for word in the tests) in order, times, cadences, what each handler saw,
+  and the queue and tie-break stream left. That holds over days with several cadences at one instant,
+  and over a month's, a season's and a year's end. A loop within an instant is found after the same
+  50 events when each call stops after one. A stop between Day and Month gives Month at the same
+  midnight, with its events still queued. In virtual time, made-up worlds that live a fifth, a half
+  and nine tenths of 1x, 3x and 10x show their speed within 5 % at every moment of two minutes; a
+  20 s hold is repaid down to 1 s owed in 72 to 78 s, never faster than allowed; a 60 s hold leaves
+  30 s owed and 30 s dropped.
+- **A review drove the account with other made-up worlds and found three small faults, all in
+  `pace.rs`.** Two are mended, both about the word. "Catching up" was judged by the speed of the last
+  10 s, which still held the hold: after a 5 s hold at 1x it was never said, and "behind" stood for
+  about 9 s of repaying. It is now said once the debt has been falling for 2 s. And a world at 0.98 of
+  the pace changed word 93 times in 20 minutes; now once. The third is a **limit, kept and written
+  down** (§9, decision 4): at 1x, minutes that take 0.9 s and 0.05 s by turns need about 76 % of the
+  time there is, yet that world lives 0.893 of the pace and drops 99 s in 20 minutes; at 10x, with every
+  tenth minute 0.5 s, 0.833. Ten waking minutes of 3 s a day, a 15 s midnight, and one 1 s minute an
+  hour at 10x are all made up for, with nothing dropped.
+- **Checks:** `civ-core`: 40 tests (`simcheck`), clippy `-D warnings` on all targets, docs; fmt on the
+  workspace. `pace.rs`: 13 tests and clippy `-D warnings` in a throwaway crate outside the repository,
+  with the workspace's lints. **`civ-host` itself was not compiled, nor any other crate:** the machine
+  was overloaded, so whoever joins this to the batch builds it first. **Not run:** workspace clippy,
+  `civ-host`'s and `civ-sim`'s tests, the scenes and both bench digests; web checks do not apply.
+  The homelab chain has not run on it.
+- **Not done, the rest of L02:** the Sim's stopping advance, one "at rest at a midnight" test in place of
+  the bare `minute_of_day() == 0`, and the guard that refuses a save part way; the engine's 40 ms of
+  work and answers between; running ahead and skipping with the same check; viewers counted; the pace
+  on the wire and the page; `bench_live` on the new path. The new loop with a check that never stops
+  costs at most about 12 ns an event more than the old one (the review's own benchmark, on a loaded
+  machine); a check that reads the clock was not measured.
+
+**`main` (PR #40) brought back into the batch: one `dashboard --only`, and `dashboard-combine`
+(2026-12-24; merge `d06b2c05` on `claude/main-into-batch`; the choices are in §9, "`main` (PR #40)
+brought back into the batch").** A tool and workflow change: no life, save, wire or content changes.
+
+- **The proof, five worlds alone against five at once:** the river valley at 512² cells for one year
+  with one `--identity`, a `simcheck` build. `dashboard --only` 1 to 5, each with `--json` (world 3
+  also with `--keep-saves` and `--keep-from 1`), then `dashboard-combine` given the reports out of
+  order, against one whole `dashboard`. The two JSON reports hold the same value in every field but
+  the seconds taken and the list of saves world 3 was asked to keep. All 29 rows are the same, words
+  and grades: 7 passed, 4 amber, 17 not yet applicable, 1 failed. **The failed row is `Firm sizes`**
+  (world 1's mean workshop 0.9 times its median), in both reports alike, so both exit 1; one year is
+  a quick look, not the dashboard, and says nothing of fifty.
+- **A second pair at 256² cells** founds no world (one of the two groups finds no room for fields), and
+  the failures too come back the same.
+- **Refusals seen,** each saying why: `--only 6`; two reports in place of five; one world twice; a real
+  report of another size; and two altered copies of a real report, one with its content's fingerprint
+  overwritten by hand, one with its number of founding groups.
+- **Three faults a review found, mended (`57d68ef7`, `478e5c0b`).** A report without an optional field
+  (`workshops`, say) was read as holding none, so its row went grey: the five real reports with that
+  field taken out passed, where whole they fail. Each such field must now be there, `null` standing for
+  none; a unit test takes every key out of a filled report in turn, and the altered reports are refused.
+  The rows and the verdict are printed before the JSON is written again, as this line did before the
+  merge, so a path that cannot be written no longer loses the grades of a long run (seen with both
+  commands). The README and the runner guide now say that the weekly worlds hold the homelab's long
+  runners. The five real reports combine to the same report and text as before, byte for byte.
+- **Checks:** fmt and clippy `-D warnings` on the workspace, all targets; `civ-host`'s lib tests (148),
+  `civ-core`'s (40), `civ-land`'s `wells::` (4) and `civ-agents`'s `person::` (14), in `simcheck`: all
+  pass.
+- **Not run:** the weekly and nightly workflows, a fifty-year dashboard, the notables' gate itself, the
+  scenes, both bench digests and the web checks. **Left to the homelab chain:** the whole suite.
+- **Not done:** `--only` prints no rows, even ungraded; what they are written from is in its JSON.
+
+**Live scale, the exact parts of L05b and L06.1, a shorter midnight (2026-12-24, on
+`claude/shorter-midnight`; [live-scale-slices.md](docs/briefs/live-scale-slices.md) L05b and L06,
+[mill-and-scale-prep.md](docs/briefs/mill-and-scale-prep.md),
+[wave-e-prep.md](docs/briefs/wave-e-prep.md)).** Exact: no life, save, wire or content change (§9,
+"World scans taken out of the household day"). **Neither L05b nor L06 is built by this.**
+
+- **Laps inside the household day** on `bench_live`: beginning a place, settling and the night,
+  weighing (how things stand, field and home, goods wanted, the options), living, the household's
+  water, closing a place.
+- **One member's stake in a duty** no longer works out every household's costs. `stake_points` reads
+  only what the duty's sum reads: the seat's households alone, sellers and buyers spared by
+  recognition included. What was bought elsewhere is listed once for a day's reviews. The whole
+  forecast works out a household's costs once, not twice.
+- **What a trip found** is told to the households of its own settlement by the kept index, not by a
+  reading of every household of the world.
+- **Whether a household is housed** is read from its own buildings by the kept index, not from every
+  building of the world, twice, at each weighing of a purchase.
+- **A field or a building is found by its id** by halves in lists that only grow at their ends;
+  anything that does not answer to the id is sought by reading the whole list, as before.
+- **The search for a home's ground** reads the slope by rows and holds a plot only against the pits
+  and heaps near it. The new laps showed it: a polity's weekly review weighs where each household
+  without a home would build.
+- **When an index is stale:** a building put up since it was made is read from the end of the land's
+  list; one taken out or given makes the whole list be read until the index is next brought up to
+  date, as a place's day begins or a home is planned; after a load it starts empty. Households by settlement keep their own stale mark. Each reading,
+  the pits near a home among them, is held to the old scan by a debug assertion, which the scenes and
+  lib tests run.
+- **Measured** (four cores shared, load 11 to 14; base with the laps against the final code, turn
+  about, two runs each, two days from the same saves; CPU seconds):
+
+  | World, all by household | Part | Before | After |
+  |---|---|---|---|
+  | 10,054 in one town, first day | the midnight | 23.0, 22.7 | 17.9, 19.8 |
+  | | `factions_day` | 1.52, 1.66 | under 0.001 |
+  | | living | 14.4, 14.0 | 11.5, 12.5 |
+  | 10,056, second day | the midnight | 14.0, 13.4 | 12.1, 13.2 |
+  | | household days | 12.2, 11.5 | 12.0, 12.9 |
+  | 20,002 in ten places, first day | the midnight | 24.7, 27.4 | 26.9, 24.3 |
+  | | `factions_day` | 0.07, 0.13 | under 0.004 |
+  | 20,005, second day, a review day | the midnight | 27.8, 26.7 | 21.9, 22.0 |
+  | | `polity_day: review` | 15.3, 11.8 | 8.8, 7.7 |
+  | | `factions_day` | 0.12, 0.12 | under 0.005 |
+  | | household days | 12.1, 14.5 | 12.8, 13.9 |
+
+  **What this shows and does not.** `factions_day` is gone in the town and the review is down by a third
+  or more. The town is the world's only settlement, so nothing can have been bought elsewhere there:
+  its 1.5 to 1.7 s is saved by asking that first and stopping, not by the lean sum. That sum could run only in the ten
+  places, where the step took 0.07 to 0.13 s before and now falls below the bench's shortest rows; whether anything had been bought elsewhere there was
+  not recorded. **The household days are no shorter in these worlds on an ordinary day, within a spread of
+  a fifth.** Their scans were small beside route searches at this size; what the indexes buy is that
+  these scans no longer grow with the rest of the world, which the counting tests hold (for a
+  household's buildings, who hears of a place found, finding by id and one household's costs) and no
+  bench has timed; those over every workshop still do. Earlier runs an hour apart seemed to halve the household day: that was the machine's
+  load. The midnight still holds the thread 12 to 26 CPU seconds; only the spread (L06) cures it.
+- **Tests that count work:** one member's stake works out one household's costs, and no more with
+  the town doubled; a household day looks at three buildings at most, on average, each time a
+  household's own are asked for, also with four times the world's buildings, and to tell of a place
+  found at fewer households than the two places hold, also with four times the world's
+  households; a field or building is found in 17 looks among
+  10,000. Beside them: the lean stake is the whole forecast's to the bit, for a seller, a buyer, one
+  with no part, a recognized organization's members, and one of a place taken in; and a home is
+  sited clear of a pit or a spoil heap where it would have stood.
+- **Not done:** firms by owner (`works_fuel_keep`, `find_deal`, `best_job`: B08's time);
+  `workshop_plans` and `begin_home`, which still read every building, for the few who come to them;
+  the `prospect` and `take_target` tidying, which has no shown benefit; the step list, the split and
+  the spread (L05b, L06). A world large enough to time what the indexes save was not run.
+- **Lived worlds unchanged:** `bench_village --digest` against `1b4e2395`, section by section, final
+  binaries of both: village500 (90 days) 65 of 66 sections equal and ten60 (40 days) 113 of 114, each
+  differing only in `meta`; ten60 with one place by household (60 days) the same; and equal in all
+  114 a lived-in save of year 3, 783 people (30 days, one place of six by household), the 20,003
+  people with all ten places by household (5 days, a weekly review among them) and the 10,054 in one town by
+  household (5 days). After the review's fixes, which change only debug checks, counts and tests, the
+  first three were run again on the last code, with the same result; the last three were not.
+- **Checks** (`simcheck` for tests): fmt; clippy `-D warnings` (workspace, all targets); lib tests of
+  civ-land (166), civ-agents (380) and civ-sim (41); scenes `organization::` (7), `resolution::`
+  (28) and `homes::` (23), four of the tests new. All on the final code, before it meets the batch's later slices.
+  With the pits near a home left out on purpose, the new pit scene and the household day's scene both
+  fail at the new debug check. That the count fails alone when who hears is found by reading every
+  household was **not** shown: that run stopped at the pits first, and the disk was too full to build again.
+  **Left to the homelab chain:** every other scene module, civ-host's tests and the browser's (web and
+  saves untouched), and the whole of it merged with B17 and F01, which this branch does not hold.
+
+**Live scale, slice L05a, landmarks that no flood makes wrong (2026-12-25;
+[live-scale-slices.md](docs/briefs/live-scale-slices.md),
+[wave-g-prep.md](docs/briefs/wave-g-prep.md)).** Steps 1 to 4 of five; no save, wire or content
+change (§9, "Landmarks on the fastest ground"). Built on `claude/landmarks-stay` from `ab61d715`.
+
+- **Counted first:** `RouteWork` (`civ_world::nav`) counts a thread's searches, the cells they looked
+  at, searches that gave up, sets of landmarks built, and fills; `bench_village` and `bench_live`
+  tell it.
+- **A place cut off is known as one.** A search that has looked at 20,000 cells asks whether its two
+  ends join at all, by filling outwards from both in turn; what it learns is kept for the ground of
+  the day. Before, such a search spent its whole budget and answered "not known"; now it answers
+  "no way". So a household that weighed a cut-off place as one it could not reckon now knows that
+  nobody can walk there today.
+- **Landmarks are laid on the fastest ground there can be:** fords open at their mean flow, no flood,
+  no fence, no shut gate, and every standing deck. A flood, a fence or a shut gate only slows a step
+  or closes it, so the bound is never too high. They are laid again at the monthly path survey, and
+  when a deck opens or falls, and for nothing else. The three spare sets kept for floods are gone.
+  Each day's water still rules every step, every time and every closed way.
+- **Less room:** a travel field is cut to the ground it reached, and landmarks are worked out in five
+  bytes a cell a thread, on one shared table of steps.
+- **Costs are the same, to the last bit.** A route found costs what a search with no landmarks finds:
+  3,900 pairs over 24 days dry, high and flooded, with decks, a fence and gates (`civ-world`), and a
+  lived village's map through every kind of day, the landmarks laid on the wettest (`crossings::`; 247
+  pairs with a way, 81 with none).
+  Travel fields and the landmarks themselves are the same bit for bit as the plain way of working them.
+- **Which of two equal routes is taken can change.** In the village map 6 of 247 went another way as
+  quick. The walk is then drawn straight from other cells, and may be a little shorter or longer, so
+  a lived world can drift from the one before; every such walk is still a quickest one on the grid.
+- **Measured here** (four cores shared with other builders, load 12 to 23; processor time, one run each
+  but where said):
+
+  | World | Sets built | Cells searched, millions | Cells filled, millions (fills, found cut off) | Main thread, ms a day | Helpers, ms a day | Most memory, MB |
+  |---|---|---|---|---|---|---|
+  | 150 people, 1,024 cells, a year, seed 3 | 35 to 11 | 16.7 to 17.2 | 0 to 1.5 (32, 0) | 396 to 424 | 173 to 56 | 350 to 261 |
+  | the same, seed 4 | 27 to 11 | 12.2 to 12.3 | 0 to 9.6 (106, 0) | 369 to 397 | 200 to 70 | 341 to 252 |
+  | seed 4 again, the two at once | 27 to 11 | the same | the same | 476 to 475 | 216 to 82 | |
+  | 602 in ten places, 2,048 cells, 40 days | 1 to 1 | 21.8 to 20.6 | 0 to 6.0 (29, 2) | 1,812 to 1,764 | 341 to 254 | 1,644 to 1,198 |
+  | 504 in one village, 90 days | 2 to 2 | 22.9 to 22.9 | 0 to 9.4 (110, 0) | 1,161 to 1,107 | 24 to 20 | 240 to 194 |
+
+  **With the fills counted, more cells are looked at in every one of these worlds, not fewer:** 18.7
+  million against 16.7, 21.9 against 12.2, 26.6 against 21.8 and 32.2 against 22.9. The fill saved
+  searching in the ten places alone; in the other three it never found a place cut off. A filled cell
+  costs less than a searched one, and no harm to the processor shows: main-thread differences of 30 ms
+  are inside what the load does (seed 4 gave 28 more in one pair and 1 less in the other). Searches that
+  gave up: none in either year on either side; in the ten places 3 before, and 1 after, the other two now
+  known to be cut off.
+- **Laying the walking grid again costs more** (each flood, deck, fence or gate): the fords are worked out
+  twice, at the day's flow and at the mean, and the fastest ground gets a number of its own. In the year-3
+  world 18, 21, 23 and 37 CPU ms at the four midnights before, and 44, 33, 32 and 38 after (one run a side
+  on a loaded machine, so a rough size); by arithmetic four times that on 4,096 cells.
+- **The year-3 world of 783 people** (`bench_live`, `aged`, four days at 1x): one set built, on the
+  first day after loading, where there was one each morning. Days two to four took 3.3, 5.3 and
+  2.3 CPU s of living against 5.1, 8.3 and 4.6, and 6.8, 10.6 and 4.7 s of wall time against 27.7,
+  39.6 and 32.3. The process held 1,018 MB against 1,749; landmarks 239 against 956; a travel field
+  9.2 against 22.5, inside the 10 MB asked for (at this one world; hamlets on 4,096 cells were not
+  measured). Here fewer cells were looked at, 2.0 million with the fills counted against 2.5. **The
+  first morning still waits for its one build** (35 s of wall time that day against 46), and holds of 0.4 to 3.3 CPU s remain at midnight and in the morning: the slice's 250 ms was **not** met.
+- **Lived worlds against the base, `ab61d715`** (`--digest`, section by section): village500 (67 sections), ten
+  places (115) and the year of seed 4 (67) differ in `meta` alone, which differs between any two
+  runs of one program too. The year of seed 3 differs in `meta` and `wear`: walkers took other
+  cells of the same cost, and wore those. The year-3 world is the same in 34 of 55 after four
+  days and differs in 21, from the clock and people to fields and markets, as it drifts from its third day.
+  That this is ties and no fault was then checked: the same four days were lived with every search made
+  again without landmarks or a budget. Of the first 4,500 searches 4,490 took the same way and 10 another
+  as quick; none cost anything else, and none ended otherwise.
+- **Held to the rule of §9 for sending them back:** neither reason holds in either local year. The
+  homelab's paired wet year is still the integrator's to read (command in §9).
+- **Not done:** step 5, landmarks built on a helper thread after a survey or a load, which comes after
+  B06 and with L02; so the morning after a survey, the first after loading, and the first walk after
+  a deck opens or falls still wait for one whole build. Travel fields are still worked out again on a
+  day the ground changes. The copy of the whole map's stock at each hunt, row spans and two-byte times are untouched.
+  Nothing was measured on 4,096 cells.
+  civ-world (76) and civ-agents (379); scenes `crossings::` (11, two new), `boats::` (11), `ferry::`
+  (23), `ways::` (2), `levees::` (8), `banks::` (8), `enclosures::` (7), `settlements::` (52),
+  `giving_up::` (121) and `transit::` (16).
+  Two faults put into the landmarks' scratch on purpose were both caught by its bit-for-bit test.
+  `enclosures::` and `settlements::` were run before the last commit of code, which changed one type's
+  name and a test's line. **Mended after review (2026-12-25):** the village-map scene laid its landmarks
+  on a dry day, so it would have passed with landmarks laid on the day's own ground; it now lays them on
+  the wettest day, and fails with that fault put in.
+  **Left to the homelab chain:** every other scene module, civ-sim's and civ-host's own tests,
+  determinism, roundtrip and old saves, and the browser's (web and saves untouched).
+
+**Slice LAWS1, everyone may come to what sits at the hearth (2026-12-24;
+[wave-g-prep.md](docs/briefs/wave-g-prep.md), ADR-0032 amended).** No save, wire or content change.
+Only days lived by household on which something sits are lived differently, and, in any place, word of
+an election in which more than 50 stand.
+
+- **The fault:** a household-resolved day weighs its evening an hour after sunset, the minute a
+  gathering ends, so nobody there could come to a gathering, a poll, a petition or a forum's sitting.
+- **The mend:** that day's planning asks those four at sunset, when the evening it weighs begins.
+  Those who come join the evening's company at the hearth and meet the others, as an arrival does in
+  a Detailed day. No quorum is lowered, and proposing costs what it did.
+- **Scenes** (`resolution::`, ten new, and one of `word::`, each seen to fail with its own part switched
+  off), and the share of those who had heard that came: a called gathering (15 of 19; the quorum met, the law
+  decided, all with something at stake there, the four with nothing at home, nobody who had not
+  heard); one that only the elders decide (5 of 7); a contested poll (13 of 19); a petition (19 of
+  19); a forum's sitting (8 of the 8 drawn). Those who came met someone and end the day in better
+  company than those who stayed at home; without that part they met nobody and were the lonelier for
+  coming. The two clocks are held through the day's own planning: the scene fails with the evening
+  weighed at 45 or 75 minutes, or a gathering that sits 90.
+- **The reading** (`bench_village --turnout`, new; the same worlds before and after; times are wall
+  times on a loaded machine, good to about a factor of two; the villages and the town of 2,000 were read
+  again on the final code, and the last figure of each three-way row; the other two are the review's own runs):
+
+| | Two villages of 150, two years | A town of 2,000, 180 days | A town of 10,000, 21 days |
+|---|---|---|---|
+| Body at the first gathering | 89 and 95 | 1,181 | 5,899 |
+| Had heard by the midnight before | 89 and 95 | 698 | 5,284 |
+| Came, before → after | 0 → 89 and 95 | 0 → 1,060 | 0 → 5,862 |
+| Laws decided a year | 47 and 48 → 12 and 21 | 35 → 30 | too short to say |
+| Of them without a quorum | 181 of 190 → 3 of 65 | 17 of 17 → 2 of 15 | 1 of 1 → 0 of 2 |
+| Passed | 8 → 43 | 0 → 3 | 0 → 2 |
+| Polity section, KB | 317 → 457 | 11 → 490 | 230 → 1,078 |
+| Word section after 17 days, MB: before → after, unbounded → with 50 in mind | not read | not read | under 1.0 → 315.1 → 24.5 |
+| Whole save after 17 days, MB, compressed: the same three | not read | not read | 32.7 → 88.8 → 36.9 |
+| Peak memory over 17 days, MB: the same three | not read | not read | 837 → 2,503 → 880 |
+| Days 16 and 17, s: the same three | not read | not read | 22 and 21 → 62 and 74 → 21 and 25 |
+| Weekly review after the first gathering, ms | no rise seen | 25 → 568 (313 and 752 in other runs) | 131 → 8,320 (3.2 to 16.9 s in other runs) |
+
+- **What it shows.** (1) *In a town the review after a town-wide gathering is dear:* everyone who
+  came weighs what to propose, about 0.3 to 0.7 ms each at 2,000 people and 1.4 ms at 10,000. It is
+  rare so far: after two such gatherings each of the three smaller places had narrowed its body to 4 to
+  9 people, whose reviews add nothing to speak of. (2) *A town's reviews take about a second each from
+  the tenth week, before the mend as after it:* that is not this slice's, was not traced, and is
+  L06's. (3) *The save grows by whole-town stances,* two gatherings of a
+  thousand bringing some 255 KB in the town's first 60 days (what the rest of its 490 KB holds was not
+  split), *and far more, for a week, by word of who stands* (4). (4) *An election was the town's dearest
+  thing, found in review:* the laws a town can now pass lead to one, 655 people stood in it, and word of
+  each went round to all 10,015: 6.6 million hearings, 315 MB of saved state (655 × 10,015 × 48 bytes is
+  that within a tenth of a per cent), three times the memory and days two to three times as long, until the
+  poll. It is bounded in this slice (below). (5) *Coming
+  is all or nothing where people's stakes are alike:* the day rounds its shares with no draw, so in a
+  scene the turnout fell from 19 of 19 to 1 of 19 within 0.05 of a point.
+- **So many candidates in mind:** once a person carries word of 50 people standing
+  (`CANDIDACIES_IN_MIND`, a design bound), they take in no more by hearsay until a poll is past; of
+  several told at once those told by the lowest draw are taken in, so it never goes by who stood
+  first. Whoever stands may still be chosen by anyone: a voter who has not heard where a candidate
+  stands weighs them without it, as before. A field of 50 or fewer, a village's, goes round as it did.
+  In the town of 10,000 the poll was held and passed within 27 days, at most 966 MB and 32 s a day.
+- **One company an evening:** whoever comes to a gathering, a poll or a petition and sits by the hearth
+  besides keeps one company for all of it. Kept as two they drew by the same key, so the sitting met
+  people of the gathering over again; in a scene each of the 15 who came now meets 15 others. (Two
+  blocks of plain sitting still draw alike, as before the slice: mending that changes days on which
+  nothing sits.)
+- **Not both:** a gathering and a petition of one evening sit to the same end, so nobody comes to both;
+  the less wanted gives way. A poll takes its half hour and leaves time for either.
+- **Shown only once it opens:** the government page is told nobody has come to a gathering, a petition
+  or a poll before the evening begins, though a day lived whole at its midnight holds already who will.
+- **Proposed, not built: LAWS2, those a gathering reached weigh in turns.** In a body of more than
+  about 150, whoever came to a gathering or learnt a law weighs at one of the next few reviews, by a
+  turn keyed by person, so that about 150 of them weigh at each; notables and those something pressed
+  weigh as now. `periodic_turn` is there already. At 10,000 people that would be about 0.2 s, not 8.
+  Villages would live as they do. It bounds the review only, not an election.
+- **Lives that must not change did not:** `bench_village --digest` against the base, every section
+  equal but `meta`, which holds the time a world was made: village500 (Detailed, 90 days) and ten60
+  (Detailed, 40 days), and two worlds with places lived by household in which nothing sat (3 × 150,
+  two by household, 6 days; 3 × 60, all by household, 30 days).
+- **Not done:** an old lived-in save lived on, to see what laws begun at once cost in labour and
+  food; Gate C and the dashboards, which will move; what turnout is in an old council's hamlet, where
+  one who comes alone can be the quorum. A figure for 10,000 people beyond three weeks:
+  `cargo run --release -p civ-sim --example bench_village -- --seed 2 --people 10000 --size 2048
+  --household 1 --days 180 --window 30 --known --max --turnout`, one to two hours on this machine.
+- **Checks**, all on the final code (`simcheck` for tests): fmt; clippy `-D warnings` (workspace, all
+  targets); lib tests of civ-agents (379) and civ-sim (41); every scene of `resolution::` (37), `word::`
+  (5) and `council::` (11); the four digests above.
+  **Left to the homelab chain:** every other scene module, `polity::`, `faction::` and `forum::` among
+  them, civ-host's tests, Gate C, the dashboards and the browser's (web and saves untouched). **Not
+  merged with the batch**, which has moved since (B17).
+
 ---
 
 ## 8. Risks and open questions
@@ -14290,7 +14989,9 @@ lived-world change.
     **The speed pass:** the walking ground and landmarks laid again for each day's flood depths
     (run 67's and run 80's entries) are the slow years' cost. Cutting them changes routes, so it
     waits on the owner's choice between coarser wading steps and landmarks kept between floods
-    (weekly or daily). Theirs, not ranked here.
+    (weekly or daily). Theirs, not ranked here. *(Answered 2026-12-25, slice L05a: neither. The
+    walking ground stays daily; landmarks are laid on the fastest ground there can be, so that no
+    flood lays them again and no route costs more.)*
     **Ranked:**
     1. *A stubble breach counted on the dashboard* (§7, "the observer's states", "Not yet: a
        breach of the stubble law is not counted"): the crime and poverty row counts what was
@@ -14614,7 +15315,8 @@ lived-world change.
         holds to the settlement (eleventh), and salvaging a worn-out boat or cart's timber
         (eleventh; ADR-0044 salvages buildings only). **Each needs an ADR (the owner's).**
     22. *The route structures rebuilt for less* (question 22, third): the coordinator's, in hand
-        (`exp/dry-landmarks`). Not ranked here.
+        (`exp/dry-landmarks`). Not ranked here. *(2026-12-25: the landmarks' part built, §7
+        "slice L05a"; travel fields are still laid again on a day the ground changes.)*
     23. *Speed against the budgets* (backlog E; §9, M9's 100,000-person target not met): the speed
         pass. **Needs the owner's decision**, as question 21 left it.
     24. *Close-up fidelity and viewers beyond the local network* (ADR-0039's "Revisit when").
@@ -19407,7 +20109,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
 - **A road line passes with its motor cart (2026-11-17, backlog D's twentieth item; the eighteenth item's "Not yet"; ADR-0036 §7; research 08-09 §1.2):** Decided by Claude under standing owner authority (2026-11-17). **Chosen** of the two candidates the coordinator named (a line still being laid nobody is left to finish; a road line's motor cart passing without its road line) as the more self-contained: the other needs a weighing of a half-laid line's remaining work and timber, close to the line review's reckoning, and the deliberation changes' long run is being measured. **The line passes with the cart.** *Reason:* a road line is a motor cart's runs (ADR-0036 §7: its keeper's cart, posted), so the household that holds the cart is the only one that could run it, as a rail line's wagons go with its line (the eighteenth item); its riders' habit and timetable are a going concern (08-09's succession row: what is held passes to heirs). **Only where the heir keeps no line of its own and the cart's way reaches the same hearth from its door.** *Reason:* one road line a keeper (`review_road_line` weighs the first), and runs leave from the keeper's door, where its cart stands. **The fare scaled to the new run's minutes, not recomputed.** *Reason:* the fuel a run burns is in proportion to its minutes; the heir's own cost of fuel is weighed at its review, as every keeper's is. **Otherwise it runs no more, and a line whose keeper is no more is taken off at the next midnight.** *Reason:* nobody posts its runs, and before this a dead line stood in the record for ever. No content, schema, wire or web change; saves stay 220.
 - **Homes below a break connect while a sewer is broken (2026-11-18, backlog D's twenty-first item; backlog C's fourth slice's "Not yet"; ADR-0044 §5):** Decided by Claude under standing owner authority (2026-11-18). A broken sewer takes a new connection only from a home whose drain would enter below the break. *Reason:* a sewer broken at a cell still carries everything that enters below it to the outfall (ADR-0044 §5, as built), so refusing those homes was a simplification, not a property of a break; homes above it would only back up, so they still wait for the mending. No household's weighing of a connection, and no polity's review, changes. Chosen as a self-contained item that touches no deliberation while its long run is measured. No content, schema, wire or web change; saves stay 220.
 - **A road line in the chronicle: posted, passed and ended (2026-11-18, backlog D's twenty-second item; the twentieth item's "Not yet"):** Decided by Claude under standing owner authority (2026-11-18). **All three told,** not only the passing and ending. *Reason:* the chronicle tells a rail line's opening (`StationsOpened`) and a household's line laid, so a motor cart's runs between settlements are of the same size, and a passing or ending of a line it never named would read as news from nowhere. **One kind with a step,** `RoadLine` (code 74) with `RoadStep` (`Posted`, `Passed`, `Ended`). *Reason:* one moment in a line's life each, as `Sewer` tells a collapse and its relining under one kind. **An ending names its keeper's elder where its keeper stopped it, and nobody where nobody was left to run it,** placed in the settlement whose hearth is nearest its door. *Reason:* the household that is no more cannot be named without keeping who it was (the seventeenth item's reason). **A change of runs or fare at a review is not told.** *Reason:* it is a timetable's adjustment, which the chronicle leaves out for rail lines too. Chosen of the coordinator's candidates as the most self-contained: naming whose a boat, cart or line had been needs new saved state beside each vehicle, and a sewer's inspection needs a polity's review to weigh it. No content, schema, wire or web change; saves stay 220.
-- **Landmarks over the same ground are taken up again, and their steps worked out once (2026-11-17, backlog E: speed against budgets; homelab long runs 67 and 71; ADR-0028 §1, §4):** Decided by Claude under standing owner authority (2026-11-17). **Measured first:** the slow dashboard worlds (run 67's world 4, 39,556 s against 7,675–18,547; run 71's world 3, past 11 h) are not slow for their people (run 67's world 4 had the fewest, 83–111) but for their landmarks. Sampled with gdb (no `perf` here) on world 4's year-20 save and on seed 3 lived from its founding at this head, the landmark searches (`NavGrid::landmarks`, sixteen Dijkstra fills) took 34 % and 80 % of the samples. They are rebuilt whenever walking costs change anywhere in their reach, and their one region, the walked area, spans both settlements and the trail between that the visits keep worn (world 4: 896 × 672 cells, 60 % of the map; its two hearths 3.1 km apart), so their reach is the whole map. Flood depths change the wading ground of river cells day by day in wet months, so the travel revision changes and the landmarks are built again: on world 4's save 1 a month in dry months and 5–13 in wet ones, each 2.5–3 s on four threads; on seed 3, 55, 58, 35, 17, 12, 26, 20, 43 and 127 builds in its first nine years, the landmarks 50–70 % of each year's wall time (year 9: 252 s of 518 s). Flood states repeat: in world 4's two wettest months the dry ground came back for 5 of the 15 rebuilds, so the same table was built again (on seed 3's log, a cache of three would have saved 25 of 179). **Changed (exact):** (1) the landmarks let go when the ground they read changes are kept, newest first, up to three (`SPARE_LANDMARKS`), with the digests of the tiles they read, and taken up again where those digests come back as they were (the test that already keeps landmarks across a change that does not touch them); (2) the seconds of every step out of each cell of their reach are worked out once, on the searches' threads, for the sixteen searches, instead of by each (`StepCosts`; a step outside it is worked out as before). **Exact:** the sixteen tables were compared bit for bit with the old searches on seven builds of world 4's save; that save lived 60 months (8 of them wet) by the old and the new code wrote saves whose every section is byte-identical (only the header's snapshot id, time written and checksums differ); determinism, roundtrip (110), civ-agents (306), civ-world (60) and civ-host (82) unit tests pass, the ten smoke seeds pass with the same figures, fmt and clippy are clean. **Faster:** on those 60 months, on a shared 4-core machine with both runs side by side, the landmarks took 296.6 s in 120 builds against 361.5 s in 128 (2.47 s a build against 2.82, −18 %), and the run 1,072 s against 1,099 (−2.5 %); single-threaded, a build's sixteen searches took 9–24 % less. A modest cut: what makes such a world slow remains. **For the owner, not changed (a behaviour change):** every change in flood depth anywhere re-lays the walking ground and rebuilds landmarks over the whole walked area and the home fields it touches. Cutting that at the source would change routes (an A* search's ties and its budget depend on its landmarks): landmarks per settlement's ground (ADR-0028 §4, measured slower for walks between settlements in M10a slice DO), wading ground that changes in coarser steps, or landmarks built on dry ground (then not a safe bound where a flood slows a step). Each is a model decision for the owner, logged and passed over (AGENTS.md, autonomous mode 3).
+- **Landmarks over the same ground are taken up again, and their steps worked out once (2026-11-17, backlog E: speed against budgets; homelab long runs 67 and 71; ADR-0028 §1, §4):** Decided by Claude under standing owner authority (2026-11-17). **Measured first:** the slow dashboard worlds (run 67's world 4, 39,556 s against 7,675–18,547; run 71's world 3, past 11 h) are not slow for their people (run 67's world 4 had the fewest, 83–111) but for their landmarks. Sampled with gdb (no `perf` here) on world 4's year-20 save and on seed 3 lived from its founding at this head, the landmark searches (`NavGrid::landmarks`, sixteen Dijkstra fills) took 34 % and 80 % of the samples. They are rebuilt whenever walking costs change anywhere in their reach, and their one region, the walked area, spans both settlements and the trail between that the visits keep worn (world 4: 896 × 672 cells, 60 % of the map; its two hearths 3.1 km apart), so their reach is the whole map. Flood depths change the wading ground of river cells day by day in wet months, so the travel revision changes and the landmarks are built again: on world 4's save 1 a month in dry months and 5–13 in wet ones, each 2.5–3 s on four threads; on seed 3, 55, 58, 35, 17, 12, 26, 20, 43 and 127 builds in its first nine years, the landmarks 50–70 % of each year's wall time (year 9: 252 s of 518 s). Flood states repeat: in world 4's two wettest months the dry ground came back for 5 of the 15 rebuilds, so the same table was built again (on seed 3's log, a cache of three would have saved 25 of 179). **Changed (exact):** (1) the landmarks let go when the ground they read changes are kept, newest first, up to three (`SPARE_LANDMARKS`), with the digests of the tiles they read, and taken up again where those digests come back as they were (the test that already keeps landmarks across a change that does not touch them); (2) the seconds of every step out of each cell of their reach are worked out once, on the searches' threads, for the sixteen searches, instead of by each (`StepCosts`; a step outside it is worked out as before). **Exact:** the sixteen tables were compared bit for bit with the old searches on seven builds of world 4's save; that save lived 60 months (8 of them wet) by the old and the new code wrote saves whose every section is byte-identical (only the header's snapshot id, time written and checksums differ); determinism, roundtrip (110), civ-agents (306), civ-world (60) and civ-host (82) unit tests pass, the ten smoke seeds pass with the same figures, fmt and clippy are clean. **Faster:** on those 60 months, on a shared 4-core machine with both runs side by side, the landmarks took 296.6 s in 120 builds against 361.5 s in 128 (2.47 s a build against 2.82, −18 %), and the run 1,072 s against 1,099 (−2.5 %); single-threaded, a build's sixteen searches took 9–24 % less. A modest cut: what makes such a world slow remains. **For the owner, not changed (a behaviour change):** every change in flood depth anywhere re-lays the walking ground and rebuilds landmarks over the whole walked area and the home fields it touches. Cutting that at the source would change routes (an A* search's ties and its budget depend on its landmarks): landmarks per settlement's ground (ADR-0028 §4, measured slower for walks between settlements in M10a slice DO), wading ground that changes in coarser steps, or landmarks built on dry ground (then not a safe bound where a flood slows a step). Each is a model decision for the owner, logged and passed over (AGENTS.md, autonomous mode 3). *(Amended 2026-12-25, slice L05a: the remark above that landmarks on dry ground are "not a safe bound where a flood slows a step" was wrong. A slower step raises the true time, never the bound. Landmarks are now laid so, and the spare sets are gone.)*
 - **Home walking fields over the same ground are not kept as spares (2026-11-18; the speed pass above):** Decided by Claude under standing owner authority (2026-11-18). Built and proved exact (0e77a4e, not landed): up to eight dropped home walking fields kept with the digests of the tiles they read and taken up again when those come back. 18 of 18 taken up matched a fresh field bit for bit, a 60-month run from world 4's year-20 save wrote byte-identical sections, and determinism, roundtrip, the civ-agents, civ-world and civ-host lib tests and the smoke passed. But over those 60 months only 25 of 287 fields came from the spares, and the run took 1,106.5 s against 1,110.7 s (−0.4 %, inside the noise of a shared machine), while the spares can hold up to about 128 MB a world in a wet spell (about 320 MB with the landmark spares, 1.6 GB over the dashboard's five worlds). *Reason:* code and memory for no measurable gain; what still costs time is rebuilding landmarks and fields on every change of flood depth, which only a change of routes would cut (the options are recorded in the entry above, unbuilt).
 - **Whose a boat, cart or line taken up had been (2026-11-18, backlog D's twenty-third item; the seventeenth and nineteenth items' "Not yet"):** Decided by Claude under standing owner authority (2026-11-18). **New saved state, in the history:** a household no more, with the person whose household it was, kept only while something stands in its name. *Reason:* the seventeenth item left whose it had been out because naming it "would mean keeping who it was beside each vehicle"; one record a gone household, not one a vehicle, says it for every boat, cart, wagon and line it left, and the history is where the record of people who are no more is kept. **The person named:** the last of it where nobody was left, else its elder when its people went. *Reason:* the household is named in the chronicle as its elder's ("Bo's household"), and the last of it is the one `care_for_households` already passes its things on from. **Dropped monthly once nothing is left in its name.** *Reason:* it is kept to tell what it left, not as a register of every household that ended. Chosen of the coordinator's candidates as the most self-contained: a line still being laid nobody is left to finish needs its remaining work weighed beside the line review's reckoning, and gas and current hookups passing need the heir's own hookups and payments weighed. No content, wire or web change; saves stay 220 (fields appended).
 - **A road line ended for want of a keeper says whose it had been (2026-11-18, backlog D's twenty-fourth item; the twenty-third item's "Not yet"):** Decided by Claude under standing owner authority (2026-11-18). **Said in the ending's words, still naming nobody as stopping it.** *Reason:* the history now keeps whose a household no more was, and the ending is the one moment the line's record tells of the household that ran it. **The record is kept before the road line is weighed at a merge, and before a household with nobody left goes to its heir, then forgotten if nothing is left in its name.** *Reason:* otherwise the ending is told before anything is kept; keeping it first changes nothing else, since the record is read only by the chronicle's words. In a merge its ways now pass before its road line is weighed (they passed after it before), which changes nothing the road line reads. Chosen as the coordinator's first and most self-contained candidate. No content, schema, wire or web change; saves stay 220.
@@ -19801,7 +20503,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   - **Not yet:** the chain and a long run before promotion (the bench windows hold no giving-up move); the decision-time test still counts by the hearth, so a plan can pass on a cart that arrival then leaves (the household moves and leaves more).
   - **Reason:** the simplest rule that makes payload and vehicle agree: one test, one destination, no new state.
 
-- **Flooding: water and walkability stay daily (2026-11-20; the owner's call; answers long run 67's and run 80's walking-grid question):** Decided by the owner (2026-11-20), relayed by the coordinator. The walking ground and its landmarks stay laid again for each day's flood depths. **Reason, the owner's words:** "Weekly walkability could leave flooded routes usable—or reopened routes blocked—for several days, changing travel, food access and survival." Option (a), the walking ground changing in coarser steps, is **declined**. Reducing or rebuilding the route structures incrementally, with today's water restrictions kept, is left for later (§8 22, third).
+- **Flooding: water and walkability stay daily (2026-11-20; the owner's call; answers long run 67's and run 80's walking-grid question):** Decided by the owner (2026-11-20), relayed by the coordinator. The walking ground and its landmarks stay laid again for each day's flood depths. **Reason, the owner's words:** "Weekly walkability could leave flooded routes usable—or reopened routes blocked—for several days, changing travel, food access and survival." Option (a), the walking ground changing in coarser steps, is **declined**. Reducing or rebuilding the route structures incrementally, with today's water restrictions kept, is left for later (§8 22, third). *(2026-12-25, slice L05a: the rule stands. Each day's water still rules every step, time and closed way; only the landmarks, which help the search and decide no cost, are no longer laid again for it.)*
 - **"Moved" in the notables' gate means food moved by the polity (2026-11-20; the owner's acceptance criteria, relayed by the coordinator):** the notables' `moved` aggregate measures the polity's food collection and redistribution, not migration. In earlier entries, "moved" means food transfers. Its tolerance here is 95 %, recalibrated, against main's 25 %. From now on gate figures call it "food moved by the polity", and a change in behaviour is told apart from a changed acceptance criterion.
 
 - **Brooks carry their own flow (2026-12-04; backlog A, M11d's open question; `GENERATOR_VERSION` 2):** Decided by Claude under standing owner authority (2026-12-04). **The fault:** `rivers::extract` measured a reach ending at a confluence on the confluence cell, which is the next reach's first and drains the other branch too, so every brook running into a bigger river carried that river's flow, width and drainage area along its whole length, and everything that reads a reach's flow read it so: walking (no wading above 3 m³/s), floods (bankfull and transit), mills, ditches, contagion, crossings' spans and boats. Found probing why Stonefield's copper 0.5 km off was 7.8 hours' walk (§7, M11d, "ore near on the map, far by the way"): brook 148 beside the body, 2 km² and 0.02 m³/s of its own, was recorded at 16.9 m³/s and 16.5 m wide; 19 of the demo map's 284 reaches ending at a confluence were unfordable only by that. **The rule:** a reach's discharge, width and drainage area are its own last channel cell's, never the lake, sea or confluence cell it ends in; and the walking grid opens a fordable reach's own cells only, leaving the confluence cell to the reach it starts (otherwise every brook that can be waded would open a ford across the river it joins). **Reason:** a brook's flow is its own catchment's; the code's own comment said "the last channel cell". A fault in generation, so `civ_world::GENERATOR_VERSION` goes from 1 to 2; worlds saved before keep their reaches as generated (reaches are saved), with only the confluence cells' walking changed. No save, wire or content change. **Not the fault:** Stonefield's body itself lies across the valley's river (16.9 m³/s, 16.4 m wide), terrain; its 6.9 hours now are a walk round the river's entry at the map's edge, a way that does not exist beyond the map. Whether to close it, and how a settlement could cross such a river (ferrying one's own across, ADR-0029 §5, deferred since M8b), is the owner's: [ore-across-water](docs/briefs/ore-across-water.md), logged and passed over. Thorndale's iron and copper lie as near by the way as on the map. **Scene changed, and why:** levees' flood-bank scene moves from seed 3 to seed 22, its flood rule and every assertion as before. On seed 3 the reach by the hearth is a brook of 12 km² (0.1 m³/s of its own, recorded at 14.5); the raised flow had run on down the river and flooded homes there, and with the brook its real size the village's fields lie where every bank against the river would stand (all 156 candidate banks on ground not clear, whatever flood was raised on the brook, the river, or both). Seeds 1-40 were tried with the scene's own flood: seeds 21, 22 and 40 give its premises (some homes lose, not all; one flood does not repay a bank, five do), and 22 passes every assertion. Seed 21 fails one: a bank given twice its labour reads done 0.99999994, not 1.0 (`assert_eq` on an `f32`), recorded for a later look, not chased here. **Fail-before:** with the reach measured on the confluence cell, `a_brook_into_a_big_river_carries_its_own_flow` (civ-world rivers) and `branches_carry_no_more_than_the_river_they_make` (civ-world, a generated world) fail; with the walking grid opening a brook's confluence cell, `a_brook_that_can_be_waded_opens_no_ford_across_the_river_it_joins` (civ-world nav) fails. **Tested:** `simcheck`, civ-world's 63 (the three new among them, each failing before its fix); civ-sim's crossings 4, banks 8, boats 10, determinism 1, ditches 3, levees 2 (seed 22), coal 14, deposits 6, diffusion 10, fetch 29, giving_up 94, iron 5, metal 30, mills 4, people 55, roundtrip 110, settlements 48, sewers 24, transit 16, water 8, ways 2, wells 14, all passing; once rebased on "A bank laid across the grid finds its borrow pit beside it" (plan §8 33, second), civ-world, levees (3, its new test on seed 3 among them), banks, ditches, fmt and clippy again, all passing, and seed 3's flood-bank scene still finds no bank worth building; the ten smoke worlds pass; `m11_world` founds (720 people, six settlements, saved and loaded); fmt and clippy (`-D warnings`, civ-world and civ-sim, all targets) clean.
@@ -20215,12 +20917,13 @@ One line each. Don't re-litigate without a reason written next to the entry.
 - **Iron in the ground, and new ores for worlds already saved (2026-12-24; breadth-first slice B18; §7 M11, the entry of the same day; ADR-0010 §1, amended):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/iron-in-the-ground` from `b6eee586`. **Decisions, each with its reason:**
   1. **Iron ore lies in bodies beside the bog ore, by the core's sixth deposit rule.** *Reason:* bog ore is never renewed, and what lies loose about a default site (0.7 to 2.6 t) makes no locomotive (8.1 t of ore) or rolling mill (13.5 t).
   2. **NUDGE: the number and size of iron ore bodies:** 0.4 a square kilometre of ground 10 m or more above the channel and sloping 0.05 to 0.6; radius 20-60 m, 0.5-2 m thick under 0-3 m of cover, half of the covered showing; 1,500 kg/m³, 0.4-0.8 of it fit; 12 hours a cubic metre. *Reason:* the research gives no figures (03-05 §1.1), so these are authoring priors for a temperate valley. The slice set the first, the sizes, the density and the quality; the ground is coal's, set a little higher; the hours are the quarry's. One pass; not tuned against any world.
-  3. **A world counts the deposit rules laid in it (saves 233), and gains later ones once on loading.** *Reason:* B07, B13 and B15 add ores, and a world lived for decades should not be shut out of them.
+  3. **A world counts the deposit rules laid in it (saves 235, built as 233), and gains later ones once on loading.** *Reason:* B07, B13 and B15 add ores, and a world lived for decades should not be shut out of them.
   4. **A save with no count is taken as having counted none; a rule whose bodies are already there is not laid again.** *Reason:* the spec's "absent means five" is false for a world from before coal, which would then never have coal. Bodies have their ids by rule and number, so what is there can be seen, and a rule that laid none in a world lays none again, its draws being the same.
   5. **Only rules with keyed ids are laid in a world begun without them.** *Reason:* theirs are the ids and places a new world has; others would take whatever ids come next.
   6. **Where an older world's people had looked is forgotten when it gains bodies.** *Reason:* ground looked over is never prospected again, so ore that came to lie there after would be found only by chance.
   7. **NUDGE: a remembered patch of a stock that only falls stops the search for a body only while a session there would bring a tenth of a load, 2 kg** (`WORTH_GOING_BACK`; ADR-0043 §3, amended). *Reason:* that memory never fades, so a settlement that had ever cut bog ore would never have looked for the bodies it gains, and decision 6 would have done nothing for iron. The share is a design prior: a session on a whole block of the poorest ground that holds such ore brings somewhat more. One pass; not tuned. It holds for copper ore too.
   8. **The gain is told in the world's record as a thing of the loading, not of the world's life** (`ChronicleKind::DepositsGained`, code 79). *Reason:* nobody in the world did it, and a reader of the record should know why the ground changed.
+  9. **Its save number is 235, not the 233 it was built as (2026-12-24; batch 1224c).** *Reason:* a loaded world's rows took 234 and reached development first, and a save schema only goes up. No released build wrote 233, so a save of it is refused, never guessed at (`SCHEMA_CLAIMED_ELSEWHERE`). The records and comments that still said 233 were corrected with F01 (below).
 - **Copper in the beds (2026-12-24; breadth-first slice B28; §7 M11, the entry of the same day; ADR-0010 §1 and ADR-0043 §3, amended):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/copper-in-the-beds` from `89246f87`. **Decisions, each with its reason:**
   1. **A second kind of copper body, not more of the first.** *Reason:* the research calls copper patchy, with many valleys holding none, and names a second family, hosted in sediments, that the world lacked (03-05 §1.1).
   2. **Its grade costs in the digging, by the `quality` there was; no second good, recipe or grade of ore.** *Reason:* people pick ore over before they carry it (07-05: "sort/crush"), so what comes home is alike and what differs is the rock moved for it. A lean ore smelted as it comes would need its own good and recipe, and is left to deepen.
@@ -20250,6 +20953,143 @@ One line each. Don't re-litigate without a reason written next to the entry.
   2. **B06 comes ahead of B05**, and also counts the work itself as a trouble, weighs curiosity by the hours a household really worked, and accepts goods it can gather as things it has. *Reason:* grinding is about 2 % of waking hours by the reader's arithmetic, below the 5 % floor, so nobody would ever want an easier way.
   3. **A new small slice, B29, weighs a mill by its neighbours' flour as well as its owner's.** *Reason:* no slice owned it and the first machine depends on it.
   4. **Open, not decided:** in settlements lived by household days nobody carries grain to a mill (ADR-0032 section 2), so a mill there serves its owner alone. It changes that ADR, so it is to be settled before B29's reading.
+- **Decided by Claude under standing owner authority (2026-12-24), after the trip to a mill, B10, L05b and L03 were read against batch 1224d** (`docs/briefs/mill-and-scale-prep.md`; read, not run):
+  1. **Families carry grain to a neighbour's mill in household days too** (point 4 of the entry above, no longer open), lived through the detailed day's own scoring, once B17's daily tally keeps a wheel from giving the same water twice. *Reason:* ADR-0032 section 2 never named milling among what is left out, and otherwise whether mills are built would depend on where the observer looks.
+  2. **Sites are surveyed before a mill's worth is built.** *Reason:* by arithmetic a weak wheel grinds more slowly than a rotary quern, so a mill at such a site should not be built, and nobody has counted the strong ones.
+  3. **The mill town (B10) lands ahead of the motor town**, after B29's trip. *Reason:* everything in it exists, and the owner can watch a machine at work sooner.
+  4. **The midnight is not cut into steps before L06**; one exact mend of the factions' forecast now. *Reason:* nothing could stop inside it yet, and nine tenths of it is the household days.
+  5. **Saves are cut in today's id order**, after a first small commit that checks a save before it takes its name. *Reason:* small worlds keep their exact bytes.
+- **A save is checked before it takes its name (2026-12-24; live-scale slice L03a, [live-scale-slices.md](docs/briefs/live-scale-slices.md) L03, [mill-and-scale-prep.md](docs/briefs/mill-and-scale-prep.md); ADR-0002 §3, amended; §7 "slice L03a"):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/save-checked-first` from `40163a77`, in `commons-persist`, with `persist::save`'s own check after the rename taken out at integration; no save number.
+  1. **Check before the rename, not delete after it.** *Reason:* a bad file then never has a save's name, so nothing has to find it, delete it or leave it out of a prune.
+  2. **The writer holds to the reader's own limits.** *Reason:* a second set could drift, and the writer would again make what the reader refuses.
+  3. **A failed check is an error of its own, which carries what was found.** *Reason:* "body corrupt" alone reads as if a save somebody had was lost, when none was.
+  4. **Limits can be set for a save folder (`SaveDir::with_limits`).** *Reason:* a test of a refusal needs a small limit, and the kernel's can then have one with no change to `persist::save`.
+  5. **Only what is used was built:** no cutting into chunks, no publishing in a stream, no listing of a section's chunks, no clearing of stray files. *Reason:* nothing calls them yet (the sceptic's verdict).
+- **Decided by Claude under standing owner authority (2026-12-24), after B20, B25, B12 and L08 were read against batch 1224d** (`docs/briefs/wave-d-prep.md`; read, not run):
+  1. **Beasts are counts in a household's stores, few and uneven at the founding, and the provisions fall by the food they stand for.** *Reason:* no herd on the map is needed yet, and the provisions already stand for the herds, so leaving both would count them twice. A third run with beasts and no cut keeps the two effects apart.
+  2. **Each field is farmed as its own crop before any second crop comes** (B20a, exact). *Reason:* every field is read as emmer today.
+  3. **The car moves from B25 to B23**, with its fuel and its engine. *Reason:* before B23 nobody would make, fuel or choose them, so they would look built and change nothing.
+  4. **A cost table for later machines comes before their files** (K01). *Reason:* the reader's hours for an engine were a third of what the content gives once wood and ore are gathered.
+  5. **Trips between places in skipped time are the ones people already weigh, and wait for L06.** *Reason:* a rate for each pair would be a second model of one thing, which ADR-0032 forbids, and settling every trip at once would bring back the hold L06 removes.
+  6. **The viewer asks for the people it looks at.** *Reason:* older viewers go on working, and panning works while the engine is busy.
+- **Batch 1224c read and promoted (2026-12-24):** Recorded by Claude under standing owner authority. `2f564505` (batch 1224b with L04's ledger, B03's best way, B18's iron and B28's copper beds): chain 51583880482 green; dashboard 51584140755 passed, 9 green, 6 amber and none red (1224b: 9 and 7; `Price convergence` went from amber to not graded, with too few trades). People at year 50 in worlds 1 to 5: 181/168/141/146/140 against 176/139/189/175/185, so 776 against 864 (−10 %); the dashboards since 2026-12-17 ran from 633 to 869, most of them 722 to 869, so one sample shows no loss and **the next dashboard is watched for it**. Ovens standing at the end in worlds 1 to 4: 38/23/17/33 against 50/21/23/50, and waits that ended with an oven standing 56/30/23/46 against 352/63/39/68; weighings where the keep held an oven's wood back fell by 48 to 62 %. World 5 has no oven standing in either. Moved between settlements 83 against 211; visits differ widely by world both ways. Structural failures 1.11 against 0.74 a thousand building-years. One sample of each.
+- **A saved world goes on alike for a year (2026-12-24):** the three year-long scenes of `going_on_alike` (Detailed, by household, Accelerated) passed on `2f564505`, homelab run 51607024681, 4,849 s. They were owed since batch 1224b's save fix.
+- **Decided by Claude under standing owner authority (2026-12-24), after L06, B09, B13 and B16 were read against batch 1224d** (`docs/briefs/wave-e-prep.md`; read, not run):
+  1. **The household days are spread by the minute cadence, with their queue saved, and the scans inside them are indexed first.** *Reason:* scheduler events would draw tie-breaks and change Detailed people's order for no real cause; and a cost a person that grows with the world makes every figure for a large one a guess.
+  2. **Pay counts when asking if a family is in trouble, never when asking how much food to keep.** *Reason:* the second would close the market in autumn to the very families it should protect.
+  3. **Chosen births come before soap, and medicines wait for illness that starts by itself.** *Reason:* births need only B06; soap needs fat, so beasts; and a medicine with nothing to cure would look built and change nothing.
+  4. **Known ways improve by levels (B14a) before a world saves designs of its own (B16).** *Reason:* levels give most of the visible progress and the difference between places, with no save format that is hard to undo. Designs no file holds stay in the arc, for machines and strains, where nothing simpler can give them.
+- **Crowds on screen (2026-12-24; live-scale slice L08a, [live-scale-slices.md](docs/briefs/live-scale-slices.md) L08; §7 "slice L08a"):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/crowds-on-screen` from `72624610`, in the web alone. The snapshot still sends everybody, so this alone does not make 50,000 people watchable.
+  1. **Everybody is placed first and the view cut after.** *Reason:* who stands apart from whom depends on who came before, so a cut made first could move people at its edge as the map is dragged. Placing by grid is cheap enough.
+  2. **A click finds people where they were last drawn, not where they are at that instant.** *Reason:* that is what the viewer clicked on, and nothing is worked out twice.
+  3. **Each look is drawn once with its own colour, not tinted.** *Reason:* a tint would colour the dark outline too.
+  4. **Buildings wait four times what an answer takes, by the cheaper of the last two.** *Reason:* they then take about a quarter of the page's time at most, and a small world keeps its half second even when a save or a midnight holds one answer up. No upper limit, so that a host that is slow is never asked more often for being slow; the price is stated in §7.
+- **What machines cost (2026-12-24; breadth-first slice K01, [what-machines-cost.md](docs/briefs/what-machines-cost.md); §7 "slice K01"):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/what-machines-cost` from `72624610`; a test, no content.
+  1. **The table uses the kernel's own sum for a way of making, from the loaded catalog.** *Reason:* a second sum would drift from what households weigh.
+  2. **One distance (1 km) for everything fetched, in place of the kernel's fixed allowance for trips.** *Reason:* dug goods have no such allowance, and one stated figure can be changed and read again.
+  3. **Two prices, with works and by the first makers' ways.** *Reason:* for what is mostly metal the second is up to three and a half times the first, and the first maker pays the higher one.
+  4. **Places give what the land rule leaves standing in the habitat richest in each thing.** *Reason:* it is what the kernel expects of ground nobody has worked, and not a guess about a site; half as rich was run once and is on the page.
+  5. **A machine that never pays ten families is named with its reason, and a name that no longer holds fails.** *Reason:* a limit in years of spare hours, as B07's text asked, would pass everything beneath it. Each machine's own figures are held beside it, within half as much again, so that one too dear still fails when it is on the list.
+  6. **Metal for each kilowatt is held at 100 to 700 kg for engines and 15 to 60 for dynamos.** *Reason:* the core's lie at 112 to 667 and 32; a later age's lighter engine widens the range openly, with a source.
+  7. **For B25, from the table:** the steam engine is a neighbours' or a workshop's, and for hours saved the motor is what gives a dynamo its worth, as the lamp it replaces costs a home 48 hours a year.
+  8. **A machine is set against the best way without it**, simpler machines among them, and light only against the lamp a family's own game feeds. *Reason:* hours a handcart has saved are not a railway's to save again, and light a home never had is worth something other than hours.
+- **Snapshots without repeated work, and a live bench (2026-12-24; live-scale slice L01, [live-scale.md](docs/briefs/live-scale.md), [live-scale-slices.md](docs/briefs/live-scale-slices.md); §7 "slice L01"):** Decided by Claude under standing owner authority (2026-12-23). (1) *What is told of a settlement stays exact to the byte; only the three pages' numbers may be late.* *Reason:* the slice allowed lateness to those alone, and one pass for all settlements already made the rest cheap. (2) *The year's words are kept by a count of every birth, death, coming and going, and by the minute the oldest of them is a year past; not made once a day.* *Reason:* people arrive and die at any hour, so a daily copy would be wrong until midnight. Debug builds check them against the records. (3) *A paused world is always hashed, and every request not listed as a question counts as a command.* *Reason:* a paused world has no next hour, and a command added later is then safe without anyone remembering. (4) *What a host keeps between snapshots lives with the host, never in the world.* *Reason:* nothing people do can then read it, and a new world starts with none. (5) *The kernel reads no clock: it names its steps as they end, to a listener only a bench gives (`civ_core::laps`).* *Reason:* no wall time can reach a life, and every other program pays one look at an empty cell a step. (6) *The bench is in `civ-host`, not `civ-sim`.* *Reason:* it makes the host's own snapshots with the host's own limits, and `civ-sim` cannot see the host without a circle of dependencies that would slow `bench_village`'s build. (7) *`rustix`, already in the lock file, is named as a test dependency on Unix* for the thread's processor time. *Reason:* `/proc` tells it only in steps of 4 ms, and the workspace forbids the unsafe call. (8) *Founding brings as many bands as it is asked for; thirty stays the most a world is made with, refused where worlds are made.* *Reason:* eighty hamlets could not otherwise be benched. (9) *Memory is counted by structure from the room lists have taken, and what is not counted is a row of its own.* *Reason:* a counting allocator needs unsafe code, and the remainder keeps the account honest.
+- **Decided by Claude under standing owner authority (2026-12-24), after B11, B23, L07 with L10, and L11 with L15, L12 and L05a were read against batch 1224d** (`docs/briefs/wave-f-prep.md`; read, not run):
+  1. **Landmarks are mended before larger maps are offered.** *Reason:* a saved world of 783 people already stops for 14 to 21 s on wet mornings, and four times the ground would make that a minute.
+  2. **Ordinary bands on a larger map come before a world already peopled, and the first step is a two-year run of 20 bands of 125 with today's code.** *Reason:* they feed themselves, and if they do not, nothing after matters.
+  3. **What grows with years is bounded by plain cuts first, ended laws before all else, and sealed blocks come last.** *Reason:* moves and births are a fiftieth or less of the growth, so the rule agreed on 2026-12-23 does not bound a world by itself.
+  4. **Works: a machine's hours and its crew are counted right before the cap on hired hours goes.** *Reason:* today a crowd round one furnace multiplies its iron, by a different law in each day mode; only the cap hides it.
+  5. **Carts before motors, and no flight yet.** *Reason:* no default world can make a cart at all, the harvest is the largest load a family has, and at the 3 to 6 km between places motors gain nobody anything.
+  6. **For the owner to settle:** whether floods that touched nobody are only counted, and failed laws become a yearly count after two years. Until then both are kept one by one.
+- **Decided by Claude under standing owner authority (2026-12-24), after two questions from the wave-f reading were read against the code** (`docs/briefs/wave-g-prep.md`; two saves decoded, nothing built):
+  1. **Fault: away from the view, nobody can come to a gathering, a poll, a petition or a sitting.** A household-resolved day weighs its evening at sunset + 60, when the gathering ends. ADR-0032's DH amendment says such a settlement takes part in its polity's decisions; it never could. *Decided:* in that day's planning the four hearth facts are asked at sunset, those who come keep company as in a Detailed day, and no quorum is lowered. *Reason:* it is the least change that makes the ADR true, and people still weigh coming for themselves. Before promotion: how many had heard, how many came, the size of the body, laws a year, what the save grows by, and the time of a weekly review in household-resolved towns of 2,000 and 10,000, since all who come then weigh proposals.
+  2. **Landmarks are laid on the fastest ground there can be, and built again only at a survey or for a new deck.** This amends the wording, not the rule, of the owner's decision of 2026-11-20 ("Flooding: water and walkability stay daily"): each day's water still rules every step, every time and every closed way; only the search's aid is no longer laid again. It also corrects this plan's earlier remark that such landmarks are not a safe bound where a flood slows a step: a slower step raises the true time, never the bound. *Reason:* a saved world of 783 people stops for 14 to 21 s on wet mornings. *To be sent back* if a paired wet year shows a new search that gives up although its ends join, or more main-thread time than the builds saved.
+- **Decided by Claude under standing owner authority (2026-12-24), after the whole arc, B24, B15 with B26, and B14 with B22 were read against the code** (`docs/briefs/wave-h-prep.md`; read, not run):
+  1. **A new slice, B30 "Doors to metal", straight after B06, and B19 straight after it.** *Reason:* with every slice built as written, a default world finds the water mill and then stalls, as charcoal, copper, the bloomery and forging are tried only at work nobody does before knowing them. A handful of a made good may stand in for a try, techniques name everyday work and lacks people have, and curiosity and troubles are shared out more evenly. No successor is named.
+  2. **B25 no longer waits for B07, nor the computer for the radio valve.** *Reason:* nothing left in them needs it.
+  3. **No general service law; the gathering fault is mended first and a census says what is built next.** *Reason:* the services exist as laws, and no law can pass where nobody can come.
+  4. **Beyond modern life goes on by ways that get better and by machines nobody wrote, before more written rows.** *Reason:* rows nobody can want slow every world and add nothing to a life. Far-off rows go on the deepen-later list; a labelled start can show them early.
+  5. **Arms wait until someone has a reason to want them.** *Reason:* built now they would change nothing.
+- **Any drive, by the day (2026-12-24; breadth-first slice B17; §7 M11, the entry of the same day; ADR-0033 §5, amended):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/any-drive` from `286046dc`. **Decisions, each with its reason:**
+  1. **A works may be turned by its owners' drives, not only its own.** *Reason:* nothing ever gives a works an installation, so none could have had power in a lived world; and its owners' tools already do its work.
+  2. **A drive's day is its rating times 24 hours, and a wheel's is counted in hours at the river's power when it turned.** A wheel that has turned ten hours has fourteen left, however the river falls. *Reason:* the brief asks for the rating times the hours of a day in total; a river runs all night, and an engine is held by its fuel. Two sessions at the same hour may still each run at the full rating, so long as the day holds both (deepen later).
+  3. **What costs nothing gives first:** water, the sky, engines, then motors. *Reason:* it is what a household would choose, and needs no weighing.
+  4. **A tally is a row for each holder that has turned something, by drive, dropped at midnight.** *Reason:* it stays as small as the drives there are, and a drive that passes with its household cannot give its day twice.
+  5. **An engine that burns any fuel stays at its pit; one that turns machines names its fuel.** *Reason:* that is how the content already tells a pumping engine from a rotary one ("a rotary drive is a further technique"), so B25's steam engine needs no new mark.
+  6. **NUDGE: a drive wanted for making is reckoned to work at most 8 hours a day and to be worth having for at most 20 years.** *Reason:* a mill's and a pit engine's own figures.
+  7. **What a household needs is read from its people and its market, never from its flows.** *Reason:* flows are counters that a save does not keep, so a loaded world would choose otherwise. (`mills_day` still reads them: noted below.)
+  8. **A lift takes its day's work at midnight, all of it or none, and the day's record names each building whose lift was given it.** A hookup that lit its lamps is not enough. *Reason:* no trip by lift is lived yet, only weighed for lodgings, so there is no moment of use to charge; and a lift that runs on what no drive gave is what the slice is there to end. In a save of 235 or earlier, lifts stand still until the first midnight after loading.
+  9. **NUDGE: an engine, a motor or a drive of the sky's turns while it is worn by no more than a tenth; dynamos must be whole, as before.** *Reason:* a kiln stands idle until mended after every session, and by that rule an engine would have stopped after its first. A design prior; one pass.
+  10. **What a household's stores have lost by now is reckoned before an engine burns from them.** *Reason:* gas with no holder is soon gone, and an engine would have worked on gas that had leaked. An evening's station still reads its stores as last settled, as it did.
+  11. **A neighbour's engine is a mill only on days its owner gains by the toll, and at a wheel neighbours grind by its water alone, whatever engine stands by it.** *Reason:* water costs an owner nothing, but fuel does, and nobody burns it for others at a loss.
+  12. **An engine is wanted, or kept up, only where it could be fed:** its fuel is held, lies at the polity's tip, is offered by a neighbour, or is one the household has a way to get; a motor, where there is a line or a dynamo of its own. *Reason:* a fuel no one can put a price on was counted at firewood's, so a household would have spent hundreds of hours on an engine for a gas nobody makes. The older rule beside it already asked for fuel held or refuse at hand.
+  13. **A drive that changes hands takes with it its share of what it has given that day.** *Reason:* otherwise one engine could give two days' work in one. It is done where every payment and gift passes (`Population::transfer`), and where one household joins another.
+  14. **Engines' mills are opened before the yearly reviews of the same midnight.** *Reason:* a household weighs a mill of its own against its neighbours', and could never have seen an engine's.
+  - **Departs from the spec:** `drive` is not made LIVE among the effects: that list is B02's (`claude/invention-files`) and not in this base. The wheel's place takes no `shaft` good, as a dynamo's shaft is what the other drives give it. Panels that give current from the sky straight need a mark of their own (B15).
+  - **Changed after review:** decisions 8 (the building, not only the line, and none of it if not all) and 11 (the wheel's half), and 12, 13 and 14, are the review's. `tall::a_powered_lift_...` recorded the old choice, a lift running on a line marked as served, and now asks for a station that gives it its day.
+  - **Known gaps:** what counts as fuel to be had does not ask how much of it there is, nor whether the tool that makes it is held. An owner whose wheel stands dry opens no mill by its engine that day. The fuel a drive burned stays on the page of whoever burned it when the drive changes hands. (An engine might burn the fuel its hearth needs: mended when it landed. It takes what is held beyond what the hearth keeps of it, as a kiln does. No engine of today's burns what a hearth burns; one on coal will.)
+  - **Read in passing, not changed:** `mills_day` counts what a household ground from `flows`, which are not saved, so a mill's review after loading may choose otherwise than in the world never saved. An installation turns a dynamo or a lift with no wheel held at it.
+  - **Results:** the scenes, the checks and a mill lived beside the base's are in the §7 entry. Both bench digests equal the base's but for `meta`, `content` and the section added. Not measured: any effect on a lived world that has engines, and the paired dashboard.
+  - **Landed** on `claude/batch-1224d`: saves 236 as built, content API 249, because B02's invention files
+    took 248 there first.
+- **Firings that fit (2026-12-24; breadth-first slice F01; §7 M11, the entry of the same day; research 07-05 §2.3):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/firings-that-fit` from `2f564505`. **Decisions, each with its reason:**
+  1. **A firing's fixed hours are cut to 2 and what they gave up is put on the piece; the day at the kiln stays at 8 hours.** *Reason:* a longer day would hide the fault, and a beginner's 144 kg at 56 hours a tonne and a full kiln's 16 both lie inside the research's 10 to 80. Both figures are priors.
+  2. **The wood of a firing rises to 135 kg for brick, 100 for tile and 150 for lime.** *Reason:* more is now fired in a day on the same wood, which would have fallen under the research's least for a master's day of brick and tile; lime's was under it already. Tile has no figures of its own and is held to brick's.
+  3. **Clinker is mended too, though the slice did not name it.** *Reason:* the guard found that one who had never tended a kiln burnt none in a day; a full kiln takes the hours it did.
+  4. **The guard's list of recipes beyond a beginner is empty.** *Reason:* none needs to be on it; a recipe that should be is to be named there with its skill and reason.
+  5. **What a household could make for its home is reckoned at the pace of its best at it, by the rule every way of making is weighed by.** *Reason:* two rules of pace would have it choose a way by one and a home by the other.
+  6. **The brick of the proof is fired by a household of masters, and by one with a single skilled potter.** *Reason:* a longhouse's walls take 28 t. At a middling pace mud brick costs it fewer hours, and that is a true choice, not a fault; loosening the measure of what is worth its hours to get brick would weaken the rule for every home.
+  7. **Iron's count of rules is recorded as saves 235** ("Iron in the ground", 9), and what still said 233 is mended. *Reason:* no build ever published 233.
+  8. **Only those of an age for the work set a household's pace at it, for every way of making; a workshop's ways are weighed by all who know them, as before.** *Reason:* a child's or an old person's skill makes nothing, and a home planned on it waits for goods that cannot come; an age asked for homes alone would have it pick a way by the child and price it by the grown. Hired hands may work what no owner is of an age for.
+  9. **What asking prices leave out of a firing is recorded, not mended.** *Reason:* it is older than the slice, holds for every recipe with a session, and would move every price; it is a slice of its own.
+- **A clock that can stop, first part (2026-12-24; live-scale slice L02, commits 1 and 2; §7 "slice L02's first part"):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/clock-that-stops` from `40163a77`. Nothing calls it yet; a viewer sees no change. **Decisions, each with its reason:**
+  1. **A stop is told only when work is left by the target.** *Reason:* otherwise a caller would have to call once more to move the clock over empty time.
+  2. **An instant counts as begun once any of its events is delivered, even when none is left there.** *Reason:* a midnight whose events were all lived still reads minute 0, and would otherwise pass for a midnight at rest.
+  3. **The endless-loop count starts again after its error, as it does today,** as well as when the instant is over. *Reason:* kept, it would fail every later call, and a world that met the error could never be brought to rest and saved.
+  4. **The right to be paid adds up to one minute's worth, or a quarter of a second's at 1.25 where that is more.** *Reason:* a minute is the least a world lives; without it a world living nine tenths of the pace would wait idle before each minute, and without a bound a long hold would be followed by a leap. So over any stretch no more is paid than 1.25 times the chosen speed and that much once. **What it costs:** a slow minute earns the right to one minute only, so a world whose slow minutes come often (every second or tenth) falls behind for good and idles between, though it could keep the pace on average (§7 has the figures). *Kept for now because* nothing calls it and real minutes are not yet measured this way; whoever wires it tries letting the right build up for a second or two while paid minutes are unlived (wave-c-prep.md, L02 step 4).
+  5. **`pace.rs` covers Detailed speeds only.** *Reason:* paced Accelerated days are chunked and their paid time is thrown away by the kernel, and at Max the speed is infinite; changing that is a slice of its own.
+  6. **Late is owing over 2 s, until 1 s or less is owed; "catching up" is a debt that has been falling for 2 s; time dropped in the last 10 s is always "behind".** *Reason:* 2 s is the brief's target for an ordinary day at 1x; what is owed goes up and down by a minute's pay (0.625 s at 1x), so one line for both ways makes the word flicker; the debt itself says it is being repaid sooner than a speed measured over 10 s; and lost time should be said for as long as someone may look up.
+  7. **What was dropped is counted for the life of the account;** a pause or a new speed clears only what is owed. *Reason:* it is a fact about the past, not a debt.
+- **PR #40 merged into `main` (2026-12-24, `d9998c33`), and when Claude may merge without asking:** the owner was asked "Do you want me to merge PR #40 into main with those two known red checks?" and answered "Yes you dont have to ask next time". The two red checks fail on `main` too: Gate B (the notables' gate) and the five-world dashboard (`Structural failures`, 3.64 a thousand building-years against 3.93 on `main`, which also fails `Population`). **How it is read:** a pull request like this one, whose only red checks are ones `main` already fails for the same reason, may be merged without asking. It does not cover a check newly red, a direct push to `main`, or opening a pull request nobody asked for. `main` then comes back into verification: `dashboard --only` was built on both sides and is reconciled there.
+- **`main` (PR #40) brought back into the batch: one `dashboard --only` for both uses (2026-12-24; `d06b2c05` on `claude/main-into-batch`, `3c4ae0eb` with `d9998c33`):** Decided by Claude under standing owner authority (2026-12-24). Both sides had added `dashboard --only <seed>`: ours to see one world again (`--identity`, `--keep-from`), `main`'s to live the five in five jobs and grade their reports together with `dashboard-combine`.
+  1. **One `--only`:** it takes 1 to 5, lives the world as the whole dashboard does, takes `--identity`, `--keep-from`, `--keep-saves` and `--json`, grades nothing and says so. *Reason:* most rows weigh the five worlds together (three of five must keep their people), so a grade of one is not the dashboard's. **What it costs:** `--only` no longer prints one world's rows; what they were written from is in its JSON.
+  2. **Every struct of a world's report is read back,** those added on this line included, and the test's five made-up worlds are written out field by field with nothing left at its default, so a field added later does not compile until it has a value there. **Not finite:** `serde_json` writes NaN and the infinities as `null`; nothing in a report was found that can hold one, and a number refuses to be read from `null`, so such a report is refused, not graded.
+  3. **A report now says how many founding groups its worlds were made with, and `dashboard-combine` refuses a mixture;** before, a world of one group combined with four of two unnoticed. It also refuses a report that lacks a field. **What it cannot refuse:** its version is the package's, the same from commit to commit, so reports of two builds with the same content and fields are combined unnoticed; combine only reports of one build, as the weekly workflow's are. **Of identities it asks nothing:** five lived at once draw a fresh one each or share the one given, and either is a dashboard.
+  4. **The notables' gate keeps this line's side whole:** ten runs a side (both had it), t and what the runs detect (both), and the grade by both runs' spreads, reported beside the tolerances, which alone decide. *Reason:* `main`'s side was ported from this one, and the later entry (2026-12-18, "graded by both runs' spreads") adds to it. **The tolerances differ and did not conflict in the text:** this line's are 105, 55, 85 and 95 % (2026-10-31), `main`'s 55, 40, 75 and 25 % (2026-10-08, kept there by the owner's decision of 2026-12-10, item 1, which asks a separate proposal for any other). This line keeps its own, by which all its runs were judged, and `main`'s test, which pinned the older four, pins these. **Left to the owner:** when this line goes into `main`, `main`'s gate becomes the looser one; that needs his yes, as `docs/release/rc-2026-12-17.md` already says.
+- **What four homelab readings said, and what comes of them (2026-12-24; `docs/briefs/live-scale-slices.md` L11, `docs/briefs/breadth-first-slices.md` B06, B29 and B30):** Decided by Claude under standing owner authority (2026-12-23).
+  1. **L11's step 0 is not passed: large founding bands starve.** Twenty bands of 125 on 2,048 cells (seed 2, by the minute, `df0dd45a`, run 51635380402): 2,499 people founded, 2,629 after a year, 2,206 after two, 365 of the dead by hunger in the second. They had sown 0.10 ha a head in the first year and 0.31 in the second, where about 0.40 feeds a person. Seed 1 found room for 19 of 20 bands and lived no world. *So* no larger world is offered until this is mended.
+  2. **The cause is measured before any rule is changed.** *Reason:* two readings of the code and a third that tried to refute them left four causes standing and nothing to decide between them: ground a household lacks presses on it only once it is marked out, and never out of season; a bigger hearth may have to take woodland, at twice the hours; the seed kept back out of season counts ground whose own crop will bring its seed (a fault at every size); and the bands compared lived in different valleys. Huts were refuted as the cause: in its second year the large band had finished them and still broke too little ground.
+     *Read on 2026-12-25 (run 51677503220, seven worlds by household):* **the shortage is everybody's, and size decides how soon it hurts.** Hectares sown a head of those alive at the year's start, years 1 to 4 on seed 2, four bands each: bands of 40, 0.10, 0.38, 0.39, 0.40; of 70, 0.09, 0.29, 0.35, 0.37; of 100, 0.09, 0.32, 0.34, 0.34; of 125, 0.08, 0.29, 0.33, 0.36. The worst year's dead of hunger were 2, 9, 8 and 15 % of the people. On seed 3 bands of 50 lost at most 6 % and bands of 125 lost 20 % in the second year, having sown 0.29 and 0.21. Twenty bands of 50 on seed 2 lost 7 % and then 14 %. Ground workable in reach was never under 2.6 ha a head, so ground is not what ran out. One world of each kind: a gradient, not a proof.
+  3. **The mending will be one rule for everybody, not one for large bands**, and leaves `days_to_harvest` and the borrowing rule as the owner left them (2026-12-23).
+  4. **Before B06, twenty years find almost nothing.** Four worlds of four bands by household (run 51607031991): two or three finds at most (jointed framing, burning coal, drying), no metal found anywhere, and none at all in the world that began with kilns and copper. Each stopped after 20 to 30 of its 50 years at the job's time limit, at 430 to 840 seconds a year. This is what B06 and B30 are to be read against.
+  5. **B30 is to count as lacked only a good somebody has seen or knows of.** *Reason:* households without metal are counted short of a dynamo, a gas engine and a telegraph instrument in every season (run 51648712566, on B06's branch). It reaches only the share of tries made blind, so it is no fault to stop B06 for.
+- **World scans taken out of the household day (2026-12-24; the exact parts of live-scale slices L05b and L06.1, [live-scale-slices.md](docs/briefs/live-scale-slices.md), [mill-and-scale-prep.md](docs/briefs/mill-and-scale-prep.md), [wave-e-prep.md](docs/briefs/wave-e-prep.md); §7 "a shorter midnight"):** Decided by Claude under standing owner authority (2026-12-23). (1) *The lean stake reads the seat's households alone, and sellers and buyers spared by recognition, as the whole forecast does; a seller in a place taken in still weighs nothing.* *Reason:* the slice is exact; whether such a seller should have a stake is a change to lives and its own decision. (2) *Both forecasts end in the same sum (`TradeForecast::duty`), and debug builds work out the whole one beside every lean one.* *Reason:* the worlds the digests live hardly reach recognized organizations or places taken in, so the check has to go wherever the scenes go. (3) *What was bought elsewhere is kept only while one day's reviews are held.* *Reason:* no review makes a trade, so nothing can make it stale, and nothing new is saved. (4) *A field or building is found by halves and then asked its id, not by a kept index.* *Reason:* there is nothing to go stale; a list out of order is read whole, as before. (5) *An index out of date falls back to the old reading rather than being mended in the middle of a day.* *Reason:* it is always right, and a building is seldom given or taken out in a household day. (6) *The search for a home's ground was taken in though no brief names it.* *Reason:* the laps showed the weekly review dearer than the household days in ten places of 2,000, and the cut was exact and small. (7) *Work is counted in debug builds only.* *Reason:* the tests run there, and a release build spends nothing. (8) *Firms by owner are left to B08.* *Reason:* it is changing those files.
+- **A mill is worth building in about one settlement in four, and seldom for one family (2026-12-25; `docs/briefs/breadth-first-slices.md` B29; run 51681640118, survey `2bc7d6e9` on `claude/mill-sites-diag`):** Decided by Claude under standing owner authority (2026-12-23). *Read:* 196 settlements in 26 worlds of 2,048 cells (both presets; seeds 1 to 10 with four bands, 1 to 3 with twenty), settled for two years by household days, eight of them surveyed after 550 to 722 days when their time ran out. Sites are the engine's own, at the leanest month of a middling year.
+  1. **A wheel that turns is not a wheel worth having.** 91 % of settlements have a site by today's rule. At mean flow 63 % beat a rotary quern, at low flow 30 % (37 % beat a saddle quern), and in 24 % (32 %) the household can also walk to it. The middle site falls from 10 kg of flour an hour to 1.4, where a rotary quern grinds 5. *So* B29 weighs a site at low flow by the wheel's real pace, not by a fall of half a metre at mean flow.
+  2. **It is the neighbours' custom that pays.** With the race dug through the ground as it lies, a mill repays a lone owner in 7 % of settlements against saddle querns and in none against rotary ones; with neighbours' toll in a further 16 % and 9 %; held in common in 25 % and 17 %. *So* B29 goes ahead, and its worth must count neighbours; ownership in common is worth a later slice (B24).
+  3. **Digging is undercounted.** The siting charges a level ditch 0.4 m deep whatever lies in its way: about 1,100 hours at the middle site, against 52,000 through the real ground, mostly for banks over hollows. *So* B29 sites a race by its real digging. The longest race is what power alone picks, and it is nearly always the wrong one.
+  4. **No false falls at lakes or the sea were met** (0 of 196), though the code would allow one, as it reads a lake's bed for its water; B29 mends it in passing.
+  *Limits:* one mill a settlement; the year is reckoned at the leanest month's pace, which is cautious; wear is left out; one flow factor serves the whole world, so brooks do not fail sooner than rivers.
+- **Decided by Claude under standing owner authority (2026-12-25), after L09, L13 and L14 were read against the code** (`docs/briefs/wave-i-prep.md`; read, not run):
+  1. **Several cores are used first by weighing many people at once, not by lending whole places out.** *Reason:* weighing and route finding were some four fifths of a household day in the exact mode a watched world uses, both can be made to change nothing, and lending would part a dozen shared books, any one of which fails in silence. It turns round the decision of 2026-12-23. The gate is 720 s of wall time a day for a million people.
+  2. **Every new slice keeps weighing free of writes, and names both places when it touches another's goods, people or money** (three rules added to `docs/briefs/live-scale-slices.md`). *Reason:* it costs little now and is dear to put back later.
+  3. **Map tiles for buildings wait for a measured need;** the exact savings, and buildings sent to the page without their parts, come first. *Reason:* the page reads no parts, and a watched village fits one tile or two.
+  4. **The memory question for a million people is not put to the owner yet.** The aim stays 16 GB and never above 32, a save in progress included. *Reason:* today's figure, very roughly 30 to 55 GB, is extrapolated from worlds whose people carry a day of detailed records that far places will not have. It is asked once, with a figure measured in a world begun by household.
+- **Landmarks on the fastest ground, the rule for sending them back (2026-12-24; live scale, slice L05a; written before the paired wet year was read):** Decided by Claude under standing owner authority (2026-12-23). *Reason:* a looser bound makes searches look at more cells, and a rule made after the figures are seen is no rule. The pair is one wet world lived for a year from one start, by the code before (its counters added) and by the code after, on seeds chosen now: 3, and 4 if there is time, on 1,024 cells with 150 people. The landmarks go back to being laid on each day's ground if **either** holds:
+  1. **A new search gives up although its ends join:** more searches in the year run out of their cells with ends that join than in the year before the change. (After the second step any search past 20,000 cells that still gives up has ends that join; before it, a throwaway build that asks the same question and then goes on as before counts them.)
+  2. **The main thread pays more than the building saved:** the main thread's processor time for a person's day rises by more than the processor time that the helper threads (which only build routes' aids) fall by.
+  The people, their moves and their hunger are told beside these, but are not part of the rule: the two worlds take other routes among equally quick ones, so they drift apart.
+  **Built and read here (2026-12-25; §7 "slice L05a"; steps 1 to 4 on `claude/landmarks-stay`).** Decisions, each by Claude under standing owner authority (2026-12-23):
+  - *A search asks whether its ends join after 20,000 cells, and one that finds they do not answers "no way", not "not known".* *Reason:* the fill is exact, so the answer is true, and few searches ask (106 of 14,636 in a year, 110 of 10,437 in a village of 504). Where nothing is cut off it is work added; the 20,000 may be tuned later.
+  - *The landmarks' key is the path survey and the fastest ground's own number, never the day's.* *Reason:* these are all a landmark reads; under debug checks every kept set is asked whether they are as they were.
+  - *The spare sets went in the same commit.* *Reason:* they were kept for floods, and nothing would take them up.
+  **The rule read on two local years** (seeds 3 and 4, 150 people, 1,024 cells, 365 days; four shared cores): (1) searches that ran out of cells were 0 before and 0 after on both seeds, so none is new; (2) the main thread rose by 28 ms a day on seed 3 while the helpers fell by 117, and on seed 4 by 28 while they fell by 130, or, lived again with both sides at once, fell by 1 while they fell by 134. **Neither holds, so the landmarks stay.** People at the year's end were 159 and 159 on seed 3, 157 and 157 on seed 4, with the same fields and buildings; every section of both worlds but `meta`, and `wear` on seed 3, was equal.
+  **The homelab's pair is the integrator's.** With the binary of `e3c1c39c` (before, its counters added) and of this branch's head, one after the other on the same quiet node, for seeds 3 and 4, from `kernel/`: `cargo build --locked --release -p civ-sim --example bench_village && target/release/examples/bench_village --seed 3 --people 150 --size 1024 --days 365 --window 30 --digest`. Read the `all days:` line: `gave_up` against (1), and `processor` on this thread and on the others against (2). If `gave_up` before is 0, as here, any after is new. If it is not, count again with `c6934399` in place of the first, whose `gave_up` leaves out ends that do not join. A longer or wetter world is welcome beside it.
+- **Everyone may come to what sits at the hearth (2026-12-24; slice LAWS1, [wave-g-prep.md](docs/briefs/wave-g-prep.md); §7 "Slice LAWS1"; ADR-0032, amended; decision 1 of the entry above):** Decided by Claude under standing owner authority (2026-12-24).
+  1. **Only the four things that sit at the hearth are asked at sunset;** all else of a household-resolved evening is still weighed an hour after it. *Reason:* it is the least change that lets people come, and evenings on which nothing sits stay exactly as they were.
+  2. **Coming counts as company** in such a day, for a gathering, a poll and a petition alike. *Reason:* a Detailed day does so, and without it those who came to a full hearth were the lonelier for it.
+  3. **A person takes in word of 50 candidates at most, by hearsay,** until those polls are past. *Reason:* word of 655 candidates going round to a whole town of 10,000 was 315 MB of its save and most of its days for a week; nobody keeps hundreds of candidates in mind, a village's field is smaller, and every candidate may still be chosen.
+  4. **The town's dear review is recorded, not bounded here.** The review after a gathering of 5,862 took 8.3 s against 0.13 before. A bound (LAWS2, those reached weigh in turns) is proposed as a slice of its own. *Reason:* it changes who proposes, which deserves its own reading, and no quorum or cost may be moved to hide it.
 - **Trying at any trouble, and the pace of finding (2026-12-24; the owner's breadth-first direction of 2026-12-23; `docs/briefs/breadth-first-slices.md` B06, `docs/briefs/wave-b-prep.md`; §7 M11, the entry of the same day):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/trying-and-pace` from `df0dd45a`; wire 1.124 → 1.125, saves 235 → 237 (236 is another slice's), content API 248 → 250 (249 is another slice's). **Decisions, each with its reason:**
   1. **A trouble is weighed by the share of a household's life it takes, never by what a way out would bring.** *Reason:* nobody knows what nobody has found; any other weight would write the plot.
   2. **An answer names the trouble, never the find.** Which of a trouble's answers someone happens on is a draw between those they could come on. *Reason:* the same.
@@ -20265,4 +21105,5 @@ One line each. Don't re-litigate without a reason written next to the entry.
   12. **Each work of a day lived by household draws on its place in the day.** *Reason:* two works of one length shared a draw, so finds were rarer there than their hours said.
   13. **`know` adds up to twice the hours.** *Reason:* a ceiling, so that no pile of books makes a find sure; no good has the effect yet.
   14. **Tests changed openly.** The discovery and progress scenes, about food spoiling, make it the one trouble there; the scene that an invention nobody knows moves nobody has nobody trying, since one more thing to come on changes what is drawn; and a session kept by a save now holds that everyone is as they were, not that nobody else had tried; the telegraph scene of a household making its own iron has nobody trying, as the hours fell on its days of smelting; the reach test of what waits on a good nobody wants names forging and no longer copper smelting, whose ore can be fetched. *Reason:* each recorded that spoilage alone was tried at, or that a try needed the goods at home.
-  15. **What the way to metal still needs is a slice of its own, B30 "Doors to metal", and is not built here.** *Reason:* the reading of an ordinary village (§7) shows the quern and the frame tried at and nothing past pots; this slice had grown past its size, and the first batch waits for B05 in any case.
+  15. **Hunger is counted as the rest of the kernel counts it, by the body's reserve drawn, and not by a meal owed; a want of fuel is of every fuel the household can burn; a tool is missed only where work it knows needs it; between troubles that press alike the draw chooses.** *Reason:* a review found fed households trying for a hunger they had not in days lived by household only, a want of wood no one could feel, and content's order choosing between troubles (2026-12-25; §7).
+  16. **What the way to metal still needs is a slice of its own, B30 "Doors to metal", and is not built here.** *Reason:* the reading of an ordinary village (§7) shows the quern and the frame tried at and nothing past pots; this slice had grown past its size, and the first batch waits for B05 in any case.

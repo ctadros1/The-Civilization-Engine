@@ -68,23 +68,18 @@ impl Population {
             let kept = self
                 .household_of_work(ctx, d.work)
                 .is_some_and(|h| self.household(h).is_some_and(|x| !x.members.is_empty()));
-            let thirsty = ctx
-                .land
-                .fields
-                .iter()
-                .find(|f| f.id == d.field)
-                .is_some_and(|f| {
-                    let growing = f.stage == civ_land::FieldStage::Sown
-                        && ctx
-                            .land
-                            .climatology
-                            .crops
-                            .get(usize::from(f.crop))
-                            .is_some_and(|cw| {
-                                (0..i64::from(cw.grow_days)).contains(&(day - f.sown_day))
-                            });
-                    growing && f64::from(f.water_mm) < (1.0 - easy) * total
-                });
+            let thirsty = ctx.land.field(d.field).is_some_and(|f| {
+                let growing = f.stage == civ_land::FieldStage::Sown
+                    && ctx
+                        .land
+                        .climatology
+                        .crops
+                        .get(usize::from(f.crop))
+                        .is_some_and(|cw| {
+                            (0..i64::from(cw.grow_days)).contains(&(day - f.sown_day))
+                        });
+                growing && f64::from(f.water_mm) < (1.0 - easy) * total
+            });
             ctx.land.ditches[i].open = kept && thirsty;
         }
     }

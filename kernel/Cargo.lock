@@ -315,6 +315,7 @@ dependencies = [
  "commons-wire",
  "futures-util",
  "getrandom 0.4.3",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

@@ -1,16 +1,21 @@
 # Firing roof tiles in a wood-fired kiln: forming thin clay tiles, drying and firing (research
-# 11-08 §1.1, §2.2). 80 kg of firewood heats the kiln; about 10 % break in the firing:
+# 11-08 §1.1, §2.2). 100 kg of firewood heats the kiln; about 10 % break in the firing:
 # 2.7 kg of tile of 3 kg of clay (slice B27: it gave 0.9, a count of tiles, where roofs take 65 kg
 # of tile a square metre).
+# A firing takes 2 hours however small and 0.05 hours a tile. Hours and wood are priors, the
+# research giving tile no figures of its own: set so that anybody's day lies inside its priors for
+# plain brick, 10-80 person-hours a tonne and 0.2-1 kg of dry wood a kilogram (07-05 §2.3). In 8
+# hours a beginner fires 108 kg (74 h a tonne), a middling potter 324 kg (25) and a master 497 kg
+# (16); a full kiln takes 14.5 hours, 21 h a tonne. (F01: it took 6 hours before the first tile.)
 kind = "recipe"
 id = "core:recipe/fire_tiles"
 name = "Fire roof tiles"
 skill = "core:skill/pottery"
 technique = "core:technique/firing"
-unit_h = 0.03
-session_h = 6.0
+unit_h = 0.05
+session_h = 2.0
 max_units = 250.0
 tools = ["core:good/kiln"]
 inputs = [{ good = "core:good/clay", amount = 3.0 }]
 outputs = [{ good = "core:good/roof_tile", amount = 2.7 }]
-session_inputs = [{ good = "core:good/firewood", amount = 80.0 }]
+session_inputs = [{ good = "core:good/firewood", amount = 100.0 }]

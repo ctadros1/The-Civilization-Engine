@@ -6,8 +6,10 @@
 # Trevithick's 1804 Penydarren, a museum record). Its most pull is what its driven wheels hold
 # before they slip, μ·m·g at the brief's μ = 0.2: 9,810 N. It turns 3 % of its fuel's heat into
 # work (07-06 §2.3: 2-5 % for improved steam, a design prior), so at full power it burns some 35 kg
-# of coal an hour. It carries its own coal and water, 500 kg. Made of 3,000 kg of iron in 3,000
-# hours by four smiths (tuning values), under the locomotive; lasts 20 years.
+# of coal an hour. It carries its own coal and water, 500 kg. Made of 5,200 kg of iron in 3,000
+# hours by four smiths (tuning values), under the locomotive; about a twenty-fifth of it, 200 kg,
+# goes as scale, borings and trimmings and the rest is the engine (an authoring prior: no report
+# gives what forging and boring waste). Lasts 20 years.
 kind = "vehicle"
 id = "core:vehicle/locomotive"
 name = "Locomotive"
@@ -16,7 +18,7 @@ technique = "core:technique/locomotive"
 skill = "core:skill/smithing"
 tool = ""
 good = "core:good/iron"
-material_kg = 3000.0
+material_kg = 5200.0
 labour_h = 3000.0
 crew = 4
 payload_kg = 500.0

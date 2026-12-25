@@ -261,14 +261,14 @@ impl Population {
                                 hours: 0.0,
                             });
                             let reach = ctx.land.floodplain.cell_reach.get(cell).copied();
-                            if let Some(hw) =
-                                self.floods.high_waters.iter_mut().find(|h| {
-                                    h.ended.is_none() && reach == Some(u32::from(h.reach))
-                                })
+                            if let Some(r) = reach.and_then(|r| u16::try_from(r).ok())
+                                && let Some(at) = self.floods.open_on(r)
                             {
+                                let hw = &mut self.floods.high_waters[at];
                                 hw.spoiled_kg += lost as f32;
                                 if let Some(ep) = hw.episode.and_then(|id| {
-                                    self.floods.flood_episodes.iter_mut().find(|e| e.id == id)
+                                    let episodes = &mut self.floods.flood_episodes;
+                                    episodes.iter_mut().rev().find(|e| e.id == id)
                                 }) {
                                     ep.total_spoiled_kg += lost as f32;
                                 }

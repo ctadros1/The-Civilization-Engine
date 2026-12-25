@@ -25,6 +25,9 @@ use civ_core::time::SimTime;
 
 use crate::demography::normal;
 
+mod hurts;
+pub use hurts::HurtIndex;
+
 /// How a crime profile weighs taking and what follows it (the people profile's `[crime]`,
 /// content API 35). Every value is a tuning value: research 04-09 §5.4 finds no established
 /// figures for moral-cost weights, belief-update rates or the conversion of hunger into offending.
@@ -743,6 +746,9 @@ pub struct Order {
     /// by the others (§8 17, fourth, slice 2), in household order: what a law keeping the stubble
     /// for those who cannot earn is weighed by. Saved.
     pub gleaners: Vec<GleanedBy>,
+    /// Until when each person is kept from work, read from `encounters` and `clashes`: derived,
+    /// not saved ([`Order::catch_up_hurts`]).
+    pub hurts: HurtIndex,
 }
 
 /// A finding read aloud from the page at a hearing (ADR-0025's "Writing arrives"): the case heard,
@@ -916,26 +922,6 @@ impl Encounter {
     /// Whether anyone stood in the way or struck.
     pub fn resisted(&self) -> bool {
         self.met.iter().any(|m| m.1 != Met::Yielded)
-    }
-}
-
-impl Order {
-    /// The day through which `person` is kept from work by blows they took, if any.
-    pub fn hurt_until(&self, person: PermanentId) -> Option<i64> {
-        let watch = self
-            .encounters
-            .iter()
-            .flat_map(|e| e.harms.iter().map(move |h| (e.day, h)));
-        let bands = self.clashes.iter().flat_map(|c| {
-            c.blows
-                .iter()
-                .map(move |s| (c.at.div_euclid(civ_core::time::MINUTES_PER_DAY), &s.harm))
-        });
-        watch
-            .chain(bands)
-            .filter(|(_, h)| h.to == person && !h.killed)
-            .map(|(day, h)| day + i64::from(h.days))
-            .max()
     }
 }
 

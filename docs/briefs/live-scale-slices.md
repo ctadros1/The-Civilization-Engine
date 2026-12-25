@@ -1,6 +1,6 @@
 # Live scale: the slices and the rules, in full
 
-Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **and L04, who owns what** (2026-12-24). The specs an agent builds from, for
+Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **L03a, a save checked before it takes its name, L04, who owns what, L01, a live bench and cheaper snapshots, L08a, crowds on screen, in the web alone, L02's first part, not wired yet, and L05a but for its helper thread, landmarks no flood makes wrong** (2026-12-24 and 25; L01's full measurements still to run). Of L05b and L06.1 only the exact parts are built (2026-12-24, noted under each); neither slice is. The specs an agent builds from, for
 [live-scale.md](live-scale.md), which gives the measurements, the reasons and the order beside the
 breadth-first waves. Save and wire numbers are taken at landing.
 
@@ -10,6 +10,9 @@ breadth-first waves. Save and wire numbers are taken at landing.
 - Never scan every household, field, building, firm, person or chronicle entry for each household, place or lookup. Links between places go by nearness, trade or reports, never all pairs.
 - An effect on another settlement is a message, taken up at a boundary in id order. This binds B12 most.
 - New state belongs to a person, household or settlement, and is classed in L04's ledger.
+- Weighing and searching change nothing (added 2026-12-25, for L13). Every write belongs in the doing (`take_up`, `end_step`), never in `decide` or a `*_facts` function, but for a kept answer that is the same whether kept or not.
+- No new "being lived now" field on `Population`: hand it in. A household day asks nothing of the whole world, such as "first anywhere" or "next number", except through one named function; ids are taken only in the doing.
+- Whoever touches another place's goods, people or books does it in one function that names both places; money moves only through `transfer`; what several places share (a spring, a wood, a deposit, a common store) is taken through one function that returns what was really taken.
 - Never number a record by a list's length. Use a permanent id or a saved counter.
 - Every new record states its bound or how it folds, and a test holds it. A fact that a rule needs is a field, not a search of the chronicle.
 - A household-resolved day uses the day it is given, never the hour of the clock.
@@ -41,7 +44,8 @@ breadth-first waves. Save and wire numbers are taken at landing.
 - **When:** now. **Size:** M. **Waits for:** nothing.
 - **Saves and wire:** None
 - **Exact or not:** Exact for the world. Page revision numbers may be up to a simulated hour late while the clock runs, which is stated.
-- **Files:** `kernel/crates/civ-sim/examples/bench_live.rs`, `kernel/crates/civ-sim/src/frames/people.rs`, `kernel/crates/civ-sim/src/frames/knowledge.rs`, `kernel/crates/civ-sim/src/frames/markets.rs`, `kernel/crates/civ-sim/src/frames/wealth.rs`, `kernel/crates/civ-host/src/engine.rs`, `tools/ci/bench-compare.sh`
+- **Built (2026-12-24):** the bench and the snapshots (plan §9, "Snapshots without repeated work, and a live bench"). **Left:** the full workloads, on a quiet machine; commands, times and memory in [live-scale.md](live-scale.md), L01.
+- **Files:** `kernel/crates/civ-host/examples/bench_live.rs` (it makes the host's own snapshots, which civ-sim cannot), `kernel/crates/civ-core/src/laps.rs`, `kernel/crates/civ-sim/src/frames/kept.rs`, `kernel/crates/civ-sim/src/frames/people.rs`, `kernel/crates/civ-sim/src/frames/knowledge.rs`, `kernel/crates/civ-sim/src/frames/markets.rs`, `kernel/crates/civ-sim/src/frames/wealth.rs`, `kernel/crates/civ-host/src/engine.rs`, `tools/ci/bench-compare.sh`
 
 Add bench_live from the scratch probe: it drives the kernel as the host does, with virtual waiting. It reports longest holds and their cause, time lost, midnight by system with polity_day and band_day split into parts, publish CPU and bytes, save split into four parts, and memory by structure with bytes a cell at 768, 2,048 and 4,096. Workloads: 10 x 2,000, 5 x 10,000, 80 x 200, and a lived-in save of year 3 or later, at 1x, 3x and 10x with one place Detailed and a month's end inside. The lived-in world runs at least ten days after loading, once Detailed and once by household, with load-time cost kept apart. One run uses a made-up pack that doubles goods and recipes. Snapshots keep the same bytes: use the settlement index instead of two household scans per settlement, make once-a-day words once a day, and hash the knowledge, market and wealth numbers at most once a simulated hour, but at once after any observer command, a load or a pause. Leave frames/buildings.rs to B04.
 
@@ -51,6 +55,7 @@ Add bench_live from the scratch probe: it drives the kernel as the host does, wi
 
 - **When:** now. **Size:** M. **Waits for:** L01.
 - **Saves and wire:** Wire: next free minor, additive, after B04. No save change.
+- **Built in part (2026-12-24, L02a), and not wired:** an advance with a stop check in `civ-core/src/scheduler.rs`, with a plain query for each of the two kinds of stop, and `civ-host/src/pace.rs`, a pure account of time owed at Detailed speeds (plan §9, "A clock that can stop"). Nothing calls either, so a viewer sees no change. **Left:** steps 3 to 8 of L02 in [wave-c-prep.md](wave-c-prep.md): the Sim, the engine, running ahead, viewers, the wire and the web.
 - **Exact or not:** Exact: only the pace against the wall clock changes.
 - **Files:** `kernel/crates/civ-core/src/scheduler.rs`, `kernel/crates/civ-sim/src/lib.rs`, `kernel/crates/civ-host/src/engine.rs`, `kernel/crates/civ-host/src/server.rs`, `kernel/crates/civ-schema/schema/tce_wire.fbs`, `web/src/people.ts`, `web/src/ui.ts`
 
@@ -60,10 +65,13 @@ The scheduler gains an advance with a stop check after each event; the endless-l
 
 ## L03. Saves in many chunks, checked first, and a loaded world that goes on alike
 
+**Changed 2026-12-24** (`mill-and-scale-prep.md`): first a small commit (L03a): refuse an over-size chunk before anything is written, and check the file before it takes a save's name. Then the cut, in today's id order, with the five changes the sceptic lists; without them the reader would refuse the writer's own large saves.
+
 - **When:** now. **Size:** M. **Waits for:** nothing.
 - **Saves and wire:** Save: one number at landing. Older saves are the one-chunk case and load as today.
 - **Exact or not:** Exact for running worlds. A loaded world changes only where it now goes on as if never saved. Section digests change once with the layout.
-- **Built (2026-12-23), schema 234:** the fault below was real and is mended (plan §9, "A loaded world goes on alike"). **Left:** chunks, size checks and pruning, which take their own number.
+- **Built (2026-12-23), schema 234:** the fault below was real and is mended (plan §9, "A loaded world goes on alike"). **Left:** the chunks, which take their own number.
+- **Built (2026-12-24), L03a, no save number:** an over-size chunk, or too many, is refused before any file is made, and the finished file is checked before it takes a save's name (plan §9, "A save is checked before it takes its name"). A failed save so leaves no file and pushes no good one out. **Saves are not in many chunks yet.** `persist::save` no longer checks a second time after the rename; a test there of a small limit can use `SaveDir::with_limits`.
 - **Files:** `commons/crates/commons-persist/src/writer.rs`, `commons/crates/commons-persist/src/format.rs`, `kernel/crates/civ-core/src/ids.rs`, `kernel/crates/civ-sim/src/persist.rs`, `kernel/crates/civ-sim/src/persist/agents.rs`, `kernel/crates/civ-schema/schema/tce_save.fbs`, `kernel/crates/civ-schema/src/lib.rs`, `kernel/crates/civ-host/src/engine.rs`
 
 First, built: saves write people and households in id order, but a running world reuses freed rows and lives households in row order, so after a removal and a new household a loaded world lived in another order. The `rows` section now keeps who stands in each row, the free rows and the order markets opened in, and loading puts them back; running worlds do not change. Then one shared helper writes sections as chunks of 1 to 16 MiB and reads one or more; any split is safe because `rows` says where everyone stands, whichever chunk holds them. Check sizes before publishing, delete a file that fails its check, and prune after failures too, never below the newest good save. Start with people, households, ties, receipts, opinion, places and history. Takes its turn with B18, which also changes saves.
@@ -84,6 +92,13 @@ Functions that destructure with no `..` and class every field: owned by a place,
 
 ## L05a. Less ground kept
 
+**Built 2026-12-25, all but the helper thread** (PROJECT_PLAN.md §7, "slice L05a"; §9 has the rule for sending it back and what two local years read; the homelab's paired wet year is still to be read): counts of the work, a cut-off place known by a fill from both ends, landmarks on the fastest ground with the spare sets gone, and travel fields and landmark scratch in less room. In the year-3 world a travel field is 9.2 MB and landmarks 239 MB, against 22.5 and 956. **Left:** the helper, after B06 and with L02, without which the first walk after a load, a survey or a deck still waits for one build; the 250 ms was not met; the block touched by a hunt, row spans and two-byte times are not built.
+
+**Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): no longer only a matter of memory. In a year-3 world of 783 people, one morning's step held the clock 14 to 21 s on each of four Detailed days, as landmarks were built again each time a flood changed what can be waded. On 4,096 cells the same would take 40 to 60 s of CPU, by arithmetic, and about 3.5 GB while building. So, in this order:
+- **Read again the same day (`wave-g-prep.md`): the bound holds.** A flood, a barrier or a shut gate only ever slows a step, and fords open on mean flow, so `NavGrid::with_decks` already is the fastest ground. Order: a count of builds and a base reading; a cut-off place known at once (first try: once a search has looked at some 20,000 cells, fill outwards from both ends in turn); the fastest ground, with the spare sets dropped in the same commit, as nothing would take them up; a paired wet year at once after, as a point where it may be sent back; the helper last, after B06 and in agreed order with L02, within ADR-0028 §3. The trim and the smaller scratch are exact and may go in at any time. **Do not claim that no hold passes 250 ms:** travel fields are still worked out again on days when the ground changes.
+- **First, exact:** each travel field is cut to the ground it reached.
+- **Then, declared:** landmarks are built on the fastest ground there can be (fords open, no flood depth, no barrier, decks in place), so that a flood never makes them wrong and only a survey or a new deck builds them again; on a helper, with less scratch memory. This is the sceptic's inference from the triangle bound and must first be shown by a test against true times. Ties between equally fast routes and the search budget may change, so a paired run compares it.
+
 - **When:** between breadth waves. **Size:** M. **Waits for:** L01, B18.
 - **Saves and wire:** None
 - **Exact or not:** Exact. Two-byte travel times would be a separate declared approximation.
@@ -94,6 +109,10 @@ During wave B, when no breadth slice owns these files. Build landmarks on the lo
 **Proof.** Every digest equal over 60 days on a village, ten settlements and a lived-in save. Travel fields 10 MB a place or less, or the shortfall recorded. No single event over 250 ms of CPU on the first day after loading.
 
 ## L05b. Midnight in steps, a settlement at a time
+
+**Changed 2026-12-24** (`mill-and-scale-prep.md`): the midnight is not cut yet, since nothing can stop inside the day's step before L06. Now, one small exact slice only: factions_day's forecast in a large town (1.8 s of a midnight of 25 s with 10,000 people in one place), with the prospect and take_target edits as tidying. The step list is built with L06. Judge by the whole midnight, never by the part outside household days, which is under a tenth of it.
+
+**Built 2026-12-24, that one small slice only** (plan §7, "a shorter midnight"): `factions_day` from 1.5-1.7 CPU s to under 1 ms with 10,000 people in one place, by stopping where nothing was bought elsewhere, as nothing can be in a world of one settlement; from 0.07-0.13 s to under 5 ms in ten places of 2,000, where one member's stake works out one household's costs; and, shown by the new laps, the home-ground search inside the weekly review, from 11.8-15.3 CPU s to 7.7-8.8 in ten places of 2,000. That review is still a hold of about 0.8 s a place. **Not built:** everything else here, the four commits and the step list; the `prospect` and `take_target` tidying was left out, having no shown benefit.
 
 - **When:** between breadth waves. **Size:** L. **Waits for:** L01, L04, B03.
 - **Saves and wire:** None
@@ -106,6 +125,15 @@ Four exact commits, each landed alone and agreed with the wave's file owner; one
 
 ## L06. The household day, spread over the day
 
+**Changed 2026-12-24** (`wave-e-prep.md`; its sceptic's verdict wins over the text below): the spread stays, with its queue saved, but it is built otherwise and in this order.
+- **L06.0, now:** water never settles backwards, in a household's store and in a well (a late household would else give a well the same hours twice).
+- **L06.1, before the spread, exact:** laps inside the household day on the live bench, then an index in place of each scan of the whole world inside it: `housed` over every building, firms by owner, fields by id. Without them no figure above 20,000 people holds.
+  **Built 2026-12-24 but for firms by owner, which wait for B08:** the laps, `housed`, fields and buildings by id, and what a trip found told by settlement. At 10,000 to 20,000 people the household day is no shorter within the spread of the runs; what is held, by counting, is that asking whether a household is housed does not grow with the world's buildings. Not timed above 20,000.
+- **L06.2, exact, after B06 and B29:** the household days cut into begin a place, live one household, close a place. All views are cleared once at midnight, before the queue. Common work is paid at the end of each household's day, so no owed pay is saved.
+- **L06.3, declared:** household days run last at their midnight, in the coarsest cadence due, and a parked person schedules nothing. Household days count no gas or wire light, in weighing or in doing.
+- **L06.4, declared, behind a switch:** the households due live in `Cadence::Minute` from 00:01 to 22:00, not as scheduler events, so no tie-break is drawn and the scheduler does not change. The queue is saved (most autosaves of a watched world will fall in it), and a loaded world keeps the day's places parked until midnight, which changes `a_loaded_world_not_set_again_takes_up_its_day_at_once` and must be declared in ADR-0032. The switch's two positions are compared at 23:59, never at a midnight.
+- Its real waits are B06 and B29 (`resolution.rs`), and L05a's landmarks for the 250 ms proof. L02 is a wait from about 200,000 people. Household living is off until it is turned on, so a watched world gains only with that setting (L11), and the note at landing says so. The proof reports the whole day's longest holds. Yesterday's day is shown with a note, as the owner decided on 2026-12-23.
+
 - **When:** between breadth waves. **Size:** L. **Waits for:** L02, L03, L05b, B05, B06.
 - **Saves and wire:** Save: one number, additive. Older saves read as wholly lived. No wire change.
 - **Exact or not:** Declared, switchable change of order. Expected exact on days when nothing else happens and all places are lived by household.
@@ -116,6 +144,8 @@ Built during wave C, after B05 and B06, landed before B12. If B12 comes first, L
 **Proof.** All places by household in a world with no works, bands or floods: digests at each midnight equal with the switch on and off for forty days including a month's end. In a world with gas, current, trains, a gate and a crossing, each day that differs is put down to a listed cause, and goods, money and people are conserved. One place Detailed: a paired five-year run by row. Gate C no worse on any row. A save at a random minute lives on as if never made, also after a crossing opened and a flood rose that day. A mode changed on the first of a month. At 50,000 in places of 2,000 no hold over 250 ms on an ordinary day; five towns of 10,000 reported beside it.
 
 ## L07. Saves written off the engine thread
+
+**Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): the split of `persist::save` into capture and publish can be made first, on one thread, but after B06, which changes engine.rs and persist.rs, and in agreed order with L02, which plans a guard in the same function. L10's bounds come before the worker, as they shrink what must be captured.
 
 - **When:** between breadth waves. **Size:** M. **Waits for:** L03.
 - **Saves and wire:** None
@@ -128,6 +158,8 @@ During wave C. Split persist::save into a capture on the engine thread and one w
 
 ## L08. The viewer gets what it looks at
 
+**Changed 2026-12-24** (`wave-d-prep.md`; its sceptic's verdict wins over the text below): people in view are asked for, not pushed. At each publish the engine walks everybody once and makes a small plain row each, sent with the snapshot inside the host; a new query, answered from those rows outside the engine, gives the people of a rectangle with the true count, the minute and the world. So panning works through a midnight and a second viewer costs the engine nothing. The snapshot's sample of 5,000 comes only after the web asks for its view. The proof at a million rows waits. **L08a, in the web alone, built 2026-12-24 (`claude/crowds-on-screen`; `PROJECT_PLAN.md` §7, "slice L08a"):** people drawn by a grid, cut to the view, in pooled sprites, and buildings asked for again only after four times what an answer takes. The snapshot still sends everybody, so this alone does not make 50,000 watchable. Then a pure reader in the kernel, then the query, after L01, B06 and L02. A landing is judged on one real world of 50,000 watched in a browser.
+
 - **When:** between breadth waves. **Size:** L. **Waits for:** L01, L02, B04, B06.
 - **Saves and wire:** Wire: next free minor, additive, after B06.
 - **Exact or not:** Exact for the world. Samples and counts are labelled.
@@ -138,6 +170,8 @@ Kernel and host parts begin in new files in wave B; the day block change, wire n
 **Proof.** People sent equal the full list inside the view, and counts elsewhere add up to the living. A publish costs the engine 4 ms or less with 10,000 in view, measured with 20,000 real people and with a made-up world of a million rows in 320 places, differing by no more than 1 ms. A view of 10,000 is under 1 MB. World digests equal. Frame times at 1,000, 5,000 and 10,000 in view recorded. All present web tests pass.
 
 ## L09. Buildings and fields by tile
+
+**Changed 2026-12-25** (`wave-i-prep.md`; its sceptic's verdict wins over the text below): split. **L09a, now, exact, one small builder:** `Land::plot` by halves, used in `frames/buildings.rs` and in the two closures of `population/rules.rs`; one gather an answer (a household's first building, all the fires of each building in order, firms by id, connections and hookups), each building expanded once or twice, `population.rs` untouched; the hired hours gathered once for fields. The fires and firms lists only ever grow, so they are the larger cost in an old world: the proof needs thousands of buildings with years behind them. **After B06:** buildings without their parts for the web, a pace on fields, and an answer too large for the page is refused aloud. Then a real world of 50,000 is watched and measured. **Tiles only if that is not enough**, and then with a number derived from what the page shows, coarse progress, the page keeping what it holds while the world is small enough, and the answer made outside the engine as L08 does for people, or panning during a midnight would show bare ground.
 
 - **When:** between breadth waves. **Size:** M. **Waits for:** L08, B21.
 - **Saves and wire:** Wire: next free minor, additive.
@@ -150,6 +184,13 @@ During wave D, after B21, which owns frames/buildings.rs in wave C. First find p
 
 ## L10. History that need not stay in memory
 
+**Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): the plain bounds come first, and the sealed blocks last with no working file yet. What grows is not mainly moves and births: they are 0.01 to 0.03 of about 1.4 KB a person and year. It is laws (who stood where and who knows them), elections, closed firms, and on large maps floods that touched nobody. The order between them differs from world to world. By extrapolation from small worlds a save of 50,000 people passes the 1 GiB a section may hold somewhere between 18 and 110 years, and a million people outgrow 16 GB in a few years.
+- **First, exact:** a kept index of open high waters. Then a reading of one present village, the polity section split by part.
+- **Ended laws, one slice:** in one yearly sweep the dead and the long-ended leave the lists, counts are saved in their place, and ended laws stand in a list of their own, since over a hundred places walk every law ever made. Held back: a law named by an open payment, an agreement in force, or the last election with the same seats as today's council. An exile who lives on keeps what they know. Pages say that names were not kept, never that nobody came.
+- **Then** counted floods, chronicle facts as fields, closed firms, and at the end older entries in compressed blocks, which a million people need as well.
+- **Why nearly every law put forward fails (found 2026-12-24, `wave-g-prep.md`): a fault, not people.** In a household-resolved day the evening is weighed at sunset + 60, the minute the gathering ends, so nobody can ever come to a gathering, poll, petition or sitting there. In m10's save 2,951 of 3,178 laws found no quorum and nobody at all came to 2,931 of them (191 passed, 21 were voted down, 15 tied); in m11's 476 of 484. The 2,987 and 479 of the wave-f page are all laws that did not pass. Slice LAWS1 mends it before this one. It makes laws fewer but 25 to 50 times larger each, so **it will not shrink what a world keeps**: size the bound on ended laws on its reading. **LAWS1 is built (2026-12-24):** in villages laws fell from 47 a year to 12 and 21 and 3 of 65 lacked a quorum (181 of 190 before), while the polity section grew from 317 to 457 KB over two years; two gatherings of a whole town of 2,000 came to a quarter of a megabyte (plan §7, "Slice LAWS1").
+- **For the owner:** whether floods that touched nobody are only counted, and failed laws become a yearly count after two years. Until then both are kept.
+
 - **When:** between breadth waves. **Size:** L. **Waits for:** L03, L07.
 - **Saves and wire:** Save: one number.
 - **Exact or not:** Exact for lives. Price gaps are bounded, which is declared.
@@ -160,6 +201,13 @@ In the gap after wave C, before B09 takes population.rs and before waves E and F
 **Proof.** Twenty years live the same with and without it, compared decoded. Every old page and report reads the same. Facts filled from an old save equal what the scans found. Growth from year 10 to 20 is given for total memory and every save section, for the same number of people; none grows but sealed blocks and those listed with reason and rate. A kill, a branch from an older save and a save copied alone each keep their history.
 
 ## L11. Large worlds start right, and many bands
+
+**Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): ordinary bands on a larger map first, and in this order.
+- **0, no code:** 20 bands of 125 on 2,048 cells for two years, as the Create page makes them. If they starve, nothing after this matters.
+- **1.** L05a's two parts. **2.** The page says how many of the groups asked for found room; today it asks for 30, places about 22 and says nothing.
+- **3.** 4,096 cells with 30 bands of 125, all Detailed, benched through a month's end and ten wet days. Offered only if no hold passes a few seconds, with the peak memory recorded. **4.** More bands, capped by that bench.
+- **5.** Living by household from the start is set by the host, with the observer's choice saved, and lands with the first start that can pass 10,000 people; before that it changes nothing.
+- The Create page does not offer 50,000 people until 8,192 cells or better farming, L05b, L06, L08's query and L07 stand. By hoe about 240 people live round a hearth: roughly 4,800 on 2,048 cells, 19,000 on 4,096 and 77,000 on 8,192.
 
 - **When:** between breadth waves. **Size:** L. **Waits for:** L05a, L05b, L06, B20.
 - **Saves and wire:** Save: additive setting, one number unless landed with L06.
@@ -172,6 +220,8 @@ During wave D or E, after B20. Save the observer's focus setting as the observer
 
 ## L12. Larger maps, and quiet month ends
 
+**Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): nothing in the Unreal observer has to be raised: its limit is on the raster it asks for, which it halves until it fits, so larger maps only look coarser there.
+
 - **When:** after the arc. **Size:** L. **Waits for:** L05a, L11, B12.
 - **Saves and wire:** Save: size limit only.
 - **Exact or not:** Exact in route times. Where another equally fast route is chosen, it is stated and compared by a paired run.
@@ -182,6 +232,8 @@ Route search tables by tile, made when touched. Landmarks for each place's own g
 **Proof.** Equal route times on present maps in a debug check. A 4,096 map within 1.2 times a 2,048 one for the same people. Bytes a cell by structure. No hold over 1 s across a month's end at 50,000. Then 250 bands of 200 on 8,192 cells live two years within 8 GB: the first real world of 50,000.
 
 ## L15. A world already peopled
+
+**Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): composed, not kept as a file: growing 50,000 people by births takes more than a century of lived years, and a save of 20,000 is over 90 MB and stale at each change of the format. A lived world serves as a test fixture or a small scenario. Needs B10's seam and a two-year lived run.
 
 - **When:** after the arc. **Size:** L. **Waits for:** L11, L12, B09, B10.
 - **Saves and wire:** B10's mark, additive.
@@ -194,6 +246,8 @@ Needs the owner's yes. Comes before L13. Uses B10's scenario mark, group and pag
 
 ## L13. Places lived side by side
 
+**Changed 2026-12-25** (`wave-i-prep.md`; its sceptic's verdict wins over the text below): the census is made; nothing is to be built before L06, B08 and B12. **The order of the two ways is turned round.** First, weigh one person from each of several places at once and find their routes at once, then apply on one thread: weighing was about 70 % of a household day in the exact mode a watched world uses, and routes some 12 % more (one town of 10,000, 2026-12-05). It parts no books and needs no messages, and its preparation is wanted either way. Lending whole places comes only if that misses the gate: money, credit, knowledge, polity stores, the chronicle, ties and wear would each have to be parted and put back, and one missed fails without a sound. **The gate is seconds, not a ratio:** a million people in at most 720 s of wall time a day on 8 workers, the serial midnight in it, on an ordinary day, a review day and the day after a survey, with places of unequal size. **Now, no code:** read the shares of weighing, routes and the rest at about 3,000 people a place; under about 70 % for the first two, choose again.
+
 - **When:** after the arc. **Size:** L. **Waits for:** L04, L06, L10, B12, L15.
 - **Saves and wire:** Save: half-lived places in L06's section, additive.
 - **Exact or not:** One declared, switchable change of order between places. Threads are exact.
@@ -204,6 +258,8 @@ Step 1, a census of everything one place's day reads or writes in another's. Ste
 **Proof.** Equal digests at 1, 2, 4 and 8 workers over thirty days on three worlds. The one change of order compared by paired runs and Gate C, no row worse. Goods, money and people conserved. L15's million at 1x for a simulated month on the target PC, with the speed kept; the shared 4-core container cannot show it.
 
 ## L14. Piecewise saves, slimmer and folded records
+
+**Changed 2026-12-25** (`wave-i-prep.md`; its sceptic's verdict wins over the text below): four small exact commits come forward, in this order. (1) The memory account counts what it leaves out: receipts' terms, flows, firms, polities, word, opinion, places, and the two search tables of `nav.rs`, 76 bytes a cell. (2) Flow counters only for goods that moved: the only one that helps people lived by household. (3) Receipts let go at the midnight after a place stops being lived in detail, after B06, LAWS1 and L05a. (4) A closed firm's flows and empty stores, after B11a, emptied on loading only when every amount is nought, with an index of open firms, as every firm ever made is searched today. Piecewise capture, parallel loading and folding wait as before. L10's list of what grows for ever must include elections.
 
 - **When:** after the arc. **Size:** L. **Waits for:** L07, L10, L13.
 - **Saves and wire:** Save: one number, additive; older saves convert on loading.

@@ -4865,3 +4865,36 @@ table RowsSave {
   // them by settlement).
   markets: [ulong] (id: 2);
 }
+
+// Section "drives" (schema 236; breadth first, slice B17): what the drives of each holder, a
+// household or a workshop, have given today. Dropped at the midnight after. Absent before: a save of
+// 235 or earlier has given nothing on the day it was saved.
+struct DriveGivenSave {
+  // An installation's id, or 0 for the holder's whole drives of good `good`.
+  site: ulong;
+  kwh: double;
+  // The hours an installation has turned today, at the river's power when it did; 0 for a good.
+  hours: double;
+  good: ushort;
+}
+
+struct FuelBurnedSave {
+  kg: double;
+  good: ushort;
+}
+
+table DriveDaySave {
+  holder: ulong (id: 0);
+  day: long (id: 1);
+  given: [DriveGivenSave] (id: 2);
+  burned: [FuelBurnedSave] (id: 3);
+  // The buildings whose lifts were given their work for the day, ascending.
+  lifts: [ulong] (id: 4);
+  // Whether its neighbours may grind at its engine or motor today for a toll.
+  mill: bool (id: 5);
+}
+
+table DrivesSave {
+  goods: [string] (id: 0);
+  days: [DriveDaySave] (id: 1);
+}

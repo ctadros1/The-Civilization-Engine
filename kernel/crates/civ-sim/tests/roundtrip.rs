@@ -250,12 +250,12 @@ fn save_load_save_keeps_every_section_digest() {
     )
     .expect("saves again");
     assert_eq!(digests(&fx.first.chunks), digests(&again.chunks));
-    // 4 single-chunk world sections, 4 rasters of 2×2 tiles, 46 land, field, plot, building,
+    // 4 single-chunk world sections, 4 rasters of 2×2 tiles, 47 land, field, plot, building,
     // wear, market, firm, wealth, knowledge, deposits, earth, ties, polity, order, word, opinion,
     // norms, values, creeds, factions, influence, places, relation, crossing, wells, sickness,
     // pathogen, fires, floods, quakes, ways, traffic, boats, carts, wagons, runs, gas, wires,
-    // consignments, people and rows sections.
-    assert_eq!(again.chunks.len(), 4 + 4 * 4 + 46);
+    // consignments, people, rows and drives sections.
+    assert_eq!(again.chunks.len(), 4 + 4 * 4 + 47);
     assert!(loaded.people().living() > 0, "the founding band was saved");
 
     let info = commons_persist::SnapshotReader::open_file(&again.path, Default::default())
@@ -3427,11 +3427,11 @@ fn every_schema_since_171_loads_with_the_current_sections() {
     // Schemas 171 onward share one people-and-land decoder (each added a field read wherever
     // saved): a save of any of them loads. Schema 179 once had no arm, so saves made between the
     // first lamp lit and ways' track would not load. This build has no schemas 223 and 224
-    // (claimed by work not in it, 2026-12-16), 233 (never released) or 236 (claimed so too): a save
-    // of one is refused, as is a save of any schema past the one it writes (households' tallies,
-    // after 226's agreements, 227's start, 228's founding cultures, 229's share sown, 230's two
-    // slots of an impression, 231's ferry holds, 232's sewer leaks, 234's rows and 235's deposit
-    // rules laid).
+    // (claimed by work not in it, 2026-12-16) or 233 (never released): a save of one is refused, as
+    // is a save of any schema past the one it writes, 237 (households' tallies, after 226's
+    // agreements, 227's start, 228's founding cultures, 229's share sown, 230's two slots of an
+    // impression, 231's ferry holds, 232's sewer leaks, 234's rows, 235's deposit rules laid and
+    // 236's day's work of the drives).
     let sim = load_first();
     let sections = persist::encode_sections(&sim);
     for version in persist::SCHEMA_V171..=SAVE_SCHEMA_VERSION {

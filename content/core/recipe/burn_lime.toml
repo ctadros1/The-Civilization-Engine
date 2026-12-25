@@ -1,14 +1,21 @@
 # Burning limestone in a kiln to produce quicklime: calcining stone with intense heat (research
-# 07-05 §2.3, 11-08 §1.1). 120 kg of firewood heats the kiln.
+# 07-05 §2.3, 11-08 §1.1). 150 kg of firewood heats the kiln.
+# A burn takes 2 hours however small, to lay, light and close, and 0.014 hours a kilogram of
+# quicklime to break, stack, tend and draw. Hours and wood are priors, set so that anybody's day
+# and a full kiln lie inside research 07-05 §2.3's own priors for quicklime: 10-60 person-hours a
+# tonne and 1-5 kg of dry wood a kilogram. In 8 hours a beginner burns 143 kg (56 h a tonne); a
+# full kiln of 150 kg takes a middling hand 4.1 hours (27 h a tonne) and a master 2.9 (20). (F01:
+# it took 8 hours before the first kilogram, 93 h a tonne of a full kiln, on 0.8 kg of wood a
+# kilogram.)
 kind = "recipe"
 id = "core:recipe/burn_lime"
 name = "Burn lime"
 skill = "core:skill/pottery"
 technique = "core:technique/lime_burning"
-unit_h = 0.04
-session_h = 8.0
+unit_h = 0.014
+session_h = 2.0
 max_units = 150.0
 tools = ["core:good/kiln"]
 inputs = [{ good = "core:good/stone", amount = 2.0 }]
 outputs = [{ good = "core:good/quicklime", amount = 1.0 }]
-session_inputs = [{ good = "core:good/firewood", amount = 120.0 }]
+session_inputs = [{ good = "core:good/firewood", amount = 150.0 }]

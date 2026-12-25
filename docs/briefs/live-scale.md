@@ -1,6 +1,6 @@
 # Brief: a live world of fifty thousand to a million people
 
-Status: **design; built so far: L03's first part** (2026-12-23) **and L04** (2026-12-24). It joins six studies and two designs. Code was
+Status: **design; built so far: L03's first part** (2026-12-23), **L03a, L04, L01, L08a, L02's first part, not wired yet, and L05a but for its helper thread** (2026-12-24 and 25; L01's full measurements still to run). It joins six studies and two designs. Code was
 read at `d5317d1b` on `claude/owner-decisions-1223`. Three kinds of claim are kept apart:
 
 - **Measured:** a recorded run. The newest are the *live probe* of 2026-12-23: a scratch program
@@ -120,6 +120,7 @@ All extrapolated, in CPU seconds; people in Detailed places cost more. Why each 
   through all plots twice for each (`frames/buildings.rs`).
 - **The save.** All of it runs on the engine thread. Each section is one chunk; the limit is checked
   only **after** the file is published (`persist.rs`, `save`), and a failed autosave is not pruned.
+  Mended 2026-12-24 (L03a): both are now checked before a file has a save's name.
 - **The ground.** Hearths stand 3 km apart and one feeds about 150 to 270 people. The bench worlds of
   10,000 a town live on carried food and would starve after some 18 months. **They are engine tests, not
   worlds.** From 3,750 people, births alone reach 50,000 in about 185 years.
@@ -172,11 +173,11 @@ before L13.
 
 | When | Slice | Size | Waits for | Exact? | What it gives |
 |---|---|---|---|---|---|
-| Now, beside wave A | **L01** A live bench; snapshots without repeated work | M | - | yes | True figures; a third or more off snapshots |
-| Now | **L02** A clock that can stop, and says its pace | M | L01 | yes | No freeze at waking; an honest speed |
+| Built 2026-12-24 | **L01** A live bench; snapshots without repeated work | M | - | yes | True figures; a third or more off snapshots |
+| Now; first part built 2026-12-24, not wired | **L02** A clock that can stop, and says its pace | M | L01 | yes | No freeze at waking; an honest speed |
 | Now, in turn with B18 | **L03** Saves in many chunks, checked first | M | - | yes; mends a fault | No wall at 1 GiB; a loaded world goes on alike |
 | Built 2026-12-24 | **L04** Who owns what | M | - | yes | New state is sorted as it is added |
-| During wave B | **L05a** Less ground kept | M | L01, B18 | yes | Hamlets fit in memory |
+| Built 2026-12-25, its helper thread to come after B06 | **L05a** Less ground kept | M | L01, B18 | yes | Hamlets fit in memory |
 | Small commits, from the gap after wave A | **L05b** Midnight in steps | L | L01, L04, B03 | yes | No world scans; towns' reviews can stop |
 | During wave C, landed before D | **L06** The household day, spread | L | L02, L03, L05b, B05, B06 | declared order | **The midnight stall goes** |
 | During wave C | **L07** Saves written off the engine thread | M | L03 | yes | A save's pause falls from seconds to about one |
@@ -207,7 +208,7 @@ L02.
   and its web part (which B04, B06 and B21 also edit) land after B06 and before B21.
 - **L09** follows B21, which owns `frames/buildings.rs` in wave C. **L10** goes before B09 takes `population.rs`.
 
-### L01. A live bench, and snapshots without repeated work
+### L01. A live bench, and snapshots without repeated work (built 2026-12-24)
 
 - `civ-sim/examples/bench_live.rs`, from the probe in the session scratchpad
   (`live-measure/live_probe.rs.txt`, `probe.patch`): 50 ms ticks, steps of at most 250 ms, virtual
@@ -226,6 +227,29 @@ L02.
 - **Proof.** Digests equal with timers on and off. Briefs byte-equal to the old scan's. A technique taught while
   paused shows on the knowledge page. At 20,000 people a publish costs 20 ms or less. The bench runs alone on the
   machine.
+- **As built:** the bench is `civ-host/examples/bench_live.rs`, because it makes the host's own snapshots. The kernel
+  reads no clock: it names its steps as they end (`civ_core::laps`) to a listener, which only the bench gives it.
+- **The full measurements, still to run**, alone on a quiet machine, each three times (its spread is the answer to
+  *how sure*). Build once: `cargo build --release -p civ-host --example bench_live`; below, `live` is
+  `target/release/examples/bench_live`. Times and memory are extrapolated from small runs on a loaded container.
+  It autosaves as the host does and keeps the last five in the temporary directory: 0.5 GB of disk at 20,000
+  people, by extrapolation 1.2 GB at 50,000. Set `TMPDIR` to a real disk, so that a save is synced as a host's is.
+
+| Command | Time | Memory at most |
+|---|---|---|
+| `live --workload places --save-to W/places` | 10-15 min | 2.5 GB |
+| `live --workload towns --save-to W/towns` | 45-75 min | 6 GB |
+| `live --workload hamlets --save-to W/hamlets` | 12-20 min | 7 GB |
+| `live --workload aged --load W/aged/g0000000001-manual.tcesave --detailed all` | 3-6 min | 4 GB |
+| the same with `--detailed none` | 3-6 min | 4 GB |
+| `live --workload vocabulary`, then with `--double-content` | 1-2 min each | 0.5 GB |
+| `live --workload ground --size 768`, then `2048`, then `4096` | 1, 1 and 5 min | 0.2, 0.9 and 1.5 GB |
+
+  The aged world is made once, in 30 to 60 min and 4 GB:
+  `live --workload hamlets --groups 6 --people 130 --size 2048 --month-end no --settle 760 --speeds 1 --save-to W/aged`.
+  The second and third runs of `places`, `towns` and `hamlets` can begin from what the first saved, just before the
+  days it measured, and are a few minutes each: `live --workload aged --load W/places/g0000000001-manual.tcesave
+  --speeds 1,3,10 --days 1 --detailed one`.
 
 ### L02. A clock that can stop between events, and says its pace
 
@@ -262,8 +286,8 @@ L02.
   bytes for nothing the section of its own does not give.
 - One shared helper writes a section as chunks of 1 to 16 MiB and reads one or more. Because `rows` says where
   everyone stands, any split is safe. The first split is runs of that order; by settlement can follow without another format.
-- Sizes are checked before publishing; a file that fails its check is deleted; pruning also follows a
-  failure, never below the newest good save.
+- Sizes are checked before publishing, and a file is checked before it takes a save's name (built 2026-12-24, L03a),
+  so a failed save leaves nothing to delete or prune. The chunks are not built.
 - People, households, ties, receipts, opinion, places and history first. Older saves are the one-chunk
   case.
 - **Proof.** The fault's test passes. One world saved as 1, 7 and many chunks loads to equal digests and lives on
@@ -282,6 +306,11 @@ L02.
   removed.
 
 ### L05a. Less ground kept
+
+**Built 2026-12-25, all but the helper thread, and otherwise than below** (PROJECT_PLAN.md §7, "slice
+L05a"): landmarks are laid on the fastest ground there can be, so no flood lays them again; a cut-off place
+is known by a fill from both ends; a travel field is cut to its box, 9.2 MB a place in the year-3 world.
+Row spans and the hunt's copy are not built.
 
 - `civ-world/src/nav.rs` and `civ-land/src/lib.rs` only, which no slice of wave B owns.
 - **Landmarks** are built while a world loads, on the loading thread, and after a survey on a helper
@@ -368,6 +397,9 @@ Four exact commits, each landed alone:
   The pause is given on one core as well.
 
 ### L08. The viewer gets what it looks at
+
+**L08a is built (2026-12-24), in the web alone:** the grid, the cut to the view and the batched sprites below. The rest
+is changed as `wave-d-prep.md` says and not built: the snapshot still sends everybody.
 
 - Each connection sends its rectangle, detail and followed people. The snapshot keeps the clock, totals and
   settlements with their people counted. People in view come on the Delta frame, which exists and is unused, with

@@ -34,6 +34,7 @@ pub use civ_agents::Approximations;
 use civ_agents::params::{Catalog, PeopleParams, RegimeDef};
 use civ_agents::{AgentEvent, Ctx, Founded, Population, Spawned};
 use civ_content::ContentRegistry;
+use civ_core::laps;
 use civ_core::time::DEFAULT_WORLD_START;
 use civ_core::{Cadence, Date, Due, IdAllocator, ScheduleError, Scheduler, SimTime};
 use civ_land::{Land, LandParams};
@@ -524,7 +525,8 @@ impl Sim {
         progress: &mut dyn FnMut(Progress),
         cancel: &AtomicBool,
     ) -> Result<Sim, SimError> {
-        Sim::create_as(request, content, progress, cancel, None)
+        let most = civ_agents::MAX_FOUNDING_GROUPS;
+        Sim::create_as(request, content, progress, cancel, None, most)
     }
 
     /// Generates a new world with the identity `world_id` rather than a fresh one: a test's world
@@ -541,6 +543,25 @@ impl Sim {
             &mut |_| {},
             &AtomicBool::new(false),
             Some(world_id),
+            civ_agents::MAX_FOUNDING_GROUPS,
+        )
+    }
+
+    /// [`Sim::create_for_tests`] with as many founding groups as are asked for, for a bench of
+    /// more settlements than a world may be founded with (live-scale slice L01).
+    #[doc(hidden)]
+    pub fn create_crowded_for_tests(
+        request: &NewWorld,
+        content: &ContentRegistry,
+        world_id: [u8; 16],
+    ) -> Result<Sim, SimError> {
+        Sim::create_as(
+            request,
+            content,
+            &mut |_| {},
+            &AtomicBool::new(false),
+            Some(world_id),
+            usize::MAX,
         )
     }
 
@@ -550,6 +571,7 @@ impl Sim {
         progress: &mut dyn FnMut(Progress),
         cancel: &AtomicBool,
         identity: Option<[u8; 16]>,
+        most_groups: usize,
     ) -> Result<Sim, SimError> {
         let preset = content
             .preset(&request.preset_id)
@@ -565,7 +587,7 @@ impl Sim {
             }),
         };
         let groups = 1 + request.neighbours.len();
-        if groups > civ_agents::MAX_FOUNDING_GROUPS {
+        if groups > most_groups {
             return Err(SimError::TooManyGroups(groups));
         }
         let mut sizes = vec![size_of(request.band_size)?];
@@ -1638,6 +1660,42 @@ impl Sim {
         &self.nav
     }
 
+    /// Bytes the world holds in memory, by structure, for a bench's account of it
+    /// ([`civ_core::heap`]): the map and the ground first, then the people. The tables route
+    /// searches work in are the calling thread's, so call it on the thread that lives the world.
+    /// What it leaves out ([`Sim::heap_not_counted`]) shows as the difference from what the
+    /// process holds.
+    pub fn heap_bytes(&self) -> Vec<(&'static str, usize)> {
+        let mut out = self.map.heap_bytes().to_vec();
+        out.push(("walking grid", self.nav.heap_bytes()));
+        out.push((
+            "route search tables of this thread",
+            civ_world::nav::search_tables_heap_bytes(),
+        ));
+        out.extend(self.land.heap_bytes());
+        out.extend(self.people.heap_bytes());
+        out
+    }
+
+    /// What [`Sim::heap_bytes`] leaves out, in words: the people's part, then the ground's and
+    /// the world's own.
+    pub fn heap_not_counted() -> Vec<&'static str> {
+        let people = Population::NOT_COUNTED.iter().map(|(words, _)| *words);
+        people
+            .chain([
+                "what fields, plots and buildings point to: a building's design and its parts",
+                "the ground's other books: settlements, deposits, banks, ditches, crossings, ways, \
+                 wells, tips, gas, wires, vehicles and boats, and the weather",
+                "the lakes and inflows of the map",
+                "the events the clock is to live",
+                "the content and the rules read from it",
+                "other threads' route search tables",
+                "what a host keeps to publish and save, and room freed but not given back",
+                "the program itself",
+            ])
+            .collect()
+    }
+
     /// Habitat patches, wild stocks and settlements.
     pub fn land(&self) -> &Land {
         &self.land
@@ -1779,7 +1837,7 @@ impl Sim {
     }
 
     /// What each household working a field would hire of field work now
-    /// ([`Population::field_hire`]), by household, oldest id first: for the observer's fields
+    /// ([`Population::field_hires`]), by household, oldest id first: for the observer's fields
     /// (wire 1.115). Read only: the context is only lent by shared reference, so nothing changes,
     /// nothing is scheduled and the world is not marked dirty. It takes `&mut self` only because
     /// a context holds the land and the id counter mutably.
@@ -1808,11 +1866,7 @@ impl Sim {
             schedule: &mut pending,
             approx,
         };
-        let people = &self.people;
-        households
-            .into_iter()
-            .filter_map(|h| people.field_hire(&ctx, h).map(|o| (h, o)))
-            .collect()
+        self.people.field_hires(&ctx, &households)
     }
 
     /// Runs `f` on the people with a context for now, as a day's events would (for a test that
@@ -2140,6 +2194,7 @@ impl Sim {
         self.people.refresh_settled();
         if std::mem::take(&mut self.reconcile_due) {
             self.reconcile_now();
+            laps::lap("resolutions reconciled");
         }
         let target = self.now().plus_minutes(minutes);
         let mut advance = Advance {
@@ -2171,6 +2226,7 @@ impl Sim {
                         advance.days += 1;
                         // The day that just ended is complete.
                         land.advance_to_day(&rules.land, map, at.day_index() - 1);
+                        laps::lap("land.advance_to_day");
                         // Boats, carts and wagons age a day; those past use are gone (M8b slices
                         // CO and CP, M10b slice DV). A boat or cart being made ages too once its
                         // household is no more (backlog D, eleventh item); a wagon stays with
@@ -2219,8 +2275,10 @@ impl Sim {
                             schedule: &mut pending,
                             approx: in_mode(*approximations, *mode),
                         };
+                        laps::lap("vehicles and walking grid");
                         people.left_across(&ctx, &left);
                         people.on_day(&mut ctx);
+                        laps::lap("on_day: the rest");
                         // Resolutions per settlement (ADR-0032 §1–§3): a change held for this
                         // midnight takes effect, people's execution is brought in line, and the
                         // household-resolved settlements live the day now beginning.
@@ -2246,11 +2304,14 @@ impl Sim {
                             people.set_household_resolved(next);
                             before
                         });
+                        laps::lap("focus and resolution");
                         people.park_resolved(&mut ctx);
+                        laps::lap("park_resolved");
                         if let Some(before) = switched {
                             check_switch(&before, &switch_check(people, ctx.land));
                         }
                         people.resume_unresolved(&mut ctx);
+                        laps::lap("resume_unresolved");
                         people.live_household_days(&mut ctx);
                         // Holds whose plans the day ended (the ferry brief §7.5).
                         people.keep_holds(&mut ctx);
@@ -2264,6 +2325,7 @@ impl Sim {
                         if let Some(next) = mode_next.take() {
                             *mode = next;
                         }
+                        laps::lap("holds and the day's first events");
                     }
                     Cadence::Month => {
                         advance.months += 1;
@@ -2276,6 +2338,7 @@ impl Sim {
                         land.ways
                             .survey(day, &land.settlements, map.width, map.cell_size_m);
                         people.note_trails(land, at);
+                        laps::lap("month: paths surveyed");
                     }
                     Cadence::Year => {
                         advance.years += 1;
@@ -2290,6 +2353,7 @@ impl Sim {
                         );
                         // Taste moves toward the year's admired buildings (M3b slice R).
                         people.review_tastes(&rules.catalog, &rules.people, &rules.land, land, at);
+                        laps::lap("year: wealth and tastes");
                     }
                     _ => {}
                 },
@@ -2318,6 +2382,7 @@ impl Sim {
                         let _ = followups.schedule(t, PHASE_AGENT, SimEvent::Agent(e));
                     }
                     refresh_nav(nav, map, rules, land);
+                    laps::event(&event);
                 }
             })
             .map_err(SimError::Schedule)?;

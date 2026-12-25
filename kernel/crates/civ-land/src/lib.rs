@@ -24,6 +24,7 @@ pub mod banks;
 pub mod boating;
 pub mod boats;
 pub mod buildings;
+mod by_id;
 pub mod carting;
 pub mod crossings;
 pub mod deposits;
@@ -624,6 +625,45 @@ pub fn height_at(map: &WorldMap, x: f32, y: f32) -> f64 {
 }
 
 impl Land {
+    /// Bytes what the land keeps of the whole map holds, by structure, and its fields, plots and
+    /// buildings ([`civ_core::heap`]).
+    pub fn heap_bytes(&self) -> Vec<(&'static str, usize)> {
+        use civ_core::heap::{list, lists};
+        let a = &self.water.aquifer;
+        let patches = list(&self.patches.class)
+            + list(&self.patches.richness)
+            + list(&self.patches.water)
+            + lists(&self.stocks);
+        let ground = list(&self.water.heads)
+            + [
+                &a.t,
+                &a.land_m2,
+                &a.storage_m2,
+                &a.c_east,
+                &a.c_south,
+                &a.c_water,
+            ]
+            .into_iter()
+            .map(list)
+            .sum::<usize>()
+            + list(&a.unit)
+            + list(&a.seep)
+            + list(&a.stage);
+        let mut out = vec![
+            ("land: patches and wild stocks", patches),
+            ("land: ground water", ground),
+            ("land: flood depths", list(&self.flood_depths)),
+            ("land: floodplain", self.floodplain.heap_bytes()),
+            ("land: river graph", self.rivers.heap_bytes()),
+        ];
+        out.extend(self.wear.heap_bytes());
+        out.push((
+            "land: fields, plots, buildings",
+            list(&self.fields) + list(&self.plots) + list(&self.buildings),
+        ));
+        out
+    }
+
     /// The ground people plan routes on, as one number: the paths' survey and the crossings'
     /// revision, with the navigation grid's effective walking conditions (M6b slice BF).
     /// Routes and travel times worked out on another are not to be trusted.
@@ -2144,6 +2184,14 @@ pub struct KeptYields {
     yields: Vec<f32>,
 }
 
+impl KeptYields {
+    /// Bytes they hold ([`civ_core::heap`]).
+    pub fn heap_bytes(&self) -> usize {
+        use civ_core::heap::list;
+        list(&self.stock) + list(&self.half) + list(&self.yields)
+    }
+}
+
 /// A physical storm evaluation, kept apart from historical damage records.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StormCheck {
@@ -2305,7 +2353,7 @@ mod tests {
     }
 
     /// Land on the test map, made on `today`.
-    fn create(p: &LandParams, seed: u64, today: i64) -> Land {
+    pub(crate) fn create(p: &LandParams, seed: u64, today: i64) -> Land {
         Land::create(&map(), p, seed, today, climatology(p, seed))
     }
 

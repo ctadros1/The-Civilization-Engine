@@ -8,7 +8,10 @@
 #
 # BENCH_CPUS (taskset list, default 0-3, or every CPU under four), BENCH_ROUNDS (default 3), BENCH_JOBS (cargo -j, default
 # 2) and BENCH_GATE=1 (also M9's gate workload once a revision: 10 × 10,000 people, about an hour
-# each on four cores and 2.5 GB). Both revisions must be in the local clone (fetch-depth 0 in CI).
+# each on four cores and 2.5 GB) and BENCH_LIVE=1 (also the live bench's worlds, lived at 1x to 10x
+# as the host lives them: processor seconds of living, publishing and autosaves, the longest hold
+# and the midnight; about two minutes a round; both revisions must have `bench_live` and write its
+# lines alike). Both revisions must be in the local clone (fetch-depth 0 in CI).
 set -euo pipefail
 if (( $# != 3 )); then
   echo 'usage: tools/ci/bench-compare.sh <base rev> <new rev> <out dir>' >&2
@@ -28,6 +31,14 @@ declare -A work=(
   [ten60]='--seed 1 --people 60 --groups 10 --size 2048 --known --max --household 10 --days 40'
 )
 names=(village500 three400 ten60)
+# The live bench's (live-scale slice L01), by bench_live flags. Its whole workloads are too long for
+# a comparison by rounds: see the bench's own page of them.
+declare -A live=(
+  [live-places]='--workload places --scale 0.1 --month-end no'
+  [live-hamlets]='--workload hamlets --groups 8 --size 1024 --month-end no'
+)
+live_names=()
+if [[ ${BENCH_LIVE:-0} == 1 ]]; then live_names=(live-places live-hamlets); fi
 gate='--people 10000 --groups 10 --size 2048 --known --max --household 10 --days 5'
 
 {
@@ -51,15 +62,21 @@ for side in base new; do
   (cd "$tree/kernel" && CARGO_TARGET_DIR="$out/target-$side" \
     cargo build --locked --release -j "$jobs" -p civ-sim --example bench_village)
   cp "$out/target-$side/release/examples/bench_village" "$out/bin/$side"
+  if (( ${#live_names[@]} )); then
+    (cd "$tree/kernel" && CARGO_TARGET_DIR="$out/target-$side" \
+      cargo build --locked --release -j "$jobs" -p civ-host --example bench_live)
+    cp "$out/target-$side/release/examples/bench_live" "$out/bin/live-$side"
+  fi
   echo "$side: $sha $(git -C "$repo" log -1 --format=%s "$sha")" >> "$out/environment.txt"
 done
 
 run() { # workload, side, round, flags...
-  local name=$1 side=$2 round=$3
+  local name=$1 side=$2 round=$3 bin=$2
   shift 3
+  if [[ $name == live-* ]]; then bin=live-$side; fi
   echo "$name $side round $round"
   # shellcheck disable=SC2068
-  taskset -c "$cpus" "$out/bin/$side" $@ > "$out/logs/$name-$side-$round.txt" 2>&1
+  taskset -c "$cpus" "$out/bin/$bin" $@ > "$out/logs/$name-$side-$round.txt" 2>&1
 }
 for ((r = 1; r <= rounds; r++)); do
   for name in "${names[@]}"; do
@@ -67,6 +84,12 @@ for ((r = 1; r <= rounds; r++)); do
     if (( r % 2 )); then order=(base new); else order=(new base); fi
     for side in "${order[@]}"; do
       run "$name" "$side" "$r" ${work[$name]}
+    done
+  done
+  for name in "${live_names[@]}"; do
+    if (( r % 2 )); then order=(base new); else order=(new base); fi
+    for side in "${order[@]}"; do
+      run "$name" "$side" "$r" ${live[$name]}
     done
   done
 done
@@ -99,3 +122,28 @@ fi
     echo "$line"
   done
 } | tee "$out/summary.tsv"
+
+# The live worlds: each day's medians over the rounds, processor seconds, and new over base. A
+# bench_live line has, after its name: speed, people, living, publishing, autosaves, longest hold,
+# midnight, midnight outside household days, and seconds the clock lost.
+if (( ${#live_names[@]} )); then
+  {
+    printf 'workload\tspeed\twhat\tbase s\tnew s\tnew/base\n'
+    for name in "${live_names[@]}"; do
+      what=(living publishing autosaves 'longest hold' midnight 'midnight outside household days')
+      for speed in $(grep -h '^LIVE' "$out/logs/$name-new-1.txt" | cut -f3); do
+        for i in "${!what[@]}"; do
+          for side in base new; do
+            med=$(grep -h '^LIVE' "$out/logs/$name-$side-"*.txt \
+              | awk -F'\t' -v s="$speed" -v c=$(( i + 5 )) '$3 == s {print $c}' | sort -n \
+              | awk '{a[NR] = $1} END {if (NR) print (NR % 2 ? a[(NR + 1) / 2] : (a[NR / 2] + a[NR / 2 + 1]) / 2)}')
+            eval "med_$side=\${med:-0}"
+          done
+          ratio=$(awk -v b="$med_base" -v n="$med_new" 'BEGIN {if (b > 0) printf "%.3f", n / b; else print "-"}')
+          printf '%s\t%s\t%s\t%s\t%s\t%s\n' \
+            "$name" "$speed" "${what[$i]}" "$med_base" "$med_new" "$ratio"
+        done
+      done
+    done
+  } | tee "$out/live.tsv"
+fi

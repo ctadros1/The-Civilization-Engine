@@ -706,7 +706,7 @@ impl KnownPatch {
 }
 
 /// What became of goods: one kind of flow in or out of a household's stores (ADR-0006 §3).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Flow {
     /// Brought into the world: a founding or sent family's provisions, seed and tools.
     Brought,
@@ -770,11 +770,22 @@ impl Flow {
     }
 }
 
+/// What was counted of one good as one kind of flow.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Moved {
+    flow: Flow,
+    good: u32,
+    amount: f64,
+}
+
 /// Amounts of each good by kind of flow since the counters began: for the conservation check
 /// and reports. Counters, not world state: never saved.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Flows {
-    by: Vec<Vec<f64>>,
+    /// Only what moved, by kind and then good: a household moves few goods in few ways, and a
+    /// place for every good in every kind was several kilobytes of noughts. One that comes back
+    /// to nought is let go, so counters with the same amounts are equal.
+    moved: Vec<Moved>,
     /// Set on the counters of a copy made without them ([`Household::copy_without_flows`]),
     /// which nothing may read: checked under debug assertions.
     #[cfg(debug_assertions)]
@@ -785,10 +796,21 @@ impl Flows {
     /// No counters, in a copy that leaves them out: reading them is a mistake.
     fn left_out() -> Flows {
         Flows {
-            by: Vec::new(),
+            moved: Vec::new(),
             #[cfg(debug_assertions)]
             left_out: true,
         }
+    }
+
+    /// Bytes they hold ([`civ_core::heap`]).
+    pub fn heap_bytes(&self) -> usize {
+        civ_core::heap::list(&self.moved)
+    }
+
+    /// Where good `good` counted as `flow` is in the list, or where it would go.
+    fn place(&self, flow: Flow, good: usize) -> Result<usize, usize> {
+        self.moved
+            .binary_search_by_key(&(flow, good), |m| (m.flow, m.good as usize))
     }
 
     /// Counts `amount` of good `good` as `flow`.
@@ -796,14 +818,22 @@ impl Flows {
         if amount == 0.0 || !amount.is_finite() {
             return;
         }
-        if self.by.is_empty() {
-            self.by = vec![Vec::new(); Flow::ALL.len()];
+        match self.place(flow, good) {
+            Ok(k) => {
+                self.moved[k].amount += amount;
+                if self.moved[k].amount == 0.0 {
+                    self.moved.remove(k);
+                }
+            }
+            Err(k) => self.moved.insert(
+                k,
+                Moved {
+                    flow,
+                    good: good as u32,
+                    amount,
+                },
+            ),
         }
-        let row = &mut self.by[flow as usize];
-        if row.len() <= good {
-            row.resize(good + 1, 0.0);
-        }
-        row[good] += amount;
     }
 
     /// Counts every positive change from `before` to `after` as `up` and every negative one as
@@ -826,11 +856,7 @@ impl Flows {
             !self.left_out,
             "a household copied without its flows read them"
         );
-        self.by
-            .get(flow as usize)
-            .and_then(|row| row.get(good))
-            .copied()
-            .unwrap_or(0.0)
+        self.place(flow, good).map_or(0.0, |k| self.moved[k].amount)
     }
 
     /// Adds another set of counters to these.
@@ -840,12 +866,9 @@ impl Flows {
             !other.left_out,
             "a household copied without its flows read them"
         );
-        for flow in Flow::ALL {
-            if let Some(row) = other.by.get(flow as usize) {
-                for (g, v) in row.iter().enumerate() {
-                    self.add(flow, g, *v);
-                }
-            }
+        // Kinds in order, and the goods of each.
+        for m in &other.moved {
+            self.add(m.flow, m.good as usize, m.amount);
         }
     }
 
@@ -1296,6 +1319,11 @@ impl Keeping {
             .zip(stores)
             .filter_map(|(g, &n)| g.store.as_ref().map(|s| n.max(0.0) * s.keeps_kg))
             .sum();
+        self.with_pots(pots)
+    }
+
+    /// This keeping with pots that keep `pots` kilograms ([`Keeping::with_stores`]).
+    fn with_pots(&self, pots: f64) -> Keeping {
         let kept = pots.min(self.roofed_kg.max(0.0));
         Keeping {
             raised_kg: self.raised_kg + kept,
@@ -1387,7 +1415,124 @@ impl Keeping {
     }
 }
 
+/// What of the goods' list the food in a household's stores depends on, picked out once: reading
+/// every household's food at each snapshot need not go through every good of every household
+/// ([`Household::stock_kcal_at`]).
+#[derive(Clone, Debug, Default)]
+pub struct FoodLook {
+    /// Each food [`stock_kcal`] counts: its index, kcal a kilogram, and half-lives in the open
+    /// and under a roof.
+    foods: Vec<(usize, f64, f64, f64)>,
+    /// Each good that keeps others (a pot), and the kilograms one keeps.
+    pots: Vec<(usize, f64)>,
+    /// The goods that keep better under a roof.
+    roofed: Vec<usize>,
+    /// No food is held in a holder with a room of its own ([`crate::make::keep_to_holders`]).
+    plain: bool,
+}
+
+impl FoodLook {
+    /// What `goods` say of food and its keeping.
+    pub fn of(goods: &[GoodDef]) -> FoodLook {
+        let counts = |g: &GoodDef| g.purpose == GoodUse::Food && !g.kept_back();
+        FoodLook {
+            foods: goods
+                .iter()
+                .enumerate()
+                .filter(|(_, g)| counts(g))
+                .map(|(i, g)| {
+                    (
+                        i,
+                        g.kcal_per_kg,
+                        g.half_life_days,
+                        g.sheltered_half_life_days,
+                    )
+                })
+                .collect(),
+            pots: goods
+                .iter()
+                .enumerate()
+                .filter_map(|(i, g)| g.store.as_ref().map(|s| (i, s.keeps_kg)))
+                .collect(),
+            roofed: goods
+                .iter()
+                .enumerate()
+                .filter(|(_, g)| g.sheltered_half_life_days > 0.0)
+                .map(|(i, _)| i)
+                .collect(),
+            plain: !goods.iter().any(|g| {
+                g.holder
+                    .and_then(|h| h.good)
+                    .and_then(|held| goods.get(held))
+                    .is_some_and(counts)
+            }),
+        }
+    }
+}
+
 impl Household {
+    /// The food energy of the stores at `t`, kcal: [`stock_kcal`] of
+    /// [`Household::stores_by_hearth`], to the bit, reading only the goods it depends on (`look`,
+    /// of the same `goods`). What the hearth burns is no food.
+    pub fn stock_kcal_at(
+        &self,
+        t: SimTime,
+        goods: &[GoodDef],
+        look: &FoodLook,
+        hearth: &dyn HearthBurn,
+    ) -> f64 {
+        let whole = || stock_kcal(&self.stores_by_hearth(t, goods, hearth), goods);
+        let (t0, t1) = (self.stores_at.minutes(), t.minutes());
+        if t1 <= t0 || !look.plain {
+            return whole();
+        }
+        let days = (t1 - t0) as f64 / MINUTES_PER_DAY as f64;
+        let held = |i: usize| self.stores.get(i).copied().unwrap_or(0.0);
+        let pots = look.pots.iter().map(|&(i, kg)| held(i).max(0.0) * kg).sum();
+        let keeping = self.keeping.with_pots(pots);
+        let holds_all = || {
+            keeping.raised_kg <= 0.0
+                && look.roofed.iter().map(|&i| held(i).max(0.0)).sum::<f64>() <= keeping.roofed_kg
+        };
+        let shares = (self.sheltered && !holds_all()).then(|| keeping.shares(&self.stores, goods));
+        let left = |half_life: f64| {
+            if half_life > 0.0 {
+                0.5f64.powf(days / half_life)
+            } else {
+                1.0
+            }
+        };
+        let kcal = look
+            .foods
+            .iter()
+            .map(|&(i, kcal_per_kg, open_days, roofed_days)| {
+                let mut kg = held(i);
+                // Nothing held is nothing left.
+                if kg == 0.0 {
+                    return 0.0;
+                }
+                let roofed = self.sheltered && roofed_days > 0.0;
+                match shares.as_ref().and_then(|s| s.get(i)) {
+                    Some(&(raised, under)) if roofed => {
+                        let open = (1.0 - raised - under).max(0.0);
+                        kg *= raised * left(roofed_days * keeping.raised_factor)
+                            + under * left(roofed_days)
+                            + open * left(open_days);
+                    }
+                    _ => {
+                        let half_life = if roofed { roofed_days } else { open_days };
+                        if half_life > 0.0 {
+                            kg *= 0.5f64.powf(days / half_life);
+                        }
+                    }
+                }
+                kg.max(0.0) * kcal_per_kg
+            })
+            .sum();
+        debug_assert_eq!(kcal, whole(), "food read apart from the stores");
+        kcal
+    }
+
     /// Water in store at `t`, given the litres the household uses per day.
     pub fn water_at_time(&self, t: SimTime, litres_per_day: f64) -> f64 {
         let days = (t.minutes() - self.water_at.minutes()).max(0) as f64 / 1440.0;
@@ -1403,8 +1548,12 @@ impl Household {
         }
     }
 
-    /// Brings the water store up to `t`.
+    /// Brings the water store up to `t`. A time before the store's own changes nothing: set back,
+    /// the hours between would be used twice.
     pub fn settle_water(&mut self, t: SimTime, litres_per_day: f64) {
+        if t < self.water_at {
+            return;
+        }
         self.water_l = self.water_at_time(t, litres_per_day);
         self.water_at = t;
     }
@@ -1671,6 +1820,17 @@ mod tests {
         assert_eq!(h.water_at_time(SimTime::from_minutes(720), 40.0), 80.0);
         h.settle_water(SimTime::from_minutes(1440 * 3), 40.0);
         assert_eq!(h.water_l, 0.0);
+    }
+
+    #[test]
+    fn water_settled_for_an_earlier_time_is_not_used_twice() {
+        let mut h = household(Vec::new());
+        let noon = SimTime::from_minutes(720);
+        h.settle_water(noon, 40.0);
+        h.settle_water(SimTime::ZERO, 40.0);
+        assert_eq!((h.water_l, h.water_at), (80.0, noon));
+        h.settle_water(SimTime::from_minutes(1440), 40.0);
+        assert_eq!(h.water_l, 60.0);
     }
 
     fn household(stores: Vec<f64>) -> Household {
@@ -2033,6 +2193,160 @@ mod tests {
         let mut h = household(vec![1.0, 2.0, 3.0]);
         let copy = h.copy_without_flows();
         let _ = copy.flows.get(Flow::Burned, 2);
+    }
+
+    /// The counters as they were: a place for every good in every kind.
+    #[derive(Clone, Default)]
+    struct EveryGood {
+        by: Vec<Vec<f64>>,
+    }
+
+    impl EveryGood {
+        fn add(&mut self, flow: Flow, good: usize, amount: f64) {
+            if amount == 0.0 || !amount.is_finite() {
+                return;
+            }
+            if self.by.is_empty() {
+                self.by = vec![Vec::new(); Flow::ALL.len()];
+            }
+            let row = &mut self.by[flow as usize];
+            if row.len() <= good {
+                row.resize(good + 1, 0.0);
+            }
+            row[good] += amount;
+        }
+
+        fn add_changes(&mut self, before: &[f64], after: &[f64], up: Flow, down: Flow) {
+            for (g, (b, a)) in before.iter().zip(after).enumerate() {
+                let d = a - b;
+                if d > 0.0 {
+                    self.add(up, g, d);
+                } else if d < 0.0 {
+                    self.add(down, g, -d);
+                }
+            }
+        }
+
+        fn get(&self, flow: Flow, good: usize) -> f64 {
+            self.by
+                .get(flow as usize)
+                .and_then(|row| row.get(good))
+                .copied()
+                .unwrap_or(0.0)
+        }
+
+        fn absorb(&mut self, other: &EveryGood) {
+            for flow in Flow::ALL {
+                if let Some(row) = other.by.get(flow as usize) {
+                    for (g, v) in row.iter().enumerate() {
+                        self.add(flow, g, *v);
+                    }
+                }
+            }
+        }
+
+        fn turnover(&self, good: usize) -> f64 {
+            Flow::ALL.iter().map(|&f| self.get(f, good).abs()).sum()
+        }
+
+        fn net(&self, good: usize) -> f64 {
+            Flow::ALL
+                .iter()
+                .map(|&f| {
+                    let v = self.get(f, good);
+                    if f.enters() { v } else { -v }
+                })
+                .sum()
+        }
+    }
+
+    #[test]
+    fn flows_of_only_what_moved_count_as_a_place_for_every_good_did() {
+        const GOODS: usize = 90;
+        let same = |flows: &Flows, dense: &EveryGood| {
+            // And a few goods past the last, which nothing has moved.
+            for g in 0..GOODS + 3 {
+                for f in Flow::ALL {
+                    let (new, old) = (flows.get(f, g), dense.get(f, g));
+                    assert_eq!(new.to_bits(), old.to_bits(), "{f:?} of {g}: {new}, {old}");
+                }
+                assert_eq!(flows.net(g).to_bits(), dense.net(g).to_bits());
+                assert_eq!(flows.turnover(g).to_bits(), dense.turnover(g).to_bits());
+            }
+            let sorted = |w: &[Moved]| (w[0].flow, w[0].good) < (w[1].flow, w[1].good);
+            assert!(flows.moved.windows(2).all(sorted), "by kind, then good");
+            assert!(flows.moved.iter().all(|m| m.amount != 0.0));
+        };
+        let mut rng = civ_core::Rng64::from_key(&[14, 2]);
+        // Three holders' counters, and the world's, which takes theirs in.
+        let mut each = vec![(Flows::default(), EveryGood::default()); 3];
+        let mut all = (Flows::default(), EveryGood::default());
+        let (mut back, mut taken) = (0, 0);
+        for n in 0..12_000 {
+            let (flows, dense) = &mut each[n % 3];
+            let flow = Flow::ALL[rng.below(Flow::ALL.len() as u64) as usize];
+            let good = rng.below(GOODS as u64) as usize;
+            match rng.below(20) {
+                // A change of many stores at once.
+                0 => {
+                    let before: Vec<f64> = (0..GOODS).map(|_| rng.range_f64(0.0, 9.0)).collect();
+                    let mut after = before.clone();
+                    for _ in 0..6 {
+                        let g = rng.below(GOODS as u64) as usize;
+                        after[g] = rng.range_f64(0.0, 9.0);
+                    }
+                    flows.add_changes(&before, &after, Flow::Made, Flow::Used);
+                    dense.add_changes(&before, &after, Flow::Made, Flow::Used);
+                }
+                // Back to nought, to be counted again later.
+                1..=4 => {
+                    let had = dense.get(flow, good);
+                    back += usize::from(had != 0.0);
+                    flows.add(flow, good, -had);
+                    dense.add(flow, good, -had);
+                    assert_eq!(flows.get(flow, good).to_bits(), 0.0f64.to_bits());
+                }
+                // Nothing, and what is no amount, are not counted.
+                5 => {
+                    for v in [0.0, -0.0, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+                        flows.add(flow, good, v);
+                        dense.add(flow, good, v);
+                    }
+                }
+                k => {
+                    let size = [1e-9, 0.3, 1.0, 40.0, 1e6][(k % 5) as usize];
+                    let v = rng.range_f64(-0.2, 1.0) * size;
+                    flows.add(flow, good, v);
+                    dense.add(flow, good, v);
+                }
+            }
+            if n % 400 == 0 {
+                all.0.absorb(flows);
+                all.1.absorb(dense);
+                taken += 1;
+                same(flows, dense);
+                same(&all.0, &all.1);
+            }
+        }
+        for (flows, dense) in &each {
+            same(flows, dense);
+        }
+        assert!(back > 500 && taken == 30, "{back} back, {taken} taken in");
+    }
+
+    #[test]
+    fn flows_hold_only_the_goods_that_moved() {
+        let mut flows = Flows::default();
+        assert_eq!(flows.heap_bytes(), 0);
+        flows.add(Flow::Abandoned, 80, 2.5);
+        assert_eq!(flows.moved.len(), 1, "one good moved, not a row of 81");
+        assert!(flows.heap_bytes() >= size_of::<Moved>());
+        assert_eq!(size_of::<Moved>(), 16);
+        // What comes back to nought leaves nothing, and is counted from nought again.
+        flows.add(Flow::Abandoned, 80, -2.5);
+        assert_eq!(flows, Flows::default());
+        flows.add(Flow::Abandoned, 80, 0.1);
+        assert_eq!(flows.get(Flow::Abandoned, 80), 0.1);
     }
 
     #[test]

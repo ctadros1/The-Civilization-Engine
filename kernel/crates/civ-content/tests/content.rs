@@ -306,6 +306,97 @@ fn every_core_recipe_is_worked_by_an_activity() {
     assert!(unworked.is_empty(), "no work makes {unworked:?}");
 }
 
+/// Recipes that somebody of no skill cannot make any of in a day, each with the skill it takes and
+/// why. None today: add one only where the craft really shuts a beginner out.
+const BEYOND_A_BEGINNER: [(&str, f64, &str); 0] = [];
+
+/// What a grown person of skill `level` makes by recipe `r` in the longest session an activity
+/// gives it, with all it takes at hand: units of it.
+fn in_a_session(catalog: &civ_agents::params::Catalog, r: usize, level: f64) -> f64 {
+    let recipe = &catalog.recipes[r];
+    let pace = recipe.skill.map_or(1.0, |k| {
+        civ_agents::params::interpolate(&catalog.skills[k].speed, level)
+    });
+    catalog
+        .activities
+        .iter()
+        .filter(|a| a.recipe == Some(r))
+        .map(|a| civ_agents::make::units_in(recipe, f64::from(a.max_minutes), pace * a.rate))
+        .fold(0.0, f64::max)
+}
+
+#[test]
+fn every_worked_recipe_can_be_begun_by_somebody_of_no_skill() {
+    let reg = registry(load(&repo_content()));
+    let catalog = &reg.catalog;
+    let mut beyond = Vec::new();
+    for (r, d) in catalog.recipes.iter().enumerate() {
+        let listed = BEYOND_A_BEGINNER.iter().find(|(id, ..)| *id == d.id);
+        let made = in_a_session(catalog, r, listed.map_or(0.0, |&(_, level, _)| level));
+        // The least a household makes a session of (`best_make`): a machine is made over many.
+        if made <= 1e-6 {
+            beyond.push(format!("{} ({made:.6} units in a session)", d.id));
+        }
+        if let Some((id, _, why)) = listed {
+            assert!(!why.is_empty(), "{id} is beyond a beginner for a reason");
+            assert_eq!(
+                in_a_session(catalog, r, 0.0),
+                0.0,
+                "{id} need not be listed"
+            );
+        }
+    }
+    assert!(
+        beyond.is_empty(),
+        "nobody unskilled makes any of {beyond:?}"
+    );
+}
+
+/// The hours a tonne and the wood a kilogram of brick, tile and quicklime take in anybody's day at
+/// it stay inside the research's priors (07-05 §2.3), and so do the hours of a full kiln.
+#[test]
+fn a_firing_takes_the_hours_and_the_wood_the_research_gives() {
+    let reg = registry(load(&repo_content()));
+    let catalog = &reg.catalog;
+    let (brick, lime) = (((10.0, 80.0), (0.2, 1.0)), ((10.0, 60.0), (1.0, 5.0)));
+    for (id, (hours, wood)) in [
+        ("core:recipe/fire_bricks", brick),
+        ("core:recipe/fire_bricks_with_ash", brick),
+        // No figures of its own: the brick's.
+        ("core:recipe/fire_tiles", brick),
+        ("core:recipe/burn_lime", lime),
+    ] {
+        let r = catalog
+            .recipes
+            .iter()
+            .position(|d| d.id == id)
+            .unwrap_or_else(|| panic!("{id}"));
+        let d = &catalog.recipes[r];
+        let speeds = &catalog.skills[d.skill.expect("a craft")].speed;
+        let kg = |units: f64| units * d.outputs[0].1;
+        let hours_a_tonne = |units: f64, level: f64| {
+            let pace = civ_agents::params::interpolate(speeds, level);
+            civ_agents::make::minutes_for(d, units, pace) / 60.0 / (kg(units) / 1000.0)
+        };
+        let within = |x: f64, (least, most): (f64, f64)| (least..=most).contains(&x);
+        for level in [0.0, 0.5, 1.0] {
+            let units = in_a_session(catalog, r, level);
+            let (h, w) = (
+                hours_a_tonne(units, level),
+                d.session_inputs[0].1 / kg(units),
+            );
+            eprintln!(
+                "{id} at skill {level}: {:.0} kg in a day, {h:.1} h a tonne, {w:.2} kg of wood a kg",
+                kg(units)
+            );
+            assert!(within(h, hours), "{id} at {level}: {h} h a tonne");
+            assert!(within(w, wood), "{id} at {level}: {w} kg of wood a kg");
+        }
+        let full = hours_a_tonne(d.max_units, 0.5);
+        assert!(within(full, hours), "{id}: {full} h a tonne of a full kiln");
+    }
+}
+
 #[test]
 fn unknown_fields_are_errors_with_a_line() {
     let body = real_preset().replace("[uplift]", "[uplift]\nuplfit_mm_per_yr = 1.0");
@@ -517,6 +608,57 @@ fn a_wheel_says_the_power_it_delivers_and_a_recipe_the_power_it_takes() {
             ("worldgen/river_valley.toml", &real_preset()),
             (path, &body),
         ]);
+        assert_eq!(codes(&report), vec!["E3001"], "{needle}");
+        assert!(
+            report.diagnostics[0].message.contains(needle),
+            "{needle}: {}",
+            report.diagnostics[0].message
+        );
+    }
+}
+
+#[test]
+fn a_drive_may_take_the_sky_or_current_and_be_as_large_as_a_power_station() {
+    // Slice B17 (content API 249): two more sources, the sky's with the share of its rating a day
+    // gives it, and ratings above a thousand kilowatts.
+    let with = |power: &str| format!("{}\n[power]\n{power}\n", real("good/kiln.toml"));
+    let load = |power: &str| {
+        load_fixture(&[
+            ("worldgen/river_valley.toml", &real_preset()),
+            ("good/kiln.toml", &with(power)),
+        ])
+    };
+    for fine in [
+        "source = \"sky\"\nrated_kw = 5.0\nefficiency = 0.3\nshare = 0.25",
+        "source = \"current\"\nrated_kw = 5.0\nefficiency = 0.8",
+        "source = \"shaft\"\nrated_kw = 500000.0\nefficiency = 0.98",
+    ] {
+        let report = load(fine);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    }
+    for (wrong, needle) in [
+        (
+            "source = \"sky\"\nrated_kw = 5.0\nefficiency = 0.3",
+            "set `power.share`",
+        ),
+        (
+            "source = \"sky\"\nrated_kw = 5.0\nefficiency = 0.3\nshare = 1.5",
+            "`power.share` must be",
+        ),
+        (
+            "source = \"current\"\nrated_kw = 5.0\nefficiency = 0.8\nshare = 0.5",
+            "only a drive of the sky's",
+        ),
+        (
+            "source = \"current\"\nrated_kw = 5.0\nefficiency = 1.1",
+            "power.efficiency",
+        ),
+        (
+            "source = \"shaft\"\nrated_kw = 20000000.0\nefficiency = 0.98",
+            "power.rated_kw",
+        ),
+    ] {
+        let report = load(wrong);
         assert_eq!(codes(&report), vec!["E3001"], "{needle}");
         assert!(
             report.diagnostics[0].message.contains(needle),

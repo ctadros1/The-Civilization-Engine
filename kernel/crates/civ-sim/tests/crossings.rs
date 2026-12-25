@@ -1129,3 +1129,275 @@ fn crossings_wanted_save_load_and_go_on_exactly_and_a_want_off_the_land_is_refus
         refused.err()
     );
 }
+
+/// Live-scale slice L05a: the landmarks that bound route searches are laid on the fastest ground
+/// there can be, so fords that swell and fall between two surveys lay none again, while a deck
+/// that opens or falls does; and a world saved after its deck fell lays, once loaded, the very
+/// landmarks the world that lived on holds.
+#[test]
+fn floods_lay_no_landmarks_again_and_a_deck_that_opens_or_falls_does() {
+    let mut sim = village(4);
+    sim.advance_minutes(DAY).expect("lives");
+    // The paths surveyed, as on a month's first day: until then nobody's walks are known and no
+    // landmarks are laid.
+    sim.with_ctx_for_tests(|_, ctx| {
+        let day = ctx.now.day_index();
+        ctx.land.wear.survey(day, &ctx.land_params.paths);
+    });
+    let hearth = cell_of(&sim, sim.land().settlements[0].hearth_m);
+    let open = sim.land().reach_discharges.clone();
+    let reached = walked_from(&sim, hearth);
+    // From dry ground a while off, which the day's water does not cut off.
+    swell_fords(&mut sim, &open, true);
+    let still = walked_from(&sim, hearth);
+    let w = sim.map().width;
+    let from = (0..reached.len() as u32)
+        .filter(|&c| reached[c as usize] && still[c as usize])
+        .find(|&c| (c % w).abs_diff(hearth % w) > 40 && (c / w).abs_diff(hearth / w) > 40)
+        .expect("ground a while from the hearth");
+    let ask = |sim: &mut Sim, from: u32| {
+        let before = civ_world::nav::route_work();
+        let told = sim.with_ctx_for_tests(|pop, ctx| pop.walk_today_for_tests(ctx, from, hearth));
+        // Asked again, from the route kept or known to be none, it is told the same.
+        let again = sim.with_ctx_for_tests(|pop, ctx| pop.walk_today_for_tests(ctx, from, hearth));
+        assert_eq!(told, again, "the same walk asked twice");
+        let work = civ_world::nav::route_work().since(before);
+        assert!(work.searches >= 1, "the way was looked for again");
+        (told, work.landmark_builds)
+    };
+    let (mut laid, mut times) = (0, Vec::new());
+    for day in 0..6 {
+        swell_fords(&mut sim, &open, day % 2 == 0);
+        let (told, builds) = ask(&mut sim, from);
+        times.push(told.expect("a walk joins them on every day"));
+        laid += builds;
+    }
+    assert_eq!(laid, 1, "laid once, over six changes of the water");
+    assert_eq!(times[0], times[2], "the same water, the same walk");
+    assert_eq!(times[1], times[3]);
+
+    // A deck over a river nobody wades, and then its fall: each lays them again.
+    let (banks, cell, width) = site(&sim);
+    let system = sim
+        .rules()
+        .catalog
+        .bridge_index("core:bridge/log_beam")
+        .expect("the core content has a log footbridge");
+    let (id, now) = (sim.allocate_id_for_tests(), sim.now());
+    let owner = sim.people().households.iter().map(|(_, h)| h.id).min();
+    let owner = CrossingOwner::Household(owner.expect("a household"));
+    sim.with_ctx_for_tests(|_, ctx| {
+        ctx.land.crossings.list.push(Crossing {
+            id,
+            system: system as u16,
+            banks,
+            cells: vec![cell],
+            span_m: width,
+            members: 2,
+            diameter_cm: 40.0,
+            quality: 1.0,
+            loss: 0.0,
+            owner,
+            labour_h: 0.0,
+            skill_h: 0.0,
+            begun: now,
+            state: CrossingState::Open {
+                since: now.day_index(),
+            },
+            shares: Vec::new(),
+            crew: (0, 0),
+        });
+        ctx.land.crossings.changed();
+    });
+    assert_eq!(ask(&mut sim, from).1, 1, "laid again for the deck");
+    let decked = sim.people().landmarks_for_tests().expect("laid");
+    sim.with_ctx_for_tests(|_, ctx| {
+        let c = ctx.land.crossings.list.iter_mut().find(|c| c.id == id);
+        c.expect("the deck").state = CrossingState::Failed {
+            day: now.day_index(),
+            why: Collapse::Scour,
+        };
+        ctx.land.crossings.changed();
+    });
+    assert_eq!(ask(&mut sim, from).1, 1, "laid again for its fall");
+    let fallen = sim.people().landmarks_for_tests().expect("laid");
+    assert_ne!(decked.0, fallen.0, "another fastest ground");
+
+    // Saved with the water up and loaded: the same landmarks, and the same days after.
+    swell_fords(&mut sim, &open, true);
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let saves =
+        commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
+    let saved =
+        persist::save(&mut sim, &saves, commons_persist::SaveKind::Manual, "fell").expect("saves");
+    let mut loaded = persist::load(&saved.path, content()).expect("loads");
+    assert!(loaded.people().landmarks_for_tests().is_none());
+    let told = ask(&mut sim, from).0;
+    assert_eq!(ask(&mut loaded, from).0, told);
+    let (on, back) = (
+        sim.people().landmarks_for_tests().expect("laid"),
+        loaded.people().landmarks_for_tests().expect("laid"),
+    );
+    assert_eq!(on.0.1, back.0.1, "the same fastest ground");
+    assert!(on.1 == back.1, "the same landmarks, bit for bit");
+}
+
+/// Live-scale slice L05a: over a year's kinds of water, with a log bridge and a palisade standing,
+/// every route found under the landmarks costs to the last bit what a plain search with none
+/// finds, on the map people live on and the trails they have worn.
+#[test]
+fn landmarks_kept_over_every_days_water_change_no_route_s_cost() {
+    let mut sim = village(4);
+    sim.advance_minutes(DAY).expect("lives");
+    let (_, banks, deck) = lay(&mut sim, 0.0);
+    let hearth_m = sim.land().settlements[0].hearth_m;
+    let hearth = cell_of(&sim, hearth_m);
+    let (w, h, cell_m) = (sim.map().width, sim.map().height, sim.map().cell_size_m);
+    let sectors = civ_land::enclosures::ring(hearth_m, 60.0, 20.0, 1, 0.0, 2.0, cell_m, w, h);
+    let id = sim.allocate_id_for_tests();
+    let settlement = sim.land().settlements[0].id;
+    let mut palisade = civ_land::enclosures::Enclosure {
+        id,
+        owner: settlement,
+        law: settlement,
+        settlement,
+        centre: hearth_m,
+        radius_m: 60.0,
+        sectors,
+        work_h: 0.0,
+        shares: Vec::new(),
+        crew: (0, 0),
+        begun: sim.now(),
+        finished: None,
+        upkeep_h: 0.0,
+    };
+    palisade.work_h = palisade.labour_h() + 1.0;
+    let open = sim.land().reach_discharges.clone();
+    let near_water: Vec<usize> = (0..(w * h) as usize)
+        .filter(|&c| sim.map().water[c] == WATER_RIVER)
+        .flat_map(|c| {
+            [
+                c.wrapping_sub(1),
+                c + 1,
+                c.wrapping_sub(w as usize),
+                c + w as usize,
+            ]
+        })
+        .filter(|&c| c < (w * h) as usize)
+        .collect();
+    sim.with_ctx_for_tests(|_, ctx| {
+        let day = ctx.now.day_index();
+        ctx.land.wear.survey(day, &ctx.land_params.paths);
+        ctx.land.enclosures.list = vec![palisade];
+        ctx.land.enclosures.changed();
+    });
+    let ((x0, y0), (x1, y1)) = sim.land().wear.walked_area().expect("walked ground");
+    let area = (
+        (x0.saturating_sub(32), y0.saturating_sub(32)),
+        ((x1 + 32).min(w as usize - 1), (y1 + 32).min(h as usize - 1)),
+    );
+    // Pairs drawn once and asked on each day: anywhere in the walked ground and its margin.
+    let mut draw = 0x9e37_79b9_7f4a_7c15u64;
+    let mut any = |lo: usize, hi: usize| {
+        draw = draw
+            .wrapping_mul(0x5851_f42d_4c95_7f2d)
+            .wrapping_add(0x1405_7b7e_f767_814f);
+        lo + (draw >> 33) as usize % (hi - lo + 1)
+    };
+    let mut pairs: Vec<(usize, usize)> = (0..80)
+        .map(|_| {
+            let mut cell = || any(area.0.1, area.1.1) * w as usize + any(area.0.0, area.1.0);
+            (cell(), cell())
+        })
+        .collect();
+    // Over the bridge, and out through the palisade.
+    pairs.push((banks[0] as usize, banks[1] as usize));
+    pairs.push((hearth as usize, banks[1] as usize));
+
+    let (mut found, mut none, mut tied, mut decked) = (0, 0, 0, 0);
+    // The landmarks are laid on the wettest day, and must still be low enough on the dry one after
+    // it: laid on that day's own ground they would not be.
+    let days = [(true, 0.8f32), (false, 0.0), (true, 0.0), (false, 0.3)];
+    let dry_day = 1;
+    // Each pair's seconds on each day, without end where nothing joins it.
+    let mut seconds: Vec<Vec<f32>> = Vec::new();
+    let mut first = None;
+    for (swell, depth) in days {
+        let ford_max = sim.nav().params().ford_max_discharge_m3s as f32;
+        sim.with_ctx_for_tests(|_, ctx| {
+            ctx.land.reach_discharges = open
+                .iter()
+                .map(|&o| {
+                    if swell && o <= ford_max {
+                        ford_max * 10.0
+                    } else {
+                        o
+                    }
+                })
+                .collect();
+            let mut depths = vec![0.0; (w * h) as usize];
+            for &c in &near_water {
+                depths[c] = depth;
+            }
+            ctx.land.flood_depths = depths;
+            ctx.land.flood_revision += 1;
+        });
+        let before = civ_world::nav::route_work();
+        sim.with_ctx_for_tests(|pop, ctx| {
+            let _ = pop.walk_today_for_tests(ctx, banks[0], hearth);
+        });
+        let laid = civ_world::nav::route_work().since(before).landmark_builds;
+        assert_eq!(
+            laid,
+            u64::from(first.is_none()),
+            "laid on the first day alone"
+        );
+        let kept = sim.people().landmarks_for_tests().expect("laid").1;
+        let kept = kept[0].clone().expect("for the walked ground");
+        assert!(std::sync::Arc::ptr_eq(
+            first.get_or_insert(kept.clone()),
+            &kept
+        ));
+
+        let (map, wear) = (sim.map(), &sim.land().wear);
+        let trail = |c: usize| wear.factor(c);
+        let days_own = sim.nav().landmarks(&map.elevation, &trail, area);
+        let mut today = Vec::new();
+        for &(a, b) in &pairs {
+            let go = |lm| {
+                let most = wear.max_factor();
+                sim.nav()
+                    .route_with(&map.elevation, (a, b), &trail, most, 2_000_000, lm)
+            };
+            match (go(None), go(Some(&*kept)), go(Some(&days_own))) {
+                (RouteResult::Found(p), RouteResult::Found(q), RouteResult::Found(r)) => {
+                    let plain = p.total_seconds();
+                    assert_eq!(q.total_seconds().to_bits(), plain.to_bits(), "{a} to {b}");
+                    assert_eq!(r.total_seconds().to_bits(), plain.to_bits(), "{a} to {b}");
+                    found += 1;
+                    tied += usize::from(q.cells != r.cells);
+                    decked += usize::from(q.cells.contains(&deck));
+                    today.push(plain);
+                }
+                (RouteResult::Unreachable, q, r) => {
+                    assert_eq!((q, r), (RouteResult::Unreachable, RouteResult::Unreachable));
+                    none += 1;
+                    today.push(f32::INFINITY);
+                }
+                other => panic!("{a} to {b}: {other:?}"),
+            }
+        }
+        seconds.push(today);
+    }
+    let wetter = seconds
+        .iter()
+        .flat_map(|day| day.iter().zip(&seconds[dry_day]))
+        .filter(|&(&s, &dry)| s.is_finite() && s > dry)
+        .count();
+    println!(
+        "{found} found, {none} with none, {tied} by another way as quick, {decked} over the deck, \
+         {wetter} slower than on the dry day"
+    );
+    // The deck's banks are under water on the day of deep floods.
+    assert!(found > 100 && none > 10 && decked >= 3 && wetter > 10);
+}

@@ -860,6 +860,7 @@ mod tests {
         dynamo.power = Some(crate::params::GoodPower {
             source: crate::params::PowerSource::Shaft,
             rated_kw: 10.0,
+            share: 1.0,
             efficiency: 0.8,
             fuel: None,
         });
@@ -867,6 +868,7 @@ mod tests {
         wheel.power = Some(crate::params::GoodPower {
             source: crate::params::PowerSource::Water,
             rated_kw: 3.0,
+            share: 1.0,
             efficiency: 0.3,
             fuel: None,
         });

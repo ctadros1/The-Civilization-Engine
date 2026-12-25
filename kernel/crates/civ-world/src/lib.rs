@@ -250,6 +250,20 @@ pub struct MapStats {
 }
 
 impl WorldMap {
+    /// Bytes the map's cells and rivers hold, by layer ([`civ_core::heap`]).
+    pub fn heap_bytes(&self) -> [(&'static str, usize); 6] {
+        use civ_core::heap::list;
+        let cells: usize = self.reaches.iter().map(|r| list(&r.cells)).sum();
+        [
+            ("map: elevation", list(&self.elevation)),
+            ("map: receivers", list(&self.receivers)),
+            ("map: water class", list(&self.water)),
+            ("map: lake ids", list(&self.lake_id)),
+            ("map: drainage area", list(&self.drainage_area_m2)),
+            ("map: rivers", list(&self.reaches) + cells),
+        ]
+    }
+
     /// Number of cells.
     pub fn cell_count(&self) -> usize {
         self.width as usize * self.height as usize

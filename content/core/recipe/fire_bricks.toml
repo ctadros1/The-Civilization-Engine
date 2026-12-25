@@ -1,16 +1,22 @@
 # Firing bricks in a wood-fired kiln: stacking dried bricks, firing for several days and cooling
-# (research 07-05 §2.3, 11-08 §2.2). 100 kg of firewood heats the kiln; about 10 % break in the
+# (research 07-05 §2.3, 11-08 §2.2). 135 kg of firewood heats the kiln; about 10 % break in the
 # firing. Goods are kept in kilograms: a brick of 4 kg of clay fired sound nine times in ten is
 # 3.6 kg (slice B27: it gave 0.9, a count of bricks, where walls take their weight).
+# A firing takes 2 hours however small, to lay, light and close, and 0.05 hours a brick to form,
+# stack, tend and draw. Hours and wood are priors, set so that anybody's day lies inside research
+# 07-05 §2.3's own priors for plain brick: 10-80 person-hours a tonne and 0.2-1 kg of dry wood a
+# kilogram. In 8 hours a beginner fires 144 kg (56 h a tonne), a middling potter 432 kg (19) and a
+# master 662 kg (12); a full kiln takes 17 hours, 16 h a tonne, as it did. (F01: 8 of them came
+# before the first brick, so that only a potter of more than middling skill fired any in a day.)
 kind = "recipe"
 id = "core:recipe/fire_bricks"
 name = "Fire bricks"
 skill = "core:skill/pottery"
 technique = "core:technique/firing"
-unit_h = 0.03
-session_h = 8.0
+unit_h = 0.05
+session_h = 2.0
 max_units = 300.0
 tools = ["core:good/kiln"]
 inputs = [{ good = "core:good/clay", amount = 4.0 }]
 outputs = [{ good = "core:good/brick", amount = 3.6 }]
-session_inputs = [{ good = "core:good/firewood", amount = 100.0 }]
+session_inputs = [{ good = "core:good/firewood", amount = 135.0 }]

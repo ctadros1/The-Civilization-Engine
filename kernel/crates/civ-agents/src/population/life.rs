@@ -309,6 +309,7 @@ impl Population {
             Sex::Male => 1.0,
         };
         self.settle_household(ctx, household);
+        self.accounts_moved += 1;
         self.records.insert(
             id,
             PersonRecord {
@@ -555,6 +556,7 @@ impl Population {
         }
         if let Some(r) = self.records.get_mut(&id) {
             r.died = Some((now, cause));
+            self.accounts_moved += 1;
         }
         if let Some(q) = p.partner {
             if let Some(partner) = self.person_mut(q) {
@@ -1419,6 +1421,8 @@ impl Population {
         for e in land.engines.iter_mut().filter(|e| e.owner == from) {
             e.owner = to;
         }
+        // What its drives have given today counts against them still (B17).
+        self.drive_day_passes(ctx, from, to);
     }
 
     /// Household `from` joins household `to` with its fields: for tests.

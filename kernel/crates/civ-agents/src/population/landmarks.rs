@@ -48,6 +48,10 @@ pub(super) struct RegionLandmarks {
     walked_on: Option<u64>,
 }
 
+/// The survey and the fastest ground landmarks were laid on, and each region's landmarks
+/// ([`Population::landmarks_for_tests`]).
+type LaidForTests = ((u32, u64), Vec<Option<Arc<Landmarks>>>);
+
 /// The region of `regions` that `to` lies in.
 fn region_of(regions: &[CellBox], width: usize, to: usize) -> Option<usize> {
     let (x, y) = (to % width, to / width);
@@ -156,7 +160,7 @@ impl Population {
     /// The landmarks laid, for a test to hold one world's against another's: what they are laid
     /// on, and each region's.
     #[doc(hidden)]
-    pub fn landmarks_for_tests(&self) -> Option<((u32, u64), Vec<Option<Arc<Landmarks>>>)> {
+    pub fn landmarks_for_tests(&self) -> Option<LaidForTests> {
         let kept = self.landmarks.as_ref()?;
         let laid_on = (kept.laid_on.survey, kept.laid_on.fastest);
         Some((laid_on, kept.built.clone()))

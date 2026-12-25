@@ -3722,7 +3722,7 @@ mod tests {
         for seed in 0..6u64 {
             let map = broken_ground(side, seed);
             let nav = NavGrid::new(&map, params());
-            let trail = |c: usize| if c % 11 == 0 { 1.0 } else { 0.0 };
+            let trail = |c: usize| if c.is_multiple_of(11) { 1.0 } else { 0.0 };
             let mut rng = Rng64::seed_from_u64(seed);
             let mut last: Option<(TravelField, TravelField)> = None;
             // Corners and edges of the map, then anywhere.

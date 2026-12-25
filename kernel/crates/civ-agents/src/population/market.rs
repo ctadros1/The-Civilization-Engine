@@ -2353,12 +2353,14 @@ impl Population {
         } else {
             Some(seller)
         };
-        if let Some(sh) = seller_household.filter(|&sh| sh != buyer) {
+        let bought_of = seller_household.filter(|&sh| sh != buyer);
+        if let Some(sh) = bought_of {
             let traded = crate::ties::Act::Traded;
             self.note_between(ctx, Some(who), buyer, sh, traded, traded, 0.0);
         }
-        // What one from elsewhere bought may show a technique it was made with (M5b slice AR).
-        if away {
+        // What was bought may show a technique it was made with (M5b slice AR), at home as away
+        // (slice B19).
+        if away || bought_of.is_some() {
             self.see_made_with(ctx, who, market, d.good);
         }
         let shrink = |offers: &mut Vec<Offer>| {

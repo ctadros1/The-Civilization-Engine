@@ -1072,8 +1072,8 @@ impl Population {
         }
     }
 
-    /// `me`, of another settlement, bought `good` at a door in `settlement` (M5b slice AR): a good
-    /// that only work needing one technique makes shows that technique, and they come to know of
+    /// `me` bought `good` at another household's door in `settlement`, their own or another (M5b
+    /// slice AR; slice B19): a good that only work needing one technique makes shows that technique, and they come to know of
     /// it. A good made in several ways shows none, and buying a tool never teaches making it
     /// (research 07-02 §1.2).
     pub(crate) fn see_made_with(

@@ -255,6 +255,11 @@ fn ground_clear_near(
     }
     let nearby = nearby.filter(|n| n.covers(rect));
     let works = nearby.map_or(land.earthworks.as_slice(), |n| &n.dug);
+    debug_assert_eq!(
+        civ_land::earth::dug_near(works, rect, PLOT_GAP_CM),
+        civ_land::earth::dug_near(&land.earthworks, rect, PLOT_GAP_CM),
+        "the pits gathered about a home are not those near {rect:?}"
+    );
     let taken = match nearby {
         Some(n) => {
             (fields && n.fields.iter().any(|f| f.near(rect, PLOT_GAP_CM)))

@@ -2,16 +2,67 @@
 //! weighs sending a child to learn, the teacher and the learner give the days to it, the fee is
 //! paid and the hours count. Learning at home and beside a member at work is in `knowledge`.
 
-use civ_core::{PermanentId, Rng64};
+use civ_core::{FastMap, PermanentId, Rng64, SimTime};
 
 use super::knowledge::SESSION_MIN;
-use super::{Ctx, Population, cell_of};
+use super::{Ctx, Population, cell_of, stores_now};
 use crate::decide;
-use crate::params::{Behavior, Catalog};
-use crate::person::KnowSource;
+use crate::knowledge::Enrolment;
+use crate::params::{Behavior, Catalog, PeopleParams};
+use crate::person::{Household, KnowSource, stock_kcal};
 
 /// Keyed-randomness purpose of a household's day of the year for weighing a child's enrolment.
 const PURPOSE_ENROL: u64 = 0x656e_726f_6c6d_656e; // "enrolmen"
+
+/// Days without a lesson after which an enrolment ends: a lean season is waited out, a teacher or
+/// a learner who has given it up is not (a tuning value). What was learnt stays with the learner.
+const LAPSE_DAYS: i64 = 90;
+
+/// What asking for a craft reads besides the people: what a decision has, and a page too.
+#[derive(Clone, Copy)]
+struct Asking<'a> {
+    params: &'a PeopleParams,
+    catalog: &'a Catalog,
+    now: SimTime,
+}
+
+impl<'a> Asking<'a> {
+    fn of(ctx: &Ctx<'a>) -> Asking<'a> {
+        Asking {
+            params: ctx.params,
+            catalog: ctx.catalog,
+            now: ctx.now,
+        }
+    }
+
+    /// A day's food of household `x`, kcal.
+    fn day_kcal(&self, x: &Household) -> f64 {
+        x.members.len() as f64 * self.params.household.daily_kcal_per_person
+    }
+
+    /// The food household `x` holds, kcal.
+    fn food(&self, x: &Household) -> f64 {
+        let goods = &self.catalog.goods;
+        stock_kcal(&stores_now(x, self.now, self.params, goods), goods)
+    }
+
+    /// The food household `x` pays no fee out of, kcal: the days of it it tries to keep.
+    fn kept_kcal(&self, x: &Household) -> f64 {
+        self.params.household.food_target_days * self.day_kcal(x)
+    }
+}
+
+/// Where in the enrolments each person teaches or learns, so that a decision need not look through
+/// all of them. Derived, never saved: worked out again whenever this file changes who is enrolled.
+/// Where it was worked out for another number of them (a world just loaded), it is not used.
+#[derive(Debug, Default)]
+pub(super) struct Courses {
+    of: usize,
+    by: FastMap<PermanentId, Vec<u32>>,
+}
+
+/// A day's minutes at lessons, by who gave them and the technique.
+type Minutes = FastMap<(PermanentId, u16), f32>;
 
 impl Population {
     /// Households whose day of the year it is weigh sending a child to learn a craft (M10c
@@ -187,7 +238,7 @@ impl Population {
         }
         self.untaught
             .retain(|u| !(u.household == h && u.technique == technique));
-        self.enrolments.push(crate::knowledge::Enrolment {
+        self.enrolments.push(Enrolment {
             teacher,
             learner: child,
             technique,
@@ -196,6 +247,7 @@ impl Population {
             since: now.day_index(),
             paid: -1,
         });
+        self.index_courses();
     }
 
     /// The holder of an office of household `h`'s polity that asks a technique, and the
@@ -243,22 +295,81 @@ impl Population {
         self.review_enrolment(ctx, h);
     }
 
+    /// Works out again where in the enrolments each person is ([`Courses`]).
+    fn index_courses(&mut self) {
+        let courses = &mut self.courses;
+        courses.by.clear();
+        for (i, e) in self.enrolments.iter().enumerate() {
+            for who in [e.teacher, e.learner] {
+                courses.by.entry(who).or_default().push(i as u32);
+            }
+        }
+        courses.of = self.enrolments.len();
+    }
+
+    /// The enrolments person `who` teaches or learns in, in the order enrolled.
+    fn courses_of(&self, who: PermanentId) -> Vec<Enrolment> {
+        let looked_through = || -> Vec<Enrolment> {
+            self.enrolments
+                .iter()
+                .copied()
+                .filter(|e| e.teacher == who || e.learner == who)
+                .collect()
+        };
+        if self.courses.of != self.enrolments.len() {
+            return looked_through();
+        }
+        let found: Vec<Enrolment> = self
+            .courses
+            .by
+            .get(&who)
+            .into_iter()
+            .flatten()
+            .map(|&i| self.enrolments[i as usize])
+            .collect();
+        debug_assert!(
+            found == looked_through(),
+            "{who}'s lessons are out of step with the enrolments"
+        );
+        found
+    }
+
+    /// Whether a lesson of enrolment `e` is held today: its fee, if it has one, is paid only out of
+    /// food beyond the days the paying household tries to keep. A course it cannot spare the fee
+    /// for waits till it can (slice B19).
+    fn lesson_held(&self, a: &Asking, e: &Enrolment) -> bool {
+        e.fee_kcal <= 0.0
+            || self
+                .household(e.payer)
+                .is_some_and(|x| a.food(x) >= a.kept_kcal(x) + f64::from(e.fee_kcal))
+    }
+
     /// The technique person `who` teaches today, if learners are enrolled with them for one
-    /// they know that the learner does not yet, and they have not held today's session (M10c
-    /// slice EB, second part): the one with the most learners, counted up to its group, the
-    /// first enrolled of two alike.
+    /// they know that the learner does not yet, whose lesson is held today, and they have not held
+    /// today's session (M10c slice EB, second part): the one with the most learners, counted up to
+    /// its group, the first enrolled of two alike.
     pub(super) fn teach_facts(&self, ctx: &Ctx, who: PermanentId) -> Option<decide::TeachFacts> {
         if self.enrolments.is_empty() {
             return None;
         }
+        let mut mine = self.courses_of(who);
+        mine.retain(|e| e.teacher == who);
+        if mine.is_empty() {
+            return None;
+        }
+        let a = Asking::of(ctx);
         let p = self.person(who)?;
         let session = SESSION_MIN as f32;
         let mut best: Option<decide::TeachFacts> = None;
-        for e in self.enrolments.iter().filter(|e| e.teacher == who) {
+        let mut seen: Vec<u16> = Vec::new();
+        for e in &mine {
             let t = e.technique;
+            if seen.contains(&t) {
+                continue;
+            }
+            seen.push(t);
             if !p.knows(usize::from(t))
                 || crate::knowledge::tallied(&self.taught, who, t) >= session
-                || best.is_some_and(|b| b.technique == t)
             {
                 continue;
             }
@@ -267,13 +378,13 @@ impl Population {
                 .techniques
                 .get(usize::from(t))
                 .map_or(1, |d| u32::from(d.group.max(1)));
-            let learners = self
-                .enrolments
+            let learners = mine
                 .iter()
-                .filter(|o| o.teacher == who && o.technique == t)
+                .filter(|o| o.technique == t)
                 .filter(|o| {
                     self.person(o.learner)
                         .is_some_and(|q| !q.knows(usize::from(t)))
+                        && self.lesson_held(&a, o)
                 })
                 .count() as u32;
             let learners = learners.min(group);
@@ -288,8 +399,9 @@ impl Population {
     }
 
     /// The technique person `who` studies today, if they are enrolled to learn one they do not
-    /// yet know and have not studied today's session, with where its teacher lives and the walk
-    /// there from `field_key`'s travel field (M10c slice EB, second part).
+    /// yet know, whose lesson is held today, and have not studied today's session, with where its
+    /// teacher lives and the walk there from `field_key`'s travel field (M10c slice EB, second
+    /// part).
     pub(super) fn study_facts(
         &self,
         ctx: &Ctx,
@@ -299,11 +411,17 @@ impl Population {
         if self.enrolments.is_empty() {
             return None;
         }
+        let mut mine = self.courses_of(who);
+        mine.retain(|e| e.learner == who);
+        if mine.is_empty() {
+            return None;
+        }
+        let a = Asking::of(ctx);
         let p = self.person(who)?;
-        let e = self.enrolments.iter().find(|e| {
-            e.learner == who
-                && !p.knows(usize::from(e.technique))
+        let e = mine.iter().find(|e| {
+            !p.knows(usize::from(e.technique))
                 && crate::knowledge::tallied(&self.studied, who, e.technique) < SESSION_MIN as f32
+                && self.lesson_held(&a, e)
         })?;
         let home = self.household(self.person(e.teacher)?.household)?.home;
         let secs = self
@@ -318,35 +436,29 @@ impl Population {
         })
     }
 
-    /// Learner `who` studied technique `t` today (M10c slice EB, second part): the household
-    /// paying for it gives the teacher's the day's fee, once a day; one that cannot pay it all
-    /// pays what it holds, and the enrolment ends.
-    pub(super) fn pay_study_fee(&mut self, ctx: &Ctx, who: PermanentId, t: u16) {
-        let day = ctx.now.day_index();
-        let Some(i) = self
-            .enrolments
-            .iter()
-            .position(|e| e.learner == who && e.technique == t && e.paid < day)
-        else {
-            return;
-        };
-        self.enrolments[i].paid = day;
-        let e = self.enrolments[i];
-        let fee = f64::from(e.fee_kcal);
+    /// The household paying for enrolment `e` gives the teacher's the fee of a lesson had, out of
+    /// what it holds beyond the days of food it tries to keep.
+    fn pay_for_lesson(&mut self, ctx: &Ctx, e: &Enrolment) {
         let Some(to) = self.person(e.teacher).map(|q| q.household) else {
             return;
         };
-        if fee > 0.0 && self.pay_food(ctx, e.payer, to, fee) + 1e-6 < fee {
-            self.enrolments
-                .retain(|o| !(o.learner == who && o.technique == t));
+        let Some(x) = self.household(e.payer) else {
+            return;
+        };
+        let a = Asking::of(ctx);
+        let fee = f64::from(e.fee_kcal).min(a.food(x) - a.kept_kcal(x));
+        if fee > 0.0 && to != e.payer {
+            self.pay_food(ctx, e.payer, to, fee);
         }
     }
 
     /// Yesterday's sessions are credited (M10c slice EB, second part; ADR-0035 §5, amending
     /// ADR-0008 §4): each learner who studied a technique is credited the hours they studied it,
     /// up to the hours their teacher taught it, shared beyond its group among those of that
-    /// teacher who studied it; learnt so, they know it from their teacher. Enrolments end once
-    /// the learner knows it, or either is no more or the teacher no longer knows it.
+    /// teacher who studied it; learnt so, they know it from their teacher. The fee is paid for a
+    /// day on which hours were credited and no other (slice B19), and the day is noted. Enrolments
+    /// end once the learner knows it, or either is no more or the teacher no longer knows it, or
+    /// when [`LAPSE_DAYS`] have gone without a lesson.
     pub(super) fn credit_study(&mut self, ctx: &mut Ctx) {
         if self.enrolments.is_empty() {
             self.taught.clear();
@@ -358,26 +470,40 @@ impl Population {
             std::mem::take(&mut self.studied),
         );
         let now = ctx.now;
+        let yesterday = now.day_index() - 1;
         let list = self.enrolments.clone();
         // Schoolteachers are paid for yesterday's hours, where work is paid (M10c slice EB, third
         // part).
         self.pay_school(ctx, &taught, &studied, &list);
-        for e in &list {
+        // Each session looked up by who and what, and how many came to each teacher's: a town's
+        // lessons are too many to look through for every learner.
+        let by = |sessions: &[crate::knowledge::Session]| {
+            let mut out = Minutes::default();
+            for s in sessions {
+                *out.entry((s.person, s.technique)).or_default() += s.minutes;
+            }
+            out
+        };
+        let (taught, studied) = (by(&taught), by(&studied));
+        let minutes =
+            |of: &Minutes, who: PermanentId, t: u16| of.get(&(who, t)).copied().unwrap_or(0.0);
+        let mut came: FastMap<(PermanentId, u16), usize> = FastMap::default();
+        for o in &list {
+            if minutes(&studied, o.learner, o.technique) > 0.0 {
+                *came.entry((o.teacher, o.technique)).or_default() += 1;
+            }
+        }
+        for (i, e) in list.iter().enumerate() {
             let t = e.technique;
-            let attended = crate::knowledge::tallied(&studied, e.learner, t);
-            let held = crate::knowledge::tallied(&taught, e.teacher, t);
+            let attended = minutes(&studied, e.learner, t);
+            let held = minutes(&taught, e.teacher, t);
             if attended <= 0.0 || held <= 0.0 {
                 continue;
             }
             let Some(def) = ctx.catalog.techniques.get(usize::from(t)) else {
                 continue;
             };
-            let came = list
-                .iter()
-                .filter(|o| o.teacher == e.teacher && o.technique == t)
-                .filter(|o| crate::knowledge::tallied(&studied, o.learner, t) > 0.0)
-                .count()
-                .max(1);
+            let came = came.get(&(e.teacher, t)).copied().unwrap_or(1).max(1);
             let group = usize::from(def.group.max(1));
             let share = if came <= group {
                 held
@@ -397,6 +523,11 @@ impl Population {
                 hours,
                 0.0,
             );
+            // Once a day; a world saved before fees fell due at midnight may have paid this one.
+            if e.paid < yesterday {
+                self.enrolments[i].paid = yesterday;
+                self.pay_for_lesson(ctx, e);
+            }
             if learnt {
                 self.on_known(
                     ctx,
@@ -416,8 +547,10 @@ impl Population {
                 alive(self, e.learner)
                     && self.person(e.teacher).is_some_and(|q| q.knows(t))
                     && self.person(e.learner).is_some_and(|q| !q.knows(t))
+                    && yesterday - e.since.max(e.paid) < LAPSE_DAYS
             })
             .collect();
         self.enrolments = kept;
+        self.index_courses();
     }
 }

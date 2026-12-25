@@ -66,6 +66,15 @@ A teacher must know what is taught; a teacher's skill does not change how fast l
 M10. A school is a building where a teacher meets many learners; a polity may keep one by law
 (`keep_a_school`).
 
+Amended by slice B19 (crafts pass between families):
+
+- **Fees.** A fee is paid at midnight for a day on which hours were credited, and for no other: a
+  learner who came to a teacher who held no lesson pays nothing. It is never paid out of the days
+  of food the household tries to keep. A course whose fee cannot be spared waits, with nothing
+  taught and nothing owed, and goes on when it can be; it is not ended, as it was before.
+- **Lapse.** An enrolment that has had no lesson for ninety days (a tuning value) ends. The hours
+  learnt stay with the learner, who is the first to be sent when that craft is next wanted.
+
 ### 6. Letters and records
 
 Reading, writing and reckoning are techniques: gates, not a skill level, in one script a world.

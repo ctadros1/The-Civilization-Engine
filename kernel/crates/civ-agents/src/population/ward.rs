@@ -123,6 +123,7 @@ classed! {
         wealth_years: own!(Place),
         knowledge: own!(Place),
         enrolments: own!(Person, "a learner's, with a teacher of another household"),
+        courses: own!(Derived),
         taught: own!(Person),
         studied: own!(Person),
         untaught: own!(Household),

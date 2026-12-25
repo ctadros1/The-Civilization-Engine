@@ -20,8 +20,9 @@ pub enum KnowledgeEventKind {
 
 /// A learner enrolled to learn a technique from someone of another household (M10c slice EB,
 /// second part; ADR-0035 §5): who teaches and who learns, the technique (by index), the food the
-/// paying household gives for each day of study, kcal (none from kin), that household, the day
-/// they enrolled and the last day it paid (-1 not yet). Saved.
+/// paying household gives for each day's lesson, kcal (none from kin), that household, the day
+/// they enrolled and the last day a lesson was had, and paid for if it has a fee (-1 none yet;
+/// slice B19). Saved.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Enrolment {
     pub teacher: PermanentId,

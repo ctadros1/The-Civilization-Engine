@@ -140,6 +140,12 @@ impl Tallies {
             .sum()
     }
 
+    /// How many days the seasons that count cover, by the looks taken in them: nought for a
+    /// household not looked at yet.
+    pub fn days(&self, day: i64) -> f64 {
+        self.read(day).map(|s| f64::from(s.looks)).sum::<f64>() * LOOK_DAYS as f64
+    }
+
     /// Hours of work of every kind.
     pub fn hours(&self, day: i64) -> f64 {
         self.read(day)

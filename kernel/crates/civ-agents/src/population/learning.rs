@@ -1,22 +1,107 @@
 //! Learning a craft from another household (M10c slice EB, second part; ADR-0035 §5): a household
-//! weighs sending a child to learn, the teacher and the learner give the days to it, the fee is
-//! paid and the hours count. Learning at home and beside a member at work is in `knowledge`.
+//! weighs sending someone to learn, those who know are asked and may refuse, the teacher and the
+//! learner give the days to it, the fee is paid and the hours count. Learning at home and beside
+//! a member at work is in `knowledge`.
+//!
+//! A craft leaves the family that found it here (slice B19): whom a household may ask is its own
+//! kin, those it buys from and those it has ties with, never everybody, so what a review costs is
+//! its people's ties and not the settlement's size. What moves it to ask is a good it bought or
+//! holds and cannot make, a good it goes without, or work that would take it far fewer hours;
+//! never what a craft may lead to.
 
 use civ_core::{FastMap, PermanentId, Rng64, SimTime};
 
 use super::knowledge::SESSION_MIN;
+use super::sickness::CALL_FEE_FOOD_DAYS;
 use super::{Ctx, Population, cell_of, stores_now};
 use crate::decide;
 use crate::knowledge::Enrolment;
 use crate::params::{Behavior, Catalog, PeopleParams};
-use crate::person::{Household, KnowSource, stock_kcal};
+use crate::person::{Household, KnowSource, Person, stock_kcal};
 
 /// Keyed-randomness purpose of a household's day of the year for weighing a child's enrolment.
 const PURPOSE_ENROL: u64 = 0x656e_726f_6c6d_656e; // "enrolmen"
 
+/// The youngest who are asked to teach someone of another household, years: the age teaching is
+/// done from.
+const TEACHES_FROM: f64 = 16.0;
+
+/// Regard ([`crate::ties::Tie::regard_at`]) from which someone counts as a friend, who will teach:
+/// a bargain kept has just that much on the day it is struck, some seventy hours of company come
+/// to it (a tuning value).
+const FRIEND_REGARD: f64 = 0.5;
+
+/// Bargains between two households, among those their market remembers, that make them regular
+/// trade partners.
+const REGULAR_DEALS: usize = 2;
+
+/// What one remembered bargain weighs with a household asked to teach, in units of regard: as much
+/// as the bargain itself wrote into its tie (`[ties]`, `traded`). Its sales of what the craft makes
+/// weigh against teaching alike.
+const DEAL_WEIGHT: f64 = 0.5;
+
+/// What an open workshop making the craft's goods weighs against teaching it, in the same units: a
+/// household that set one up means to live by it (a tuning value).
+const WORKSHOP_WEIGHT: f64 = 2.0;
+
+/// The least share of the whole fee a friend asks: teaching takes their day whoever learns.
+const LEAST_FEE_SHARE: f64 = 0.25;
+
+/// The most households besides kin asked for one craft in a review.
+const MOST_ASKED: usize = 12;
+
 /// Days without a lesson after which an enrolment ends: a lean season is waited out, a teacher or
 /// a learner who has given it up is not (a tuning value). What was learnt stays with the learner.
 const LAPSE_DAYS: i64 = 90;
+
+/// The hours a grown person works, chores and all, where a household has no hands to spare: a
+/// peak's long day (research 04-02 §2.4: ten hours at a peak, six on an ordinary day).
+const FULL_DAY_H: f64 = 10.0;
+
+/// The oldest whose hands are counted on, years.
+const HANDS_UNTIL: f64 = 60.0;
+
+/// Days before its harvest begins to come in, or while it does, when a household sends no second
+/// learner.
+const HARVEST_NEAR_DAYS: f64 = 21.0;
+
+/// Days of lessons whose fees a household must have food for, beyond what it keeps for itself,
+/// before it sends a second learner.
+const LESSONS_AHEAD: f64 = 30.0;
+
+/// Another household's way of making a thing is clearly quicker at this share of one's own hours
+/// or less.
+const CLEARLY_FEWER: f64 = 0.75;
+
+/// Years over which the hours a quicker way saves must come to the hours learning it takes.
+const LEARNT_BACK_YEARS: f64 = 2.0;
+
+/// Why a household that knows a craft would not teach it to another (slice B19): what stands
+/// behind [`crate::history::Reason::WouldNotTeach`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WontTeach {
+    /// It believes someone of theirs took from it or from those it regards (ADR-0015 §3).
+    TookFromUs,
+    /// It thinks worse of them than of a stranger.
+    IllWill,
+    /// They are neither kin, friends nor regular trade partners.
+    Strangers,
+    /// It lives by selling what the craft makes, and would lose more by it than they are worth to
+    /// it.
+    LivesByIt,
+}
+
+impl WontTeach {
+    /// In words, after the name of the one asked.
+    pub fn words(self) -> &'static str {
+        match self {
+            WontTeach::TookFromUs => "believes one of them took what was not theirs",
+            WontTeach::IllWill => "thinks ill of them",
+            WontTeach::Strangers => "hardly knows them",
+            WontTeach::LivesByIt => "lives by selling what it makes",
+        }
+    }
+}
 
 /// What asking for a craft reads besides the people: what a decision has, and a page too.
 #[derive(Clone, Copy)]
@@ -35,6 +120,24 @@ impl<'a> Asking<'a> {
         }
     }
 
+    /// The ages study is open to, years.
+    fn study_ages(&self) -> (f64, f64) {
+        self.study()
+            .map_or((f64::INFINITY, 0.0), |a| (a.min_age_years, a.max_age_years))
+    }
+
+    /// The longest walk to a lesson, minutes.
+    fn longest_walk(&self) -> f64 {
+        self.study().map_or(0.0, |a| f64::from(a.max_walk_minutes))
+    }
+
+    fn study(&self) -> Option<&'a crate::params::ActivityDef> {
+        self.catalog
+            .activities
+            .iter()
+            .find(|a| a.behavior == Behavior::Study)
+    }
+
     /// A day's food of household `x`, kcal.
     fn day_kcal(&self, x: &Household) -> f64 {
         x.members.len() as f64 * self.params.household.daily_kcal_per_person
@@ -50,6 +153,36 @@ impl<'a> Asking<'a> {
     fn kept_kcal(&self, x: &Household) -> f64 {
         self.params.household.food_target_days * self.day_kcal(x)
     }
+
+    /// The whole fee household `x` offers for a lesson: what it offers for a day of care.
+    fn whole_fee(&self, x: &Household) -> f64 {
+        CALL_FEE_FOOD_DAYS * self.day_kcal(x)
+    }
+}
+
+/// A craft a household would have someone learn, and those it buys what the craft makes from.
+#[derive(Clone, Debug, PartialEq)]
+struct Want {
+    technique: usize,
+    sellers: Vec<PermanentId>,
+}
+
+/// A bargain the market remembers, a workshop's under the household that owns it.
+struct Deal {
+    seller: PermanentId,
+    buyer: PermanentId,
+    good: usize,
+}
+
+/// What came of asking for one craft.
+#[derive(Default)]
+struct Answer {
+    /// Who will teach it, and the fee for a lesson, kcal.
+    teacher: Option<(PermanentId, f64)>,
+    /// Someone would, for a fee the household does not hold.
+    too_dear: bool,
+    /// Who would not, and why.
+    refused: Vec<(PermanentId, WontTeach)>,
 }
 
 /// Where in the enrolments each person teaches or learns, so that a decision need not look through
@@ -64,14 +197,52 @@ pub(super) struct Courses {
 /// A day's minutes at lessons, by who gave them and the technique.
 type Minutes = FastMap<(PermanentId, u16), f32>;
 
+/// The techniques making good `g` may need, one for each recipe of it: the recipe's own, or the
+/// activity's that works it; `None` where one needs none.
+fn ways_to_make(catalog: &Catalog, g: usize) -> Vec<Option<usize>> {
+    let mut out: Vec<Option<usize>> = catalog
+        .recipes
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.outputs.iter().any(|&(o, _)| o == g))
+        .map(|(ri, _)| technique_of_recipe(catalog, ri))
+        .collect();
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+/// The goods recipes needing technique `t` make.
+fn made_by(catalog: &Catalog, t: usize) -> Vec<usize> {
+    catalog
+        .recipes
+        .iter()
+        .enumerate()
+        .filter(|&(ri, _)| technique_of_recipe(catalog, ri) == Some(t))
+        .flat_map(|(_, r)| r.outputs.iter().map(|&(g, _)| g))
+        .collect()
+}
+
+/// The technique recipe `ri` needs, if any.
+fn technique_of_recipe(catalog: &Catalog, ri: usize) -> Option<usize> {
+    catalog
+        .recipes
+        .get(ri)
+        .and_then(|r| r.technique)
+        .or_else(|| {
+            catalog
+                .activities
+                .iter()
+                .find(|a| a.recipe == Some(ri))
+                .and_then(|a| catalog.technique_of(a))
+        })
+}
+
 impl Population {
-    /// Households whose day of the year it is weigh sending a child to learn a craft (M10c
-    /// slice EB, second part); none while no market remembers a trade.
+    /// Households whose day of the year it is weigh sending someone to learn a craft (M10c slice
+    /// EB, second part; slice B19).
     pub(super) fn enrol_reviews(&mut self, ctx: &mut Ctx, day: i64) {
         self.prune_untaught(day);
-        if self.markets.iter().all(|m| m.recent.is_empty()) {
-            return;
-        }
         let due: Vec<PermanentId> = self
             .households
             .iter()
@@ -87,167 +258,703 @@ impl Population {
         }
     }
 
-    /// The technique working a recipe that makes good `g` needs, if any: the first such recipe's
-    /// own, or the activity's that works it.
-    fn technique_making(catalog: &Catalog, g: usize) -> Option<usize> {
-        catalog
-            .recipes
-            .iter()
-            .enumerate()
-            .filter(|(_, r)| r.outputs.iter().any(|&(o, _)| o == g))
-            .find_map(|(ri, r)| {
-                r.technique.or_else(|| {
-                    catalog
-                        .activities
-                        .iter()
-                        .find(|a| a.recipe == Some(ri))
-                        .and_then(|a| catalog.technique_of(a))
-                })
-            })
+    /// Household `h` weighs sending someone to learn a craft (M10c slice EB, second part; ADR-0035
+    /// §5; brief §3.2: a household sends someone for what it can see learning brings): each craft
+    /// it wants ([`Population::crafts_wanted`]) in turn, one learner for the first that is to be
+    /// had, and another only where it has the hands and the food for it. Failing them all, letters,
+    /// where they visibly bring something.
+    fn review_enrolment(&mut self, ctx: &mut Ctx, h: PermanentId) {
+        self.refresh_kin();
+        let Some((settlement, home)) = self
+            .household(h)
+            .and_then(|x| Some((x.settlement?, x.home)))
+        else {
+            return;
+        };
+        let wants = self.crafts_wanted(&Asking::of(ctx), h);
+        let mut sent = 0;
+        if !wants.is_empty() {
+            let (from, _) = self.walking_field_of(ctx, (h, Some(settlement), home));
+            for want in &wants {
+                if sent > 0 && !self.could_send_another(ctx, h) {
+                    break;
+                }
+                if self.send_to_learn(ctx, h, from, want) {
+                    sent += 1;
+                }
+            }
+        }
+        if sent == 0 {
+            self.send_for_letters(ctx, h);
+        }
     }
 
-    /// Household `h` weighs sending a child to learn a craft (M10c slice EB, second part;
-    /// ADR-0035 §5; brief §3.2: a household sends a child for what it can see learning brings):
-    /// its oldest child of the study activity's age and under the age of independence not
-    /// enrolled, to learn the technique of a good it bought at least twice from one household of
-    /// its market, in the trades the market remembers, where none of it knows that technique or is
-    /// enrolled to learn it and someone grown of the seller's household knows it; with the seller's most skilled knower, kin
-    /// asking no fee and others the fee for a day of care for each day of study, which it must
-    /// hold. One enrolment a review.
-    fn review_enrolment(&mut self, ctx: &mut Ctx, h: PermanentId) {
-        let catalog = ctx.catalog;
+    /// The crafts household `h` would have someone learn, in the order it would ask for them (slice
+    /// B19), none that one of it knows or is learning:
+    ///
+    /// - what makes a good it bought in its market, among the trades the market remembers, and
+    ///   cannot make: a tool bought once, anything else twice from one household;
+    /// - what makes a tool it holds and could not make again;
+    /// - what makes a good it has gone without for as much of the last seasons as makes a trouble
+    ///   worth trying at;
+    /// - another way of making what it spends hours on, clearly quicker, with tools it has or could
+    ///   make, whose saving comes to the hours of learning it within [`LEARNT_BACK_YEARS`].
+    ///
+    /// All of it is what the household sees of its own life. Whether anyone it could ask knows any
+    /// of it, it finds out by asking.
+    fn crafts_wanted(&self, a: &Asking, h: PermanentId) -> Vec<Want> {
+        let Some(x) = self.household(h) else {
+            return Vec::new();
+        };
+        let (catalog, day) = (a.catalog, a.now.day_index());
+        let goods = &catalog.goods;
+        let learning: Vec<usize> = x
+            .members
+            .iter()
+            .flat_map(|&m| {
+                self.courses_of(m)
+                    .into_iter()
+                    .filter(move |e| e.learner == m)
+            })
+            .map(|e| usize::from(e.technique))
+            .collect();
+        let known = |t: usize| self.household_knows(&x.members, t);
+        let mut wants: Vec<Want> = Vec::new();
+        let mut want = |t: usize, seller: Option<PermanentId>| {
+            if known(t) || learning.contains(&t) {
+                return;
+            }
+            let at = match wants.iter().position(|w| w.technique == t) {
+                Some(i) => i,
+                None => {
+                    wants.push(Want {
+                        technique: t,
+                        sellers: Vec::new(),
+                    });
+                    wants.len() - 1
+                }
+            };
+            if let Some(s) = seller
+                && !wants[at].sellers.contains(&s)
+            {
+                wants[at].sellers.push(s);
+            }
+        };
+        // A good it can make some way already asks for no craft.
+        let unmade = |g: usize| -> Vec<usize> {
+            let ways = ways_to_make(catalog, g);
+            if ways.iter().any(|t| t.is_none_or(known)) {
+                Vec::new()
+            } else {
+                ways.into_iter().flatten().collect()
+            }
+        };
+        let mut bought: std::collections::BTreeMap<(PermanentId, usize), usize> =
+            Default::default();
+        for d in self.deals(x.settlement) {
+            if d.buyer == h && d.seller != h {
+                *bought.entry((d.seller, d.good)).or_default() += 1;
+            }
+        }
+        for ((seller, g), n) in bought {
+            let lasts = goods.get(g).is_some_and(|d| d.tool.is_some());
+            let least = if lasts { 1 } else { 2 };
+            if n >= least {
+                for t in unmade(g) {
+                    want(t, Some(seller));
+                }
+            }
+        }
+        let stores = stores_now(x, a.now, a.params, goods);
+        let held = |g: usize| stores.get(g).copied().unwrap_or(0.0) >= decide::MIN_TOOL;
+        for (g, d) in goods.iter().enumerate() {
+            if d.tool.is_some() && held(g) {
+                for t in unmade(g) {
+                    want(t, None);
+                }
+            }
+        }
+        let trying = &a.params.knowledge.trying;
+        for (g, d) in goods.iter().enumerate() {
+            let without = trying.lack_share * x.tallies.lacked(day, g as u16);
+            if without <= 0.0 || without < trying.least_share {
+                continue;
+            }
+            // For a tool, what does its work as well will do.
+            let serves = |o: &crate::params::GoodDef| {
+                d.tool.is_some() && o.tool.as_ref().is_some_and(|t| t.serves == Some(g))
+            };
+            for (o, od) in goods.iter().enumerate() {
+                if o == g || serves(od) {
+                    for t in unmade(o) {
+                        want(t, None);
+                    }
+                }
+            }
+        }
+        for t in self.quicker_ways(a, x, &held, &known) {
+            want(t, None);
+        }
+        wants
+    }
+
+    /// The techniques none of household `x` knows by which something it spends hours making would
+    /// take it clearly fewer, quickest first: judged by the hours a unit takes in each recipe, at
+    /// one skill, and only where the tools the way asks are held (`held`), or could be made by it
+    /// or by what the household knows (`known`).
+    fn quicker_ways(
+        &self,
+        a: &Asking,
+        x: &Household,
+        held: &dyn Fn(usize) -> bool,
+        known: &dyn Fn(usize) -> bool,
+    ) -> Vec<usize> {
+        let (catalog, day) = (a.catalog, a.now.day_index());
+        let days = x.tallies.days(day);
+        if days <= 0.0 {
+            return Vec::new();
+        }
+        // Hours a unit of good `g` takes by a recipe that makes it.
+        let unit_h = |r: &crate::params::RecipeDef, g: usize| {
+            r.outputs
+                .iter()
+                .find(|&&(o, q)| o == g && q > 0.0)
+                .map(|&(_, q)| r.unit_h / q)
+        };
+        let mut found: Vec<(f64, usize)> = Vec::new();
+        for (ai, def) in catalog.activities.iter().enumerate() {
+            let Some(mine) = def.recipe.and_then(|r| catalog.recipes.get(r)) else {
+                continue;
+            };
+            let hours = x.tallies.hours_at(day, ai as u16);
+            let Some(&(g, _)) = mine.outputs.first().filter(|_| hours > 0.0) else {
+                continue;
+            };
+            let Some(now_h) = unit_h(mine, g).filter(|h| *h > 0.0) else {
+                continue;
+            };
+            for (ri, r) in catalog.recipes.iter().enumerate() {
+                let (Some(t), Some(then_h)) = (technique_of_recipe(catalog, ri), unit_h(r, g))
+                else {
+                    continue;
+                };
+                let share = then_h / now_h;
+                if known(t) || share > CLEARLY_FEWER {
+                    continue;
+                }
+                let saved = hours / days * civ_core::time::DAYS_PER_YEAR as f64 * (1.0 - share);
+                let learn_h = catalog
+                    .techniques
+                    .get(t)
+                    .map_or(f64::INFINITY, |d| d.learn_h);
+                let tooled = r.tools.iter().all(|&g| {
+                    held(g)
+                        || ways_to_make(catalog, g)
+                            .iter()
+                            .any(|w| w.is_none_or(|w| w == t || known(w)))
+                });
+                if tooled && saved * LEARNT_BACK_YEARS >= learn_h {
+                    match found.iter_mut().find(|(_, o)| *o == t) {
+                        Some(f) => f.0 = f.0.min(share),
+                        None => found.push((share, t)),
+                    }
+                }
+            }
+        }
+        found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        found.into_iter().map(|(_, t)| t).collect()
+    }
+
+    /// The trades the market of `settlement` remembers, oldest first, a workshop's sales as its
+    /// owners'.
+    fn deals(&self, settlement: Option<PermanentId>) -> Vec<Deal> {
+        settlement
+            .and_then(|s| self.market(s))
+            .into_iter()
+            .flat_map(|m| &m.recent)
+            .map(|t| Deal {
+                seller: self.firm(t.seller).map_or(t.seller, |f| f.owner),
+                buyer: t.buyer,
+                good: usize::from(t.good),
+            })
+            .collect()
+    }
+
+    /// Whom household `x` would send to learn technique `t`, and whether they are grown: whoever has
+    /// most hours toward it already, or else its oldest child of an age to study, or else, where it
+    /// has hands to spare, its youngest grown member, who has the longest to use it. Nobody already
+    /// learning something.
+    fn learner_for(&self, a: &Asking, x: &Household, t: usize) -> Option<(PermanentId, bool)> {
+        let (from, until) = a.study_ages();
+        let grown = a.params.family.independent_age;
+        let free: Vec<&Person> = x
+            .members
+            .iter()
+            .filter_map(|&m| self.person(m))
+            .filter(|p| (from..=until).contains(&p.age_years(a.now)))
+            .filter(|p| self.courses_of(p.id).iter().all(|e| e.learner != p.id))
+            .collect();
+        let hands = self.hands_free(a, x);
+        let is_grown = |p: &Person| p.age_years(a.now) >= grown;
+        let toward = |p: &Person| p.know(t).map_or(0.0, |k| k.hours);
+        let begun = free
+            .iter()
+            .filter(|p| toward(p) > 0.0 && (hands || !is_grown(p)))
+            .max_by(|p, q| toward(p).total_cmp(&toward(q)).then(q.id.cmp(&p.id)));
+        let child = || {
+            free.iter()
+                .filter(|p| !is_grown(p))
+                .min_by_key(|p| (p.born, p.id))
+        };
+        let adult = || {
+            free.iter()
+                .filter(|p| hands && is_grown(p))
+                .max_by_key(|p| (p.born, p.id))
+        };
+        begun
+            .or_else(child)
+            .or_else(adult)
+            .map(|p| (p.id, is_grown(p)))
+    }
+
+    /// Whether household `x` has the hands for one more to give a session a day to learning: what
+    /// its grown members work, by its tallies, leaves that much of a full day's work. Those sent
+    /// today are not in its tallies yet, so they are counted here. One not looked at yet has
+    /// nothing to say it is busy.
+    fn hands_free(&self, a: &Asking, x: &Household) -> bool {
+        let day = a.now.day_index();
+        let days = x.tallies.days(day);
+        if days <= 0.0 {
+            return true;
+        }
+        let grown = a.params.family.independent_age;
+        let hands = x
+            .members
+            .iter()
+            .filter_map(|&m| self.person(m))
+            .filter(|p| (grown..=HANDS_UNTIL).contains(&p.age_years(a.now)))
+            .count() as f64;
+        let session_h = f64::from(SESSION_MIN) / 60.0;
+        let sent = self
+            .enrolments
+            .iter()
+            .filter(|e| e.payer == x.id && e.since == day)
+            .count() as f64;
+        hands * FULL_DAY_H - x.tallies.hours(day) / days - sent * session_h >= session_h
+    }
+
+    /// Whether household `h`, having sent someone to learn, could send another (slice B19): with
+    /// hands to spare, its harvest not at hand, and food beyond what it keeps till then for a
+    /// month's lessons of all it has learning and one more at the whole fee.
+    fn could_send_another(&self, ctx: &Ctx, h: PermanentId) -> bool {
+        let a = Asking::of(ctx);
+        let Some(x) = self.household(h) else {
+            return false;
+        };
+        let harvest =
+            !ctx.catalog.crops.is_empty() && self.harvest_wait(ctx, x) <= HARVEST_NEAR_DAYS;
+        let fees: f64 = self
+            .enrolments
+            .iter()
+            .filter(|e| e.payer == h)
+            .map(|e| f64::from(e.fee_kcal))
+            .sum();
+        !harvest
+            && self.hands_free(&a, x)
+            && self.spare_food_of(ctx, x) >= LESSONS_AHEAD * (fees + a.whole_fee(x))
+    }
+
+    /// Household `h` sends someone to learn the craft it wants, if it has someone to send and
+    /// someone to teach them; returns whether it did. A school the polity keeps takes a child
+    /// first, without a fee (M10c slice EB, third part); else whoever it asks and agrees. `from` is
+    /// the walking field it plans from.
+    fn send_to_learn(&mut self, ctx: &Ctx, h: PermanentId, from: PermanentId, want: &Want) -> bool {
+        let t = want.technique;
+        let a = Asking::of(ctx);
+        let Some((learner, grown)) = self.household(h).and_then(|x| self.learner_for(&a, x, t))
+        else {
+            return false;
+        };
+        if !grown && let Some(teacher) = self.school_for(h, t) {
+            self.enrol(ctx, h, (teacher, learner, t), 0.0);
+            return true;
+        }
+        let answer = self.ask_to_teach(&a, h, Some((from, ctx.map)), want);
+        if let Some((teacher, fee)) = answer.teacher {
+            self.enrol(ctx, h, (teacher, learner, t), fee);
+            return true;
+        }
+        // Remembered a year, for a school, which takes children (M10c slice EB, third part): only
+        // where a fee was wanting, never where nobody would teach.
+        if answer.too_dear
+            && !grown
+            && let Ok(technique) = u16::try_from(t)
+        {
+            self.note_untaught(h, technique, ctx.now.day_index());
+        }
+        false
+    }
+
+    /// Household `h` asks for lessons in the craft it wants (slice B19): its people's close kin of
+    /// its settlement, the nearest first; then those it buys what the craft makes from; then those
+    /// its people have ties with, the best regarded first; [`MOST_ASKED`] at most besides kin. Only
+    /// a home within a lesson's walk by the walking field `from`, where that is given, with
+    /// someone grown who knows the craft and has room for another learner. The first who would teach
+    /// it, for a fee the household holds and can spare, is taken.
+    fn ask_to_teach(
+        &self,
+        a: &Asking,
+        h: PermanentId,
+        from: Option<(PermanentId, &civ_world::WorldMap)>,
+        want: &Want,
+    ) -> Answer {
+        let mut answer = Answer::default();
+        let Some(x) = self.household(h) else {
+            return answer;
+        };
+        let reach = from.and_then(|(key, map)| Some((&self.homes.get(&key)?.reach, map)));
+        let walk = a.longest_walk();
+        let near = |id: PermanentId| {
+            self.household(id).is_some_and(|o| {
+                id != h
+                    && !o.members.is_empty()
+                    && o.settlement.is_some()
+                    && o.settlement == x.settlement
+                    && reach.is_none_or(|(reach, map)| {
+                        reach
+                            .seconds_to(cell_of(map, o.home))
+                            .is_some_and(|s| f64::from(s) / 60.0 <= walk)
+                    })
+            })
+        };
+        let dist = |id: PermanentId| {
+            self.household(id).map_or(f64::INFINITY, |o| {
+                f64::from(o.home.0 - x.home.0).hypot(f64::from(o.home.1 - x.home.1))
+            })
+        };
+        let mut kin = self.kin_households(x);
+        kin.sort_by(|&p, &q| dist(p).total_cmp(&dist(q)).then(p.cmp(&q)));
+        let mut others = want.sellers.clone();
+        for o in self.tied_households(a, x) {
+            if !others.contains(&o) {
+                others.push(o);
+            }
+        }
+        others.retain(|o| !kin.contains(o));
+        let deals = self.deals(x.settlement);
+        let (held, kept) = (a.food(x), a.kept_kcal(x));
+        let t = want.technique;
+        for (homes, kin, most) in [(kin, true, usize::MAX), (others, false, MOST_ASKED)] {
+            let mut left = most;
+            for id in homes {
+                if left == 0 {
+                    break;
+                }
+                let Some(o) = self.household(id).filter(|_| near(id)) else {
+                    continue;
+                };
+                let Some(teacher) = self.knower_with_room(a, o, t) else {
+                    continue;
+                };
+                left -= 1;
+                match self.would_teach(a, teacher, x, t, kin, Some(deals.as_slice())) {
+                    Ok(fee) if held < fee => answer.too_dear = true,
+                    Ok(fee) if fee > 0.0 && held < fee + kept => {}
+                    Ok(fee) => {
+                        answer.teacher = Some((teacher, fee));
+                        return answer;
+                    }
+                    Err(why) => answer.refused.push((teacher, why)),
+                }
+            }
+        }
+        answer
+    }
+
+    /// The households the people of household `x` have ties with and think well of, the best
+    /// regarded first (ties: the lower id): by whichever of them regards whichever of those most.
+    fn tied_households(&self, a: &Asking, x: &Household) -> Vec<PermanentId> {
+        let day = a.now.day_index();
+        let mut best: FastMap<PermanentId, f64> = FastMap::default();
+        for &m in &x.members {
+            for t in self.ties.of(m) {
+                let Some(o) = self
+                    .person(t.to)
+                    .map(|p| p.household)
+                    .filter(|&o| o != x.id)
+                else {
+                    continue;
+                };
+                let regard = t.regard_at(day, &a.params.ties);
+                let e = best.entry(o).or_insert(regard);
+                *e = e.max(regard);
+            }
+        }
+        // Nobody asks a favour of someone they think ill of.
+        let mut tied: Vec<(PermanentId, f64)> =
+            best.into_iter().filter(|&(_, r)| r > 0.0).collect();
+        tied.sort_by(|p, q| q.1.total_cmp(&p.1).then(p.0.cmp(&q.0)));
+        tied.into_iter().map(|(o, _)| o).collect()
+    }
+
+    /// The most skilled grown member of household `x` who knows technique `t` and has room for
+    /// another learner (ties: the lower id): one who teaches nothing, or that craft alone to fewer
+    /// than one session serves whole. What the craft itself requires is not asked after: who has
+    /// learnt it beside its knower can do it (ADR-0008 §6).
+    fn knower_with_room(&self, a: &Asking, x: &Household, t: usize) -> Option<PermanentId> {
+        let def = a.catalog.techniques.get(t)?;
+        let level = |q: &Person| def.domain.map_or(0.0, |k| q.skill(k));
+        let room = |q: &Person| {
+            let teaches: Vec<Enrolment> = self
+                .courses_of(q.id)
+                .into_iter()
+                .filter(|e| e.teacher == q.id)
+                .collect();
+            teaches.iter().all(|e| usize::from(e.technique) == t)
+                && teaches.len() < usize::from(def.group.max(1))
+        };
+        x.members
+            .iter()
+            .filter_map(|&m| self.person(m))
+            .filter(|q| q.knows(t) && q.age_years(a.now) >= TEACHES_FROM && room(q))
+            .max_by(|p, q| level(p).total_cmp(&level(q)).then(q.id.cmp(&p.id)))
+            .map(|q| q.id)
+    }
+
+    /// Whether `teacher` would teach technique `t` to one of household `x`, and for what fee a
+    /// lesson, kcal (slice B19; ADR-0035 §5). Kin are taught, and asked nothing. Others are not
+    /// where the teacher's household believes one of them took from it, or thinks ill of them; nor,
+    /// among neighbours (`deals`, the trades their market remembers; none for one paid to hold an
+    /// office that asks the technique, whom anyone may ask), where they are neither friends nor
+    /// regular trade partners, or where the household lives by selling what the craft makes and that
+    /// weighs more with it than they do: each remembered sale of it, and a workshop making it,
+    /// against its regard for them, the trades they have done and the fee.
+    fn would_teach(
+        &self,
+        a: &Asking,
+        teacher: PermanentId,
+        x: &Household,
+        t: usize,
+        kin: bool,
+        deals: Option<&[Deal]>,
+    ) -> Result<f64, WontTeach> {
+        if kin {
+            return Ok(0.0);
+        }
+        let Some(home) = self
+            .person(teacher)
+            .and_then(|p| self.household(p.household))
+        else {
+            return Err(WontTeach::Strangers);
+        };
+        if x.members
+            .iter()
+            .any(|&m| self.refuses_by(a.params, a.now, home.id, m, a.now))
+        {
+            return Err(WontTeach::TookFromUs);
+        }
+        let regard = self.regard_for(a, teacher, x);
+        if regard < 0.0 {
+            return Err(WontTeach::IllWill);
+        }
+        let fee = self.fee_asked(a, teacher, x);
+        let Some(deals) = deals else {
+            return Ok(fee);
+        };
+        let between = deals
+            .iter()
+            .filter(|d| {
+                (d.seller == home.id && d.buyer == x.id) || (d.seller == x.id && d.buyer == home.id)
+            })
+            .count();
+        if regard < FRIEND_REGARD && between < REGULAR_DEALS {
+            return Err(WontTeach::Strangers);
+        }
+        let makes = made_by(a.catalog, t);
+        let sales = deals
+            .iter()
+            .filter(|d| d.seller == home.id && makes.contains(&d.good))
+            .count();
+        let workshop = self.firms.iter().any(|f| {
+            let sells = |&g: &u16| makes.contains(&usize::from(g));
+            f.is_open() && f.owner == home.id && f.lines.iter().any(sells)
+        });
+        let lost = DEAL_WEIGHT * sales as f64 + if workshop { WORKSHOP_WEIGHT } else { 0.0 };
+        // The fee in days of the teacher's household's own food.
+        let gained = regard + DEAL_WEIGHT * between as f64 + fee / a.day_kcal(home).max(1.0);
+        if gained < lost {
+            return Err(WontTeach::LivesByIt);
+        }
+        Ok(fee)
+    }
+
+    /// How `teacher`'s household regards household `x`, as `teacher` and the member who stands for
+    /// it do: the most either regards one of them, less the worst they think of any.
+    fn regard_for(&self, a: &Asking, teacher: PermanentId, x: &Household) -> f64 {
+        let day = a.now.day_index();
+        let elder = self
+            .person(teacher)
+            .and_then(|p| self.elder_of(p.household, a.now, a.params));
+        let (mut best, mut worst) = (0.0f64, 0.0f64);
+        for holder in std::iter::once(teacher).chain(elder.filter(|&e| e != teacher)) {
+            for &m in &x.members {
+                let r = self.ties.regard(holder, m, day, &a.params.ties);
+                best = best.max(r);
+                worst = worst.min(r);
+            }
+        }
+        best + worst
+    }
+
+    /// The fee a lesson `teacher` asks of household `x`, not their kin, kcal: the whole fee, less
+    /// for a friend the more they regard them, but never below [`LEAST_FEE_SHARE`] of it. Never
+    /// nothing: only kin and schools teach for that.
+    fn fee_asked(&self, a: &Asking, teacher: PermanentId, x: &Household) -> f64 {
+        let over = (self.regard_for(a, teacher, x) - FRIEND_REGARD).max(0.0);
+        a.whole_fee(x) * (1.0 / (1.0 + over)).max(LEAST_FEE_SHARE)
+    }
+
+    /// The least fee a lesson in technique `t` household `x` would be asked by any of `adults`
+    /// (people and their households) who knows it, kcal: what a school saves it.
+    pub(super) fn least_fee(
+        &self,
+        ctx: &Ctx,
+        x: &Household,
+        t: usize,
+        adults: &[(PermanentId, PermanentId)],
+    ) -> Option<f64> {
+        let a = Asking::of(ctx);
+        adults
+            .iter()
+            .filter(|&&(c, home)| home != x.id && self.person(c).is_some_and(|p| p.knows(t)))
+            .map(|&(c, _)| self.fee_asked(&a, c, x))
+            .reduce(f64::min)
+    }
+
+    /// Enrols `learner` of household `h` with `teacher` for technique `t`, for `fee` a lesson, kcal.
+    fn enrol(
+        &mut self,
+        ctx: &Ctx,
+        h: PermanentId,
+        (teacher, learner, t): (PermanentId, PermanentId, usize),
+        fee: f64,
+    ) {
+        let Ok(technique) = u16::try_from(t) else {
+            return;
+        };
+        self.untaught
+            .retain(|u| !(u.household == h && u.technique == technique));
+        self.enrolments.push(Enrolment {
+            teacher,
+            learner,
+            technique,
+            fee_kcal: fee as f32,
+            payer: h,
+            since: ctx.now.day_index(),
+            paid: -1,
+        });
+        self.index_courses();
+    }
+
+    /// Letters, for what they visibly bring (M10c slice EE, fourth part; brief m10-services §3.2):
+    /// where household `h`'s polity pays the holder of an office that asks a technique, its oldest
+    /// child free to learn is sent to learn it, or the first of what it requires the child does not
+    /// know, from a school, or else from the holder, who is there to be asked by anyone.
+    fn send_for_letters(&mut self, ctx: &Ctx, h: PermanentId) {
+        let a = Asking::of(ctx);
+        let Some((holder, office_t)) = self.paid_office_technique(ctx, h) else {
+            return;
+        };
         let Some(x) = self.household(h) else {
             return;
         };
-        let Some(market) = x.settlement.and_then(|s| self.market(s)) else {
-            return;
-        };
-        let now = ctx.now;
-        let from = catalog
-            .activities
-            .iter()
-            .find(|a| a.behavior == Behavior::Study)
-            .map_or(f64::INFINITY, |a| a.min_age_years);
-        let until = ctx.params.family.independent_age;
+        let (from, _) = a.study_ages();
+        let until = a.params.family.independent_age;
         let Some(child) = x
             .members
             .iter()
             .filter_map(|&m| self.person(m))
-            .filter(|p| (from..until).contains(&p.age_years(now)))
-            .filter(|p| !self.enrolments.iter().any(|e| e.learner == p.id))
+            .filter(|p| (from..until).contains(&p.age_years(a.now)))
+            .filter(|p| self.courses_of(p.id).iter().all(|e| e.learner != p.id))
             .min_by_key(|p| (p.born, p.id))
             .map(|p| p.id)
         else {
             return;
         };
-        let mut bought: std::collections::BTreeMap<(PermanentId, u16), u32> = Default::default();
-        for t in market
-            .recent
-            .iter()
-            .filter(|t| t.buyer == h && t.seller != h)
-        {
-            *bought.entry((t.seller, t.good)).or_default() += 1;
-        }
-        let knows = |pop: &Self, members: &[PermanentId], t: usize| {
-            members
+        let t = self.first_needed(a.catalog, child, office_t);
+        let learning = x.members.iter().any(|&m| {
+            self.courses_of(m)
                 .iter()
-                .any(|&m| pop.person(m).is_some_and(|p| p.knows(t)))
-        };
-        let members = x.members.clone();
-        let grown = 16.0;
-        let mut chosen = None;
-        for ((seller, good), n) in bought {
-            if n < 2 {
-                continue;
-            }
-            let Some(t) = Self::technique_making(catalog, usize::from(good)) else {
-                continue;
-            };
-            // Nor a technique someone of it is already enrolled to learn.
-            if knows(self, &members, t)
-                || self
-                    .enrolments
-                    .iter()
-                    .any(|e| usize::from(e.technique) == t && members.contains(&e.learner))
-            {
-                continue;
-            }
-            // A school the polity keeps takes the child first, without a fee (M10c slice EB,
-            // third part).
-            if let Some(teacher) = self.school_for(h, t) {
-                chosen = Some((teacher, seller, t, true));
-                break;
-            }
-            let Some(teacher) = self.knower_in(ctx, seller, t, None, None) else {
-                continue;
-            };
-            if self
-                .person(teacher)
-                .is_none_or(|p| p.age_years(now) < grown)
-            {
-                continue;
-            }
-            chosen = Some((teacher, seller, t, false));
-            break;
-        }
-        // Else letters, for what they visibly bring (M10c slice EE, fourth part; brief
-        // m10-services §3.2): where its polity pays the holder of an office that asks a
-        // technique, the child is sent to learn it, or the first of what it requires the child
-        // does not know, from a school, or else from the holder.
-        if chosen.is_none()
-            && let Some((holder, office_t)) = self.paid_office_technique(ctx, h)
-        {
-            let t = self.first_needed(catalog, child, office_t);
-            let enrolled = self
-                .enrolments
-                .iter()
-                .any(|e| usize::from(e.technique) == t && members.contains(&e.learner));
-            let holder_home = self.person(holder).map(|p| p.household);
-            if !knows(self, &members, t) && !enrolled {
-                if let Some(teacher) = self.school_for(h, t) {
-                    chosen = holder_home.map(|s| (teacher, s, t, true));
-                } else if self.person(holder).is_some_and(|p| p.knows(t))
-                    && holder_home.is_some_and(|s| s != h)
-                {
-                    chosen = holder_home.map(|s| (holder, s, t, false));
-                }
-            }
-        }
-        let Some((teacher, seller, t, school)) = chosen else {
-            return;
-        };
-        let Ok(technique) = u16::try_from(t) else {
-            return;
-        };
-        self.refresh_kin();
-        let kin = school
-            || members.iter().any(|&m| {
-                self.close_kin(m)
-                    .iter()
-                    .any(|k| self.person(*k).is_some_and(|q| q.household == seller))
-            });
-        let Some(x) = self.household(h) else {
-            return;
-        };
-        let fee = if kin { 0.0 } else { self.call_fee(ctx, x) };
-        let (params, goods) = (ctx.params, &catalog.goods);
-        if crate::person::stock_kcal(&super::stores_now(x, now, params, goods), goods) < fee {
-            // Remembered a year, for a school (M10c slice EB, third part).
-            self.note_untaught(h, technique, now.day_index());
-            return;
-        }
-        self.untaught
-            .retain(|u| !(u.household == h && u.technique == technique));
-        self.enrolments.push(Enrolment {
-            teacher,
-            learner: child,
-            technique,
-            fee_kcal: fee as f32,
-            payer: h,
-            since: now.day_index(),
-            paid: -1,
+                .any(|e| e.learner == m && usize::from(e.technique) == t)
         });
-        self.index_courses();
+        if learning || self.household_knows(&x.members, t) {
+            return;
+        }
+        if let Some(teacher) = self.school_for(h, t) {
+            self.enrol(ctx, h, (teacher, child, t), 0.0);
+            return;
+        }
+        let Some(home) = self
+            .person(holder)
+            .filter(|p| p.knows(t) && p.household != h)
+            .map(|p| p.household)
+        else {
+            return;
+        };
+        let kin = self.kin_households(x).contains(&home);
+        let Ok(fee) = self.would_teach(&a, holder, x, t, kin, None) else {
+            return;
+        };
+        let (held, kept) = (a.food(x), a.kept_kcal(x));
+        if held < fee {
+            if let Ok(technique) = u16::try_from(t) {
+                self.note_untaught(h, technique, a.now.day_index());
+            }
+        } else if fee <= 0.0 || held >= fee + kept {
+            self.enrol(ctx, h, (holder, child, t), fee);
+        }
+    }
+
+    /// The crafts person `who` would be sent to learn today that nobody their household could ask
+    /// would teach them, each with the first who would not and why (slice B19): worked out for a
+    /// page as it stands, never saved. None while who is kin to whom is not worked out, which a
+    /// world just loaded has yet to do: a refusal by one who turns out to be kin would be false.
+    pub fn lessons_refused(
+        &self,
+        params: &PeopleParams,
+        catalog: &Catalog,
+        now: SimTime,
+        who: PermanentId,
+    ) -> Vec<(u16, PermanentId, WontTeach)> {
+        let a = Asking {
+            params,
+            catalog,
+            now,
+        };
+        let Some(x) = self
+            .person(who)
+            .and_then(|p| self.household(p.household))
+            .filter(|_| self.children_indexed == self.records.len())
+        else {
+            return Vec::new();
+        };
+        self.crafts_wanted(&a, x.id)
+            .iter()
+            .filter(|w| {
+                self.learner_for(&a, x, w.technique)
+                    .is_some_and(|(p, grown)| {
+                        p == who && (grown || self.school_for(x.id, w.technique).is_none())
+                    })
+            })
+            .filter_map(|w| {
+                let answer = self.ask_to_teach(&a, x.id, None, w);
+                if answer.teacher.is_some() || answer.too_dear {
+                    return None;
+                }
+                let &(teacher, why) = answer.refused.first()?;
+                Some((u16::try_from(w.technique).ok()?, teacher, why))
+            })
+            .collect()
     }
 
     /// The holder of an office of household `h`'s polity that asks a technique, and the
@@ -289,7 +996,7 @@ impl Population {
         at
     }
 
-    /// Household `h` weighs sending a child to learn a craft now: for tests.
+    /// Household `h` weighs sending someone to learn a craft now: for tests.
     #[doc(hidden)]
     pub fn review_enrolment_for_tests(&mut self, ctx: &mut Ctx, h: PermanentId) {
         self.review_enrolment(ctx, h);

@@ -63,8 +63,8 @@ impl Population {
 
     /// What a school would spare each of `households`, kcal (M10c slice EB, third
     /// part): for each technique it could not send a child to learn within the year that someone
-    /// of `adults` knows, the fee it was asked for a day of study, a day of care, over the days
-    /// learning it takes in sessions.
+    /// of `adults` knows, the least fee any of those would ask it for a lesson
+    /// ([`Population::least_fee`]), over the days learning it takes in sessions.
     pub(super) fn schooling(
         &self,
         ctx: &Ctx,
@@ -94,13 +94,11 @@ impl Population {
             }
             let saved: f64 = seen
                 .into_iter()
-                .filter(|&t| {
-                    adults
-                        .iter()
-                        .any(|&(c, _)| self.person(c).is_some_and(|p| p.knows(usize::from(t))))
+                .filter_map(|t| {
+                    let t = usize::from(t);
+                    let def = ctx.catalog.techniques.get(t)?;
+                    Some(self.least_fee(ctx, x, t, adults)? * def.learn_h / session_h)
                 })
-                .filter_map(|t| ctx.catalog.techniques.get(usize::from(t)))
-                .map(|d| self.call_fee(ctx, x) * d.learn_h / session_h)
                 .sum();
             if saved > 0.0 {
                 out.push((h, saved));

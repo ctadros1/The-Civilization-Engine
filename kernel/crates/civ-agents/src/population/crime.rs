@@ -816,10 +816,22 @@ impl Population {
         asker: PermanentId,
         at: SimTime,
     ) -> bool {
+        self.refuses_by(ctx.params, ctx.now, giver, asker, at)
+    }
+
+    /// [`Population::refuses_at`], for what has no more at hand than the parameters and the time (a
+    /// page).
+    pub(super) fn refuses_by(
+        &self,
+        params: &PeopleParams,
+        now: SimTime,
+        giver: PermanentId,
+        asker: PermanentId,
+        at: SimTime,
+    ) -> bool {
         if self.order.beliefs.is_empty() {
             return false;
         }
-        let (now, params) = (ctx.now, ctx.params);
         let cp = &params.crime;
         let day = now.day_index();
         let since = day - i64::from(cp.remember_days);

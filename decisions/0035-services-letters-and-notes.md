@@ -74,6 +74,30 @@ Amended by slice B19 (crafts pass between families):
   taught and nothing owed, and goes on when it can be; it is not ended, as it was before.
 - **Lapse.** An enrolment that has had no lesson for ninety days (a tuning value) ends. The hours
   learnt stay with the learner, who is the first to be sent when that craft is next wanted.
+- **What a household asks to learn.** Once a year it asks for the craft behind a good it bought and
+  cannot make (a tool bought once, anything else twice from one seller; a workshop's sales count as
+  its owners'), a tool it holds and could not make again, a good it has gone without for as large a
+  share of the last seasons as makes a trouble worth trying at, or a way of making that would take
+  it clearly fewer hours than its own. All of these are things it sees in its own life. What a
+  craft may lead to is never read, and no world is given one.
+- **Whom it asks.** Close kin first, the nearest first; then those it buys from; then those its
+  people have ties with, the best regarded first. Only homes of its settlement within a lesson's
+  walk, and at most twelve besides kin. Its own ties are the bound: it never looks through everybody.
+- **Consent.** Kin are taught, for nothing. Anyone else may be refused, and the page says by whom and
+  why: they are believed to have taken food; they are thought ill of; they are neither friends nor
+  regular trade partners; or the one asked lives by selling what the craft makes (each remembered
+  sale and a workshop weigh against teaching; regard, dealings and the fee weigh for it). A refusal
+  is worked out when asked and is not saved. It does not count toward a school: only a fee that
+  could not be held does. The holder of an office paid by the polity may be asked by anyone.
+- **Fee.** The whole fee is a day of care's, as before. A friend asks less the better they regard the
+  household, but never less than a quarter: only kin and schools teach for nothing, since the
+  polity's store pays a schoolteacher for pupils who pay no fee. What a school is reckoned to save a
+  household is the least fee it would have been asked.
+- **Who learns.** Whoever has begun, or else the oldest child, or else a grown member where there are
+  hands to spare. More than one may be sent in a review, for different crafts, where the household
+  has the hands and food for it and its harvest is not at hand.
+- **What a craft requires** is not asked of its learner, on purpose (ADR-0008 §6): who has learnt it
+  beside its knower can do it.
 
 ### 6. Letters and records
 

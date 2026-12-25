@@ -9,7 +9,9 @@ use crate::crime::{Belief, Incident, KnownAmount, Outcome, Source, logistic, rep
 use crate::decide::BandFacts;
 use crate::polity::{LawStatus, PolicyKind};
 use crate::ties::Act;
-use crate::war::{Band, BandPurpose, BandStage, Clash, Ended, Fighter, Holding, Side, fight};
+use crate::war::{
+    Band, BandPurpose, BandStage, Clash, Ended, Fighter, Holding, Side, fight, holdings,
+};
 use crate::word::{Blamed, Claim, ClaimKind};
 
 /// Purpose tag for a person's reluctance to call a band (keyed per person and day).
@@ -1317,29 +1319,21 @@ impl Population {
             .is_some_and(|a| a.behavior == Behavior::Band)
     }
 
-    /// What each of `people` of household `household` holds into a fight: its spears first, then
-    /// its axes, one each, in the order given (ADR-0023 §4: equipment is goods).
+    /// What each of `people` of household `household` holds into a fight, in the order given
+    /// ([`holdings`]).
     fn holdings(&self, ctx: &Ctx, household: PermanentId, people: &[PermanentId]) -> Vec<Holding> {
-        let goods = &ctx.catalog.goods;
-        let count = |id: &str| {
-            goods
-                .iter()
-                .position(|g| g.id == id)
-                .and_then(|g| self.household(household).and_then(|x| x.stores.get(g)))
-                .map_or(0usize, |&n| n.max(0.0).floor() as usize)
-        };
-        let (spears, axes) = (count("core:good/spear"), count("core:good/axe"));
-        (0..people.len())
-            .map(|k| {
-                if k < spears {
-                    Holding::Spear
-                } else if k < spears + axes {
-                    Holding::Axe
-                } else {
-                    Holding::Hands
-                }
-            })
-            .collect()
+        let stores = self
+            .household(household)
+            .map(|x| x.stores.as_slice())
+            .unwrap_or_default();
+        holdings(&ctx.catalog.goods, stores, people.len())
+    }
+
+    /// For tests: band `band` meets whoever stands against it now, those who arrived being there.
+    pub fn clash_for_tests(&mut self, ctx: &mut Ctx, band: u32) {
+        if let Some(bi) = self.order.bands.iter().position(|b| b.id == band) {
+            self.clash(ctx, bi);
+        }
     }
 
     /// Band `bi` has arrived (ADR-0023 §4): those of the household at home, and neighbours awake

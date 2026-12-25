@@ -430,6 +430,151 @@ fn a_band_musters_walks_to_the_household_meets_whoever_stands_and_comes_home() {
     }
 }
 
+/// What `people` people of a household hold into a fight from `held`, each a good and how much of
+/// it is in its store, by the core content.
+fn armed_with(held: &[(&str, f64)], people: usize) -> Vec<civ_agents::war::Holding> {
+    let goods = &content().catalog.goods;
+    let mut stores = vec![0.0; goods.len()];
+    for &(id, amount) in held {
+        let g = goods.iter().position(|g| g.id == id).expect("a good");
+        stores[g] = amount;
+    }
+    civ_agents::war::holdings(goods, &stores, people)
+}
+
+#[test]
+fn a_worn_tool_is_held_into_a_fight_and_a_spent_one_is_not() {
+    use civ_agents::war::Holding::{Axe, Hands, Spear};
+    // A spear used for one hunt of three hours, of the hundred it lasts, is a spear still.
+    assert_eq!(armed_with(&[("core:good/spear", 0.97)], 2), [Spear, Hands]);
+    // Two and part of a third are three; whole ones count as they did.
+    assert_eq!(
+        armed_with(&[("core:good/spear", 2.3)], 4),
+        [Spear, Spear, Spear, Hands]
+    );
+    assert_eq!(
+        armed_with(&[("core:good/spear", 2.0)], 3),
+        [Spear, Spear, Hands]
+    );
+    // Too little left to work with is too little to fight with.
+    let least = civ_agents::decide::MIN_TOOL;
+    assert_eq!(armed_with(&[("core:good/spear", least)], 1), [Spear]);
+    assert_eq!(armed_with(&[("core:good/spear", least / 2.0)], 1), [Hands]);
+    assert_eq!(armed_with(&[], 1), [Hands]);
+    // Metal axes serve as axes, worn or whole, and spears are taken up before them.
+    for axe in [
+        "core:good/axe",
+        "core:good/copper_axe",
+        "core:good/iron_axe",
+    ] {
+        assert_eq!(armed_with(&[(axe, 1.0)], 2), [Axe, Hands], "{axe}");
+        assert_eq!(armed_with(&[(axe, 0.5)], 2), [Axe, Hands], "{axe}");
+        assert_eq!(armed_with(&[(axe, least / 2.0)], 1), [Hands], "{axe}");
+        assert_eq!(
+            armed_with(&[(axe, 0.5), ("core:good/spear", 0.5)], 3),
+            [Spear, Axe, Hands],
+            "{axe}"
+        );
+    }
+    // Nobody holds two.
+    assert_eq!(armed_with(&[("core:good/spear", 9.0)], 2), [Spear, Spear]);
+}
+
+#[test]
+fn both_sides_of_a_raid_fight_with_the_worn_tools_their_households_hold() {
+    use std::collections::BTreeMap;
+
+    use civ_agents::war::{BandStage, Holding, Side, holdings};
+    let mut sim = two_villages(MET, 30);
+    // Two in the night, when a household is at home.
+    sim.advance_minutes(DAY + 2 * 60).expect("advances");
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let id = a_band(&mut sim, a, b, 5, 10);
+    let goods = sim.rules().catalog.goods.clone();
+    let good = |id: &str| goods.iter().position(|g| g.id == id).expect("a good");
+    let (spear, iron_axe) = (good("core:good/spear"), good("core:good/iron_axe"));
+    let arms = [
+        spear,
+        iron_axe,
+        good("core:good/axe"),
+        good("core:good/copper_axe"),
+    ];
+    let pop = sim.people_mut_for_tests();
+    // The band stands at the household, those who said they would come all there.
+    let band = pop
+        .order
+        .bands
+        .iter_mut()
+        .find(|x| x.id == id)
+        .expect("band");
+    band.stage = BandStage::Out;
+    band.mustered = band.members.clone();
+    band.arrived = band.members.clone();
+    let (target, place) = (band.target, band.place);
+    let raiders: Vec<PermanentId> = band.members.clone();
+    let mut home_of: BTreeMap<PermanentId, PermanentId> = BTreeMap::new();
+    for (_, p) in pop.people.iter_mut() {
+        home_of.insert(p.id, p.household);
+        if p.household == target {
+            p.pos = place;
+            p.trip = None;
+        }
+    }
+    // Each household of the band has one spear, used for a hunt; the one raided has an iron axe,
+    // half worn.
+    let raiding: Vec<PermanentId> = raiders.iter().map(|m| home_of[m]).collect();
+    let mut stores: BTreeMap<PermanentId, Vec<f64>> = BTreeMap::new();
+    for (_, h) in pop.households.iter_mut() {
+        if raiding.contains(&h.id) || h.id == target {
+            for g in arms {
+                h.stores[g] = 0.0;
+            }
+            if h.id == target {
+                h.stores[iron_axe] = 0.5;
+            } else {
+                h.stores[spear] = 0.97;
+            }
+        }
+        stores.insert(h.id, h.stores.clone());
+    }
+    sim.with_ctx_for_tests(|pop, ctx| pop.clash_for_tests(ctx, id));
+    let order = &sim.people().order;
+    let band = order.bands.iter().find(|x| x.id == id).expect("band");
+    let clash = order
+        .clashes
+        .iter()
+        .find(|c| Some(c.id) == band.clash)
+        .expect("it met what it met");
+    let mut held: BTreeMap<(Side, PermanentId), Vec<Holding>> = BTreeMap::new();
+    for f in &clash.fighters {
+        held.entry((f.side, home_of[&f.person]))
+            .or_default()
+            .push(f.holds);
+    }
+    let count = |v: &[Holding], h: Holding| v.iter().filter(|&&x| x == h).count();
+    for (&(side, hh), held) in &held {
+        // What anyone who knew the household's store would reckon is what it fights with.
+        assert_eq!(held, &holdings(&goods, &stores[&hh], held.len()));
+        if side == Side::Band {
+            assert_eq!(count(held, Holding::Spear), 1, "one spear: {held:?}");
+            assert_eq!(count(held, Holding::Axe), 0, "no axe: {held:?}");
+        }
+    }
+    assert_eq!(
+        clash
+            .fighters
+            .iter()
+            .filter(|f| f.side == Side::Band)
+            .count(),
+        raiders.len()
+    );
+    let theirs = held
+        .get(&(Side::Defence, target))
+        .expect("the household was at home");
+    assert_eq!(count(theirs, Holding::Axe), 1, "one axe: {theirs:?}");
+    assert_eq!(count(theirs, Holding::Spear), 0, "no spear: {theirs:?}");
+}
+
 #[test]
 fn a_band_out_saves_and_loads_and_goes_on_alike() {
     use civ_agents::war::BandStage;

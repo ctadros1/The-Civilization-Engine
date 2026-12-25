@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use civ_host::engine::{
-    self, Channels, EngineConfig, EngineHandle, EventsOut, Msg, Reply, SnapshotOut,
+    self, Channels, EngineConfig, EngineHandle, EventsOut, Msg, Reply, SnapshotOut, Viewer,
 };
 use civ_host::protocol::{self, EventRecord, Incoming};
 use civ_host::server;
@@ -308,6 +308,8 @@ fn start(config: &Config) -> Result<(EngineHandle, Link, Vec<u8>), String> {
 /// waiting to be polled, the replies still being worked on, and the latest snapshot.
 struct Link {
     channels: Channels,
+    /// The host watches as long as it is linked, panels or none, so the engine makes snapshots.
+    _watching: Viewer,
     seq: Sequencer,
     ordered: VecDeque<Vec<u8>>,
     pending: VecDeque<(u64, oneshot::Receiver<Reply>)>,
@@ -322,12 +324,16 @@ struct Link {
 impl Link {
     fn open(channels: Channels, welcome: &[u8]) -> Result<Link, WireError> {
         let mut snapshots = channels.snapshot.clone();
+        // The first snapshot is taken at once: the engine has just started and has no world, so the
+        // one it began with is the present.
         let current = Arc::clone(&snapshots.borrow_and_update());
+        let (watching, _answered) = channels.watch();
         // Subscribe before reading the history, so nothing falls between them (duplicates are
         // skipped by id).
         let events = channels.events.subscribe();
         let mut link = Link {
             channels,
+            _watching: watching,
             seq: Sequencer::new(current.epoch),
             ordered: VecDeque::new(),
             pending: VecDeque::new(),

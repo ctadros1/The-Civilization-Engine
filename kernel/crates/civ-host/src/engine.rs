@@ -8,6 +8,9 @@
 //!   of work, and every message waiting is answered between two slices. The world may stand part
 //!   way through a minute there: it is read and shown so, but saved, replaced and changed by the
 //!   observer only once that minute is over (at an Accelerated speed, the day).
+//! - Connections say when they come and go ([`Channels::watch`]). While nobody watches, no snapshot
+//!   is made, but for an Accelerated world's midnights; whoever comes is shown the present, or part
+//!   way through an Accelerated day its last midnight.
 //! - World generation and loading run on worker threads and report back, so the engine stays
 //!   responsive and generation can be cancelled.
 //! - Autosave (plan §3.5): every in-game month or 5 real minutes, whichever comes first, while
@@ -102,6 +105,11 @@ pub enum Msg {
     Request(Request, oneshot::Sender<Reply>),
     /// A worker reporting progress or its result.
     Worker(WorkerReport),
+    /// Somebody came to watch; answered once the latest snapshot is one they may be shown. Sent by
+    /// [`Channels::watch`].
+    Came(oneshot::Sender<()>),
+    /// Somebody who watched has gone.
+    Gone,
     /// Stop: autosave if needed, remove the session marker and exit.
     Shutdown,
 }
@@ -154,6 +162,15 @@ pub struct SnapshotOut {
     pub payload: Vec<u8>,
 }
 
+/// Where the engine stands, whoever watches: the latest snapshot may be from long before.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Now {
+    /// World epoch, as [`SnapshotOut::epoch`].
+    pub epoch: u32,
+    /// Simulation time, minutes.
+    pub sim_time: i64,
+}
+
 /// Events as they happen.
 #[derive(Debug)]
 pub struct EventsOut {
@@ -170,12 +187,41 @@ pub struct EventsOut {
 pub struct Channels {
     /// Requests in.
     pub requests: mpsc::Sender<Msg>,
-    /// The latest snapshot (replaceable delivery).
+    /// The latest snapshot (replaceable delivery). It may be an old one until the engine answers
+    /// [`Channels::watch`].
     pub snapshot: watch::Receiver<Arc<SnapshotOut>>,
+    /// Where the engine stands.
+    pub now: watch::Receiver<Now>,
     /// Events (ordered delivery); subscribe before reading `history`.
     pub events: broadcast::Sender<Arc<EventsOut>>,
     /// Recent events, for observers that connect later.
     pub history: Arc<Mutex<VecDeque<EventRecord>>>,
+}
+
+impl Channels {
+    /// Tells the engine that somebody watches, until the [`Viewer`] is dropped. The receiver is
+    /// answered once the latest snapshot is one a newcomer may be shown: the present, or part way
+    /// through an Accelerated day its last midnight. It fails if the engine has stopped.
+    pub fn watch(&self) -> (Viewer, oneshot::Receiver<()>) {
+        let (shown, answered) = oneshot::channel();
+        let viewer = Viewer {
+            requests: self.requests.clone(),
+        };
+        let _ = self.requests.send(Msg::Came(shown));
+        (viewer, answered)
+    }
+}
+
+/// Somebody who watches. Dropped, however their connection ends, it tells the engine they are gone.
+#[derive(Debug)]
+pub struct Viewer {
+    requests: mpsc::Sender<Msg>,
+}
+
+impl Drop for Viewer {
+    fn drop(&mut self) {
+        let _ = self.requests.send(Msg::Gone);
+    }
 }
 
 /// A running engine thread.
@@ -354,6 +400,9 @@ pub struct Engine {
     marker: SessionMarker,
     snapshot_tx: watch::Sender<Arc<SnapshotOut>>,
     snapshot_rx: watch::Receiver<Arc<SnapshotOut>>,
+    now_tx: watch::Sender<Now>,
+    /// How many watch now.
+    viewers: usize,
     events_tx: broadcast::Sender<Arc<EventsOut>>,
     history: Arc<Mutex<VecDeque<EventRecord>>>,
     changed: bool,
@@ -468,6 +517,8 @@ impl Engine {
             marker,
             snapshot_tx,
             snapshot_rx,
+            now_tx: watch::Sender::new(Now::default()),
+            viewers: 0,
             events_tx,
             history: Arc::new(Mutex::new(VecDeque::new())),
             changed: false,
@@ -509,6 +560,7 @@ impl Engine {
         Channels {
             requests: self.to_self.clone(),
             snapshot: self.snapshot_rx.clone(),
+            now: self.now_tx.subscribe(),
             events: self.events_tx.clone(),
             history: Arc::clone(&self.history),
         }
@@ -545,7 +597,9 @@ impl Engine {
             self.publish_if_due();
         }
         self.guarded(Engine::shutdown);
-        self.publish();
+        if self.viewers > 0 {
+            self.publish();
+        }
     }
 
     /// Whether the world has time to live now, without waiting for the next tick.
@@ -573,7 +627,23 @@ impl Engine {
                 let _ = reply.send(answer);
             }
             Msg::Worker(report) => self.worker(report),
+            Msg::Came(shown) => {
+                self.came();
+                let _ = shown.send(());
+            }
+            Msg::Gone => self.viewers = self.viewers.saturating_sub(1),
             Msg::Shutdown => {}
+        }
+    }
+
+    /// Somebody came to watch. The latest snapshot is made anew if anything changed since it, as it
+    /// has if nobody watched while the world lived. Part way through an Accelerated day it cannot be
+    /// (ADR-0011 §2): the last midnight's was kept for them.
+    fn came(&mut self) {
+        self.viewers += 1;
+        let may_show = self.world.as_ref().is_none_or(World::may_show);
+        if may_show && (self.changed || self.urgent) {
+            self.publish();
         }
     }
 
@@ -2303,6 +2373,7 @@ impl Engine {
                 history.pop_front();
             }
         }
+        self.tell_now();
         let _ = self.events_tx.send(Arc::new(EventsOut {
             epoch: self.epoch,
             sim_time: sim_minute,
@@ -2310,10 +2381,27 @@ impl Engine {
         }));
     }
 
+    /// Says where the engine stands, to connections that have no snapshot of it yet.
+    fn tell_now(&self) {
+        let now = Now {
+            epoch: self.epoch,
+            sim_time: self.world.as_ref().map_or(0, |w| w.sim.now().minutes()),
+        };
+        self.now_tx
+            .send_if_modified(|told| std::mem::replace(told, now) != now);
+    }
+
     fn publish_if_due(&mut self) {
+        self.tell_now();
         // Accelerated mode publishes only at a midnight (ADR-0011 §2): what changed or is urgent
         // partway through a day waits for its midnight, the day lived on to it.
         if self.world.as_ref().is_some_and(|w| !w.may_show()) {
+            return;
+        }
+        // Nothing is made for nobody: whoever comes is shown the present as they come. But an
+        // Accelerated day cannot be shown part way through, so its midnights are kept for them.
+        let accelerated = |w: &World| w.sim.mode() == Mode::Accelerated;
+        if self.viewers == 0 && !self.world.as_ref().is_some_and(accelerated) {
             return;
         }
         if self.urgent || (self.changed && self.last_publish.elapsed() >= SNAPSHOT_INTERVAL) {
@@ -2323,6 +2411,7 @@ impl Engine {
 
     /// Publishes a snapshot of the current state.
     pub fn publish(&mut self) {
+        self.tell_now();
         let world = self.world.as_ref();
         let parts = SnapshotParts {
             sim: world.map(|w| &w.sim),
@@ -2372,7 +2461,27 @@ mod tests {
             let (tx, rx) = mpsc::channel();
             let config = EngineConfig::new(content(), dir.path().to_owned());
             let engine = Engine::new(config, tx, previous).expect("engine");
-            Harness { engine, rx, dir }
+            let mut h = Harness { engine, rx, dir };
+            h.come();
+            h
+        }
+
+        /// Somebody comes to watch, and is answered at once.
+        fn come(&mut self) {
+            let (tx, mut rx) = oneshot::channel();
+            self.engine.guarded(|e| e.handle(Msg::Came(tx)));
+            rx.try_recv().expect("the newcomer is answered");
+        }
+
+        /// Somebody who watched goes.
+        fn leave(&mut self) {
+            self.engine.guarded(|e| e.handle(Msg::Gone));
+        }
+
+        /// Were a snapshot wanted, it would be time for one; the loop then looks whether it is.
+        fn publish_time(&mut self) {
+            self.engine.last_publish = Instant::now() - 2 * SNAPSHOT_INTERVAL;
+            self.engine.publish_if_due();
         }
 
         fn ask(&mut self, request: Request) -> Reply {
@@ -2606,6 +2715,86 @@ mod tests {
             published > before && published % (24 * 60) == 0,
             "{published}"
         );
+    }
+
+    #[test]
+    fn nothing_is_published_while_nobody_watches_and_a_newcomer_sees_the_present() {
+        let mut h = Harness::new(None, None);
+        let mut seen = h.engine.snapshot_rx.clone();
+        // A world made while nobody watches: where the engine stands is said, and nothing shown.
+        h.leave();
+        seen.borrow_and_update();
+        h.create("Unwatched");
+        h.publish_time();
+        assert!(!seen.has_changed().expect("the engine runs"));
+        let now = |h: &Harness| *h.engine.now_tx.borrow();
+        assert_eq!((now(&h).epoch, now(&h).sim_time), (1, h.minute()));
+        assert_eq!(seen.borrow().epoch, 0, "the one kept is from before it");
+        h.come();
+        assert!(seen.has_changed().expect("the engine runs"));
+        assert_eq!(seen.borrow_and_update().epoch, 1);
+
+        // An hour of it, unwatched.
+        h.set_clock(false, civ_sim::SPEED_1X);
+        h.publish_time();
+        assert!(seen.has_changed().expect("the engine runs"), "watched");
+        seen.borrow_and_update();
+        h.leave();
+        let from = h.minute();
+        for _ in 0..100_000 {
+            if h.minute() >= from + 60 {
+                break;
+            }
+            h.engine.tick(Duration::from_millis(100));
+            h.publish_time();
+        }
+        assert!(h.minute() >= from + 60);
+        assert!(!seen.has_changed().expect("the engine runs"));
+        assert_eq!(now(&h).sim_time, h.minute());
+        h.come();
+        assert!(seen.has_changed().expect("the engine runs"));
+        assert_eq!(seen.borrow_and_update().sim_time, h.minute());
+
+        // Where nothing changed since, the snapshot kept is the present, for another newcomer too.
+        h.come();
+        assert!(!seen.has_changed().expect("the engine runs"));
+        // One of the two leaves: the other still watches.
+        h.leave();
+        h.engine.changed = true;
+        h.publish_time();
+        assert!(seen.has_changed().expect("the engine runs"));
+    }
+
+    #[test]
+    fn a_newcomer_part_way_through_an_accelerated_day_sees_the_last_midnight_at_once() {
+        let mut h = Harness::new(None, None);
+        h.create("Last midnight");
+        h.leave();
+        let sim = h.sim_mut();
+        sim.set_paused(false);
+        sim.set_speed(civ_sim::SPEED_MAX).expect("Max");
+        sim.advance_to_midnight().expect("advances");
+        assert_eq!(h.sim().mode(), Mode::Accelerated);
+        // Its midnight is kept, though nobody watches.
+        h.engine.changed = true;
+        h.publish_time();
+        let midnight = h.minute();
+        assert_eq!(h.engine.snapshot_rx.borrow().sim_time, midnight);
+        h.sim_mut()
+            .advance_real_in_chunks(0.001, ACCELERATED_CHUNK_MINUTES)
+            .expect("advances");
+        h.engine.changed = true;
+        h.publish_time();
+        // `come` is answered before anything more is lived.
+        h.come();
+        assert_eq!(h.minute(), midnight + ACCELERATED_CHUNK_MINUTES);
+        assert_eq!(h.engine.snapshot_rx.borrow().sim_time, midnight);
+        assert_eq!(h.engine.now_tx.borrow().sim_time, h.minute());
+        // What changed since is shown at the next midnight.
+        h.sim_mut().advance_to_midnight().expect("advances");
+        h.publish_time();
+        assert_eq!(h.engine.snapshot_rx.borrow().sim_time, h.minute());
+        assert!(h.minute() > midnight + ACCELERATED_CHUNK_MINUTES);
     }
 
     #[test]

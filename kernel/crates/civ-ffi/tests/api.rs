@@ -227,6 +227,27 @@ fn new_world_command(preset: &str) -> Vec<u8> {
     fbb.finished_data().to_vec()
 }
 
+fn set_clock_command(speed: f32) -> Vec<u8> {
+    let mut fbb = FlatBufferBuilder::new();
+    let body = wire::SetClock::create(
+        &mut fbb,
+        &wire::SetClockArgs {
+            paused: false,
+            speed,
+        },
+    )
+    .as_union_value();
+    let root = wire::Command::create(
+        &mut fbb,
+        &wire::CommandArgs {
+            body_type: wire::CommandBody::SetClock,
+            body: Some(body),
+        },
+    );
+    fbb.finish(root, None);
+    fbb.finished_data().to_vec()
+}
+
 #[test]
 fn the_library_says_which_versions_it_speaks() {
     let api = api();
@@ -381,6 +402,27 @@ fn a_host_creates_a_world_through_the_library_and_it_is_saved_on_destroy() {
     };
     assert_eq!(name, "Library Valley");
     assert_eq!(epoch, 1, "a new world is a new epoch");
+
+    // The host watches by being linked, with no panel open: the clock runs and snapshots come.
+    let (correlation, command) = host.request(
+        FrameKind::Command,
+        &set_clock_command(civ_sim::MAX_DETAILED_SPEED),
+    );
+    assert_eq!(host.submit(&command), TCE_OK);
+    let reply = host.reply(correlation, &mut passed);
+    assert_eq!(header(&reply).kind, FrameKind::Response);
+    let started = Instant::now();
+    let (mut taken, mut since) = (0, None);
+    while taken < 3 {
+        if let Some((frame, n)) = host.snapshot(after) {
+            after = n;
+            taken += 1;
+            let minute = header(&frame).sim_time;
+            assert!(minute >= *since.get_or_insert(minute));
+        }
+        assert!(started.elapsed() < TIMEOUT, "snapshots stopped");
+        std::thread::sleep(Duration::from_millis(20));
+    }
     while let Some(frame) = host.poll() {
         passed.push(frame);
     }

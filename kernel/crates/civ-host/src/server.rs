@@ -1,8 +1,10 @@
 //! The localhost server: the web shell's static files and the observer WebSocket at `/ws`.
 //!
 //! Each connection follows ADR-0001: the client says `Hello` and the host answers `Welcome`, then
-//! sends the current snapshot and recent events, then live snapshots (replaceable), events
-//! (ordered) and the replies to the client's commands and queries, matched by correlation id.
+//! sends recent events and, once the engine has one to show a newcomer, the first snapshot; then
+//! live snapshots (replaceable), events (ordered) and the replies to the client's commands and
+//! queries, matched by correlation id. A client is answered while it waits for that first snapshot,
+//! which is never one kept from before anybody watched ([`Channels::watch`]).
 //!
 //! The socket refuses pages served from anywhere but this machine (a browser's `Origin`), so a
 //! web site open in the same browser cannot drive the host, and it can require a token in its
@@ -30,7 +32,7 @@ use commons_wire::{FrameKind, Sequencer};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tower_http::services::{ServeDir, ServeFile};
 
-use crate::engine::{Channels, Msg, Reply};
+use crate::engine::{Channels, Msg, Reply, SnapshotOut};
 use crate::protocol::{self, EventRecord, Incoming, Request, ViewerEntry};
 
 /// How long a client has to say hello.
@@ -329,9 +331,9 @@ async fn connection(mut socket: WebSocket, state: AppState, local: bool) -> anyh
     else {
         return Ok(());
     };
-    let mut snapshots = state.channels.snapshot.clone();
-    let current = Arc::clone(&snapshots.borrow_and_update());
-    let mut seq = Sequencer::new(current.epoch);
+    // The snapshot kept may be from another world, if nobody watched since.
+    let epoch = state.channels.now.borrow().epoch;
+    let mut seq = Sequencer::new(epoch);
     let hello = commons_wire::decode(&first, &protocol::CLIENT_LIMITS)
         .map_err(|e| format!("malformed hello: {e}"))
         .and_then(|frame| protocol::check_hello(&frame));
@@ -365,37 +367,32 @@ async fn connection(mut socket: WebSocket, state: AppState, local: bool) -> anyh
         "the local network"
     };
     tracing::info!("observer {id} connected from {place}: {client}");
+    let mut snapshots = state.channels.snapshot.clone();
+    let (_watching, mut came) = state.channels.watch();
     send(
         &mut socket,
         protocol::frame(&mut seq, FrameKind::Welcome, 0, 0, &state.welcome)?,
     )
     .await?;
     let viewers = state.roster().payload(id);
+    let sim_time = state.channels.now.borrow().sim_time;
     send(
         &mut socket,
-        protocol::frame(&mut seq, FrameKind::Events, 0, current.sim_time, &viewers)?,
+        protocol::frame(&mut seq, FrameKind::Events, 0, sim_time, &viewers)?,
     )
     .await?;
 
     // Subscribe before reading the history, so nothing falls between them (duplicates are
     // skipped by id).
     let mut events = state.channels.events.subscribe();
-    send(
-        &mut socket,
-        protocol::frame(
-            &mut seq,
-            FrameKind::Snapshot,
-            0,
-            current.sim_time,
-            &current.payload,
-        )?,
-    )
-    .await?;
     let mut last_event = 0;
-    if let Some(frame) = catch_up(&state, &mut seq, &mut last_event, current.sim_time)? {
+    let sim_time = state.channels.now.borrow().sim_time;
+    if let Some(frame) = catch_up(&state, &mut seq, &mut last_event, sim_time)? {
         send(&mut socket, frame).await?;
     }
 
+    // Until the engine has answered, the snapshot kept is not shown.
+    let mut waiting = true;
     let (reply_tx, mut replies) = mpsc::unbounded_channel::<(u64, Reply)>();
     loop {
         tokio::select! {
@@ -409,22 +406,20 @@ async fn connection(mut socket: WebSocket, state: AppState, local: bool) -> anyh
                 }
                 Some(Ok(_)) => {}
             },
-            changed = snapshots.changed() => {
+            answered = &mut came, if waiting => {
+                if answered.is_err() {
+                    break; // the engine stopped
+                }
+                waiting = false;
+                let snapshot = Arc::clone(&snapshots.borrow_and_update());
+                send(&mut socket, snapshot_frame(&mut seq, &snapshot)?).await?;
+            },
+            changed = snapshots.changed(), if !waiting => {
                 if changed.is_err() {
                     break; // the engine stopped
                 }
                 let snapshot = Arc::clone(&snapshots.borrow_and_update());
-                if snapshot.epoch != seq.epoch() {
-                    seq = Sequencer::new(snapshot.epoch);
-                }
-                let frame = protocol::frame(
-                    &mut seq,
-                    FrameKind::Snapshot,
-                    0,
-                    snapshot.sim_time,
-                    &snapshot.payload,
-                )?;
-                send(&mut socket, frame).await?;
+                send(&mut socket, snapshot_frame(&mut seq, &snapshot)?).await?;
             },
             batch = events.recv() => match batch {
                 Ok(batch) => {
@@ -447,7 +442,7 @@ async fn connection(mut socket: WebSocket, state: AppState, local: bool) -> anyh
                     }
                 }
                 Err(broadcast::error::RecvError::Lagged(_)) => {
-                    let sim_time = snapshots.borrow().sim_time;
+                    let sim_time = state.channels.now.borrow().sim_time;
                     if let Some(frame) = catch_up(&state, &mut seq, &mut last_event, sim_time)? {
                         send(&mut socket, frame).await?;
                     }
@@ -456,7 +451,7 @@ async fn connection(mut socket: WebSocket, state: AppState, local: bool) -> anyh
             },
             Ok(()) = roles.changed() => {
                 let viewers = state.roster().payload(id);
-                let sim_time = snapshots.borrow().sim_time;
+                let sim_time = state.channels.now.borrow().sim_time;
                 let frame = protocol::frame(&mut seq, FrameKind::Events, 0, sim_time, &viewers)?;
                 send(&mut socket, frame).await?;
             },
@@ -475,6 +470,23 @@ async fn connection(mut socket: WebSocket, state: AppState, local: bool) -> anyh
     }
     tracing::info!("observer {id} disconnected: {client}");
     Ok(())
+}
+
+/// A `Snapshot` frame; one of another world starts its epoch's sequence.
+fn snapshot_frame(
+    seq: &mut Sequencer,
+    snapshot: &SnapshotOut,
+) -> Result<Vec<u8>, commons_wire::WireError> {
+    if snapshot.epoch != seq.epoch() {
+        *seq = Sequencer::new(snapshot.epoch);
+    }
+    protocol::frame(
+        seq,
+        FrameKind::Snapshot,
+        0,
+        snapshot.sim_time,
+        &snapshot.payload,
+    )
 }
 
 /// An `Events` frame with the remembered events after `last_event`, if there are any.

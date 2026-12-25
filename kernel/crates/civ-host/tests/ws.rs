@@ -1019,3 +1019,83 @@ async fn by_default_a_page_from_the_network_is_refused() {
     );
     stop(host).await;
 }
+
+/// Nothing is made for nobody (live scale, slice L02): once the last observer has gone, the world
+/// lives on with no snapshot, and one who comes later is shown the present, not the one kept.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_page_opened_after_nobody_watched_shows_the_present_minute() {
+    let host = start_host().await;
+    let channels = host.engine.as_ref().expect("engine").channels.clone();
+    let (mut ada, _) = Client::connect(host.addr, WIRE_SCHEMA).await;
+    ada.ack(command(wire::CommandBody::NewWorld, |fbb| {
+        let preset_id = fbb.create_string("core:worldgen/river_valley");
+        let name = fbb.create_string("Unwatched Valley");
+        wire::NewWorld::create(
+            fbb,
+            &wire::NewWorldArgs {
+                seed: 12,
+                preset_id: Some(preset_id),
+                size_cells: 256,
+                name: Some(name),
+                band_size: 32,
+                ..Default::default()
+            },
+        )
+        .as_union_value()
+    }))
+    .await;
+    ada.wait_snapshot(|s| s.world().is_some() && s.task().is_none())
+        .await;
+    ada.ack(command(wire::CommandBody::SetClock, |fbb| {
+        wire::SetClock::create(
+            fbb,
+            &wire::SetClockArgs {
+                paused: false,
+                speed: civ_sim::MAX_DETAILED_SPEED,
+            },
+        )
+        .as_union_value()
+    }))
+    .await;
+    ada.wait_snapshot(|s| s.clock().is_some_and(|c| !c.paused()))
+        .await;
+    ada.ws.close(None).await.expect("closes");
+
+    // Snapshots end once the engine has heard that she left.
+    let mut kept = channels.snapshot.clone();
+    let started = std::time::Instant::now();
+    let last = loop {
+        let last = kept.borrow_and_update().sim_time;
+        // Longer than a watched world, running, ever goes without one here.
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if !kept.has_changed().expect("the engine runs") {
+            break last;
+        }
+        assert!(started.elapsed() < TIMEOUT, "snapshots never ended");
+    };
+    let mut now = channels.now.clone();
+    let present = tokio::time::timeout(TIMEOUT, now.wait_for(|n| n.sim_time >= last + 60))
+        .await
+        .expect("an hour goes by in time")
+        .expect("the engine runs")
+        .sim_time;
+    assert!(
+        !kept.has_changed().expect("the engine runs"),
+        "none was made in that hour"
+    );
+
+    // An observer from before the pace was told is served as well.
+    let older = SchemaId::new(*b"TCE\0", WIRE_SCHEMA.major, 124);
+    let (mut bo, welcome) = Client::connect(host.addr, older).await;
+    assert_eq!(welcome.meta.kind, FrameKind::Welcome);
+    assert_eq!(welcome.meta.epoch, 1, "the epoch as it is now");
+    bo.wait_snapshot(|_| true).await;
+    let first = bo.snapshot.as_ref().expect("a snapshot");
+    let shown = flatbuffers::root::<wire::Snapshot>(&first.payload)
+        .expect("decodes")
+        .clock()
+        .expect("a clock")
+        .minute();
+    assert!(shown >= present, "{shown}, not {present} or later");
+    stop(host).await;
+}

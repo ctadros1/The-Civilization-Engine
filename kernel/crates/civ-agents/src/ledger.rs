@@ -261,6 +261,53 @@ impl Transfers {
     }
 }
 
+/// One movement of goods between holders, as [`heard`] gives it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Heard {
+    /// Why it moved.
+    pub channel: Channel,
+    /// Who gave it.
+    pub from: PermanentId,
+    /// Who had it.
+    pub to: PermanentId,
+    /// What moved, by index in the catalog's goods.
+    pub good: usize,
+    /// How much of it, in its unit.
+    pub amount: f64,
+}
+
+thread_local! {
+    /// What this thread's worlds moved since it was last asked, while someone listens.
+    static EAR: std::cell::RefCell<Option<Vec<Heard>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Begins to keep each movement of goods the worlds lived on this thread make, for a reading that
+/// must know who had what from whom: [`Transfers`] counts by channel and good alone. It is no part
+/// of any world, nothing in a world reads it, and while nobody listens nothing is kept.
+pub fn listen() {
+    EAR.with_borrow_mut(|e| *e = Some(Vec::new()));
+}
+
+/// Stops listening, and lets go of what was not yet asked for.
+pub fn stop_listening() {
+    EAR.with_borrow_mut(|e| *e = None);
+}
+
+/// What moved since [`listen`] or this was last called, in the order it moved (a trade is what was
+/// sold and then what was paid): nothing, unless someone listens.
+pub fn heard() -> Vec<Heard> {
+    EAR.with_borrow_mut(|e| e.as_mut().map(std::mem::take).unwrap_or_default())
+}
+
+/// Goods moved: kept for whoever listens.
+pub(crate) fn tell(moved: Heard) {
+    EAR.with_borrow_mut(|e| {
+        if let Some(kept) = e {
+            kept.push(moved);
+        }
+    });
+}
+
 /// What the harvest's margins gave since the counters began (§8 18, first): reaping hired and
 /// grain gleaned, for the dashboard's report. Counters for reports, not world state, never saved;
 /// no decision reads them.
@@ -380,5 +427,34 @@ mod tests {
         assert_eq!(m.get(Channel::Barter, 0), 3.0);
         assert_eq!(m.get(Channel::Sale, 0), 0.0);
         assert_eq!(m.get(Channel::Gift, 9), 0.0);
+    }
+    #[test]
+    fn goods_are_heard_only_while_someone_listens() {
+        let id = |n| PermanentId::from_raw(n).expect("an id");
+        let moved = Heard {
+            channel: Channel::Gift,
+            from: id(1),
+            to: id(2),
+            good: 3,
+            amount: 4.0,
+        };
+        tell(moved);
+        assert!(heard().is_empty(), "nobody listened");
+        listen();
+        tell(moved);
+        tell(Heard {
+            amount: 1.0,
+            ..moved
+        });
+        assert_eq!(
+            heard().iter().map(|m| m.amount).collect::<Vec<_>>(),
+            [4.0, 1.0]
+        );
+        assert!(heard().is_empty(), "each is given once");
+        tell(moved);
+        stop_listening();
+        assert!(heard().is_empty());
+        tell(moved);
+        assert!(heard().is_empty(), "and nobody listens now");
     }
 }

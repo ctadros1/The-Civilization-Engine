@@ -21,7 +21,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use civ_core::FastMap;
+use civ_core::{FastMap, laps};
 
 use crate::grid::{D8, D8_DIST};
 use crate::{WATER_LAKE, WATER_OCEAN, WATER_RIVER, WorldMap};
@@ -88,6 +88,9 @@ pub struct NavGrid {
     fastest_revision: u64,
 }
 
+/// What a bench is told a route search is ([`laps::within`]).
+const SEARCHING: &str = "ways: searches";
+
 /// What finding ways on this thread has taken since it began, counted (never saved, and read by no
 /// decision): what a benchmark or a test reads before and after ([`RouteWork::since`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -126,6 +129,24 @@ impl RouteWork {
 /// The work of finding ways on this thread so far.
 pub fn route_work() -> RouteWork {
     ROUTE_WORK.with(std::cell::Cell::get)
+}
+
+/// Bytes the tables this thread's searches of the ground work in hold ([`civ_core::heap`]): the
+/// best times and ways back (12 a cell of the last grid searched), the speeds of its steps (64 a
+/// cell; neither is kept for a grid of more than 2048² cells), and the parts of the ground found
+/// joined (at most six bits a cell). They belong to the thread and not to a world, and are kept
+/// until the thread ends or asks of a grid of another size; what other threads hold is not seen
+/// from here. The room taken is counted, though pages of the speeds no search has come to are not
+/// yet the process's.
+pub fn search_tables_heap_bytes() -> usize {
+    use civ_core::heap::{list, lists};
+    let scores = DENSE_SCORES.with(|d| list(&d.borrow().cells));
+    let speeds = STEP_SPEEDS.with(|t| list(&t.borrow().speed));
+    let parts = PARTS.with(|p| {
+        let p = p.borrow();
+        lists(&p.whole) + p.sides.iter().map(list).sum::<usize>()
+    });
+    scores + speeds + parts
 }
 
 /// Counts work in [`route_work`].
@@ -1148,6 +1169,7 @@ impl NavGrid {
     /// ends in turn until the fills meet or one runs out of ground, so it costs about twice the
     /// smaller side; a side that ran out is kept ([`Parts`]) and answers for its cells at once.
     pub fn joined(&self, elevation: &[f32], from: usize, to: usize) -> bool {
+        let _asking = laps::within("ways: whether ends join");
         self.ask_joined(elevation, (from, to), true).unwrap_or(true)
     }
 
@@ -1429,6 +1451,7 @@ impl NavGrid {
         budget: usize,
         landmarks: Option<&Landmarks>,
     ) -> RouteResult {
+        let _searching = laps::within(SEARCHING);
         let search = (elevation, (from, to), trail_max, budget, landmarks);
         self.route_steps(search, trail, &mut [])
     }
@@ -1447,6 +1470,7 @@ impl NavGrid {
         landmarks: Option<&Landmarks>,
         kept: &mut StepSeconds,
     ) -> RouteResult {
+        let _searching = laps::within(SEARCHING);
         let search = (elevation, (from, to), trail_max, budget, landmarks);
         self.route_steps(search, trail, self.kept_steps(kept, elevation))
     }
@@ -1765,6 +1789,7 @@ impl NavGrid {
         elevation: &[f32],
         trail: &dyn Fn(usize) -> f32,
     ) -> Vec<u64> {
+        let _comparing = laps::within("ways: ground compared");
         let tile = tile.max(1);
         let (tx, ty) = (self.width.div_ceil(tile), self.height.div_ceil(tile));
         let mut out = vec![0xcbf2_9ce4_8422_2325u64; tx * ty];
@@ -2012,6 +2037,7 @@ impl NavGrid {
         max_seconds: f32,
         trail: &dyn Fn(usize) -> f32,
     ) -> TravelField {
+        let _filling = laps::within("ways: walking fields");
         self.travel_field_untrimmed(elevation, from, max_seconds, trail)
             .trimmed()
     }
@@ -2197,6 +2223,7 @@ impl NavGrid {
         route: &Route,
         trail: &dyn Fn(usize) -> f32,
     ) -> (Vec<(f32, f32)>, Vec<f32>) {
+        let _drawing = laps::within("ways: drawn straight");
         let c = self.cell_m as f32;
         let w = self.width;
         let centre = |i: u32| {
@@ -2418,6 +2445,34 @@ mod tests {
         assert_eq!(route.cells.first(), Some(&0));
         assert_eq!(route.cells.last(), Some(&40));
         assert!(route.seconds.windows(2).all(|w| w[1] > w[0]));
+    }
+
+    #[test]
+    fn a_thread_counts_the_tables_its_own_searches_hold() {
+        // Threads of their own: another test may have searched on this one.
+        let tables = |side: u32, fill: bool| {
+            std::thread::spawn(move || {
+                let map = flat(side, side);
+                let nav = NavGrid::new(&map, params());
+                let before = search_tables_heap_bytes();
+                found(nav.route(&map.elevation, 0, 40, &|_| 0.0, 100_000));
+                let routed = search_tables_heap_bytes();
+                if fill {
+                    assert!(nav.joined(&map.elevation, 0, 40));
+                }
+                (before, routed, search_tables_heap_bytes())
+            })
+            .join()
+            .expect("searches")
+        };
+        let cells = 64 * 64;
+        let (before, routed, filled) = tables(64, true);
+        assert_eq!(before, 0, "nothing until it searches");
+        assert_eq!(routed, 76 * cells, "a time and way back, and eight speeds");
+        assert!(filled >= routed + 2 * cells / 8, "both sides of the fill");
+        assert!(filled <= routed + cells, "a few bits a cell");
+        // A table for each cell, whatever part of the ground was walked.
+        assert_eq!(tables(128, false).1, 4 * routed);
     }
 
     #[test]

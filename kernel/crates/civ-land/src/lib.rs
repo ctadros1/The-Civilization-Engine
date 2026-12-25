@@ -226,6 +226,21 @@ impl ResourceParams {
         }
     }
 
+    /// Whether ground of habitat class `class` holds any of it.
+    pub fn lives_in(&self, class: usize) -> bool {
+        let per_ha = match &self.growth {
+            Growth::Plant {
+                production_per_ha_yr,
+                ..
+            } => production_per_ha_yr,
+            Growth::Deposit { stock_per_ha } => stock_per_ha,
+            Growth::Animal {
+                capacity_per_ha, ..
+            } => capacity_per_ha,
+        };
+        per_ha.get(class).is_some_and(|&v| v > 0.0)
+    }
+
     /// Whether what is taken of the resource grows back: not for a stock laid down once (stone,
     /// ore), which only falls.
     pub fn renews(&self) -> bool {
@@ -2167,6 +2182,14 @@ pub struct KeptYields {
     stock: Vec<f64>,
     half: Vec<f64>,
     yields: Vec<f32>,
+}
+
+impl KeptYields {
+    /// Bytes they hold ([`civ_core::heap`]).
+    pub fn heap_bytes(&self) -> usize {
+        use civ_core::heap::list;
+        list(&self.stock) + list(&self.half) + list(&self.yields)
+    }
 }
 
 /// A physical storm evaluation, kept apart from historical damage records.

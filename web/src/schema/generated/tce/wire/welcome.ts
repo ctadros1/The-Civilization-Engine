@@ -8,6 +8,7 @@ import { ActivityInfo } from '../../tce/wire/activity-info.js';
 import { CropInfo } from '../../tce/wire/crop-info.js';
 import { CultureInfo } from '../../tce/wire/culture-info.js';
 import { DiseaseInfo } from '../../tce/wire/disease-info.js';
+import { FindingYears } from '../../tce/wire/finding-years.js';
 import { GoodInfo } from '../../tce/wire/good-info.js';
 import { IdeologyInfo } from '../../tce/wire/ideology-info.js';
 import { PresetInfo } from '../../tce/wire/preset-info.js';
@@ -252,8 +253,18 @@ culturesLength():number {
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
+finding(index: number, obj?:FindingYears):FindingYears|null {
+  const offset = this.bb!.__offset(this.bb_pos, 52);
+  return offset ? (obj || new FindingYears()).__init(this.bb!.__indirect(this.bb!.__vector(this.bb_pos + offset) + index * 4), this.bb!) : null;
+}
+
+findingLength():number {
+  const offset = this.bb!.__offset(this.bb_pos, 52);
+  return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
+}
+
 static startWelcome(builder:flatbuffers.Builder) {
-  builder.startObject(24);
+  builder.startObject(25);
 }
 
 static addHost(builder:flatbuffers.Builder, hostOffset:flatbuffers.Offset) {
@@ -547,12 +558,28 @@ static startCulturesVector(builder:flatbuffers.Builder, numElems:number) {
   builder.startVector(4, numElems, 4);
 }
 
+static addFinding(builder:flatbuffers.Builder, findingOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(24, findingOffset, 0);
+}
+
+static createFindingVector(builder:flatbuffers.Builder, data:flatbuffers.Offset[]):flatbuffers.Offset {
+  builder.startVector(4, data.length, 4);
+  for (let i = data.length - 1; i >= 0; i--) {
+    builder.addOffset(data[i]!);
+  }
+  return builder.endVector();
+}
+
+static startFindingVector(builder:flatbuffers.Builder, numElems:number) {
+  builder.startVector(4, numElems, 4);
+}
+
 static endWelcome(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createWelcome(builder:flatbuffers.Builder, hostOffset:flatbuffers.Offset, versionOffset:flatbuffers.Offset, presetsOffset:flatbuffers.Offset, mapSizesOffset:flatbuffers.Offset, cellSizeM:number, contentFingerprintOffset:flatbuffers.Offset, defaultMapSize:number, speed1x:number, speedMultipliersOffset:flatbuffers.Offset, activitiesOffset:flatbuffers.Offset, reasonsOffset:flatbuffers.Offset, bandSizeMin:number, bandSizeMax:number, bandSizeDefault:number, goodsOffset:flatbuffers.Offset, cropsOffset:flatbuffers.Offset, skillsOffset:flatbuffers.Offset, regimesOffset:flatbuffers.Offset, techniquesOffset:flatbuffers.Offset, acceleratedMultipliersOffset:flatbuffers.Offset, ideologiesOffset:flatbuffers.Offset, diseasesOffset:flatbuffers.Offset, startsOffset:flatbuffers.Offset, culturesOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createWelcome(builder:flatbuffers.Builder, hostOffset:flatbuffers.Offset, versionOffset:flatbuffers.Offset, presetsOffset:flatbuffers.Offset, mapSizesOffset:flatbuffers.Offset, cellSizeM:number, contentFingerprintOffset:flatbuffers.Offset, defaultMapSize:number, speed1x:number, speedMultipliersOffset:flatbuffers.Offset, activitiesOffset:flatbuffers.Offset, reasonsOffset:flatbuffers.Offset, bandSizeMin:number, bandSizeMax:number, bandSizeDefault:number, goodsOffset:flatbuffers.Offset, cropsOffset:flatbuffers.Offset, skillsOffset:flatbuffers.Offset, regimesOffset:flatbuffers.Offset, techniquesOffset:flatbuffers.Offset, acceleratedMultipliersOffset:flatbuffers.Offset, ideologiesOffset:flatbuffers.Offset, diseasesOffset:flatbuffers.Offset, startsOffset:flatbuffers.Offset, culturesOffset:flatbuffers.Offset, findingOffset:flatbuffers.Offset):flatbuffers.Offset {
   Welcome.startWelcome(builder);
   Welcome.addHost(builder, hostOffset);
   Welcome.addVersion(builder, versionOffset);
@@ -578,6 +605,7 @@ static createWelcome(builder:flatbuffers.Builder, hostOffset:flatbuffers.Offset,
   Welcome.addDiseases(builder, diseasesOffset);
   Welcome.addStarts(builder, startsOffset);
   Welcome.addCultures(builder, culturesOffset);
+  Welcome.addFinding(builder, findingOffset);
   return Welcome.endWelcome(builder);
 }
 }

@@ -5,6 +5,7 @@
 
 use std::sync::Arc;
 
+use civ_core::laps;
 use civ_land::paths::CellBox;
 use civ_world::nav::Landmarks;
 
@@ -138,6 +139,7 @@ impl Population {
         let k = region_of(&kept.regions, ctx.map.width as usize, to)?;
         if kept.built[k].is_none() {
             kept.walked_on = cfg!(debug_assertions).then(|| walked_on(ctx));
+            let _laying = laps::within("ways: landmarks laid");
             kept.built[k] = Some(Arc::new(ctx.nav.fastest_ground().landmarks(
                 &ctx.map.elevation,
                 &|c| wear.factor(c),

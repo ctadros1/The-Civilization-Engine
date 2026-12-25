@@ -15,7 +15,7 @@
 //!   then; nobody else plans with it meanwhile.
 
 use super::*;
-use crate::ledger::Channel;
+use crate::ledger::{self, Channel, Heard};
 use crate::person::AcrossCause;
 use crate::ties::Act;
 use crate::traffic;
@@ -794,6 +794,13 @@ impl Population {
         }
         for &(i, kg, _) in &eaten {
             self.transfers.add(Channel::Gift, i, kg);
+            ledger::tell(Heard {
+                channel: Channel::Gift,
+                from: giver,
+                to,
+                good: i,
+                amount: kg,
+            });
         }
         if self.contagion.food_loaded() {
             self.food_eaten(asker, giver, &eaten);

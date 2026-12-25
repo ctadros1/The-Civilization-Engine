@@ -19,3 +19,5 @@ upbringing = true
 
 [answers]
 spoilage = ["core:good/meat", "core:good/fish"]
+# Food that does not last the lean months. (slice B06)
+hazards = ["hunger"]

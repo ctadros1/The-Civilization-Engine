@@ -8,6 +8,8 @@ import {
   foundedBy,
   foundersBrought,
   groupCount,
+  paceHint,
+  paceText,
   startById,
   startHint,
 } from "../src/founding.js";
@@ -104,5 +106,29 @@ describe("the start and cultures a new world is created with (wire 1.123)", () =
     expect(line).toContain("Founded by");
     expect(line).toContain("“Households first”");
     expect(line).toContain("not a trait");
+  });
+});
+
+describe("the pace of finding (wire 1.125)", () => {
+  it("is said as a number of times", () => {
+    expect([100, 1000, 2500, 100_000].map(paceText)).toEqual(["0.1 ×", "1 ×", "2.5 ×", "100 ×"]);
+  });
+
+  it("tells the fewest years at each pace, from what the kernel reckons at 1", () => {
+    const welcome = {
+      finding: [
+        { people: 150, years: 1234 },
+        { people: 1000, years: 185.1 },
+        { people: 5000, years: 37 },
+      ],
+    } as unknown as Welcome;
+    expect(paceHint(welcome, 1000)).toContain(
+      "150 people about 1,200 years; 1,000 people about 190 years; 5,000 people about 37 years.",
+    );
+    expect(paceHint(welcome, 100_000)).toContain(
+      "150 people about 12 years; 1,000 people about 2 years; 5,000 people under 1 year.",
+    );
+    // From a host that does not say, only what it does.
+    expect(paceHint(null, 1000)).toBe("Scales the chance that work or trying finds something, and nothing else.");
   });
 });

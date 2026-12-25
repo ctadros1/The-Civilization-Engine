@@ -1373,6 +1373,14 @@ async function forceClimate(offsetC: number, wetFactor: number, rampYears: numbe
   void syncWeather();
 }
 
+/** Sets the pace of finding, then asks for the progress again at once (wire 1.125). */
+async function setFindingPace(thousandths: number): Promise<void> {
+  await influence(M.setFindingPace(thousandths), "The pace of finding is set");
+  progressKey = "";
+  progressAskedAt = -Infinity;
+  void syncProgress();
+}
+
 // ---- Incidents (wire 1.64, M6a slice BB) -----------------------------------------------------
 
 /** `epoch:world:revision:kind` of the incidents shown, and the world they belong to. */
@@ -1908,6 +1916,7 @@ bindUi(store, {
   removeDeposit,
   drought,
   forceClimate,
+  setFindingPace,
   shake,
 });
 

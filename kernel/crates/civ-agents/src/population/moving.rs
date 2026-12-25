@@ -587,6 +587,7 @@ impl Population {
             gave_way: Vec::new(),
             batches: Vec::new(),
             mill_seen: None,
+            tallies: Default::default(),
         });
         // Its people and what they know of other places go with it; where they lived is now a
         // place they know.
@@ -765,6 +766,7 @@ impl Population {
             gave_way: Vec::new(),
             batches: Vec::new(),
             mill_seen: None,
+            tallies: Default::default(),
         });
         let mut person = p.clone();
         person.household = hh;

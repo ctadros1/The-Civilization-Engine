@@ -72,6 +72,11 @@ impl std::fmt::Debug for HurtIndex {
 }
 
 impl HurtIndex {
+    /// Bytes it holds ([`civ_core::heap`]).
+    pub(crate) fn heap_bytes(&self) -> usize {
+        civ_core::heap::map(&self.until)
+    }
+
     /// Whether what it read is still what `order` holds.
     fn stands(&self, order: &Order) -> bool {
         self.encounters.stands(&order.encounters, encounter_mark)

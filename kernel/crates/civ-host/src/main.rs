@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::Context;
+use civ_agents::knowledge::Pace;
 use civ_host::deliberator::{DeliberatorSetting, HttpProvider};
 use civ_host::engine::{self, EngineConfig};
 use civ_host::session::SessionMarker;
@@ -237,6 +238,10 @@ struct ArcArgs {
     /// `core:start/kilns_and_copper` [default: none].
     #[arg(long)]
     start: Option<String>,
+    /// How fast things are found out, 0.1 to 100 times the content's own pace; with `--load`, a
+    /// change the observer makes to the loaded world [default: 1, or the loaded world's].
+    #[arg(long, value_parser = parse_pace)]
+    pace: Option<Pace>,
     /// Make the world with this identity (32 hex digits, as the header prints it) rather than a
     /// fresh one: the same seed, options, build and identity live the same life.
     #[arg(long)]
@@ -505,6 +510,9 @@ struct ConsistencyArgs {
     /// the same Detailed runs and tolerances.
     #[arg(long)]
     household: bool,
+    /// Distinct household lives Gate C lives of each fixture [default: three].
+    #[arg(long, requires = "household")]
+    household_runs: Option<usize>,
     /// Also write the report as JSON to this file.
     #[arg(long)]
     json: Option<PathBuf>,
@@ -669,6 +677,15 @@ fn run_world(args: RunArgs) -> anyhow::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// A pace of finding given as a number of times, to a thousandth.
+fn parse_pace(text: &str) -> Result<Pace, String> {
+    let times: f64 = text.parse().map_err(|_| "not a number".to_owned())?;
+    let thousandths = (times * 1000.0).round();
+    // Out of range, below nought or not a number: a u32 it is not, and none is refused.
+    let asked = thousandths.clamp(0.0, f64::from(u32::MAX)) as u32;
+    Pace::new(asked).ok_or_else(|| Pace::refusal(asked))
+}
+
 fn run_arc(args: ArcArgs) -> anyhow::Result<ExitCode> {
     let layout = paths::locate(args.folders.content, None, None)?;
     let content = commands::load_content(&layout.content)?;
@@ -681,6 +698,7 @@ fn run_arc(args: ArcArgs) -> anyhow::Result<ExitCode> {
         known: args.known,
         regime: args.regime,
         start: args.start,
+        pace: args.pace,
         identity: parse_identity(args.identity.as_deref())?,
         load: args.load,
         years: args.years,
@@ -1046,6 +1064,10 @@ fn run_consistency(args: ConsistencyArgs) -> anyhow::Result<ExitCode> {
     } else {
         consistency::RUNS
     };
+    let household_runs = args
+        .household_runs
+        .filter(|&r| r > 0)
+        .unwrap_or(consistency::HOUSEHOLD_RUNS);
     println!(
         "{} (ADR-0011 §5, ADR-0032 §5): {} fixture worlds at {}² cells, each lived by the minute to 1 \
          January of year {} and saved; from each, {runs} runs {} of that year, each with its own \
@@ -1058,8 +1080,8 @@ fn run_consistency(args: ConsistencyArgs) -> anyhow::Result<ExitCode> {
             "in Detailed mode only (calibration)".to_owned()
         } else if args.household {
             format!(
-                "in Detailed mode and {} household-resolved (the first day Accelerated)",
-                consistency::HOUSEHOLD_RUNS
+                "in Detailed mode and {household_runs} distinct household-resolved lives (the first \
+                 day Accelerated)"
             )
         } else {
             "in each mode".to_owned()
@@ -1076,6 +1098,7 @@ fn run_consistency(args: ConsistencyArgs) -> anyhow::Result<ExitCode> {
                 views_by_party: !args.without_views_by_party,
             },
             household: args.household,
+            household_runs,
         },
         dir.path(),
         threads,

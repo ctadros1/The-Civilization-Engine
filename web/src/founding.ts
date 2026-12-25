@@ -18,6 +18,29 @@ export function groupCount(text: string): number {
   return 1 + Math.min(parts, MAX_FOUNDING_GROUPS - 1);
 }
 
+/** A pace of finding held in thousandths, as a number of times (wire 1.125): "0.1 ×", "10 ×". */
+export function paceText(thousandths: number): string {
+  return `${thousandths / 1000} ×`;
+}
+
+/** Years as a reader takes them in: to the ten above a hundred, "about 40", "under 1". */
+function roughYears(years: number): string {
+  if (years < 1) return "under 1 year";
+  const n = years >= 1000 ? Math.round(years / 100) * 100 : years >= 100 ? Math.round(years / 10) * 10 : Math.round(years);
+  return `about ${n.toLocaleString("en-US")} ${n === 1 ? "year" : "years"}`;
+}
+
+/** The hint under the pace select (wire 1.125): what the pace does, and the fewest years in which
+ * worlds of some sizes would find out all there is at it, by the kernel's own reckoning. */
+export function paceHint(welcome: Welcome | null, thousandths: number): string {
+  const what = "Scales the chance that work or trying finds something, and nothing else.";
+  const sizes = (welcome?.finding ?? []).map(
+    (f) => `${f.people.toLocaleString("en-US")} people ${roughYears((f.years * 1000) / thousandths)}`,
+  );
+  if (sizes.length === 0) return what;
+  return `${what} To find out all there is takes at the least: ${sizes.join("; ")}. It can be changed later.`;
+}
+
 /** The label of founding group `k`'s culture select: the first band, then the others by number. */
 export function cultureLabel(k: number): string {
   return k === 0 ? "Culture of the first band" : `Culture of group ${k + 1}`;

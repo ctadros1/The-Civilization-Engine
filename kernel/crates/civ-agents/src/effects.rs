@@ -67,7 +67,12 @@ impl Verb {
 
 /// The verbs the kernel reads now. The slice that first reads a verb adds it here; until then
 /// content that uses it is refused (E3012).
-pub const LIVE: &[Verb] = &[];
+pub const LIVE: &[Verb] = &[Verb::Know];
+
+/// The most a household's goods make an hour of trying count for, as a multiple of one without
+/// any: books and glasses help those who look, and do not look for them (a tuning value, slice
+/// B06).
+pub const MOST_KNOW: f64 = 2.0;
 
 /// What an effect is aimed at, resolved from its `target` in content by its verb.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -146,6 +151,29 @@ impl Effects {
         self.goods[from..].iter().take_while(move |e| e.good == g)
     }
 
+    /// What an hour of trying toward something of skill `domain` counts for in a household that
+    /// holds `stores`, as a multiple of one without any good that helps: 1 and each kind of good
+    /// held whole by its `amount` times its `quality`, up to [`MOST_KNOW`]. A second of a kind
+    /// adds nothing.
+    pub fn know(&self, stores: &[f64], domain: Option<usize>) -> f64 {
+        let helps = |e: &&GoodEffect| {
+            e.verb == Verb::Know
+                && match e.target {
+                    Target::Any => true,
+                    Target::Skill(k) => domain == Some(k),
+                    _ => false,
+                }
+                && stores.get(e.good).copied().unwrap_or(0.0) >= 1.0
+        };
+        let more: f64 = self
+            .goods
+            .iter()
+            .filter(helps)
+            .map(|e| e.amount * e.quality)
+            .sum();
+        (1.0 + more).min(MOST_KNOW)
+    }
+
     /// The want with content id `id`, by index.
     pub fn want_index(&self, id: &str) -> Option<usize> {
         self.wants.iter().position(|w| w.id == id)
@@ -163,6 +191,38 @@ mod tests {
         }
         assert_eq!(Verb::from_name("conquer"), None);
         assert!(LIVE.iter().all(|v| Verb::ALL.contains(v)));
+    }
+
+    #[test]
+    fn goods_that_help_people_know_count_whole_for_their_skill_and_up_to_a_ceiling() {
+        let e = |good, target, amount, quality| GoodEffect {
+            good,
+            verb: Verb::Know,
+            target,
+            amount,
+            quality,
+        };
+        let x = Effects {
+            goods: vec![
+                e(0, Target::Any, 0.2, 1.0),
+                e(1, Target::Skill(3), 0.2, 1.5),
+                e(2, Target::Any, 5.0, 1.0),
+                GoodEffect {
+                    verb: Verb::Tell,
+                    ..e(3, Target::Any, 1.0, 1.0)
+                },
+            ],
+            ..Effects::default()
+        };
+        let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-12, "{a} for {b}");
+        near(x.know(&[0.0; 4], None), 1.0);
+        near(x.know(&[0.9, 0.0, 0.0, 9.0], None), 1.0);
+        // Two of a kind are no better than one.
+        near(x.know(&[2.0, 1.0, 0.0, 0.0], None), 1.2);
+        near(x.know(&[2.0, 1.0, 0.0, 0.0], Some(4)), 1.2);
+        near(x.know(&[2.0, 1.0, 0.0, 0.0], Some(3)), 1.5);
+        near(x.know(&[1.0; 4], Some(3)), MOST_KNOW);
+        near(Effects::default().know(&[1.0; 4], Some(3)), 1.0);
     }
 
     #[test]

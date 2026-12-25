@@ -79,15 +79,20 @@ id = "core"
 name = "Core"
 version = "0.1.0"
 content_schema = 1
-kernel_content_api = 249
+kernel_content_api = {api}
 "#;
+
+/// The manifest of a pack this build reads.
+fn pack() -> String {
+    PACK.replace("{api}", &civ_content::KERNEL_CONTENT_API.to_string())
+}
 
 /// Writes a pack named `core` containing exactly the given files and loads it.
 fn load_files(files: &[(&str, &str)]) -> LoadReport {
     let dir = tempfile::tempdir().expect("tempdir");
     let core = dir.path().join("core");
     std::fs::create_dir_all(core.join("worldgen")).expect("mkdir");
-    std::fs::write(core.join("pack.toml"), PACK).expect("write pack");
+    std::fs::write(core.join("pack.toml"), pack()).expect("write pack");
     for (path, body) in files {
         let full = core.join(path);
         std::fs::create_dir_all(full.parent().expect("parent")).expect("mkdir");
@@ -802,7 +807,7 @@ fn unsupported_schemas_are_rejected() {
     std::fs::create_dir_all(&core).expect("mkdir");
     std::fs::write(
         core.join("pack.toml"),
-        PACK.replace("content_schema = 1", "content_schema = 9"),
+        pack().replace("content_schema = 1", "content_schema = 9"),
     )
     .expect("write");
     let report = load(dir.path());
@@ -5237,7 +5242,7 @@ fn load_both_as_if_live(
         std::fs::create_dir_all(full.parent().expect("parent")).expect("mkdir");
         std::fs::write(full, body).expect("write");
     };
-    write("core", "pack.toml", PACK);
+    write("core", "pack.toml", &pack());
     write("core", "worldgen/river_valley.toml", &real_preset());
     for (path, body) in people_files() {
         write("core", &path, &body);
@@ -5282,7 +5287,7 @@ e50_h = 2000.0
 learn_h = 20.0
 upbringing = true
 [answers]
-spoilage = []
+spoilage = ["core:good/grain"]
 "#,
         ),
         (
@@ -5723,7 +5728,7 @@ fn wants_check_their_numbers_and_their_verb_is_not_read_yet() {
             report.diagnostics
         );
     }
-    // By the verbs the kernel reads, none yet, the charm is refused.
+    // By the verbs the kernel reads, this one not among them yet, the charm is refused.
     let report = load_both(&[(CHARM_AT, CHARM), (LUCK_AT, LUCK)]);
     if !civ_agents::effects::LIVE.contains(&Verb::Serve) {
         assert_eq!(codes(&report), ["E3012"]);
@@ -5908,7 +5913,10 @@ fn the_reach_report_adds_up_a_route_and_says_what_nobody_would_want() {
     }
     // One takes 120 kg of copper and 200 of iron: at least the ore those hold.
     assert!(dynamo.ore_to_make[0] > 200.0 && dynamo.ore_to_make[1] > 120.0);
-    // Copper ore is wanted by nobody who cannot smelt it; clay by everyone who makes pots.
+    // Blooms are wanted by nobody who cannot forge them, nor charcoal by anybody before iron, but
+    // those who know how they are made could make a handful to try with (slice B30). Copper ore is
+    // wanted by nobody who cannot smelt it either, but those who know where it lies fetch some to
+    // try (slice B06); clay is wanted by everyone who makes pots.
     let goods = |id: &str| -> Vec<&str> {
         of(id)
             .unwanted
@@ -5916,11 +5924,29 @@ fn the_reach_report_adds_up_a_route_and_says_what_nobody_would_want() {
             .map(|&g| c.catalog.goods[g].id.as_str())
             .collect()
     };
-    assert_eq!(
-        goods("core:technique/copper_smelting"),
-        ["core:good/copper_ore"]
-    );
-    assert!(goods("core:technique/firing").is_empty());
+    for id in ["firing", "copper_smelting", "bloomery", "forging"] {
+        let id = format!("core:technique/{id}");
+        assert!(goods(&id).is_empty(), "{id}: {:?}", goods(&id));
+    }
+    // Each step from fire to current is tried at some work people do before they know it, and the
+    // first engine by a way that asks for no coal, which many places have none of (slice B30).
+    for id in [
+        "firing",
+        "charcoal_burning",
+        "copper_smelting",
+        "bloomery",
+        "forging",
+        "atmospheric_engine",
+        "gas_engine",
+        "dynamo",
+        "telegraphy",
+    ] {
+        assert!(!of(&format!("core:technique/{id}")).idle_work, "{id}");
+    }
+    let engine = of("core:technique/atmospheric_engine").route.as_ref();
+    let finds = &engine.expect("a route").finds;
+    assert!(finds.contains(&at("core:technique/forging")));
+    assert!(!finds.contains(&at("core:technique/coal_burning")));
     let sack = of("later:technique/plaiting");
     assert!(
         sack.unwanted.is_empty() && !sack.idle_work,
@@ -5928,7 +5954,7 @@ fn the_reach_report_adds_up_a_route_and_says_what_nobody_would_want() {
     );
     let text = c.reach.report(&c.catalog, 1.0, None);
     for line in [
-        "core:technique/copper_smelting: core:good/copper_ore",
+        "nor could make a handful of (0):",
         "later:technique/plaiting",
         "No route (0):",
     ] {

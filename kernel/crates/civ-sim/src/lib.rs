@@ -1215,6 +1215,28 @@ impl Sim {
         self.influence(|people, ctx| people.force_climate(ctx, offset_c, wet_factor, ramp_years))
     }
 
+    /// The observer sets how fast things are found out here from now on (slice B06): the chance
+    /// that hours of work or trying find something is scaled by it, and nothing else. Logged and
+    /// told in the chronicle.
+    pub fn set_finding_pace(
+        &mut self,
+        pace: civ_agents::knowledge::Pace,
+    ) -> Result<civ_agents::population::Reached, String> {
+        self.influence(|people, ctx| people.set_finding_pace(ctx, pace))
+    }
+
+    /// Makes a world just created one where things are found out at `pace` from the start: part of
+    /// what it was made as, like its preset, so nothing of it is told in the chronicle.
+    pub fn begin_at_pace(&mut self, pace: civ_agents::knowledge::Pace) {
+        self.people.finding_pace = pace;
+        self.dirty = true;
+    }
+
+    /// How fast things are found out here ([`Self::set_finding_pace`]).
+    pub fn finding_pace(&self) -> civ_agents::knowledge::Pace {
+        self.people.finding_pace
+    }
+
     /// The observer sets building `building`'s covering alight (god tool, M6b slice BC; ADR-0022
     /// §14). It burns as any fire does: whether it spreads, and what it takes, is the fire's and
     /// the weather's.
@@ -1639,14 +1661,39 @@ impl Sim {
     }
 
     /// Bytes the world holds in memory, by structure, for a bench's account of it
-    /// ([`civ_core::heap`]): the map and the ground first, then the people. What it leaves out
-    /// shows as the difference from what the process holds.
+    /// ([`civ_core::heap`]): the map and the ground first, then the people. The tables route
+    /// searches work in are the calling thread's, so call it on the thread that lives the world.
+    /// What it leaves out ([`Sim::heap_not_counted`]) shows as the difference from what the
+    /// process holds.
     pub fn heap_bytes(&self) -> Vec<(&'static str, usize)> {
         let mut out = self.map.heap_bytes().to_vec();
         out.push(("walking grid", self.nav.heap_bytes()));
+        out.push((
+            "route search tables of this thread",
+            civ_world::nav::search_tables_heap_bytes(),
+        ));
         out.extend(self.land.heap_bytes());
         out.extend(self.people.heap_bytes());
         out
+    }
+
+    /// What [`Sim::heap_bytes`] leaves out, in words: the people's part, then the ground's and
+    /// the world's own.
+    pub fn heap_not_counted() -> Vec<&'static str> {
+        let people = Population::NOT_COUNTED.iter().map(|(words, _)| *words);
+        people
+            .chain([
+                "what fields, plots and buildings point to: a building's design and its parts",
+                "the ground's other books: settlements, deposits, banks, ditches, crossings, ways, \
+                 wells, tips, gas, wires, vehicles and boats, and the weather",
+                "the lakes and inflows of the map",
+                "the events the clock is to live",
+                "the content and the rules read from it",
+                "other threads' route search tables",
+                "what a host keeps to publish and save, and room freed but not given back",
+                "the program itself",
+            ])
+            .collect()
     }
 
     /// Habitat patches, wild stocks and settlements.

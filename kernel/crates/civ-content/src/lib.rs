@@ -63,7 +63,7 @@ pub use start::StartDef;
 /// Version of the authoring format this build understands.
 pub const CONTENT_SCHEMA: u32 = 1;
 /// Version of the kernel's content API (which kinds and meanings exist).
-pub const KERNEL_CONTENT_API: u32 = 249;
+pub const KERNEL_CONTENT_API: u32 = 250;
 /// The base pack. It names no other pack's ids (E2007), and the rules for what a pack adds (E3009
 /// to E3011) are only reported for it ([`reach::Reach`]).
 pub const CORE_PACK: &str = "core";
@@ -101,7 +101,7 @@ pub enum Severity {
 /// | E3006 | Techniques' prerequisites form a cycle |
 /// | E3007 | A recipe can never be worked: an input or tool comes only from recipes that need it |
 /// | E3008 | A technique is neither a founders' craft nor findable from them by work people do ([`reach`]) |
-/// | E3009 | Outside the core: a technique must be tried with a good nobody would want before it is known, or only at work nobody would do |
+/// | E3009 | Outside the core: a technique must be tried with a good nobody would want before it is known, nor could make a handful of, or only at work nobody would do |
 /// | E3010 | Outside the core: a good has no use |
 /// | E3011 | Outside the core: nobody could put a cost to a good in hours of their own work |
 /// | E3012 | A good has an effect the kernel does not read yet |
@@ -699,8 +699,9 @@ fn name_tables(c: &mut Collector, parsed: &Parsed) {
 /// Checks that every technique can be found (E3008), and that what a pack other than the core adds
 /// does something people could come to: its techniques are practised (a domain), are no harder to
 /// find than the core's hardest, and are tried at work somebody would do before, with goods somebody
-/// would want (E3009); its goods have a use (E3010) and a cost (E3011). In the core these last are
-/// reported, not refused: slag, coal tar, gas liquor and sludge are byproducts.
+/// would want or could make a handful of (E3009); its goods have a use (E3010) and a cost (E3011).
+/// In the core these last are reported, not refused: slag, coal tar, gas liquor and sludge are
+/// byproducts.
 fn reach_problems(
     c: &mut Collector,
     parsed: &Parsed,
@@ -801,7 +802,8 @@ fn reach_problems(
                 &d.rel,
                 None,
                 format!(
-                    "technique `{}` needs `{}` at home, which nobody would want before knowing it",
+                    "technique `{}` needs `{}` at home, which nobody would want before knowing it, \
+                     nor could make a handful of to try with",
                     d.file.id, catalog.goods[g].id
                 ),
             );
@@ -1330,6 +1332,18 @@ fn resolve(
                     .spoilage
                     .iter()
                     .map(|g| ("answers.spoilage", g, good_index(g).is_some())),
+            )
+            .chain(
+                f.answers
+                    .activities
+                    .iter()
+                    .map(|a| ("answers.activities", a, activity_index(a).is_some())),
+            )
+            .chain(
+                f.answers
+                    .goods
+                    .iter()
+                    .map(|g| ("answers.goods", g, good_index(g).is_some())),
             )
         {
             if !found {

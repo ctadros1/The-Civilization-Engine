@@ -176,8 +176,8 @@ pub const NOT_TAKEN: [Behavior; 10] = [
 ];
 
 /// Behaviours taken at most once a day: a claim on someone else's goods or work, a round of the
-/// watch, or coming to a gathering, poll or petition.
-const ONCE: [Behavior; 16] = [
+/// watch, coming to a gathering, poll or petition, or a session of trying.
+const ONCE: [Behavior; 17] = [
     Behavior::Ask,
     Behavior::Trade,
     Behavior::Hire,
@@ -194,7 +194,12 @@ const ONCE: [Behavior; 16] = [
     Behavior::Attend,
     Behavior::Poll,
     Behavior::Petition,
+    Behavior::Try,
 ];
+
+/// What a day's trips for water count their works from, for their draws
+/// ([`Population::enacted_works`]): past any a person's own day holds.
+const WATER_WORKS: u32 = 1_000;
 
 /// The company a behaviour's work is done in, as [`Population::start_work`] sets it: `Some(true)`
 /// at the hearth, `Some(false)` among the household at home, `None` away from both.
@@ -358,11 +363,13 @@ fn whole_counts(want: &[f64], cap: &[f64], shortened: &[bool]) -> Vec<u32> {
 /// probability [`decide::choose`] would give it, and lasts its work and its walk there and back,
 /// so over `waking` minutes it is chosen `waking · p / Σ p·T` times. Only [`SHARED`] behaviours
 /// count, [`ONCE`] at most once, and an option that lays claim to new ground, a home or a
-/// workshop once. Each is lived its whole repetitions, and the fraction of one left as a last
+/// workshop once. Who has `tried` already today has no session of trying left to choose, as the
+/// gap between them leaves none in a Detailed day: were it counted and then not held, it would
+/// crowd out an evening's gathering or poll. Each is lived its whole repetitions, and the fraction of one left as a last
 /// repetition shortened to fit it where its work can be ([`shortened`]); every other option's
 /// count is rounded by largest remainder as it was before ([`whole_counts`]; plan §9, "The
 /// household day lives the fraction of a repetition").
-fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<Share> {
+fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32), tried: bool) -> Vec<Share> {
     // Options moved by a boat or a cart wait for the journeys they make (slice DH lists them); a
     // ride on a line's train is lived in the block (M10b slice DX, fourth part).
     let moved = |c: &decide::Candidate| {
@@ -375,9 +382,9 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<Share
     };
     let idx: Vec<usize> = (0..plan.cands.len())
         .filter(|&i| {
-            behavior_of(ctx, &plan.cands[i])
-                .is_some_and(|b| SHARED.contains(&b) && !NOT_TAKEN.contains(&b))
-                && !moved(&plan.cands[i])
+            behavior_of(ctx, &plan.cands[i]).is_some_and(|b| {
+                SHARED.contains(&b) && !NOT_TAKEN.contains(&b) && !(tried && b == Behavior::Try)
+            }) && !moved(&plan.cands[i])
         })
         .collect();
     if idx.is_empty() || waking <= 0.0 {
@@ -846,6 +853,7 @@ impl Population {
                     // Their own part of the place's company, and whether any of it was at
                     // something that sits there.
                     let (own_company, mut came) = (company.len(), false);
+                    self.enacted_works = Some(0);
                     for (part, minutes_to_share, from, to, home_def) in parts.into_iter().flatten()
                     {
                         let mut t = from;
@@ -854,7 +862,10 @@ impl Population {
                         // repetitions of it as they hold, and what is left at the part's end
                         // to rest at home.
                         let mut spare = 0.0;
-                        for share in shares(ctx, part, minutes_to_share, hh.home) {
+                        // The day's parts are weighed before any of it is lived, so more than one
+                        // may offer a session of trying: the first is had.
+                        let tried = self.people.get(h).and_then(|p| p.tried) == Some(midnight);
+                        for share in shares(ctx, part, minutes_to_share, hh.home, tried) {
                             let cand = &part.cands[share.i];
                             let one = option_minutes(ctx, cand, hh.home);
                             let more = if once(ctx, cand) {
@@ -1015,6 +1026,7 @@ impl Population {
                         company.truncate(own_company);
                         company.push((m, minutes, sessions));
                     }
+                    self.enacted_works = None;
                     blocks.push(night(turn_in, MINUTES_PER_DAY));
                     self.day_blocks.insert(m, blocks);
                     relating.push((h, away, at_hearth, (MINUTES_PER_DAY - sunrise) as f64));
@@ -1035,6 +1047,7 @@ impl Population {
                     // the whole day at it. The day's level is put back after them (plan §9, "The
                     // household day's water fetcher keeps the day's energy level").
                     let day_rate = self.people.get(h).map(|p| p.burn_kcal_min);
+                    self.enacted_works = Some(WATER_WORKS);
                     for _ in 0..MAX_WATER_TRIPS {
                         let short = self.household(id).map_or(0.0, |x| {
                             let day =
@@ -1064,6 +1077,7 @@ impl Population {
                         }
                         self.enact(ctx, h, &cand, None, &hh, None, false);
                     }
+                    self.enacted_works = None;
                     if let (Some(rate), Some(p)) = (day_rate, self.people.get_mut(h)) {
                         p.burn_kcal_min = rate;
                     }
@@ -1301,6 +1315,7 @@ impl Population {
                         _ => {}
                     }
                     self.end_step(ctx, h);
+                    self.enacted_works = self.enacted_works.map(|n| n + 1);
                 }
                 Step::Deposit => self.deposit(ctx, h),
                 // A ride (M10b slice DX, fourth part) takes its seat and fare on a run of the day's

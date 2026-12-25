@@ -742,9 +742,10 @@ pub struct JobOption {
 pub struct TryOption {
     /// The technique, by index in the catalog's techniques.
     pub technique: u16,
-    /// Utility points: the try weight times how much of the household's food the problem the
-    /// technique answers would cost.
+    /// Utility points, the more the harder the trouble it is tried at presses.
     pub points: f64,
+    /// What moves them to it.
+    pub why: Reason,
 }
 
 /// Hours of a household's own work a wage must be worth to be worth half as much as can be (a
@@ -2155,7 +2156,7 @@ pub fn candidates(
                 out.push(c);
             }
             Behavior::Try => {
-                // Spare hours at home trying toward a technique that would answer a problem
+                // Spare hours at home trying toward a technique that might answer a trouble
                 // there (ADR-0008 §3).
                 let t = match trying() {
                     Ok(t) => t,
@@ -2165,7 +2166,7 @@ pub fn candidates(
                     }
                 };
                 let minutes = f64::from(def.min_minutes.max(1));
-                term(&mut terms, Reason::Problem, t.points);
+                term(&mut terms, t.why, t.points);
                 term(
                     &mut terms,
                     Reason::Effort,

@@ -20,3 +20,5 @@ upbringing = true
 
 [answers]
 spoilage = []
+# The hours a home takes to build. (slice B06)
+activities = ["core:activity/build_hut"]

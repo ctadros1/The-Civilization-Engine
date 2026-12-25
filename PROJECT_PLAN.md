@@ -13622,6 +13622,169 @@ and M6a gives rivers a daily flow.
     (`value::own_costs`), leaves out a session's setting up and wood, as it did before this slice, so
     moving hours to the piece moved it: lime's work from 40 to 14 hours a tonne at a middling pace,
     where a full kiln takes 27, and brick's from 8 to 14, where one takes 16.
+  - *Breadth slice B06: trying at any trouble, and the pace of finding (2026-12-24; the owner's
+    breadth-first direction of 2026-12-23; wire 1.125, saves 237, content API 250)* (§9, "Trying at any
+    trouble"; `docs/briefs/breadth-first-slices.md` B06, `docs/briefs/wave-b-prep.md`). **What turns people
+    to trying** is any trouble at home that takes a felt share of its life: food spoiling, the hours one kind
+    of work eats, a tool or fuel gone without, sickness, hunger, a home burnt or flooded. The gap between a
+    person's sessions falls from 7 days to 2 as it grows. A technique's `[answers]` says which troubles it
+    might ease; which of the answers someone happens on is a draw, by nothing they could not know. **A quarter
+    of sessions are for curiosity**, at anything that could be found at the work the household did last
+    season, and a fifth of the rest aim at what cannot come off yet, which come to nothing. **A try's needs**
+    are met by a known deposit, a place gathered before or ground of the kind that bears it which the
+    settlement's people have walked, as well as by a store; its prerequisites, by what the household's members
+    know between them. Everyday work still asks for the goods at home, counting what it began with. **The
+    effect `know`** is read (at most twice the hours); no good has it yet. **The chance** is worked out in one
+    place, 1 − exp(−ln 2 × hours × `find_scale` × pace / `e50_h`): `find_scale` is 6, and the pace of finding,
+    0.1 to 100 and 1 to begin with, is the observer's, when a world is made (Create dialog, `civ-host arc
+    --pace`) or at any time, in older worlds too. The chronicle tells each change; the world's header and the
+    Progress page show it. **Tallies:** each household keeps two seasons of hours by activity, goods lacked
+    and members ill or hungry, in both day modes and through a save; bounded by the catalogue.
+    **A fault put right:** in a day lived by household, two works of the same length shared a start and so the
+    draw of a find; each has its own now, and trying is had once a day there.
+    **What an hour's trying must be worth** (`civ-sim --example try_worth`, 60 people, 14 days, a session a
+    week allowed; the share of those sessions held, in days lived in detail and by household):
+
+    | points | 0.1 | 0.2 | 0.4 | 0.6 | 0.8 | 1.0 | 1.2 | 1.4 | 1.6 | 2.0 |
+    |---|---|---|---|---|---|---|---|---|---|---|
+    | detailed | 2 % | 3 % | 11 % | 20 % | 32 % | 38 % | 51 % | 58 % | 68 % | 86 % |
+    | by household | 0 % | 0 % | 0 % | 2 % | 2 % | 9 % | 15 % | 65 % | 72 % | 88 % |
+
+    So a trouble scored by its share alone (0.05 to 0.5, times 2) would hardly ever have been tried at, as the
+    review foresaw, and never in days lived by household. A trouble just felt is worth 1.4 and the hardest 2.
+    Nobody died in either.
+    **The trouble that opens each step** (no step blank): pottery, brought; *firing* and *lime*, fire;
+    *charcoal* and the *bloomery*, curiosity, at the work that fires or smelts; *copper smelting*, going
+    without an axe; *forging*, going without an axe, hoe or sickle; *rotary quern*, the hours of grinding and
+    pounding; *jointed frame*, the hours of building; *water wheel*, the hours of grinding by either quern;
+    *coal*, the hours of gathering wood and going without it; *coking* and *coke smelting*, the hours of
+    burning charcoal; *blast furnace*, of smelting; *steel*, of fining; the *water hammer* and *rolling*, of
+    forging bar; the *wooden railway*, the *engine* and the *locomotive*, of digging; *writing*, *reading* and
+    *reckoning*, of trade; the medical finds and *settling*, sickness. The dynamo, the gas engine, the road
+    engine, the telegraph, gas, cement and the building finds answer nothing yet and are curiosity's.
+    **The way to the first machine is open,** in a scene that hands nobody anything (`trying.rs`; a default
+    founding of 120, lived by household; the chance raised by a pace of 100 and ten times more by the
+    scale): the frame on day 70, the quern on day 520, the wheel on day 540. At the content's own scale and
+    a pace of 100 the same founding came to the frame on day 70, the quern on day 630 and the wheel on day
+    1,120; once plaiting answered grain's spoilage, to the quern on day 540 and to no wheel in three years,
+    after 1,192 hours at it. One seed of each, so chance is most of the difference. Founders grind little
+    until their provisions go, after a year and a half; that, and not the finds, is what the quern waits for.
+    **An ordinary default village, a year at a time** (`cargo run --release -p civ-sim --example trying_year
+    -- 2 1`: 40 founders, seed 1, 2,048 cells, in detail, pace 1, nothing given). The first year held **2,284
+    sessions of trying against the base's 5**, all five at drying: about one a week for each person, nine
+    minutes a day.
+
+    | first year, at | for | sessions |
+    |---|---|---|
+    | plaiting reeds | food spoiling | 1,064 |
+    | jointed framing | the hours of building | 306 |
+    | wheels on an axle | the hours of gathering wood and cutting poles | 180 |
+    | burning coal | the hours of gathering wood | 105 |
+    | forging; smelting copper | going without an axe | 6; 4 |
+    | drying 233, framing 179, reckoning 97, trussed roofs 27, plaiting 23, storeyed framing 23, tied masonry 19, wheels 18 | curiosity | 619 |
+
+    Three people found the frame and four plaiting. At the year's end 44 people were alive with 291 days of
+    food, the base's 43 with 295. The second year held 2,062 against 4, and ended with 42 people and 444 days
+    of food against 43 and 429: 925 at plaiting, 565 at the rotary quern (435 of them for curiosity, 130 for
+    the hours of grinding and pounding), 292 at wheels, 142 at coal and 10 at the water mill, by households that had not both of what it stands on. **Read with care:** nearly half
+    of all trying is at plaiting, for grain spoiling on the floor; it is over for a household once it plaits,
+    and the content line is alone in its commit (`22e33932`), so it can be taken out alone. Nobody tried at
+    charcoal, a bloomery or lime in two years: at pace 1 what comes after pots stays shut, and is B30's,
+    "Doors to metal".
+    **Hunger and hours, read first** (one seed, 120 founders, lived by household to day 1,170, before
+    plaiting answered anything; a first look, not the paired dashboard):
+
+    | | hours of trying | techniques found | died | people left |
+    |---|---|---|---|---|
+    | nobody tries | 662 (all of it work's own share) | 6 | 78 | 61 |
+    | pace 1 | 13,613 | 39 | 68 | 73 |
+    | pace 100 | 8,768 | 323 | 76 | 64 |
+
+    The village starves in its third year with or without trying, as other seeds have (the gap before a poor
+    harvest). The finds are counted once for each household that made one: a find still stays in the family
+    that made it, which B19 answers.
+    **Lives unchanged where they were meant to be:** `bench_village --digest` after the one chance, the draw
+    fix and the tallies (`19d67862`) against the base `df0dd45a` (500 people, 90 days; 600 in 10 groups, 40
+    days), both lived in detail: every section equal but `meta`, which holds the save's number, and `houses`,
+    which now holds the tallies. Every step after that is meant to change lives. **The finished slice against
+    the base, section by section:** 31 of 66 differ in the first run and 32 of 114 in the second.
+    - `meta` and `content`: the save's number and the content's fingerprint.
+    - `people`, `receipts`, `events`, `clock`, `know`, `history`: people chose sessions of trying and found
+      things (the first run's chronicle of knowledge: a frame, a trussed roof and plaiting, against none; the
+      second's: nine frames against one), so what each did next, and the order of it, moved.
+    - `houses`, `rows`, `fields`, `builds`, `plots`, `land`, `wear`, `traffic`, `earth`, `wells`,
+      `deposits`, `firms`, `market`: the tallies, and the same work done at other hours by other hands, reeds
+      cut by those who plait among it.
+    - `ties`, `norms`, `values`, `opinion`, `creeds`, `polity`, `word`, `places`, `crossing`, and `relation`
+      in the second run: who met whom while doing it.
+    - `floods`: no flood; it also keeps each reach's flow, which the ground's water feeds (from the save's
+      layout, not traced).
+    - Equal: `settle`, `sickness`, `pathogen`, `quakes`, `fires`, `ways`, `boats`, `carts`, `wagons`,
+      `consigns`, `gas`, `hydro`, `wires`, `runs`, `wealth`, `order`, `factions`, `influenc`, `relation` in the
+      first run, and all the terrain.
+
+    *What it cost those lives:* trying took 0.090 hours a person a day in the first run and 0.063 in the
+    second. In the first, farming fell from 2.399 to 2.349 hours and rest from 2.263 to 2.221, gathering rose
+    from 0.869 to 0.916, and 252 fields stood on day 90 against 264, hours of field work down 2 %: **less
+    ground was broken, the thing for the paired dashboard to read.** In the second farming rose from 3.993 to
+    4.016, with 282 fields against 285. People were 505 against 504, and 602 against 602. No slower a day
+    was seen (1.60 s against 1.83, and 3.07 against 4.07, on a machine whose load differed).
+    **Checks** (`simcheck` where built for tests): fmt; clippy `-D warnings` (workspace, all targets), which
+    found the C interface's test without the new field; the lib tests of `civ-agents` (384), `civ-content`
+    (14), `civ-land` (163), `civ-schema` (3) and `civ-sim` (41); `civ-content`'s content tests (98);
+    `civ-ffi`'s `api` (5); `civ-host`'s own (131 and 2), its `arc` (3) and `ws` (8).
+    The scenes trying 8, inventions 3, discovery 9, progress 5, roundtrip 115, old_saves 2, going_on_alike 9 (three year-long ones ignored as
+    before), coal 14, knowledge 13 (one ignored), deposits 7, start 5, culture 6 and telegraph 21. **Failed at
+    first, and why:** the way to the wheel, which chance kept from it; a session kept by a save, whose last
+    line held that nobody else had tried; the sack written out by hand, which had not followed its file; and
+    a telegraph scene, in which a household making its own iron now came to 1.5 kg of bar in 60 days and not
+    4. In four worlds it had 1.5, 5.4, 8.0 and 7.5 kg while it tried and 7.4 to 7.7 while nobody did, so
+    nobody tries there now: **trying can put off a long chain of work by weeks**, a thing for the dashboard to
+    watch. Each was run again alone, not with its whole module. The web's build, its unit tests (328) and the
+    browser tests of the two pages touched (founding and progress, 5).
+    **What a review found, put right (2026-12-25).** *Fed households were tallied as hungry when their days
+    were lived by household*: the look is taken at midnight, when such a day still owes its meals, and counted
+    a body a day's food short. In one of seed 1's years 22 % of looks said hunger, which sent people to drying
+    while nobody drew on their body's reserve. A look now counts as hungry those the rest of the kernel does
+    (`may_eat_reserve`: a quarter of the reserve drawn, some two weeks without food). *Going without fuel was
+    kept against coal*, the first fuel by name, so the want of wood that burning coal answers was never felt;
+    it is kept against every fuel the household knows how to burn. *Engines and dynamos were counted as
+    missed* by early farmers, since no work needs them; a tool is missed now only if work the household knows
+    needs it. *Of troubles pressing alike the first in content won*; the session's draw chooses now, among all
+    their answers. *A household's page* names trying also where curiosity would turn to it. The same probe
+    since, one year of 40 founders (`trying_year -- 1 <seed> 40 1`, a mode it has now): by household, seeds 1
+    and 2 held 2,639 and 2,955 sessions, hunger in none of the last looks, plaiting (1,251 and 1,267 hours)
+    and framing (467 and 633) most tried at, and ended with 44 and 43 people and 263 and 270 days of food; in
+    detail seed 1 gave the table above again, session for session, with no hunger either. **The two kinds of
+    day now try at much the same things.** Sessions at what cannot come off are chosen and count toward nothing:
+    the 105 at coal and the 10 at metal above were such. Against the slice before the review `bench_village
+    --digest` differs in 30 of 66 sections and 32 of 114, all among those listed above; the first run still
+    has 505 people and 252 fields on day 90, with farming at 2.360 hours a person a day (2.349 before) and
+    trying at 0.092 (0.090).
+    Nine scenes hold what had no test: hunger in both kinds of day, fed and starved; the empty wood pile, in
+    both; an axe gone without; each of the four harms; a real illness at one home; the gap, 2.0 days at a hard
+    trouble and 7.0 at one just felt; troubles that press alike; sessions that come to nothing; and the page.
+    **Checks of it:** fmt, clippy (workspace, all targets); the lib tests of `civ-agents` (384), `civ-content`
+    (14) and `civ-sim` (41); `civ-content`'s content tests (98); the scenes trying and progress (22 together,
+    whole modules), and coal 14, discovery 9, inventions 3, telegraph 21, roundtrip 115 and old_saves 2, whole
+    modules too, so nothing mended above rests any longer on a run of its own. Saves, the wire and the web did
+    not change, and the web's tests were not run again.
+    **Left to the homelab chain:** every other scene module (iron, metal, homes, copper, determinism and
+    the rest, none run with trying as it is now), the rest of `civ-ffi`, the smoke worlds and the other
+    browser tests.
+    **Not done:** *the first batch* (one small lot of a good made to see what it is good for) waits for B05's
+    making commit, and *the trouble of an unmet want* for B05's `worth.rs`; both have their place in
+    `population/trying.rs`. Until the first batch, charcoal and blooms are at nobody's home before they are
+    wanted, so the bloomery, forging, coke smelting, rolling, the skeleton frame and reinforced concrete stay
+    on the reach report's list of what waits on a good nobody would want; copper smelting has left it. *A kiln
+    nobody needs:* read, not run: a household that knows firing wants a kiln (40 hours, 400 kg of stone, 300 kg
+    of clay) though no home of its own needs brick, since `cap_unpaid_wants` (`population/ways.rs`) lets a tool
+    go only where another way gives the same good. The file is B17's, so it is left for the next slice there;
+    the first dashboard pair should read it. *The hours of trying* a page shows are still counted from when the
+    world was opened.
+    *The paired dashboard* (hunger, the ground broken and the hours lost to trying first) and *the arcs at
+    pace 1 and 10* are not run: they are the integrator's. *What anyone past pots needs* is B30's
+    (`docs/briefs/breadth-first-slices.md` on the batch), and nothing of it was built here.
 - **M12, Optional LLM `Deliberator`, multi-viewer, close-up fidelity**
   (MetaHuman-grade notables).
   - *Design (2026-10-30, §9 "M12 design"):* brief `docs/briefs/m12-deliberator-viewers.md` (reads
@@ -14546,6 +14709,26 @@ together afterwards. One fault of compiling was found, a lifetime clippy asked t
   on the batch as joined.
 - **Not yet known:** how much faster the answers are, and that lived worlds give the same bytes before
   and after; the homelab's comparison (run 51720784997, `claude/short-lists-diag`) reads both.
+
+**Batch 1225a joined, and what reading it whole found (2026-12-25; `claude/batch-1225a`).** The five
+small slices, LAWS1, MIDNIGHT1, L05a, the household streams of Gate C, B06 and B30 are in one tree:
+save 237, wire 1.125, content API 250. Two readers went through it for clashes between slices, one for
+how days are lived and one for saves, wire, indexes and cost, and a third tried to refute what they
+found. Two faults stood, both mended:
+
+- **A session of trying already had crowded out an evening's meeting.** A day lived by household
+  weighs its three parts before it lives any, so each may offer a session, and only the first is held.
+  The later ones kept their place in the shares, and a gathering, petition or poll the person would
+  have come to could be rounded to nothing (in the arithmetic, on short evenings and for weakly wanted
+  sittings). Who has tried by day has none to weigh in the evening now, as in a Detailed day. How
+  often it happened was not measured.
+- **A tool once used was tallied as lacking.** The weekly look asked for a whole tool, where work and
+  fights use one down to `decide::MIN_TOOL`. It asks that too now, so fewer sessions go to smelting
+  and forging for want of an axe people hold.
+
+Not read by anyone in the joined tree: most of the landmark search in `nav.rs` (L05a's own review
+read it), `consistency.rs`, and most of the new tests. By a reader's estimate, good to a factor of
+three, trying costs a few per cent of a town of 10,000's midnight.
 
 ---
 
@@ -20976,3 +21159,20 @@ One line each. Don't re-litigate without a reason written next to the entry.
 - **The memory account names what it leaves out (2026-12-25; L14 (1)):** Decided by Claude under standing owner authority (2026-12-25). Every field of the people's state is in a counted row, said not to be counted, or said to hold nothing, and a test fails when a new field is in none. *Reason:* the limit for a million people is to be asked of the owner once, with a true figure.
 - **A year lived twice is one sample (2026-12-25; ADR-0032's amendment of 2026-12-17, amended; Gate C):** Decided by Claude under standing owner authority (2026-12-25). Household streams 2 and 3 had lived one year figure for figure, so a mean of three rested on two lives and its spread, `t` and `detects` read surer than they were. **Why:** a tie-break stream orders only what falls in one minute, a household-resolved world schedules no steps, and so the one Accelerated day at the start is all that parts two streams; where they fell alike there, one world is lived twice. **Now:** each run carries a digest of its year's figures, twins count once and are named in the report, and streams are lived until the wanted number of distinct lives stands. `--household-runs N` asks for more than three.
   *Reason:* the gate should say what it knows. The world, the Detailed runs, the tolerances and the pass marks are untouched. Two other ways were left: a longer Accelerated beginning, which would test less of a household day, and beginning from the Detailed runs' own first day, which promises no distinct lives either. **To be read:** ten lives a fixture on the homelab (`claude/gatec-ten-diag`), for how well three stand for ten. The gate's means may move from earlier readings wherever a twin is replaced.
+- **Trying at any trouble, and the pace of finding (2026-12-24; the owner's breadth-first direction of 2026-12-23; `docs/briefs/breadth-first-slices.md` B06, `docs/briefs/wave-b-prep.md`; §7 M11, the entry of the same day):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/trying-and-pace` from `df0dd45a`; wire 1.124 → 1.125, saves 235 → 237 (236 is another slice's), content API 248 → 250 (249 is another slice's). **Decisions, each with its reason:**
+  1. **A trouble is weighed by the share of a household's life it takes, never by what a way out would bring.** *Reason:* nobody knows what nobody has found; any other weight would write the plot.
+  2. **An answer names the trouble, never the find.** Which of a trouble's answers someone happens on is a draw between those they could come on. *Reason:* the same.
+  3. **`NUDGE:` trouble is felt from 5 % of life, from 2 % of all work for one kind of work, and presses hardest at 50 %; the gap falls from 7 days to 2 between.** *Reason:* 07-11 §2.2 gives craft workers 0-10 % of working time; a chore is felt every day it is done, and grinding, 6 to 9 % of a household's work, must be felt for a mill ever to be thought of. One pass.
+  4. **`NUDGE:` a session is worth 1.4 points at a trouble just felt and 2 at the hardest.** *Reason:* measured (§7): under 1.3 points nobody whose day is lived by household tries at all, for rest is worth 1.
+  5. **`NUDGE:` going without a good all season counts as 0.3 of a household's life.** *Reason:* no report says; it lies between a trouble just felt and the hardest.
+  6. **`NUDGE:` a quarter of sessions are for curiosity, at anything findable at last season's work, and a fifth of the rest at what cannot come off yet.** *Reason:* charcoal and coke answer no trouble anybody has, so iron would stay shut; and people do not know what is possible. One pass.
+  7. **`NUDGE:` `find_scale` = 6.** *Reason:* it turns the hardest find's 600,000 hours into 100,000, the top of the grid of 07-01 §2.3; a world of hundreds stands for a wider one. No technique's own hours change. It is alone in its commit, so lives can be read with 1 and with 6.
+  8. **The pace multiplies the hours inside the chance, 0.1 to 100, in whole thousandths.** *Reason:* times 100 a chance itself would pass one, and a day split in two would find less than a day whole.
+  9. **A change of pace is one influence record, refreshed, and a chronicle entry each time.** *Reason:* the record stays bounded however often it is turned, and nobody is left to wonder why finds came quicker.
+  10. **For trying, a need may be fetched and what a find stands on may be known between a household's members; for a find in everyday work neither holds.** *Reason:* who sets out to try goes and gets what they need; a find in passing is made of what is at hand by the one at work.
+  11. **A find in everyday work counts what the work had when it began.** *Reason:* a potter who used all the clay could not find firing.
+  12. **Each work of a day lived by household draws on its place in the day.** *Reason:* two works of one length shared a draw, so finds were rarer there than their hours said.
+  13. **`know` adds up to twice the hours.** *Reason:* a ceiling, so that no pile of books makes a find sure; no good has the effect yet.
+  14. **Tests changed openly.** The discovery and progress scenes, about food spoiling, make it the one trouble there; the scene that an invention nobody knows moves nobody has nobody trying, since one more thing to come on changes what is drawn; and a session kept by a save now holds that everyone is as they were, not that nobody else had tried; the telegraph scene of a household making its own iron has nobody trying, as the hours fell on its days of smelting; the reach test of what waits on a good nobody wants names forging and no longer copper smelting, whose ore can be fetched. *Reason:* each recorded that spoilage alone was tried at, or that a try needed the goods at home.
+  15. **Hunger is counted as the rest of the kernel counts it, by the body's reserve drawn, and not by a meal owed; a want of fuel is of every fuel the household can burn; a tool is missed only where work it knows needs it; between troubles that press alike the draw chooses.** *Reason:* a review found fed households trying for a hunger they had not in days lived by household only, a want of wood no one could feel, and content's order choosing between troubles (2026-12-25; §7).
+  16. **What the way to metal still needs is a slice of its own, B30 "Doors to metal", and is not built here.** *Reason:* the reading of an ordinary village (§7) shows the quern and the frame tried at and nothing past pots; this slice had grown past its size, and the first batch waits for B05 in any case.

@@ -3,7 +3,7 @@
 //! programs name the technique they need. Who knows what, and how it spreads, is decided by
 //! people at run time.
 
-use civ_agents::params::TechniqueDef;
+use civ_agents::params::{self, Hazard, TechniqueDef};
 use serde::Deserialize;
 
 /// The `kind` value of a technique.
@@ -70,12 +70,25 @@ pub(crate) struct BirthEffect {
     pub obstructed: f64,
 }
 
-/// The household problem a technique answers (ADR-0008 §3).
+/// The household troubles a technique might ease (ADR-0008 §3).
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Answers {
     /// Goods lost to spoilage: good ids.
     pub spoilage: Vec<String>,
+    /// Content API 250 (slice B06): works that eat a household's hours: activity ids.
+    #[serde(default)]
+    pub activities: Vec<String>,
+    /// Goods a household needs and goes without: good ids.
+    #[serde(default)]
+    pub goods: Vec<String>,
+    /// Harms that come on it: `fire`, `flood`, `illness` or `hunger`.
+    #[serde(default)]
+    pub hazards: Vec<String>,
+}
+
+fn hazard(name: &str) -> Option<Hazard> {
+    Hazard::ALL.into_iter().find(|h| h.name() == name)
 }
 
 impl TechniqueFile {
@@ -127,6 +140,26 @@ impl TechniqueFile {
                 .iter()
                 .map(|g| good_index(g))
                 .collect::<Option<Vec<_>>>()?,
+            answers: params::Answers {
+                activities: self
+                    .answers
+                    .activities
+                    .iter()
+                    .map(|a| activity_index(a))
+                    .collect::<Option<Vec<_>>>()?,
+                goods: self
+                    .answers
+                    .goods
+                    .iter()
+                    .map(|g| good_index(g))
+                    .collect::<Option<Vec<_>>>()?,
+                hazards: self
+                    .answers
+                    .hazards
+                    .iter()
+                    .filter_map(|h| hazard(h))
+                    .collect(),
+            },
             birth: self
                 .birth
                 .as_ref()
@@ -157,6 +190,14 @@ impl TechniqueFile {
         }
         if self.requires.iter().flatten().any(|t| *t == self.id) {
             p.push("a technique cannot require itself".to_owned());
+        }
+        for h in &self.answers.hazards {
+            if hazard(h).is_none() {
+                p.push(format!(
+                    "`answers.hazards` names `{h}`; hazards are `{}`",
+                    Hazard::ALL.map(Hazard::name).join("`, `")
+                ));
+            }
         }
         if self.group == 0 {
             p.push("`group` must be at least 1".to_owned());

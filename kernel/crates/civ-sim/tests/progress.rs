@@ -34,6 +34,13 @@ fn quick_drying() -> ContentRegistry {
         .technique_index("core:technique/drying")
         .expect("drying");
     c.catalog.techniques[t].e50_h = 0.05;
+    // Food spoiling is the one trouble tried at here, as it was the only one there was before slice
+    // B06: the others, and trying for its own sake, have scenes of their own (`trying.rs`).
+    for d in &mut c.catalog.techniques {
+        d.answers = Default::default();
+    }
+    let k = &mut c.people.params.knowledge.trying;
+    (k.curious_share, k.blind_share) = (0.0, 0.0);
     c
 }
 
@@ -321,6 +328,40 @@ fn an_hour_of_work_that_could_find_several_techniques_is_counted_once() {
 }
 
 #[test]
+fn a_household_is_told_it_could_try_at_what_answers_nothing_once_it_does_the_work() {
+    // Trying for curiosity's sake is at the work a household does (slice B06).
+    let mut variant = content().clone();
+    let t = variant
+        .catalog
+        .technique_index("core:technique/drying")
+        .expect("drying");
+    let gather = variant
+        .catalog
+        .activities
+        .iter()
+        .position(|a| a.id == "core:activity/gather_wood")
+        .expect("gathering");
+    let d = &mut variant.catalog.techniques[t];
+    (d.answers_spoilage, d.answers) = (Vec::new(), Default::default());
+    (d.needs, d.tried_in) = (Vec::new(), vec![gather]);
+    let mut sim = world(&variant);
+    let (home, _) = a_household(&sim);
+    let why = |sim: &Sim| {
+        let rows = rows(sim, wire::FactSubject::Household, home.get()).expect("rows");
+        let row = fact(&rows, "find.core:technique/drying").expect("it could find drying");
+        row.why.clone()
+    };
+    let before = why(&sim);
+    assert!(!before.contains("trying in spare hours"), "{before}");
+    let day = sim.now().day_index();
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        x.tallies.worked(day, gather as u16, 2.0);
+    }
+    let after = why(&sim);
+    assert!(after.contains("trying in spare hours"), "{after}");
+}
+
+#[test]
 fn a_household_is_told_what_it_could_find_and_how_long_it_may_take() {
     let mut sim = world(content());
     let (home, members) = a_household(&sim);
@@ -329,9 +370,11 @@ fn a_household_is_told_what_it_could_find_and_how_long_it_may_take() {
     // It has no use to try at what it lacks the goods for, and hours are counted from none.
     let tried = ask(&sim);
     assert_eq!(fact(&tried, "trying.hours").expect("hours").value, "0");
-    // Drying: anyone of an age to try could find it, in e50 / ln 2 hours on average.
+    // Drying: anyone of an age to try could find it, in e50 / ln 2 hours on average, by the scale
+    // the content sets (slice B06) and the world's pace.
     let drying = technique(&sim, "core:technique/drying");
-    let e50 = sim.rules().catalog.techniques[drying].e50_h;
+    let ease = sim.people().find_ease(&sim.rules().people.knowledge);
+    let e50 = sim.rules().catalog.techniques[drying].e50_h / ease;
     let row = fact(&ask(&sim), "find.core:technique/drying")
         .cloned()
         .expect("it could find drying");

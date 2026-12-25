@@ -29854,6 +29854,7 @@ impl<'a> Meta<'a> {
   pub const VT_REGIME_ID: ::flatbuffers::VOffsetT = 30;
   pub const VT_START_ID: ::flatbuffers::VOffsetT = 32;
   pub const VT_CULTURES: ::flatbuffers::VOffsetT = 34;
+  pub const VT_FINDING_PACE: ::flatbuffers::VOffsetT = 36;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -29867,6 +29868,7 @@ impl<'a> Meta<'a> {
     let mut builder = MetaBuilder::new(_fbb);
     builder.add_created_unix_ms(args.created_unix_ms);
     builder.add_seed(args.seed);
+    builder.add_finding_pace(args.finding_pace);
     if let Some(x) = args.cultures { builder.add_cultures(x); }
     if let Some(x) = args.start_id { builder.add_start_id(x); }
     if let Some(x) = args.regime_id { builder.add_regime_id(x); }
@@ -29997,6 +29999,13 @@ impl<'a> Meta<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<FoundingCulture>>>>(Meta::VT_CULTURES, None)}
   }
+  #[inline]
+  pub fn finding_pace(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(Meta::VT_FINDING_PACE, Some(1000)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Meta<'_> {
@@ -30021,6 +30030,7 @@ impl ::flatbuffers::Verifiable for Meta<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("regime_id", Self::VT_REGIME_ID, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("start_id", Self::VT_START_ID, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<FoundingCulture>>>>("cultures", Self::VT_CULTURES, false)?
+     .visit_field::<u32>("finding_pace", Self::VT_FINDING_PACE, false)?
      .finish();
     Ok(())
   }
@@ -30042,6 +30052,7 @@ pub struct MetaArgs<'a> {
     pub regime_id: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub start_id: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub cultures: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<FoundingCulture<'a>>>>>,
+    pub finding_pace: u32,
 }
 impl<'a> Default for MetaArgs<'a> {
   #[inline]
@@ -30063,6 +30074,7 @@ impl<'a> Default for MetaArgs<'a> {
       regime_id: None,
       start_id: None,
       cultures: None,
+      finding_pace: 1000,
     }
   }
 }
@@ -30137,6 +30149,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> MetaBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Meta::VT_CULTURES, cultures);
   }
   #[inline]
+  pub fn add_finding_pace(&mut self, finding_pace: u32) {
+    self.fbb_.push_slot::<u32>(Meta::VT_FINDING_PACE, finding_pace, 1000);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> MetaBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     MetaBuilder {
@@ -30170,6 +30186,7 @@ impl ::core::fmt::Debug for Meta<'_> {
       ds.field("regime_id", &self.regime_id());
       ds.field("start_id", &self.start_id());
       ds.field("cultures", &self.cultures());
+      ds.field("finding_pace", &self.finding_pace());
       ds.finish()
   }
 }
@@ -35424,6 +35441,7 @@ impl<'a> Household<'a> {
   pub const VT_MIDDEN_DISCARD_GOODS: ::flatbuffers::VOffsetT = 68;
   pub const VT_MIDDEN_DISCARD_KG: ::flatbuffers::VOffsetT = 70;
   pub const VT_FUEL_CREDIT_KG: ::flatbuffers::VOffsetT = 72;
+  pub const VT_TALLIES: ::flatbuffers::VOffsetT = 74;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -35450,6 +35468,7 @@ impl<'a> Household<'a> {
     builder.add_food_kcal(args.food_kcal);
     builder.add_settlement(args.settlement);
     builder.add_id(args.id);
+    if let Some(x) = args.tallies { builder.add_tallies(x); }
     if let Some(x) = args.midden_discard_kg { builder.add_midden_discard_kg(x); }
     if let Some(x) = args.midden_discard_goods { builder.add_midden_discard_goods(x); }
     builder.add_midden_y(args.midden_y);
@@ -35719,6 +35738,13 @@ impl<'a> Household<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<f64>(Household::VT_FUEL_CREDIT_KG, Some(0.0)).unwrap()}
   }
+  #[inline]
+  pub fn tallies(&self) -> Option<TalliesSave<'a>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<TalliesSave>>(Household::VT_TALLIES, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Household<'_> {
@@ -35762,6 +35788,7 @@ impl ::flatbuffers::Verifiable for Household<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u32>>>("midden_discard_goods", Self::VT_MIDDEN_DISCARD_GOODS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f64>>>("midden_discard_kg", Self::VT_MIDDEN_DISCARD_KG, false)?
      .visit_field::<f64>("fuel_credit_kg", Self::VT_FUEL_CREDIT_KG, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<TalliesSave>>("tallies", Self::VT_TALLIES, false)?
      .finish();
     Ok(())
   }
@@ -35802,6 +35829,7 @@ pub struct HouseholdArgs<'a> {
     pub midden_discard_goods: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u32>>>,
     pub midden_discard_kg: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f64>>>,
     pub fuel_credit_kg: f64,
+    pub tallies: Option<::flatbuffers::WIPOffset<TalliesSave<'a>>>,
 }
 impl<'a> Default for HouseholdArgs<'a> {
   #[inline]
@@ -35842,6 +35870,7 @@ impl<'a> Default for HouseholdArgs<'a> {
       midden_discard_goods: None,
       midden_discard_kg: None,
       fuel_credit_kg: 0.0,
+      tallies: None,
     }
   }
 }
@@ -35992,6 +36021,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> HouseholdBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<f64>(Household::VT_FUEL_CREDIT_KG, fuel_credit_kg, 0.0);
   }
   #[inline]
+  pub fn add_tallies(&mut self, tallies: ::flatbuffers::WIPOffset<TalliesSave<'b >>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<TalliesSave>>(Household::VT_TALLIES, tallies);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> HouseholdBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     HouseholdBuilder {
@@ -36044,6 +36077,335 @@ impl ::core::fmt::Debug for Household<'_> {
       ds.field("midden_discard_goods", &self.midden_discard_goods());
       ds.field("midden_discard_kg", &self.midden_discard_kg());
       ds.field("fuel_credit_kg", &self.fuel_credit_kg());
+      ds.field("tallies", &self.tallies());
+      ds.finish()
+  }
+}
+pub enum TalliesSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct TalliesSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for TalliesSave<'a> {
+  type Inner = TalliesSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> TalliesSave<'a> {
+  pub const VT_SEASON: ::flatbuffers::VOffsetT = 4;
+  pub const VT_NOW: ::flatbuffers::VOffsetT = 6;
+  pub const VT_LAST: ::flatbuffers::VOffsetT = 8;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    TalliesSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args TalliesSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<TalliesSave<'bldr>> {
+    let mut builder = TalliesSaveBuilder::new(_fbb);
+    builder.add_season(args.season);
+    if let Some(x) = args.last { builder.add_last(x); }
+    if let Some(x) = args.now { builder.add_now(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn season(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(TalliesSave::VT_SEASON, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn now(&self) -> Option<SeasonSave<'a>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<SeasonSave>>(TalliesSave::VT_NOW, None)}
+  }
+  #[inline]
+  pub fn last(&self) -> Option<SeasonSave<'a>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<SeasonSave>>(TalliesSave::VT_LAST, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for TalliesSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<i64>("season", Self::VT_SEASON, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<SeasonSave>>("now", Self::VT_NOW, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<SeasonSave>>("last", Self::VT_LAST, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct TalliesSaveArgs<'a> {
+    pub season: i64,
+    pub now: Option<::flatbuffers::WIPOffset<SeasonSave<'a>>>,
+    pub last: Option<::flatbuffers::WIPOffset<SeasonSave<'a>>>,
+}
+impl<'a> Default for TalliesSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    TalliesSaveArgs {
+      season: 0,
+      now: None,
+      last: None,
+    }
+  }
+}
+
+pub struct TalliesSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> TalliesSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_season(&mut self, season: i64) {
+    self.fbb_.push_slot::<i64>(TalliesSave::VT_SEASON, season, 0);
+  }
+  #[inline]
+  pub fn add_now(&mut self, now: ::flatbuffers::WIPOffset<SeasonSave<'b >>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<SeasonSave>>(TalliesSave::VT_NOW, now);
+  }
+  #[inline]
+  pub fn add_last(&mut self, last: ::flatbuffers::WIPOffset<SeasonSave<'b >>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<SeasonSave>>(TalliesSave::VT_LAST, last);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> TalliesSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    TalliesSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<TalliesSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for TalliesSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("TalliesSave");
+      ds.field("season", &self.season());
+      ds.field("now", &self.now());
+      ds.field("last", &self.last());
+      ds.finish()
+  }
+}
+pub enum SeasonSaveOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct SeasonSave<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for SeasonSave<'a> {
+  type Inner = SeasonSave<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> SeasonSave<'a> {
+  pub const VT_ACTIVITIES: ::flatbuffers::VOffsetT = 4;
+  pub const VT_HOURS: ::flatbuffers::VOffsetT = 6;
+  pub const VT_LACKED: ::flatbuffers::VOffsetT = 8;
+  pub const VT_LACKED_LOOKS: ::flatbuffers::VOffsetT = 10;
+  pub const VT_LOOKS: ::flatbuffers::VOffsetT = 12;
+  pub const VT_ILL: ::flatbuffers::VOffsetT = 14;
+  pub const VT_HUNGRY: ::flatbuffers::VOffsetT = 16;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    SeasonSave { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args SeasonSaveArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<SeasonSave<'bldr>> {
+    let mut builder = SeasonSaveBuilder::new(_fbb);
+    builder.add_hungry(args.hungry);
+    builder.add_ill(args.ill);
+    if let Some(x) = args.lacked_looks { builder.add_lacked_looks(x); }
+    if let Some(x) = args.lacked { builder.add_lacked(x); }
+    if let Some(x) = args.hours { builder.add_hours(x); }
+    if let Some(x) = args.activities { builder.add_activities(x); }
+    builder.add_looks(args.looks);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn activities(&self) -> Option<::flatbuffers::Vector<'a, u16>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u16>>>(SeasonSave::VT_ACTIVITIES, None)}
+  }
+  #[inline]
+  pub fn hours(&self) -> Option<::flatbuffers::Vector<'a, f32>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, f32>>>(SeasonSave::VT_HOURS, None)}
+  }
+  #[inline]
+  pub fn lacked(&self) -> Option<::flatbuffers::Vector<'a, u16>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u16>>>(SeasonSave::VT_LACKED, None)}
+  }
+  #[inline]
+  pub fn lacked_looks(&self) -> Option<::flatbuffers::Vector<'a, u16>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u16>>>(SeasonSave::VT_LACKED_LOOKS, None)}
+  }
+  #[inline]
+  pub fn looks(&self) -> u16 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u16>(SeasonSave::VT_LOOKS, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn ill(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(SeasonSave::VT_ILL, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn hungry(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(SeasonSave::VT_HUNGRY, Some(0.0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for SeasonSave<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u16>>>("activities", Self::VT_ACTIVITIES, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f32>>>("hours", Self::VT_HOURS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u16>>>("lacked", Self::VT_LACKED, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u16>>>("lacked_looks", Self::VT_LACKED_LOOKS, false)?
+     .visit_field::<u16>("looks", Self::VT_LOOKS, false)?
+     .visit_field::<f32>("ill", Self::VT_ILL, false)?
+     .visit_field::<f32>("hungry", Self::VT_HUNGRY, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct SeasonSaveArgs<'a> {
+    pub activities: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u16>>>,
+    pub hours: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f32>>>,
+    pub lacked: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u16>>>,
+    pub lacked_looks: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u16>>>,
+    pub looks: u16,
+    pub ill: f32,
+    pub hungry: f32,
+}
+impl<'a> Default for SeasonSaveArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    SeasonSaveArgs {
+      activities: None,
+      hours: None,
+      lacked: None,
+      lacked_looks: None,
+      looks: 0,
+      ill: 0.0,
+      hungry: 0.0,
+    }
+  }
+}
+
+pub struct SeasonSaveBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> SeasonSaveBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_activities(&mut self, activities: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u16>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SeasonSave::VT_ACTIVITIES, activities);
+  }
+  #[inline]
+  pub fn add_hours(&mut self, hours: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , f32>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SeasonSave::VT_HOURS, hours);
+  }
+  #[inline]
+  pub fn add_lacked(&mut self, lacked: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u16>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SeasonSave::VT_LACKED, lacked);
+  }
+  #[inline]
+  pub fn add_lacked_looks(&mut self, lacked_looks: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u16>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SeasonSave::VT_LACKED_LOOKS, lacked_looks);
+  }
+  #[inline]
+  pub fn add_looks(&mut self, looks: u16) {
+    self.fbb_.push_slot::<u16>(SeasonSave::VT_LOOKS, looks, 0);
+  }
+  #[inline]
+  pub fn add_ill(&mut self, ill: f32) {
+    self.fbb_.push_slot::<f32>(SeasonSave::VT_ILL, ill, 0.0);
+  }
+  #[inline]
+  pub fn add_hungry(&mut self, hungry: f32) {
+    self.fbb_.push_slot::<f32>(SeasonSave::VT_HUNGRY, hungry, 0.0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> SeasonSaveBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    SeasonSaveBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<SeasonSave<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for SeasonSave<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("SeasonSave");
+      ds.field("activities", &self.activities());
+      ds.field("hours", &self.hours());
+      ds.field("lacked", &self.lacked());
+      ds.field("lacked_looks", &self.lacked_looks());
+      ds.field("looks", &self.looks());
+      ds.field("ill", &self.ill());
+      ds.field("hungry", &self.hungry());
       ds.finish()
   }
 }
@@ -37016,6 +37378,7 @@ impl<'a> Households<'a> {
   pub const VT_HOUSEHOLDS: ::flatbuffers::VOffsetT = 4;
   pub const VT_GOODS: ::flatbuffers::VOffsetT = 6;
   pub const VT_RESOURCES: ::flatbuffers::VOffsetT = 8;
+  pub const VT_ACTIVITIES: ::flatbuffers::VOffsetT = 10;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -37027,6 +37390,7 @@ impl<'a> Households<'a> {
     args: &'args HouseholdsArgs<'args>
   ) -> ::flatbuffers::WIPOffset<Households<'bldr>> {
     let mut builder = HouseholdsBuilder::new(_fbb);
+    if let Some(x) = args.activities { builder.add_activities(x); }
     if let Some(x) = args.resources { builder.add_resources(x); }
     if let Some(x) = args.goods { builder.add_goods(x); }
     if let Some(x) = args.households { builder.add_households(x); }
@@ -37055,6 +37419,13 @@ impl<'a> Households<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>(Households::VT_RESOURCES, None)}
   }
+  #[inline]
+  pub fn activities(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>(Households::VT_ACTIVITIES, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Households<'_> {
@@ -37066,6 +37437,7 @@ impl ::flatbuffers::Verifiable for Households<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<Household>>>>("households", Self::VT_HOUSEHOLDS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("goods", Self::VT_GOODS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("resources", Self::VT_RESOURCES, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("activities", Self::VT_ACTIVITIES, false)?
      .finish();
     Ok(())
   }
@@ -37074,6 +37446,7 @@ pub struct HouseholdsArgs<'a> {
     pub households: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<Household<'a>>>>>,
     pub goods: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
     pub resources: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
+    pub activities: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
 }
 impl<'a> Default for HouseholdsArgs<'a> {
   #[inline]
@@ -37082,6 +37455,7 @@ impl<'a> Default for HouseholdsArgs<'a> {
       households: None,
       goods: None,
       resources: None,
+      activities: None,
     }
   }
 }
@@ -37104,6 +37478,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> HouseholdsBuilder<'a, 'b, A> 
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Households::VT_RESOURCES, resources);
   }
   #[inline]
+  pub fn add_activities(&mut self, activities: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<&'b  str>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Households::VT_ACTIVITIES, activities);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> HouseholdsBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     HouseholdsBuilder {
@@ -37124,6 +37502,7 @@ impl ::core::fmt::Debug for Households<'_> {
       ds.field("households", &self.households());
       ds.field("goods", &self.goods());
       ds.field("resources", &self.resources());
+      ds.field("activities", &self.activities());
       ds.finish()
   }
 }

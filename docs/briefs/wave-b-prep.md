@@ -194,6 +194,10 @@ Check that commits 1 and 3 leave digests exactly equal, and that tools' scores a
 
 ## B06: Trying at any trouble, and the pace of finding
 
+**Built 2026-12-24** (`PROJECT_PLAN.md` §7 M11 and §9, "Trying at any trouble"), but for step 7 and the trouble of an
+unmet want, which wait for B05. The list point 2 above asks for, what opens each step from pottery to forging, is in §7;
+point 7 above (a kiln nobody needs) holds by the code and is left to the owner of `ways.rs`.
+
 Not yet for landing; the plumbing can start now. It waits for:
 (1) B02 (claude/invention-files, bf6a9412) merged onto batch-1224c. B06 needs its reach.rs and effects.rs. A read-only merge-tree conflicts only in PROJECT_PLAN.md, README.md and the two breadth-first briefs, but B02 was built before B03, B18, B27, B28 and L04, and its worktree had an uncommitted population.rs edit when I looked.
 (2) B17 (claude/any-drive, still WIP) landed first. It holds save 236 and touches population.rs, ward.rs, facts.rs, persist/agents.rs and tce_save.fbs, which B06 also changes.

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use civ_core::{PermanentId, SimTime};
 
 use super::{Population, home_hearth};
-use crate::ledger::{Channel, Leg};
+use crate::ledger::{self, Channel, Heard, Leg};
 use crate::params::{GoodDef, PeopleParams};
 use crate::person::Flow;
 
@@ -547,6 +547,13 @@ impl Population {
                 );
             }
             self.transfers.add(channel, l.good, moved);
+            ledger::tell(Heard {
+                channel,
+                from: l.from,
+                to: l.to,
+                good: l.good,
+                amount: moved,
+            });
             // Coin moves issue by issue, the payer giving the oldest first (M7d slice CE).
             if let Some(m) = goods[l.good].money.as_ref().filter(|m| m.coin) {
                 // A payer who can assay gives the pieces holding least metal first (M7d slice
@@ -705,6 +712,7 @@ mod tests {
                 gave_way: Vec::new(),
                 batches: Vec::new(),
                 mill_seen: None,
+                tallies: Default::default(),
             });
         }
         pop

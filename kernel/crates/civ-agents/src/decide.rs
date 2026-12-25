@@ -715,6 +715,9 @@ pub struct BoatLegs {
 pub enum TradeWorth {
     /// A tool it needs: how much of one it still wants, 0–1, as for making one.
     Tool { need: f64 },
+    /// A good that meets a want of the household's: the share of its worth over its life left once
+    /// it is paid for and fetched, 0–1, as for making one (slice B05).
+    Served { share: f64 },
     /// Food, kcal.
     Food { kcal: f64 },
     /// Other goods, worth so many hours of the household's own work to it (slice J: a wage).
@@ -2000,6 +2003,13 @@ pub fn candidates(
                     TradeWorth::Tool { need } => {
                         term(&mut terms, Reason::Tools, w.w_tools * need.clamp(0.0, 1.0));
                     }
+                    TradeWorth::Served { share } => {
+                        term(
+                            &mut terms,
+                            Reason::Served,
+                            w.w_tools * share.clamp(0.0, 1.0),
+                        );
+                    }
                     TradeWorth::Food { kcal } => {
                         let half = w.trip_half_worth_days * f.household_kcal_day.max(1.0);
                         let worth = kcal / (kcal + half.max(1.0));
@@ -2153,7 +2163,7 @@ pub fn candidates(
                         let worth = hours / (hours + WAGE_HALF_WORTH_H);
                         term(&mut terms, Reason::Wages, w.w_work * worth);
                     }
-                    TradeWorth::Sale { share } => {
+                    TradeWorth::Sale { share } | TradeWorth::Served { share } => {
                         term(&mut terms, Reason::Wages, w.w_tools * share.clamp(0.0, 1.0));
                     }
                 }

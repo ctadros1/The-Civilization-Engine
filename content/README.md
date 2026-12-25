@@ -1552,8 +1552,10 @@ techniques one of the household must know, all of them, to have it (optional). A
 good that meets it (the effect `serve`; content API 251, slice B05) at the want's hours a year, for each
 person it serves who went without, times ln(1 + `quality`) (less for those who had one already), times how
 safe its food is, over the good's mean life. How safe is 1 with food to the next harvest and 0 from three
-quarters of that down. What the household holds counts first, and nothing is weighed that it neither holds,
-can make nor has seen sold.
+quarters of that down. What the household holds counts first, and nothing is weighed that it neither holds
+nor has heard how to make, and that no neighbour offers and nobody ever sold there. It makes one, and fetches
+what that is made of, for the share of the worth its own work leaves; it buys one for no more than the worth;
+and where nobody offers any, one who cannot make it is known to want it at its worth, for a maker to make.
 
 ### What goods do: `[[effect]]`, `look` and `field`
 

@@ -46,10 +46,18 @@ pub(super) const MOST_SHARE: f64 = 0.999;
 
 /// The share of `worth` left to one who gets for `cost` hours what is worth that, 0 to
 /// [`MOST_SHARE`]: nothing where nobody can say what it costs.
-fn left_of(worth: f64, cost: Option<f64>) -> f64 {
+pub(super) fn left_of(worth: f64, cost: Option<f64>) -> f64 {
     match cost {
         Some(c) if worth > 0.0 => (1.0 - c / worth).clamp(0.0, MOST_SHARE),
         _ => 0.0,
+    }
+}
+
+/// The lesser of two costs, of those there are.
+fn least(a: Option<f64>, b: Option<f64>) -> Option<f64> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
     }
 }
 
@@ -151,6 +159,25 @@ impl Population {
             return Some(0.0);
         }
         Some(worth * self.food_security(ctx, hh, stores))
+    }
+
+    /// The most household `hh`, holding `stores`, would give for one of good `g`, hours of its own
+    /// work, whose own cost of one is `own`: that cost, and for a good that meets a want no more
+    /// than its worth over its life ([`Self::next_worth`]). `None` where it can neither make it
+    /// nor say what it is worth.
+    pub(super) fn most_for(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &[f64],
+        g: usize,
+        own: Option<f64>,
+    ) -> Option<f64> {
+        let knows = |t: usize| self.household_knows(&hh.members, t);
+        match self.next_worth(ctx, hh, stores, &knows, g) {
+            Some(worth) => Some(own.map_or(worth, |c| c.min(worth))),
+            None => own,
+        }
     }
 
     /// By good, the share of its worth each good that meets a want, of those household `hh`
@@ -292,9 +319,11 @@ impl Population {
 
     /// Adds to `wants` the goods that meet what people want beyond food, fuel, tools and a roof
     /// (content's wants; slice B05): one more of each worth at least what it would cost, made at
-    /// home or at the price it last fetched here, and what is held of it for as long as it serves
-    /// someone or would pay again. A good neither held, made by any of them nor ever sold here is
-    /// passed over before anything is reckoned.
+    /// home, at the least a neighbour asks or at the price it last fetched here, and what is held
+    /// of it for as long as it serves someone or would pay again. Where nobody can say what one
+    /// costs but one of them has heard of the craft, it is wanted while someone goes without, at
+    /// no more than its worth. A good neither held, known of, offered nor ever sold here is passed
+    /// over before anything is reckoned.
     fn add_served_wants(
         &self,
         ctx: &Ctx,
@@ -311,14 +340,16 @@ impl Population {
         let held = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
         let people = hh.members.len() as f64;
         let market = hh.settlement.and_then(|s| self.market(s));
-        // The goods someone of it knows how to make, read off the recipes once.
-        let mut made = vec![false; catalog.goods.len()];
+        // The goods some of it have at least heard how to make, read off the recipes once.
+        let heard = |t: usize| {
+            let has = |m: &PermanentId| self.person(*m).is_some_and(|p| p.know(t).is_some());
+            hh.members.iter().any(has)
+        };
+        let mut heard_of = vec![false; catalog.goods.len()];
         for r in &catalog.recipes {
-            if r.technique.is_none_or(knows) {
-                for &(o, _) in &r.outputs {
-                    if let Some(m) = made.get_mut(o) {
-                        *m = true;
-                    }
+            for &(o, _) in &r.outputs {
+                if meets_want(catalog, o) && !heard_of[o] {
+                    heard_of[o] = r.technique.is_none_or(heard);
                 }
             }
         }
@@ -328,8 +359,8 @@ impl Population {
             if !meets_want(catalog, g) {
                 continue;
             }
-            let price = market.and_then(|m| m.price_h(g));
-            if held(g) <= 0.0 && !made[g] && price.is_none() {
+            let price = least(market.and_then(|m| m.price_h(g)), self.least_ask(hh, g));
+            if held(g) <= 0.0 && !heard_of[g] && price.is_none() {
                 continue;
             }
             // Were it to hold `n` of this one, beside all else it holds.
@@ -338,22 +369,22 @@ impl Population {
                 worth_over_life(catalog, people, &held, knows, g)
             };
             let own: &Vec<Option<f64>> = own.get_or_init(costs);
-            let cost = match (own.get(g).copied().flatten(), price) {
-                (Some(a), Some(b)) => Some(a.min(b)),
-                (a, b) => a.or(b),
+            let cost = least(own.get(g).copied().flatten(), price);
+            let pays = |worth: f64, anew: bool| {
+                worth > 0.0 && cost.map_or(anew && heard_of[g], |c| worth >= c)
             };
-            let pays = |worth: f64| worth > 0.0 && cost.is_some_and(|c| worth >= c);
-            let (worth, _) = next(held(g));
+            let (worth, anew) = next(held(g));
             let secure = || *secure.get_or_init(|| self.food_security(ctx, hh, stores));
-            if pays(worth) && pays(worth * secure()) {
+            if pays(worth, anew) && pays(worth * secure(), anew) {
                 *wanted = wanted.max(held(g) + 1.0);
                 continue;
             }
-            // No more of it, for now: what it holds is kept in hunger too, and what serves nobody new and would not be got again is spare.
+            // No more of it, for now: what it holds is kept in hunger too, and what serves nobody
+            // new and would not be got again is spare.
             let mut kept: f64 = 0.0;
             while kept < held(g).min(MOST_WEIGHED) {
                 let (worth, anew) = next(kept);
-                if !(worth > 0.0 && (anew || pays(worth))) {
+                if !(worth > 0.0 && (anew || pays(worth, anew))) {
                     break;
                 }
                 kept = (kept + 1.0).min(held(g));

@@ -10,7 +10,7 @@ use civ_core::{FastMap, Handle, PermanentId};
 use civ_land::LandParams;
 use civ_world::nav::TravelField;
 
-use super::{Ctx, Population, cell_of, fuel_per_day, stores_now};
+use super::{Ctx, Population, cell_of, fuel_per_day, stores_now, worth};
 use crate::condition;
 use crate::decide::{TradeOption, TradeWorth};
 use crate::firm::{BookKind, Entry};
@@ -1159,8 +1159,11 @@ impl Population {
             }
             let wants = (holding.keep.get(t).copied().unwrap_or(0.0) - make::SPARE_TOOL).max(0.0);
             let need = make::tool_need(wants, make::serving(goods, t).map(held).sum());
+            // One that meets a want is asked for at its worth by those who cannot make it too
+            // (slice B05).
+            let own = costs.get(t).copied().flatten();
             if need > 0.0
-                && let Some(c) = costs.get(t).copied().flatten()
+                && let Some(c) = self.most_for(ctx, hh, &stores, t, own)
             {
                 wanted.push((t, need, c));
             }
@@ -1572,6 +1575,23 @@ impl Population {
         );
     }
 
+    /// The least a neighbour of household `hh` asks for a unit of good `g`, hours of the seller's
+    /// work, from the index of offers. A workshop's own offers are not looked through: what it
+    /// sells has a price here once any is sold.
+    pub(super) fn least_ask(&self, hh: &Household, g: usize) -> Option<f64> {
+        let (settlement, good) = (hh.settlement?, u16::try_from(g).ok()?);
+        let index = self.offer_index_now();
+        let sellers = index.by_good.get(&settlement)?.get(&good)?;
+        sellers
+            .iter()
+            .filter_map(|&h| self.households.get(h))
+            .filter(|x| x.id != hh.id)
+            .flat_map(|x| &x.offers)
+            .filter(|o| o.good == good)
+            .map(|o| f64::from(o.ask_h))
+            .min_by(f64::total_cmp)
+    }
+
     /// The best purchase household `hh` can make with its `stores` as they stand: the offer in
     /// its settlement that saves it the most hours of its own work over getting the good itself,
     /// the walk there and back (`walk_min(seller)`, minutes one way) included, for a tool it
@@ -1845,8 +1865,16 @@ impl Population {
                     if need <= 0.0 || units < MIN_OFFER_TOOL - 1e-6 {
                         continue;
                     }
-                    let own = costs()[g].unwrap_or(f64::INFINITY) * units;
-                    (units, TradeWorth::Tool { need }, own)
+                    // One that meets a want is worth no more than it gives over its life, to one
+                    // who cannot make it too (slice B05); its share is reckoned with the walk.
+                    let own = self.most_for(ctx, hh, stores, g, costs()[g]);
+                    let own = own.unwrap_or(f64::INFINITY) * units;
+                    let worth = if worth::meets_want(ctx.catalog, g) {
+                        TradeWorth::Served { share: 0.0 }
+                    } else {
+                        TradeWorth::Tool { need }
+                    };
+                    (units, worth, own)
                 } else if d.purpose == GoodUse::Food && d.kcal_per_kg > 0.0 {
                     if short_kcal <= 0.0 {
                         continue;
@@ -1983,6 +2011,15 @@ impl Population {
                     TradeWorth::Goods { .. } => TradeWorth::Goods {
                         hours: saving.min(24.0),
                     },
+                    // The share of its worth left once it is paid for and fetched, as making one
+                    // leaves a share.
+                    TradeWorth::Served { .. } => {
+                        let whole = self.next_worth(ctx, hh, stores, &knows, g).unwrap_or(0.0);
+                        let spent = pay_h + 2.0 * walk / 60.0;
+                        TradeWorth::Served {
+                            share: worth::left_of(whole * units, Some(spent)),
+                        }
+                    }
                     w => w,
                 };
                 // What it cannot get itself saves all a buyer would give: rank those by price.

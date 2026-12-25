@@ -9,9 +9,9 @@ use std::sync::OnceLock;
 use civ_agents::effects::{BASELINE_RISK, GoodEffect, Per, Target, Verb, WantDef};
 use civ_agents::history::Reason;
 use civ_agents::make::SPARE_TOOL;
-use civ_agents::market::Market;
+use civ_agents::market::{Market, Offer};
 use civ_agents::params::Behavior;
-use civ_agents::person::Step;
+use civ_agents::person::{KnowSource, Step};
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_core::time::MINUTES_PER_DAY;
@@ -102,6 +102,26 @@ fn teach(sim: &mut Sim, who: PermanentId, t: usize) {
     for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
         if p.id == who {
             p.learn(t, 1_000.0, who, 1.0, now);
+        }
+    }
+}
+
+/// Nobody of household `h` has so much as heard of technique `t`.
+fn unheard(sim: &mut Sim, h: PermanentId, t: usize) {
+    let members = sim.people().household(h).expect("them").members.clone();
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        if members.contains(&p.id) {
+            p.knows.retain(|k| usize::from(k.technique) != t);
+        }
+    }
+}
+
+/// `who` hears of technique `t`, no more.
+fn hears(sim: &mut Sim, who: PermanentId, t: usize) {
+    let now = sim.now();
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        if p.id == who {
+            p.hear_of(t, KnowSource::Founder, now);
         }
     }
 }
@@ -549,7 +569,8 @@ fn what_meets_a_want_is_wanted_while_it_is_worth_its_cost_and_food_is_safe() {
         })
     };
     feed(&mut sim, h, true);
-    // Neither held, made by any of them nor ever sold here: not looked at.
+    unheard(&mut sim, h, lamps());
+    // Neither held, heard of by any of them, offered nor ever sold here: not looked at.
     let (wanted, keep, worth) = read(&mut sim, 0.0);
     assert_eq!((wanted, keep), (0.0, 0.0));
     // Worth a year of its hours, halving each year as it does: 1,000 x ln 2 / ln 2.
@@ -618,4 +639,125 @@ fn what_meets_a_want_is_made_for_it_and_by_nobody_short_of_food() {
     // than the work.
     assert!(chosen(2_000.0, false).is_empty());
     assert!(chosen(1.0, true).is_empty());
+}
+
+#[test]
+fn one_who_cannot_make_what_meets_a_want_buys_it_for_no_more_than_its_worth() {
+    let mut sim = world();
+    let (h, _) = a_household(&sim);
+    let seller = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, x)| x.id)
+        .find(|&x| x != h)
+        .expect("a neighbour");
+    // Worth half an hour of their work, so that firewood pays for it.
+    let lamp = a_comfort(&mut sim, 0.5);
+    let wood = good("core:good/firewood");
+    unheard(&mut sim, h, lamps());
+    // What they would buy of the neighbour, asking `price` of firewood for one, and what it saves.
+    let deal = |sim: &mut Sim, price: f64, fed: bool| {
+        feed(sim, h, fed);
+        set(sim, h, &[(lamp, 0.0), (wood, 2_000.0)]);
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            x.offers.clear();
+            if x.id == seller {
+                x.offers.push(Offer {
+                    good: u16::try_from(lamp).expect("a good"),
+                    payment: u16::try_from(wood).expect("a good"),
+                    price: price as f32,
+                    units: 3.0,
+                    ask_h: 0.01,
+                });
+            }
+        }
+        sim.with_ctx_for_tests(|pop, ctx| {
+            // Wanted by all who ask what it wants, or by none.
+            let wants = pop.tools_wanted_for_tests(ctx, h)[lamp];
+            let keep = pop.keep_for_tests(ctx, h)[lamp];
+            assert_eq!(keep, if fed { wants + SPARE_TOOL } else { 0.0 });
+            let worth = pop.next_worth_for_tests(ctx, h, lamp).expect("a comfort");
+            (worth, pop.neighbours_deal_for_tests(ctx, h, Some(seller)))
+        })
+    };
+    let (worth, cheap) = deal(&mut sim, 0.1, true);
+    assert!((worth - 0.5).abs() < 1e-9, "{worth}");
+    let (g, units, saves) = cheap.expect("a bargain");
+    assert_eq!((g, units), (lamp, 1.0));
+    // Never worth more than its worth to one who cannot make it, let alone without limit.
+    assert!(saves > 0.0 && saves < worth, "{saves} of {worth}");
+    let limit = 0.1 * worth / (worth - saves);
+    assert!(limit < 1_500.0, "they hold what it is worth: {limit} kg");
+    assert!(deal(&mut sim, limit * 0.99, true).1.is_some());
+    assert!(deal(&mut sim, limit * 1.01, true).1.is_none());
+    // Nor at any price while food is short.
+    assert!(deal(&mut sim, 0.1, false).1.is_none());
+}
+
+#[test]
+fn one_who_has_only_heard_of_what_meets_a_want_is_known_to_want_it() {
+    // What household `h` puts on record of it at its review, and what it is worth to it.
+    let asked = |heard: bool, fed: bool| {
+        let mut sim = world();
+        let (h, grown) = a_household(&sim);
+        let lamp = a_comfort(&mut sim, 100.0);
+        unheard(&mut sim, h, lamps());
+        if heard {
+            hears(&mut sim, grown[0], lamps());
+        }
+        feed(&mut sim, h, fed);
+        set(&mut sim, h, &[(lamp, 0.0)]);
+        let pop = sim.people_mut_for_tests();
+        pop.markets.clear();
+        for (_, x) in pop.households.iter_mut() {
+            x.offers.clear();
+        }
+        let worth = sim.with_ctx_for_tests(|pop, ctx| {
+            assert_eq!(pop.own_costs_for_tests(ctx, h)[lamp], None);
+            let worth = pop.next_worth_for_tests(ctx, h, lamp);
+            pop.review_offers_for_tests(ctx, h);
+            worth.expect("a comfort")
+        });
+        let settlement = sim.people().household(h).and_then(|x| x.settlement);
+        let market = sim.people().market(settlement.expect("settled"));
+        (worth, market.and_then(|m| m.unmet_worth(lamp)))
+    };
+    let (worth, unmet) = asked(true, true);
+    let unmet = unmet.expect("a want on record");
+    assert!((unmet - worth).abs() < 1e-6 * worth, "{unmet} for {worth}");
+    // Not by one who never heard of it, nor by one short of food.
+    assert_eq!(asked(false, true).1, None);
+    assert_eq!(asked(true, false).1, None);
+}
+
+#[test]
+fn what_others_want_is_made_to_sell_by_one_who_has_enough() {
+    let making = activity("core:activity/make_fat_lamp");
+    let mut sim = world();
+    to_morning(&mut sim);
+    let (h, grown) = a_household(&sim);
+    let people = sim.people().household(h).expect("them").members.len() as f64;
+    teach(&mut sim, grown[0], lamps());
+    // Too little for another round of them at home, and four wanted next door for far more.
+    let lamp = a_comfort(&mut sim, 5.0);
+    feed(&mut sim, h, true);
+    set(&mut sim, h, &[(lamp, people)]);
+    found_none(&mut sim, h, lamp, 4.0, 400.0);
+    let mut whys = Vec::new();
+    for _ in 0..300 {
+        sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, grown[0]));
+        let p = sim.people().person(grown[0]).expect("them");
+        let chosen = &p.receipts.back().expect("a receipt").chosen;
+        if usize::from(chosen.def) == making {
+            whys.push(chosen.terms.iter().map(|t| t.reason).collect::<Vec<_>>());
+        }
+    }
+    assert!(!whys.is_empty(), "nobody made any to sell in 300 choices");
+    for w in &whys {
+        assert!(
+            w.contains(&Reason::ForSale) && !w.contains(&Reason::Served),
+            "{w:?}"
+        );
+    }
 }

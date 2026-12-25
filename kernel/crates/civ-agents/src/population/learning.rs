@@ -10,6 +10,8 @@
 //! trouble hard enough that its people would try to find a way out of it themselves, or plain
 //! curiosity about something it has heard of; never what a craft may lead to.
 
+use std::cell::OnceCell;
+
 use civ_core::{FastMap, PermanentId, Rng64, SimTime};
 
 use super::knowledge::SESSION_MIN;
@@ -62,6 +64,11 @@ const MOST_ASKED: usize = 12;
 /// Days without a lesson after which an enrolment ends: a lean season is waited out, a teacher or
 /// a learner who has given it up is not (a tuning value). What was learnt stays with the learner.
 const LAPSE_DAYS: i64 = 90;
+
+/// The most households whose people someone thinks of for company before a session of trying, the
+/// best regarded first (a tuning value, NUDGE, slice B19): an evening is spent with a friend, not
+/// with the village.
+const MOST_COMPANY: usize = 3;
 
 /// The hours a grown person works, chores and all, where a household has no hands to spare: a
 /// peak's long day (research 04-02 §2.4: ten hours at a peak, six on an ordinary day).
@@ -210,6 +217,50 @@ struct Answer {
     too_dear: bool,
     /// Who would not, and why.
     refused: Vec<(PermanentId, WontTeach)>,
+}
+
+/// People of another household as company for a session of trying (slice B19): what they know that
+/// those who try do not, and which of it they would show them.
+pub(super) struct Company<'a> {
+    people: &'a Population,
+    a: Asking<'a>,
+    /// The household that tries.
+    x: &'a Household,
+    /// The two are close kin.
+    kin: bool,
+    /// The techniques anyone of theirs knows that nobody of `x` does, in order.
+    knows: Vec<usize>,
+    /// Those of them that someone grown and well knows, and who does.
+    could_show: Vec<(usize, PermanentId)>,
+    /// The trades their market remembers, looked at only where who agrees turns on them.
+    deals: OnceCell<Vec<Deal>>,
+}
+
+impl Company<'_> {
+    /// Whether anyone of theirs knows technique `t`, which nobody of the household that tries does.
+    pub(super) fn knows(&self, t: usize) -> bool {
+        self.knows.binary_search(&t).is_ok()
+    }
+
+    /// Who of them would show technique `t`: whoever knows it and would teach it to that household
+    /// ([`Population::would_teach`]). They ask no fee: it is an evening's company, and nobody there
+    /// learns what they are shown well enough to do it by themselves.
+    pub(super) fn shows(&self, t: usize) -> Option<PermanentId> {
+        // Kin show whatever they know: their trades are nothing to it.
+        let deals = || {
+            let all = || self.people.deals(self.x.settlement);
+            (!self.kin).then(|| self.deals.get_or_init(all).as_slice())
+        };
+        self.could_show
+            .iter()
+            .filter(|&&(u, _)| u == t)
+            .map(|&(_, q)| q)
+            .find(|&q| {
+                self.people
+                    .would_teach(&self.a, q, self.x, t, self.kin, deals())
+                    .is_ok()
+            })
+    }
 }
 
 /// Where in the enrolments each person teaches or learns, so that a decision need not look through
@@ -800,6 +851,109 @@ impl Population {
             best.into_iter().filter(|&(_, r)| r > 0.0).collect();
         tied.sort_by(|p, q| q.1.total_cmp(&p.1).then(p.0.cmp(&q.0)));
         tied.into_iter().map(|(o, _)| o).collect()
+    }
+
+    /// Whom person `p` of household `x` might have as company for a session of trying (slice B19):
+    /// the people of the homes of their settlement they have ties with and think well of, the best
+    /// regarded first (ties: the lower id), [`MOST_COMPANY`] of them at most, and only where they
+    /// know something nobody of `x` does. Nobody where nobody goes to another's home to learn.
+    ///
+    /// Read from their own ties and the two homes, never from the index of kin, which a world just
+    /// loaded has yet to work out: a decision there must be the one it would have been.
+    pub(super) fn company_for<'a>(
+        &'a self,
+        (params, catalog, now): (&'a PeopleParams, &'a Catalog, SimTime),
+        p: &Person,
+        x: &'a Household,
+    ) -> Vec<Company<'a>> {
+        let a = Asking {
+            params,
+            catalog,
+            now,
+        };
+        if a.longest_walk() <= 0.0 || x.settlement.is_none() {
+            return Vec::new();
+        }
+        let day = now.day_index();
+        let mut tied: Vec<(PermanentId, f64)> = Vec::new();
+        for t in self.ties.of(p.id) {
+            let regard = t.regard_at(day, &params.ties);
+            if regard <= 0.0 {
+                continue;
+            }
+            let Some(o) = self.person(t.to).map(|q| q.household) else {
+                continue;
+            };
+            match tied.iter_mut().find(|(home, _)| *home == o) {
+                Some(best) => best.1 = best.1.max(regard),
+                None if o != x.id => tied.push((o, regard)),
+                None => {}
+            }
+        }
+        tied.sort_by(|p, q| q.1.total_cmp(&p.1).then(p.0.cmp(&q.0)));
+        tied.iter()
+            .filter_map(|&(o, _)| self.household(o))
+            .filter(|o| o.settlement == x.settlement)
+            .filter_map(|o| self.as_company(a, x, o))
+            .take(MOST_COMPANY)
+            .collect()
+    }
+
+    /// The people of household `o` as company for household `x`; `None` where they know nothing
+    /// more, or nobody of them grown and well does.
+    fn as_company<'a>(
+        &'a self,
+        a: Asking<'a>,
+        x: &'a Household,
+        o: &Household,
+    ) -> Option<Company<'a>> {
+        let day = a.now.day_index();
+        let (mut knows, mut could_show) = (Vec::new(), Vec::new());
+        for q in o.members.iter().filter_map(|&m| self.person(m)) {
+            let able = q.age_years(a.now) >= TEACHES_FROM && !self.sickness.ill(q.id, day);
+            for k in q.knows.iter().filter(|k| k.known) {
+                let t = usize::from(k.technique);
+                if knows.contains(&t) || !self.household_knows(&x.members, t) {
+                    knows.push(t);
+                    if able {
+                        could_show.push((t, q.id));
+                    }
+                }
+            }
+        }
+        if could_show.is_empty() {
+            return None;
+        }
+        knows.sort_unstable();
+        knows.dedup();
+        Some(Company {
+            people: self,
+            a,
+            x,
+            kin: self.of_one_family(x, o),
+            knows,
+            could_show,
+            deals: OnceCell::new(),
+        })
+    }
+
+    /// Whether anyone of household `x` is parent, child, brother or sister of anyone of household
+    /// `o`, by their own records: what [`Population::kin_households`] answers for all homes at once.
+    fn of_one_family(&self, x: &Household, o: &Household) -> bool {
+        let parents = |m: PermanentId| {
+            self.records
+                .get(&m)
+                .map_or([None, None], |r| [r.mother, r.father])
+        };
+        x.members.iter().any(|&m| {
+            let mine = parents(m);
+            o.members.iter().any(|&q| {
+                let theirs = parents(q);
+                mine.contains(&Some(q))
+                    || theirs.contains(&Some(m))
+                    || mine.iter().flatten().any(|&p| theirs.contains(&Some(p)))
+            })
+        })
     }
 
     /// The most skilled grown member of household `x` who knows technique `t` and has room for

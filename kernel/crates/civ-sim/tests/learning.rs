@@ -1,6 +1,7 @@
 //! Crafts pass between families (slice B19): whom a household asks to teach a craft it cannot do,
-//! who agrees and for what, who refuses and why, who is sent, and how news of a craft goes about
-//! without anyone knowing it the sooner.
+//! who agrees and for what, who refuses and why, who is sent, how news of a craft goes about
+//! without anyone knowing it the sooner, what two households find between them, and what a record
+//! keeps.
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -8,6 +9,7 @@ use std::sync::OnceLock;
 use civ_agents::ChronicleKind;
 use civ_agents::crime::{Belief, Incident, KnownAmount, Outcome, Source};
 use civ_agents::firm::Firm;
+use civ_agents::history::{Span, render};
 use civ_agents::knowledge::Enrolment;
 use civ_agents::ledger::{Channel, Trade};
 use civ_agents::params::{Answers, Hazard};
@@ -16,6 +18,8 @@ use civ_agents::tallies::Look;
 use civ_agents::ties::Act;
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
+use civ_schema::wire;
+use civ_sim::frames::facts::rows;
 use civ_sim::frames::people::teaching_words;
 use civ_sim::persist;
 use civ_sim::{NewWorld, Sim};
@@ -290,6 +294,16 @@ fn a_neighbours_child_learns_a_craft_of_a_friend_of_the_household() {
             "resolved {resolved}"
         );
         assert!(s.told(child), "resolved {resolved}: the chronicle tells it");
+        // The potter's page and their household's say whom they taught.
+        let name = s.sim.people().name_of(child);
+        for (subject, id) in [
+            (wire::FactSubject::Person, s.potter),
+            (wire::FactSubject::Household, s.makers),
+        ] {
+            let taught = rows(&s.sim, subject, id.get()).expect("rows");
+            let taught = taught.iter().find(|r| r.key == "taught").expect("taught");
+            assert!(taught.value.ends_with(&format!(" to {name}")), "{taught:?}");
+        }
         assert!(s.enrolments().is_empty(), "the lessons are over");
         let goods = &s.sim.rules().catalog.goods;
         let paid: f64 = (0..goods.len())
@@ -648,6 +662,198 @@ fn talk_carries_news_of_a_craft_and_no_skill_in_it() {
     s.sim
         .with_ctx_for_tests(|pop, ctx| pop.share_crafts_for_tests(ctx, grown, potter));
     assert_eq!(knows(&s, grown), Some(heard));
+}
+
+/// Two households whose people are friends find between them what neither could alone, one shaping
+/// stone and the other wood, and the chronicle and the page name whoever showed the finder the rest;
+/// two that hardly know each other do not (slice B19, step 10); in both resolutions.
+#[test]
+fn two_tied_households_find_together_what_neither_could_alone() {
+    for (resolved, friends) in [(false, true), (true, true), (false, false)] {
+        let mut s = scene(0, resolved);
+        if friends {
+            s.befriend();
+        }
+        let index = |id: &str| s.sim.rules().catalog.technique_index(id).expect(id);
+        let [quern, stone, wood] = [
+            "core:technique/rotary_quern",
+            "core:technique/stone_shaping",
+            "core:technique/wood_shaping",
+        ]
+        .map(index);
+        // Nothing but the quern can be found, by trying alone, as the way out of hunger, and the
+        // two households are as hungry as can be and try every day.
+        let rules = s.sim.rules_mut_for_tests().expect("rules of its own");
+        for (t, d) in rules.catalog.techniques.iter_mut().enumerate() {
+            d.answers_spoilage.clear();
+            d.answers = Answers::default();
+            d.tried_in.clear();
+            d.e50_h = 1e15;
+            if t == quern {
+                d.answers.hazards.push(Hazard::Hunger);
+                d.needs.clear();
+                d.needs_known.clear();
+                d.e50_h = 1e-3;
+            }
+        }
+        let k = &mut rules.people.knowledge;
+        (k.w_try, k.trying.w_least) = (20.0, 20.0);
+        (k.try_gap_days, k.trying.hard_gap_days) = (1.0, 1.0);
+        (k.trying.least_share, k.trying.blind_share) = (0.05, 0.0);
+        // One household shapes stone, the other wood, and nobody else either.
+        let (now, day) = (s.sim.now(), s.sim.now().day_index());
+        let (shaper, potter) = (s.members[0], s.potter);
+        let pop = s.sim.people_mut_for_tests();
+        for (_, p) in pop.people.iter_mut() {
+            p.knows
+                .retain(|k| ![quern, stone, wood].contains(&usize::from(k.technique)));
+            for (who, t) in [(shaper, stone), (potter, wood)] {
+                if p.id == who {
+                    p.come_to_know(t, KnowSource::Founder, now);
+                }
+            }
+        }
+        for (_, x) in pop.households.iter_mut() {
+            if x.id == s.home || x.id == s.makers {
+                let look = Look {
+                    hungry: 1.0,
+                    ..Look::default()
+                };
+                (0..1_000).for_each(|_| x.tallies.looked(day, &look));
+            }
+        }
+        // Neither could by itself; in company the shaper could, and the page says with whom.
+        let (people, rules) = (s.sim.people(), s.sim.rules());
+        let ground = (s.sim.land(), &rules.land, &**s.sim.map());
+        let stores = vec![0.0; rules.catalog.goods.len()];
+        for who in [shaper, potter] {
+            let p = people.person(who).expect("alive");
+            assert!(!people.could_try(ground, &rules.catalog, p, quern, &stores));
+        }
+        let p = people.person(shaper).expect("alive");
+        let with = people.could_try_with(
+            (&rules.people, &rules.catalog, now),
+            ground,
+            p,
+            &[quern],
+            &stores,
+        );
+        let expected = if friends {
+            vec![(quern, potter)]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(with, expected);
+        let told = rows(&s.sim, wire::FactSubject::Household, s.home.get())
+            .expect("rows")
+            .into_iter()
+            .find(|r| r.key == "find.core:technique/rotary_quern")
+            .map(|r| r.why);
+        let named = format!("together with {}", people.name_of(potter));
+        assert_eq!(told.is_some_and(|w| w.contains(&named)), friends);
+        // They live on until someone finds it, or for some days.
+        let before = people.chronicle.len();
+        let mut found = None;
+        for _ in 0..6 {
+            s.sim.advance_minutes(24 * 60).expect("advances");
+            found = s.sim.people().chronicle[before..]
+                .iter()
+                .find(|e| e.kind == ChronicleKind::TechniqueFound)
+                .cloned();
+            if found.is_some() {
+                break;
+            }
+        }
+        assert_eq!(found.is_some(), friends, "resolved {resolved}: {found:?}");
+        let Some(found) = found else {
+            continue;
+        };
+        let home_of = |who: PermanentId| s.sim.people().person(who).expect("alive").household;
+        let &[finder, helper] = found.people.as_slice() else {
+            panic!("the finder and who showed them the rest: {found:?}");
+        };
+        let mut homes = [home_of(finder), home_of(helper)];
+        homes.sort_unstable();
+        let mut two = [s.home, s.makers];
+        two.sort_unstable();
+        assert_eq!(homes, two, "resolved {resolved}");
+        let spans = render(&found, &|id| s.sim.people().name_of(id));
+        let named: Vec<PermanentId> = spans
+            .iter()
+            .filter_map(|x| match x {
+                Span::Person(id, _) => Some(*id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(named, [finder, helper], "the chronicle names both");
+        let k = s.sim.people().person(finder).expect("alive").know(quern);
+        assert_eq!(k.map(|k| k.source), Some(KnowSource::Found));
+        assert!(
+            !s.sim.people().person(helper).expect("alive").knows(quern),
+            "the find is the finder's"
+        );
+    }
+}
+
+/// A craft written down outlives the last who knew it (slices EC and B19): lost with them, it is
+/// known again once someone of the household that keeps the record has read it through; where nothing
+/// was written it stays lost.
+#[test]
+fn a_craft_written_down_outlives_its_last_knower() {
+    for written in [true, false] {
+        let mut s = scene(0, false);
+        let index = |id: &str| s.sim.rules().catalog.technique_index(id).expect(id);
+        let [quern, reckoning, reading, writing] = [
+            "core:technique/rotary_quern",
+            "core:technique/reckoning",
+            "core:technique/reading",
+            "core:technique/writing",
+        ]
+        .map(index);
+        // How far the quern can be learnt from a page is the content's own; how long it takes to
+        // learn at all is cut short, and nobody comes on it by themselves.
+        let rules = s.sim.rules_mut_for_tests().expect("rules of its own");
+        let d = &mut rules.catalog.techniques[quern];
+        assert!(d.codified >= 1.0, "it can be learnt from a page");
+        (d.learn_h, d.e50_h) = (0.5, 1e15);
+        let minutes = 60.0 * rules.people.knowledge.record_h;
+        let (now, writer, reader) = (s.sim.now(), s.members[0], s.members[1]);
+        for (_, p) in s.sim.people_mut_for_tests().people.iter_mut() {
+            p.knows.retain(|k| usize::from(k.technique) != quern);
+            if p.id == writer || p.id == reader {
+                p.come_to_know(reckoning, KnowSource::Observer, now);
+                p.come_to_know(reading, KnowSource::Observer, now);
+            }
+            if p.id == writer {
+                p.come_to_know(writing, KnowSource::Observer, now);
+            }
+        }
+        s.sim
+            .introduce_technique(writer, "core:technique/rotary_quern", false)
+            .expect("introduced");
+        assert!(s.sim.people().known_in(s.settlement, quern));
+        if written {
+            s.sim.with_ctx_for_tests(|pop, ctx| {
+                pop.finish_write_for_tests(ctx, writer, quern as u16, minutes);
+            });
+            let record = s.sim.people().writings.first().expect("a record");
+            assert_eq!(usize::from(record.technique), quern);
+        }
+        s.sim.die_for_tests(writer);
+        assert!(!s.sim.people().known_in(s.settlement, quern), "lost");
+        for _ in 0..30 {
+            s.sim.advance_minutes(24 * 60).expect("advances");
+            if s.sim.people().known_in(s.settlement, quern) {
+                break;
+            }
+        }
+        assert_eq!(s.sim.people().known_in(s.settlement, quern), written);
+        let k = s.sim.people().person(reader).and_then(|p| p.know(quern));
+        assert_eq!(
+            k.filter(|k| k.known).map(|k| k.source),
+            written.then_some(KnowSource::Read(writer))
+        );
+    }
 }
 
 /// A world saved in the middle of a course and loaded goes on as the one it was saved from.

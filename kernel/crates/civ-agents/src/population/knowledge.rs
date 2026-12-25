@@ -392,7 +392,10 @@ impl Population {
     /// draw) and session (its start, `started`, which no two of a person's sessions may share),
     /// against the chance those hours find it, for a technique they could find: not known, a route
     /// of what it needs known, its goods at home as the work ended or before it used them
-    /// (`began`). The finder knows it at once, and the chronicle says what kind of find it was.
+    /// (`began`). What their household could not come upon by itself they may at a session of trying
+    /// with someone of a home they have a tie with, who shows them what they lack (slice B19): the
+    /// session is theirs, with the one draw, and so is the find. The finder knows it at once, and
+    /// the chronicle says what kind of find it was, and who showed them a part of it.
     pub(crate) fn discover(
         &mut self,
         ctx: &mut Ctx,
@@ -418,6 +421,7 @@ impl Population {
         // A blessing or a curse moves their own chance of finding (M4c slice AJ).
         let luck = self.influences.luck(who, now.day_index());
         let mut turned: Vec<usize> = Vec::new();
+        let mut helper: Option<PermanentId> = None;
         let ease = self.find_ease(k);
         for (t, d) in catalog.techniques.iter().enumerate() {
             let share = if trying {
@@ -447,7 +451,14 @@ impl Population {
                 at_hand
             });
             let could = if trying {
-                self.could_try(ctx.ground(), catalog, p, t, stores)
+                let ground = ctx.ground();
+                let alone = self.could_try(ground, catalog, p, t, stores);
+                if !alone {
+                    let with = (ctx.params, catalog, now);
+                    let shown = self.could_try_with(with, ground, p, &[t], stores);
+                    helper = shown.first().map(|&(_, q)| q);
+                }
+                alone || helper.is_some()
             } else {
                 self.could_find_now(catalog, ctx.land, p, t, stores)
             };
@@ -500,7 +511,7 @@ impl Population {
                 self.chronicle_push(
                     now,
                     ChronicleKind::TechniqueFound,
-                    vec![who],
+                    std::iter::once(who).chain(helper).collect(),
                     settlement,
                     None,
                     kind as f64,

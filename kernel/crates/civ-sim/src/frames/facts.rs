@@ -4,7 +4,7 @@
 //! words are the kernel's. Everything is read from the world as it is and changes nothing.
 
 use civ_agents::params::{ActivityDef, Behavior, TechniqueDef};
-use civ_agents::person::{Household, Person};
+use civ_agents::person::{Household, KnowSource, Person};
 use civ_agents::population::stores_now;
 use civ_core::PermanentId;
 use civ_schema::flatbuffers::{FlatBufferBuilder, ForwardsUOffset, Vector, WIPOffset};
@@ -178,6 +178,8 @@ fn ways_to_find<'s>(
 /// (the hours to an even chance over ln 2, the mean of a chance that does not change by the hour;
 /// ADR-0008 §3): somebody of an age to do the work it is found by does not know it, knows a route
 /// to it, and has at home and in the ground what it needs, or for trying, knows where to fetch it.
+/// What they could find only with someone of another home who shows them a part of it (slice B19)
+/// says who.
 fn could_find_rows(sim: &Sim, h: &Household) -> Vec<Row> {
     let now = sim.now();
     let (catalog, params) = (&sim.rules.catalog, &sim.rules.people);
@@ -189,6 +191,16 @@ fn could_find_rows(sim: &Sim, h: &Household) -> Vec<Row> {
         .iter()
         .filter_map(|m| sim.people.person(*m))
         .collect();
+    let ground = (&sim.land, &sim.rules.land, &*sim.map);
+    // What each could find by trying only in company, and in whose.
+    let all: Vec<usize> = (0..catalog.techniques.len()).collect();
+    let in_company: Vec<Vec<(usize, PermanentId)>> = members
+        .iter()
+        .map(|p| {
+            sim.people
+                .could_try_with((params, catalog, now), ground, p, &all, &stores)
+        })
+        .collect();
     let mut rows = Vec::new();
     for (t, d) in catalog.techniques.iter().enumerate() {
         if d.e50_h <= 0.0 {
@@ -198,9 +210,11 @@ fn could_find_rows(sim: &Sim, h: &Household) -> Vec<Row> {
         let mut by: Vec<&str> = Vec::new();
         let mut tries = false;
         let mut aware = false;
-        for p in &members {
-            let ground = (&sim.land, &sim.rules.land, &*sim.map);
-            let by_trying = sim.people.could_try(ground, catalog, p, t, &stores);
+        let mut helpers: Vec<PermanentId> = Vec::new();
+        for (p, company) in members.iter().zip(&in_company) {
+            let helper = company.iter().find(|c| c.0 == t).map(|c| c.1);
+            let by_trying =
+                helper.is_some() || sim.people.could_try(ground, catalog, p, t, &stores);
             let at_work = sim.people.could_find_now(catalog, &sim.land, p, t, &stores);
             let mut any = false;
             for def in ways_to_find(sim, h, d, p.age_years(now)) {
@@ -215,6 +229,11 @@ fn could_find_rows(sim: &Sim, h: &Household) -> Vec<Row> {
                 if def.behavior == Behavior::Try {
                     tries = true;
                     aware |= p.know(t).is_some();
+                    if let Some(q) = helper
+                        && !helpers.contains(&q)
+                    {
+                        helpers.push(q);
+                    }
                 } else if !by.contains(&def.name.as_str()) {
                     by.push(&def.name);
                 }
@@ -229,6 +248,14 @@ fn could_find_rows(sim: &Sim, h: &Household) -> Vec<Row> {
         let mut why = format!("{} could find it", and_list(&who));
         if tries {
             why.push_str(" by trying in spare hours");
+        }
+        if !helpers.is_empty() {
+            let names: Vec<String> = helpers.iter().map(|&q| sim.people.name_of(q)).collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            why.push_str(&format!(
+                " together with {}, who knows what they do not",
+                or_list(&names)
+            ));
         }
         if !by.is_empty() {
             why.push_str(&format!(
@@ -318,19 +345,71 @@ fn machines_row(list: &[look::Installed]) -> Option<Row> {
     })
 }
 
+/// The most learners of one craft named in a row.
+const NAMED: usize = 6;
+
+/// What people `of` taught to those who live now and are of none of the households `but`, by the
+/// craft (slice B19), as a row; `None` for nothing. Whoever learnt it says who taught them, so
+/// nothing is kept for this.
+fn taught_row(sim: &Sim, of: &[PermanentId], but: Option<PermanentId>) -> Option<Row> {
+    let techniques = &sim.rules.catalog.techniques;
+    let mut learners: Vec<Vec<&Person>> = vec![Vec::new(); techniques.len()];
+    for (_, q) in sim.people.people.iter() {
+        if Some(q.household) == but {
+            continue;
+        }
+        for k in q.knows.iter().filter(|k| k.known) {
+            if let KnowSource::Taught(by) = k.source
+                && of.contains(&by)
+                && let Some(l) = learners.get_mut(usize::from(k.technique))
+            {
+                l.push(q);
+            }
+        }
+    }
+    let said: Vec<String> = learners
+        .iter_mut()
+        .zip(techniques)
+        .filter(|(l, _)| !l.is_empty())
+        .map(|(l, d)| {
+            l.sort_by_key(|q| q.id);
+            let more = l.len().saturating_sub(NAMED);
+            let more_words = format!("{more} more");
+            let mut names: Vec<&str> = l.iter().take(NAMED).map(|q| q.given.as_str()).collect();
+            if more > 0 {
+                names.push(&more_words);
+            }
+            format!("{} to {}", d.name.to_lowercase(), and_list(&names))
+        })
+        .collect();
+    (!said.is_empty()).then(|| Row {
+        key: "taught".to_owned(),
+        label: "Taught".to_owned(),
+        value: said.join("; "),
+        unit: String::new(),
+        why: if but.is_some() {
+            "those of other homes, living now, who learnt a craft of someone here".to_owned()
+        } else {
+            "those living now who learnt a craft of them".to_owned()
+        },
+    })
+}
+
 /// The rows of person `p`.
 fn person_rows(sim: &Sim, p: PermanentId) -> Vec<Row> {
     // Hours are kept of the living; those of the dead and gone only as the world's.
-    if sim.people.person(p).is_some() {
-        vec![trying_row(sim, Some(&[p]))]
-    } else {
-        Vec::new()
+    if sim.people.person(p).is_none() {
+        return Vec::new();
     }
+    let mut rows = vec![trying_row(sim, Some(&[p]))];
+    rows.extend(taught_row(sim, &[p], None));
+    rows
 }
 
 /// The rows of household `h`.
 fn household_rows(sim: &Sim, h: &Household) -> Vec<Row> {
     let mut rows = vec![trying_row(sim, Some(&h.members))];
+    rows.extend(taught_row(sim, &h.members, Some(h.id)));
     rows.extend(could_find_rows(sim, h));
     rows.extend(machines_row(&look::machines_of(sim, h.id)));
     rows

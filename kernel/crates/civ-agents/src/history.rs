@@ -812,9 +812,10 @@ pub enum ChronicleKind {
     /// A workshop closed: `people` is who founded it, `firm` the workshop, `name` the good it
     /// made and `number` why ([`crate::firm::Exit`] as a number).
     WorkshopClosed,
-    /// Someone found a technique (ADR-0008 §3): `people` is the finder, `name` the technique and
-    /// `number` what kind of find it was: [`FOUND_FIRST_ANYWHERE`], [`FOUND_FIRST_HERE`],
-    /// [`FOUND_AGAIN`] or [`FOUND_KNOWN_HERE`].
+    /// Someone found a technique (ADR-0008 §3): `people` is the finder, then whoever of another
+    /// household showed them a part of it (slice B19), `name` the technique and `number` what kind
+    /// of find it was: [`FOUND_FIRST_ANYWHERE`], [`FOUND_FIRST_HERE`], [`FOUND_AGAIN`] or
+    /// [`FOUND_KNOWN_HERE`].
     TechniqueFound,
     /// Someone learnt a craft by working beside someone who knew it (ADR-0008 §4): `people` is
     /// the learner and the teacher, `name` the technique.
@@ -1681,9 +1682,15 @@ pub fn render(event: &ChronicleEvent, name_of: &dyn Fn(PermanentId) -> String) -
                 FOUND_KNOWN_HERE => ", which others here already knew",
                 _ => ", lost here before",
             };
-            match person(0) {
-                Some(who) => vec![who, Span::Text(format!(" worked out {what}{first}."))],
-                None => vec![Span::Text(format!("Someone worked out {what}{first}."))],
+            match (person(0), person(1)) {
+                (Some(who), Some(helper)) => vec![
+                    who,
+                    Span::Text(format!(" worked out {what}{first}, with what ")),
+                    helper,
+                    Span::Text(" showed them.".to_owned()),
+                ],
+                (Some(who), None) => vec![who, Span::Text(format!(" worked out {what}{first}."))],
+                _ => vec![Span::Text(format!("Someone worked out {what}{first}."))],
             }
         }
         ChronicleKind::TechniqueLearned => {

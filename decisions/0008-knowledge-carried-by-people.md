@@ -133,6 +133,12 @@ Reports read: 07-01 (invention), 07-02 (diffusion and loss), 07-03 (the graph), 
     The other two wait for a technique that needs them.
   - A person tries at most once a week, which keeps trying to about 2 % of working time (07-01
     §2.3 tests 0-5 %).
+  - *Amended (slices B06 and B19):* a session of trying counts what the whole household knows, and,
+    where that is not enough, what the people of one other home of the settlement know and would
+    show it: a home the one who tries has a tie with, of whose people somebody grown and well
+    agrees by the rule for lessons (ADR-0035 §5). It is one session with one draw, the find is the
+    one who tries', and the chronicle names who showed them the rest. What the other home knows
+    already is not found with it but asked after as lessons.
 - The finder knows the technique at once, at their own skill. 07-01 §1.2's gap between a first
   success and a reliable practice is simplified away.
 - The chronicle records the find. The world records the first find anywhere, and each

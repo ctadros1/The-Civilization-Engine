@@ -1,12 +1,14 @@
 //! Trying toward a technique not known yet: which of a household's troubles makes an hour of trying
 //! worth it, and how often (ADR-0008 §3; slice B06).
 
+use std::cell::OnceCell;
+
 use civ_core::time::{DAYS_PER_YEAR, MINUTES_PER_DAY};
 use civ_core::{Handle, Rng64, SimTime};
 
 use super::{Ctx, LEAN_FUEL_DAYS, Population, fuel_kg, fuel_per_day, may_eat_reserve, stores_now};
 use crate::history::Reason;
-use crate::knowledge::{at_home, by_pressing, has_route, pressing};
+use crate::knowledge::{AtHand, HANDFUL_STEPS, at_home, by_pressing, handful, has_route, pressing};
 use crate::params::{Catalog, GoodDef, GoodUse, Hazard};
 use crate::person::{Household, KnowSource, Person};
 use crate::tallies::{LOOK_DAYS, Look};
@@ -23,6 +25,83 @@ impl Ctx<'_> {
     /// The ground, for what asks whether something could be tried ([`Population::could_try`]).
     pub(super) fn ground(&self) -> Ground<'_> {
         (self.land, self.land_params, self.map)
+    }
+}
+
+/// What one household could try with, each answer kept while it is asked about: every technique
+/// nobody there knows is asked about whenever one of them weighs a session, and many stand on the
+/// same few others and need the same few goods (iron, charcoal). It is made for one weighing and
+/// dropped with it, so it cannot go stale.
+struct ToTry<'a> {
+    people: &'a Population,
+    ground: Ground<'a>,
+    catalog: &'a Catalog,
+    x: &'a Household,
+    stores: &'a [f64],
+    /// By technique: someone at home knows it.
+    known: Vec<OnceCell<bool>>,
+    /// By good: some is at home, or theirs for the fetching.
+    had: Vec<OnceCell<bool>>,
+    /// By good: a handful of it could be come by.
+    handfuls: Vec<OnceCell<bool>>,
+}
+
+impl<'a> ToTry<'a> {
+    fn of(
+        people: &'a Population,
+        ground: Ground<'a>,
+        catalog: &'a Catalog,
+        x: &'a Household,
+        stores: &'a [f64],
+    ) -> ToTry<'a> {
+        ToTry {
+            people,
+            ground,
+            catalog,
+            x,
+            stores,
+            known: vec![OnceCell::new(); catalog.techniques.len()],
+            had: vec![OnceCell::new(); catalog.goods.len()],
+            handfuls: vec![OnceCell::new(); catalog.goods.len()],
+        }
+    }
+
+    /// Whether one of them could come upon technique `t` ([`Population::could_try`]).
+    fn could(&self, t: usize) -> bool {
+        let def = &self.catalog.techniques[t];
+        let (land, _, _) = self.ground;
+        !self.knows(t)
+            && has_route(def, &|u| self.knows(u))
+            && def
+                .needs_known
+                .iter()
+                .all(|&g| self.people.knows_a_body_of(land, self.x.settlement, g))
+            && def.needs.iter().all(|&g| self.a_handful(g))
+    }
+
+    /// Whether they could come by a handful of good `g` ([`handful`]).
+    fn a_handful(&self, g: usize) -> bool {
+        *self.handfuls[g].get_or_init(|| handful(self.catalog, self, g, HANDFUL_STEPS))
+    }
+}
+
+impl AtHand for ToTry<'_> {
+    fn has(&self, g: usize) -> bool {
+        *self.had[g].get_or_init(|| {
+            at_home(self.stores, g)
+                || self
+                    .people
+                    .could_fetch(self.ground, &self.catalog.goods, self.x, g)
+        })
+    }
+
+    fn knows(&self, t: usize) -> bool {
+        *self.known[t].get_or_init(|| self.people.known_at_home(self.x, t))
+    }
+
+    fn stands(&self, g: usize) -> bool {
+        let held = |g: usize| self.stores.get(g).copied().unwrap_or(0.0);
+        make::tools_for(&self.catalog.goods, g, &held) > 0.0
     }
 }
 
@@ -124,9 +203,10 @@ impl Population {
         // something that cannot come off yet, or a trouble with an answer they could find.
         let mut draw = session_draw(ctx.seed, p, now);
         let (curious, blind) = (draw.chance(t.curious_share), draw.chance(t.blind_share));
+        let at_hand = ToTry::of(self, ctx.ground(), catalog, hh, stores);
         let open: Vec<(usize, bool)> = (0..catalog.techniques.len())
-            .filter(|&t| !self.known_at_home(hh, t))
-            .map(|t| (t, self.could_try(ctx.ground(), catalog, p, t, stores)))
+            .filter(|&t| !at_hand.knows(t))
+            .map(|t| (t, at_hand.could(t)))
             .collect();
         let felt: Vec<(usize, bool, (Trouble, f64))> = open
             .iter()
@@ -190,31 +270,20 @@ impl Population {
     /// Whether person `p` could come upon technique `t` by a session of trying, their household's
     /// `stores` at hand: nobody at home knows it, or they would be taught it; a route to it is known
     /// to its members between them ([`Self::known_at_home`]), what must be known in
-    /// the ground is, and each good it needs is at home or theirs for the fetching
-    /// ([`Self::could_fetch`]). Everyday work, which uses what it is done with, asks for it at home
+    /// the ground is, and of each good it needs a handful is at home, theirs for the fetching
+    /// ([`Self::could_fetch`]) or made of such things in a few makings they know ([`handful`]).
+    /// Everyday work, which uses what it is done with, asks for it at home
     /// ([`Self::could_find_now`]).
     pub fn could_try(
         &self,
-        (land, land_params, map): Ground<'_>,
+        ground: Ground<'_>,
         catalog: &Catalog,
         p: &Person,
         t: usize,
         stores: &[f64],
     ) -> bool {
-        let Some(x) = self.household(p.household) else {
-            return false;
-        };
-        let (def, knows) = (&catalog.techniques[t], |u: usize| self.known_at_home(x, u));
-        !knows(t)
-            && has_route(def, &knows)
-            && def
-                .needs_known
-                .iter()
-                .all(|&g| self.knows_a_body_of(land, x.settlement, g))
-            && def.needs.iter().all(|&g| {
-                at_home(stores, g)
-                    || self.could_fetch((land, land_params, map), &catalog.goods, x, g)
-            })
+        self.household(p.household)
+            .is_some_and(|x| ToTry::of(self, ground, catalog, x, stores).could(t))
     }
 
     /// Whether household `x` knows where a little of good `g`, a raw thing of the ground, is to be

@@ -55,7 +55,7 @@ CI runs the validator. Diagnostics have stable codes:
 | E3006 | Techniques' prerequisites form a cycle |
 | E3007 | A recipe can never be worked: an input or tool comes only from recipes that need it (research 07-03 §6's bootstrap test) |
 | E3008 | A technique is neither a founders' craft nor findable from them by work people do |
-| E3009 | Outside the core: a technique `needs` a good at home that nobody would want before knowing it, or is `tried_in` only work nobody would do |
+| E3009 | Outside the core: a technique `needs` a good at home that nobody would want before knowing it, nor could make a handful of (as a session of trying asks, below), or is `tried_in` only work nobody would do |
 | E3010 | Outside the core: a good has no use, and nothing with a use is made of it |
 | E3011 | Outside the core: nobody could put a cost to a good in hours of their own work |
 | E3012 | A good has an effect whose verb the kernel does not read yet |
@@ -507,7 +507,7 @@ and when it is lost are decided at run time. Nothing in content says when a tech
 | `name`, `can` | Its name, and what a competent person can do, completing "a competent person can …". |
 | `domain` | The skill whose practice it is (a skill id), or `""`. Knowing is the gate; skill is how well. |
 | `requires` | Its prerequisites as alternative routes, each a list of technique ids: `[["a", "b"], ["c"]]` is a and b, or c. `[]` for none. Someone finds it only if they know one route wholly. |
-| `tried_in`, `needs`, `e50_h` | For discovery (slice N): the activities whose practice counts toward finding it (a share of their hours, `knowledge.experiment_share`), the goods a household must hold to find or try toward it, and the qualified hours at which half of those trying have found it. |
+| `tried_in`, `needs`, `e50_h` | For discovery (slice N): the activities whose practice counts toward finding it (a share of their hours, `knowledge.experiment_share`), the goods a household must hold to find it at its everyday work, and the qualified hours at which half of those trying have found it. For a session of trying (slice B30) a handful of each good will do: held, fetched by those who know where it lies, or, if it is a material or a fuel, made in at most three makings one after another by recipes whose main product it is, that someone at home knows, with any fixed tool they ask standing there. |
 | `[answers]` `spoilage` | The household problem it answers, which draws people to try toward it: goods whose loss to spoiling it would prevent (good ids; `[]` for none). |
 | `[answers]` `activities`, `goods`, `hazards` | Content API 250 (slice B06): the other troubles it might ease, each optional: works that eat a household's hours (activity ids), goods it needs and goes without (good ids), and harms that come on it (`fire`, `flood`, `illness`, `hunger`). A person tries at the trouble that takes most of their household's life, and which of its answers they happen on is a draw: an answer says what the trouble is, never what is worth finding. The people profile's `[knowledge.trying]` says how much of a trouble is felt, how often it is tried at, and what share of trying is for curiosity's sake or comes to nothing. |
 | `learn_h` | Hours of work beside someone who knows it that teach it. |

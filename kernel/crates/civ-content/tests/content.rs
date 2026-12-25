@@ -5771,9 +5771,10 @@ fn the_reach_report_adds_up_a_route_and_says_what_nobody_would_want() {
     }
     // One takes 120 kg of copper and 200 of iron: at least the ore those hold.
     assert!(dynamo.ore_to_make[0] > 200.0 && dynamo.ore_to_make[1] > 120.0);
-    // Blooms are wanted by nobody who cannot forge them. Copper ore is wanted by nobody who cannot
-    // smelt it either, but those who know where it lies fetch some to try (slice B06); clay is
-    // wanted by everyone who makes pots.
+    // Blooms are wanted by nobody who cannot forge them, nor charcoal by anybody before iron, but
+    // those who know how they are made could make a handful to try with (slice B30). Copper ore is
+    // wanted by nobody who cannot smelt it either, but those who know where it lies fetch some to
+    // try (slice B06); clay is wanted by everyone who makes pots.
     let goods = |id: &str| -> Vec<&str> {
         of(id)
             .unwanted
@@ -5781,9 +5782,10 @@ fn the_reach_report_adds_up_a_route_and_says_what_nobody_would_want() {
             .map(|&g| c.catalog.goods[g].id.as_str())
             .collect()
     };
-    assert!(goods("core:technique/forging").contains(&"core:good/iron_bloom"));
-    assert!(goods("core:technique/copper_smelting").is_empty());
-    assert!(goods("core:technique/firing").is_empty());
+    for id in ["firing", "copper_smelting", "bloomery", "forging"] {
+        let id = format!("core:technique/{id}");
+        assert!(goods(&id).is_empty(), "{id}: {:?}", goods(&id));
+    }
     let sack = of("later:technique/plaiting");
     assert!(
         sack.unwanted.is_empty() && !sack.idle_work,
@@ -5791,7 +5793,7 @@ fn the_reach_report_adds_up_a_route_and_says_what_nobody_would_want() {
     );
     let text = c.reach.report(&c.catalog, 1.0, None);
     for line in [
-        "core:technique/forging: core:good/iron_bloom",
+        "nor could make a handful of (0):",
         "later:technique/plaiting",
         "No route (0):",
     ] {

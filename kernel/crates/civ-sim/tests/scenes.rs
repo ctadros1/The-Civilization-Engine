@@ -30,6 +30,7 @@ mod determinism;
 mod diffusion;
 mod discovery;
 mod ditches;
+mod doors;
 mod enclosures;
 mod faction;
 mod ferry;

@@ -1,6 +1,6 @@
 # Brief: a live world of fifty thousand to a million people
 
-Status: **design; built so far: L03's first part** (2026-12-23), **L03a, L04, L01, L08a, L02's first part, not wired yet, and L05a but for its helper thread** (2026-12-24 and 25; L01's full measurements still to run). It joins six studies and two designs. Code was
+Status: **design; built so far: L03's first part** (2026-12-23), **L03a, L04, L01, L08a, L02's first part, and L05a but for its helper thread** (2026-12-24 and 25; L01's full measurements still to run; the rest of L02 is written, not yet run). It joins six studies and two designs. Code was
 read at `d5317d1b` on `claude/owner-decisions-1223`. Three kinds of claim are kept apart:
 
 - **Measured:** a recorded run. The newest are the *live probe* of 2026-12-23: a scratch program
@@ -174,7 +174,7 @@ before L13.
 | When | Slice | Size | Waits for | Exact? | What it gives |
 |---|---|---|---|---|---|
 | Built 2026-12-24 | **L01** A live bench; snapshots without repeated work | M | - | yes | True figures; a third or more off snapshots |
-| Now; first part built 2026-12-24, not wired | **L02** A clock that can stop, and says its pace | M | L01 | yes | No freeze at waking; an honest speed |
+| Now; first part built 2026-12-24, the rest written, not yet run | **L02** A clock that can stop, and says its pace | M | L01 | yes | No freeze at waking; an honest speed |
 | Now, in turn with B18 | **L03** Saves in many chunks, checked first | M | - | yes; mends a fault | No wall at 1 GiB; a loaded world goes on alike |
 | Built 2026-12-24 | **L04** Who owns what | M | - | yes | New state is sorted as it is added |
 | Built 2026-12-25, its helper thread to come after B06 | **L05a** Less ground kept | M | L01, B18 | yes | Hamlets fit in memory |

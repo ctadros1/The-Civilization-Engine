@@ -60,7 +60,8 @@ A probe measured the kernel on 2026-10-05 (a band of 40, one simulated year in a
   inside each day.
 - It stops, publishes, saves and switches only at midnight.
   - The host may work in smaller chunks to stay responsive.
-  - Detailed mode may stop at any minute.
+  - Detailed mode may stop between any two events. It saves, and takes changes by hand, only
+    between two minutes.
 - A switch takes effect at the next midnight: after the land and the day's work (`on_day`),
   before that day's first event.
 - An activity running at midnight finishes as planned. It is never restarted or redrawn.

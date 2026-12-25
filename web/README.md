@@ -153,6 +153,9 @@ usual."); the observer shows them as it shows every entry.
 
 The speeds are 1×, 3× and 10×, then 60×, 600× and Max, the Accelerated speeds: the world lives a
 day at a time, and the map is shown at each midnight, the clock standing until the next (ADR-0011).
+At 1× to 10× the bar says beside the clock whether the world keeps pace (wire 1.126): "keeping
+pace", or "catching up" or "behind" with the speed it is really lived at and the real time it is
+owed. People on the map walk at that speed. At the other speeds, and paused, it says nothing.
 Besides Run and the speeds, **Run ahead…** lives a day, a month, a year, 5 or 10 years at full
 detail as fast as the machine allows, shown as a task you can cancel; the world pauses when it
 gets there and is autosaved. **Add a family** (on the map) sends a family where you next click:

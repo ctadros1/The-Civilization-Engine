@@ -378,15 +378,16 @@ impl<'a> FarmView<'a> {
     /// Whether the household would mark out a new field of `ha` hectares, needing
     /// `clear_h_per_ha` of clearing, today: all its fields within a field's walk cropped would
     /// not grow what it needs, it has the seed for the new ground and every field it would mean
-    /// to crop beside it, and it can work them all in time. In the sowing season that is
-    /// clearing, breaking and sowing the new ground and the rest before the window closes. Out of
-    /// it (ADR-0012 §4: break ground outside the sowing season) it is clearing and breaking the
-    /// new ground before the next window opens, and preparing and sowing everything in that
-    /// window. Ground beyond a field's walk counts toward what it needs only for a crop standing
-    /// on it, so a household whose ground lies beyond the walk wants ground near home; the new
-    /// ground, counted at the crop's yield on average ground, takes the place in the plan of
-    /// ground beyond the walk not yet begun, which is otherwise still worked (plan §8 37,
-    /// seventh; the owner's decision of 2026-12-17).
+    /// to crop beside it, and it can work them all in time. A crop standing, or waiting to be
+    /// threshed, brings the seed for its own ground, so that ground is not charged for it. In
+    /// the sowing season the work is clearing, breaking and sowing the new ground and the rest
+    /// before the window closes. Out of it (ADR-0012 §4: break ground outside the sowing season)
+    /// it is clearing and breaking the new ground before the next window opens, and preparing
+    /// and sowing everything in that window. Ground beyond a field's walk counts toward what it
+    /// needs only for a crop standing on it, so a household whose ground lies beyond the walk
+    /// wants ground near home; the new ground, counted at the crop's yield on average ground,
+    /// takes the place in the plan of ground beyond the walk not yet begun, which is otherwise
+    /// still worked (plan §8 37, seventh; the owner's decision of 2026-12-17).
     pub fn wants_new_field(&self, ha: f64, clear_h_per_ha: f64) -> bool {
         let crop = self.crop;
         let all: f64 = self
@@ -415,7 +416,15 @@ impl<'a> FarmView<'a> {
             return left + new <= self.labour_per_day * sowing_days_left(crop, self.day) * share;
         }
         let next: f64 = cropping.iter().map(|f| f.area_ha()).sum::<f64>() + ha;
-        if self.seed_kg + 1e-9 < next * crop.seed_kg_per_ha {
+        // A crop standing, or waiting to be threshed, brings the seed for its own ground
+        // ([`protected_seed`]); the seed held is for the rest.
+        let to_seed: f64 = cropping
+            .iter()
+            .filter(|f| !matches!(f.stage, FieldStage::Sown | FieldStage::Reaped))
+            .map(|f| f.area_ha())
+            .sum::<f64>()
+            + ha;
+        if self.seed_kg + 1e-9 < to_seed * crop.seed_kg_per_ha {
             return false;
         }
         let breaking: f64 = cropping
@@ -1232,6 +1241,46 @@ mod tests {
             !far.wants_new_field(2.0, 0.0),
             "too much to sow in one window"
         );
+    }
+
+    /// Out of the sowing season a crop standing, or waiting to be threshed, brings the seed for
+    /// its own ground: the seed held is asked only for the new ground and the broken ground that
+    /// no crop stands on. The harvest to come is not counted as seed for more.
+    #[test]
+    fn ground_under_a_crop_is_not_charged_for_seed_when_new_ground_is_marked_out() {
+        let c = crop();
+        // 0.5 ha of the 1.8 ha needed lies under a crop, in May: the new quarter hectare asks
+        // 22.5 kg of seed. Charged for the standing crop's ground too, it would ask 67.5 kg.
+        for stage in [FieldStage::Sown, FieldStage::Reaped] {
+            let (a, b) = (field(2, stage), field(3, stage));
+            let mut v = view(&c, vec![&a, &b], 150);
+            v.need_kg = 1.8 * 710.0;
+            v.seed_kg = 53.0;
+            assert!(v.wants_new_field(0.25, 0.0), "{stage:?}: seed for it");
+            v.seed_kg = 22.0;
+            assert!(!v.wants_new_field(0.25, 0.0), "{stage:?}: too little");
+        }
+        // Broken ground lying fallow has no crop to bring its seed: with the new ground, 45 kg.
+        let (a, b) = (field(2, FieldStage::Sown), field(3, FieldStage::Sown));
+        let fallow = field(4, FieldStage::Fallow);
+        let mut v = view(&c, vec![&a, &b, &fallow], 150);
+        v.need_kg = 1.8 * 710.0;
+        v.seed_kg = 40.0;
+        assert!(!v.wants_new_field(0.25, 0.0), "no seed for both");
+        v.seed_kg = 45.0;
+        assert!(v.wants_new_field(0.25, 0.0), "the seed for both");
+        // Seven fields under a crop, a twentieth of a hectare short: threshing sets aside seed
+        // for the ground needed and no more, so what the harvest will bring is not seed for an
+        // eighth. 30 h a day, so that the labour of the next window (1,440 h of its 2,010) does
+        // not decide it.
+        let sown: Vec<Field> = (2..9).map(|id| field(id, FieldStage::Sown)).collect();
+        let mut v = view(&c, sown.iter().collect(), 150);
+        v.need_kg = 1.8 * 710.0;
+        v.labour_per_day = 30.0;
+        v.seed_kg = 4.5;
+        assert!(!v.wants_new_field(0.25, 0.0), "no seed held for an eighth");
+        v.seed_kg = 22.5;
+        assert!(v.wants_new_field(0.25, 0.0), "its seed held");
     }
 
     fn harvest(year: i32, kg_per_ha: f32) -> civ_land::HarvestRecord {

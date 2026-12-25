@@ -94,7 +94,7 @@ impl Population {
         // A chain is short; the bound keeps a cycle from running on.
         for _ in 0..64 {
             let followed = at?;
-            let x = land.buildings.iter().find(|x| x.id == followed)?;
+            let x = land.building(followed)?;
             if self.building_settlement(land, x) != home {
                 return Some(x.id);
             }

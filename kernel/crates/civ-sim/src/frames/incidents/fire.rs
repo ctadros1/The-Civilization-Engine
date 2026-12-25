@@ -45,9 +45,7 @@ fn building_name(sim: &Sim, building: PermanentId, household: PermanentId) -> St
     let catalog = &sim.rules.catalog;
     let what = sim
         .land
-        .buildings
-        .iter()
-        .find(|b| b.id == building)
+        .building(building)
         .and_then(|b| catalog.building_index(&b.spec.program))
         .and_then(|d| catalog.buildings.get(d))
         .map(|d| d.name.to_lowercase());
@@ -61,14 +59,10 @@ fn building_name(sim: &Sim, building: PermanentId, household: PermanentId) -> St
 /// Building `building` in words, as the observer's tools name it: "the hut of Wren's household";
 /// "a building" when there is none.
 pub fn building_words(sim: &Sim, building: PermanentId) -> String {
-    sim.land
-        .buildings
-        .iter()
-        .find(|b| b.id == building)
-        .map_or_else(
-            || "a building".to_owned(),
-            |b| building_name(sim, b.id, b.household),
-        )
+    sim.land.building(building).map_or_else(
+        || "a building".to_owned(),
+        |b| building_name(sim, b.id, b.household),
+    )
 }
 
 /// The share of its strength building `building`'s bare steel keeps once burnt out, if any of its

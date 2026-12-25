@@ -1199,7 +1199,7 @@ pub(crate) fn whose_building(sim: &Sim, b: &Building) -> String {
 
 /// Building `id` as its owners call it, or "a building since gone".
 pub(crate) fn building_name(sim: &Sim, id: PermanentId) -> String {
-    sim.land.buildings.iter().find(|b| b.id == id).map_or_else(
+    sim.land.building(id).map_or_else(
         || "a building since gone".to_owned(),
         |b| whose_building(sim, b),
     )
@@ -1211,9 +1211,7 @@ pub(crate) fn building_name_from(sim: &Sim, id: PermanentId, home: Option<Perman
     let name = building_name(sim, id);
     let there = sim
         .land
-        .buildings
-        .iter()
-        .find(|b| b.id == id)
+        .building(id)
         .and_then(|b| sim.people.household(b.household))
         .and_then(|h| h.settlement)
         .filter(|&s| Some(s) != home)

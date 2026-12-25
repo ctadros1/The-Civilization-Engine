@@ -782,13 +782,21 @@ pub fn world_dir_name(meta: &WorldMeta) -> String {
 
 /// Writes `sim` as a new generation in `dir` and records it as the state's last snapshot.
 /// Publishing reads the written file back before it takes a save's name, so a file that fails
-/// its check is never kept and what stood there before still stands.
+/// its check is never kept and what stood there before still stands. A world part way through an
+/// instant ([`Sim::may_be_saved`]) is refused, since the boundaries still due there are not saved
+/// and would never be lived; but not a crash save, which is kept to be looked at.
 pub fn save(
     sim: &mut Sim,
     dir: &SaveDir,
     kind: SaveKind,
     label: &str,
 ) -> Result<Published, PersistError> {
+    if kind != SaveKind::Crash && !sim.may_be_saved() {
+        return Err(PersistError::Io(std::io::Error::other(
+            "the clock stands part way through a minute; the world can be saved once that minute \
+             is lived",
+        )));
+    }
     let mut info = SnapshotInfo::new(SAVE_ENGINE_TAG, SAVE_SCHEMA_VERSION, sim.meta.world_id);
     info.snapshot_id = commons_persist::random_id()?;
     info.parent_id = sim.last_snapshot;

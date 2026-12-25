@@ -295,7 +295,7 @@ pub fn climatology_of(
 /// What one advance of the clock did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Advance {
-    /// Simulated minutes that passed.
+    /// Simulated minutes the clock moved by.
     pub minutes: i64,
     /// Day boundaries crossed.
     pub days: u32,
@@ -303,6 +303,9 @@ pub struct Advance {
     pub months: u32,
     /// Year boundaries crossed.
     pub years: u32,
+    /// The stop check ended it with work left ([`Sim::advance_minutes_or_stop`]): the world may
+    /// then stand part way ([`Sim::part_way`]).
+    pub stopped: bool,
 }
 
 /// Why an operation on a world failed.
@@ -432,6 +435,8 @@ pub struct Sim {
     /// Simulated seconds owed: not yet a whole minute in Detailed mode, not yet a whole day in
     /// Accelerated mode.
     carry_seconds: f64,
+    /// The last advance found events without end at the minute the clock stands at. Not saved.
+    stuck: bool,
     content: ContentStamp,
     content_changed: bool,
     /// What the people and land run by (from the loaded content).
@@ -1365,6 +1370,7 @@ impl Sim {
             focus_policy: None,
             approximations: Approximations::ACCELERATED,
             carry_seconds: 0.0,
+            stuck: false,
             content,
             content_changed: false,
             rules,
@@ -1523,7 +1529,7 @@ impl Sim {
         settlements: impl IntoIterator<Item = civ_core::PermanentId>,
     ) {
         let set: BTreeSet<_> = settlements.into_iter().collect();
-        if self.now().minute_of_day() == 0 {
+        if self.rests_at_midnight() {
             self.people.set_household_resolved(set);
             self.resolution_next = None;
             self.reconcile_due = true;
@@ -2055,6 +2061,75 @@ impl Sim {
         self.dirty
     }
 
+    /// Whether the clock stands between two pieces of one instant's work, where a stop check left
+    /// it: between two cadences of a midnight (its day lived, its month or year not yet), which
+    /// [`Sim::settle_or_stop`] ends at that midnight, or among the events of a minute, which only
+    /// the next minute ends. Nothing is saved there and no change of mode or resolution is taken.
+    /// Else the clock is at rest: after a minute's boundaries and before its events.
+    pub fn part_way(&self) -> bool {
+        self.scheduler.cadences_left_now() || self.scheduler.events_begun_now()
+    }
+
+    /// Whether the clock is at rest at a midnight: its day's work done, and its month's and year's
+    /// where they begin, and nothing of the new day lived. Where a mode or a resolution changes.
+    pub fn rests_at_midnight(&self) -> bool {
+        self.now().minute_of_day() == 0 && !self.part_way()
+    }
+
+    /// Whether the last advance found events without end at the minute the clock stands at: the
+    /// clock may never leave it.
+    pub fn stuck(&self) -> bool {
+        self.stuck
+    }
+
+    /// Whether a save made now loses nothing: at rest, or stuck among a minute's events, whose
+    /// boundaries were all done before them and whose events not yet lived are saved.
+    pub fn may_be_saved(&self) -> bool {
+        !self.part_way() || (self.stuck && !self.scheduler.cadences_left_now())
+    }
+
+    /// Minutes to live before the clock is at rest: none at rest, and none between two cadences,
+    /// which are settled where the clock stands; the rest of a minute whose events have begun.
+    pub fn minutes_to_rest(&self) -> i64 {
+        i64::from(!self.scheduler.cadences_left_now() && self.scheduler.events_begun_now())
+    }
+
+    /// Minutes to live before the clock is at rest at a midnight, the next one if it is at rest at
+    /// one now: none between two cadences of a midnight, which is the one to come to rest at.
+    pub fn minutes_to_midnight(&self) -> i64 {
+        if self.scheduler.cadences_left_now() {
+            return 0;
+        }
+        civ_core::time::MINUTES_PER_DAY - self.now().minute_of_day()
+    }
+
+    /// Whether the clock now lives by the day, stopping only at midnights: at an Accelerated
+    /// speed, and through an Accelerated day begun, whatever speed was chosen since (ADR-0011 §2).
+    pub fn lives_by_day(&self) -> bool {
+        Mode::of_speed(self.speed) == Mode::Accelerated
+            || (self.mode == Mode::Accelerated && !self.rests_at_midnight())
+    }
+
+    /// Whether there is time to live now without any more real time passing: a whole minute paid
+    /// for, a minute or an Accelerated day begun, or any day at Max. A minute begun is finished
+    /// while paused too; one the clock is stuck in is not tried again until it is started.
+    pub fn unlived(&self) -> bool {
+        if self.paused {
+            self.part_way() && !self.stuck
+        } else if self.lives_by_day() {
+            self.speed == SPEED_MAX || !self.rests_at_midnight()
+        } else {
+            self.part_way() || self.carry_seconds >= 60.0
+        }
+    }
+
+    /// Lowers the limit of events at one instant, past which the clock is stuck, so that a test
+    /// may see it so. A world never does it.
+    #[doc(hidden)]
+    pub fn set_event_limit_for_tests(&mut self, limit: usize) {
+        self.scheduler.set_max_events_per_instant(limit);
+    }
+
     /// Stops or starts the clock.
     pub fn set_paused(&mut self, paused: bool) {
         self.paused = paused;
@@ -2063,13 +2138,18 @@ impl Sim {
         }
     }
 
+    /// Whether the clock takes `speed`: from 1 to [`MAX_PACED_SPEED`], or [`SPEED_MAX`].
+    pub fn takes_speed(speed: f32) -> bool {
+        let paced = speed.is_finite() && (1.0..=MAX_PACED_SPEED).contains(&speed);
+        paced || speed == SPEED_MAX
+    }
+
     /// Changes the speed, in simulated seconds per real second: from 1 to [`MAX_PACED_SPEED`], or
     /// [`SPEED_MAX`]. Beyond [`MAX_DETAILED_SPEED`] the kernel advances in Accelerated mode. A
-    /// change of mode takes effect now if the clock stands at a midnight, else at the next one,
+    /// change of mode takes effect now if the clock is at rest at a midnight, else at the next one,
     /// after the day's work there and before the new day's first event (ADR-0011 §2).
     pub fn set_speed(&mut self, speed: f32) -> Result<(), SimError> {
-        let paced = speed.is_finite() && (1.0..=MAX_PACED_SPEED).contains(&speed);
-        if !(paced || speed == SPEED_MAX) {
+        if !Sim::takes_speed(speed) {
             return Err(SimError::InvalidSpeed(speed));
         }
         let mode = Mode::of_speed(speed);
@@ -2078,7 +2158,7 @@ impl Sim {
             self.carry_seconds = 0.0;
         }
         self.speed = speed;
-        if self.now().minute_of_day() == 0 {
+        if self.rests_at_midnight() {
             self.mode = mode;
             self.mode_next = None;
         } else {
@@ -2097,7 +2177,7 @@ impl Sim {
             return Ok(Advance::default());
         }
         if Mode::of_speed(self.speed) == Mode::Accelerated {
-            if self.now().minute_of_day() != 0 {
+            if !self.rests_at_midnight() {
                 self.carry_seconds = 0.0;
                 return self.advance_to_midnight();
             }
@@ -2118,8 +2198,8 @@ impl Sim {
 
     /// As [`Sim::advance_real`], except that an Accelerated day is lived at most `chunk`
     /// minutes a call: a day begun is lived on in later calls, whatever the real time, and the
-    /// clock stops at its midnight as before. The host lives Max so, to answer commands within a
-    /// tick (ADR-0011 §2, ADR-0028 §5); cut anywhere, the world lives the same.
+    /// clock stops at its midnight as before. Cut anywhere, the world lives the same. The host
+    /// lives a day by [`Sim::advance_by_day_or_stop`], whose pieces are cut by time.
     pub fn advance_real_in_chunks(
         &mut self,
         real_seconds: f64,
@@ -2128,7 +2208,7 @@ impl Sim {
         let day_minutes = civ_core::time::MINUTES_PER_DAY;
         // An Accelerated day begun is lived to its midnight whatever speed was chosen since
         // (ADR-0011 §2): a paced speed takes effect there.
-        let day_begun = self.mode == Mode::Accelerated && self.now().minute_of_day() != 0;
+        let day_begun = self.mode == Mode::Accelerated && !self.rests_at_midnight();
         if self.paused
             || !(real_seconds.is_finite() && real_seconds > 0.0)
             || (Mode::of_speed(self.speed) != Mode::Accelerated && !day_begun)
@@ -2136,10 +2216,9 @@ impl Sim {
             return self.advance_real(real_seconds);
         }
         let chunk = chunk.clamp(1, day_minutes);
-        let into_day = self.now().minute_of_day();
-        if into_day != 0 {
+        if !self.rests_at_midnight() {
             self.carry_seconds = 0.0;
-            return self.advance_minutes((day_minutes - into_day).min(chunk));
+            return self.advance_minutes(self.minutes_to_midnight().min(chunk));
         }
         let day = (day_minutes * 60) as f64;
         self.carry_seconds = (self.carry_seconds + real_seconds * f64::from(self.speed)).min(day);
@@ -2154,10 +2233,91 @@ impl Sim {
     /// people's day there and any change of mode held for it, stopping before the new day's first
     /// event (ADR-0011 §2). Accelerated mode advances only so.
     pub fn advance_to_midnight(&mut self) -> Result<Advance, SimError> {
-        let now = self.now().minutes();
-        let day = civ_core::time::MINUTES_PER_DAY;
-        let next = (now.div_euclid(day) + 1) * day;
-        self.advance_minutes(next - now)
+        self.advance_minutes(self.minutes_to_midnight())
+    }
+
+    /// Lives on for `real_seconds` of real time at a speed that lives by the day
+    /// ([`Sim::lives_by_day`]), asking `stop` after each piece of work: a day begun is lived to its
+    /// midnight whatever the real time, and a new one begins once a day's time has come, or at once
+    /// at Max. Never more than one day a call. While paused, only what is part way is finished.
+    pub fn advance_by_day_or_stop(
+        &mut self,
+        real_seconds: f64,
+        stop: &mut dyn FnMut() -> bool,
+    ) -> Result<Advance, SimError> {
+        if self.paused {
+            return self.finish_paused_or_stop(stop);
+        }
+        let day = (civ_core::time::MINUTES_PER_DAY * 60) as f64;
+        let max = self.speed == SPEED_MAX;
+        // At Max no time is counted, and a Detailed speed chosen during the day takes effect at its
+        // midnight, with nothing owed.
+        let counts = !max && Mode::of_speed(self.speed) == Mode::Accelerated;
+        if counts && real_seconds.is_finite() && real_seconds > 0.0 {
+            self.carry_seconds =
+                (self.carry_seconds + real_seconds * f64::from(self.speed)).min(day);
+        }
+        if self.rests_at_midnight() {
+            if !max && self.carry_seconds < day {
+                return Ok(Advance::default());
+            }
+            self.carry_seconds = 0.0;
+        }
+        self.advance_minutes_or_stop(self.minutes_to_midnight(), stop)
+    }
+
+    /// Lives on at a Detailed speed for `seconds` more of simulated time paid, by whole minutes,
+    /// the rest kept for later calls, asking `stop` after each piece of work. A minute begun is
+    /// finished whatever is paid, and what is paid but not lived when `stop` ends the call stays
+    /// paid ([`Sim::unlived`]). While paused, only what is part way is finished.
+    pub fn advance_paid_or_stop(
+        &mut self,
+        seconds: f64,
+        stop: &mut dyn FnMut() -> bool,
+    ) -> Result<Advance, SimError> {
+        if self.paused {
+            return self.finish_paused_or_stop(stop);
+        }
+        if seconds.is_finite() && seconds > 0.0 {
+            self.carry_seconds += seconds;
+        }
+        let paid = (self.carry_seconds / 60.0).floor() as i64;
+        self.advance_owed_or_stop(paid.max(self.minutes_to_rest()), stop)
+    }
+
+    /// Brings the clock to rest: settles a midnight it stands part way through, or lives the rest
+    /// of a minute begun. Does nothing at rest. Paused or not.
+    pub fn settle(&mut self) -> Result<Advance, SimError> {
+        self.settle_or_stop(&mut || false)
+    }
+
+    /// As [`Sim::settle`], asking `stop` after each piece of work: after a stop the clock may still
+    /// be part way, to be settled by a later call.
+    pub fn settle_or_stop(&mut self, stop: &mut dyn FnMut() -> bool) -> Result<Advance, SimError> {
+        self.advance_owed_or_stop(self.minutes_to_rest(), stop)
+    }
+
+    /// Finishes what is part way while paused, but not a minute the clock is stuck in: it would
+    /// look for the end of the same events at every call.
+    fn finish_paused_or_stop(
+        &mut self,
+        stop: &mut dyn FnMut() -> bool,
+    ) -> Result<Advance, SimError> {
+        if self.stuck {
+            return Ok(Advance::default());
+        }
+        self.settle_or_stop(stop)
+    }
+
+    /// Lives `minutes`, taking those lived from what is paid.
+    fn advance_owed_or_stop(
+        &mut self,
+        minutes: i64,
+        stop: &mut dyn FnMut() -> bool,
+    ) -> Result<Advance, SimError> {
+        let advance = self.advance_minutes_or_stop(minutes, stop)?;
+        self.carry_seconds = (self.carry_seconds - 60.0 * advance.minutes as f64).max(0.0);
+        Ok(advance)
     }
 
     /// Advances by whole simulated minutes, whether or not the clock is paused. The clock stops
@@ -2165,20 +2325,33 @@ impl Sim {
     /// that minute's events, which come first in the next advance: cut anywhere, the world lives
     /// the same.
     pub fn advance_minutes(&mut self, minutes: i64) -> Result<Advance, SimError> {
-        if minutes <= 0 {
+        self.advance_minutes_or_stop(minutes, &mut || false)
+    }
+
+    /// As [`Sim::advance_minutes`], asking `stop` after each piece of work, a boundary or an event:
+    /// it does at least one if any is due, and ends there if `stop` says so with work left
+    /// ([`Advance::stopped`]), the minutes given being those the clock moved. The next advance goes
+    /// on from there, and the world lives the same. With no minutes it does only the boundaries
+    /// still due where the clock stands. A piece is never cut: a midnight's day is one.
+    pub fn advance_minutes_or_stop(
+        &mut self,
+        minutes: i64,
+        stop: &mut dyn FnMut() -> bool,
+    ) -> Result<Advance, SimError> {
+        if minutes < 0 || (minutes == 0 && !self.scheduler.cadences_left_now()) {
             return Ok(Advance::default());
         }
+        // Whatever ends the advance, something was lived.
+        self.dirty = true;
         // Households changed by hand in a test are indexed again before anyone looks.
         self.people.refresh_settled();
         if std::mem::take(&mut self.reconcile_due) {
             self.reconcile_now();
             laps::lap("resolutions reconciled");
         }
-        let target = self.now().plus_minutes(minutes);
-        let mut advance = Advance {
-            minutes,
-            ..Advance::default()
-        };
+        let from = self.now();
+        let target = from.plus_minutes(minutes);
+        let mut advance = Advance::default();
         let Sim {
             meta,
             map,
@@ -2197,8 +2370,8 @@ impl Sim {
             ..
         } = self;
         let mut pending = Vec::new();
-        scheduler
-            .advance_before_events(target, |due, followups| match due {
+        let ended = scheduler
+            .advance_before_events_or_stop(target, stop, |due, followups| match due {
                 Due::Cadence { cadence, at } => match cadence {
                     Cadence::Day => {
                         advance.days += 1;
@@ -2363,13 +2536,15 @@ impl Sim {
                     laps::event(&event);
                 }
             })
-            .map_err(SimError::Schedule)?;
+            .map_err(SimError::Schedule);
+        self.stuck = ended.is_err();
+        advance.stopped = ended?.stopped;
+        advance.minutes = self.now().minutes() - from.minutes();
         // Train runs move on to the minute reached (M10b slice DW): each leg ends and each
         // section is entered at its own minute, however the clock was stepped.
-        if !self.land.runs.list.is_empty() {
+        if !advance.stopped && !self.land.runs.list.is_empty() {
             self.land.runs.advance(target.minutes());
         }
-        self.dirty = true;
         Ok(advance)
     }
 }

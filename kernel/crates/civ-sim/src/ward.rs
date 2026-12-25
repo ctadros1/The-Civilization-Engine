@@ -30,6 +30,7 @@ classed! {
         focus_policy: own!(ReadByAll),
         approximations: own!(ReadByAll),
         carry_seconds: own!(ReadByAll),
+        stuck: own!(ReadByAll),
         content: own!(ReadByAll),
         content_changed: own!(ReadByAll),
         rules: own!(ReadByAll),

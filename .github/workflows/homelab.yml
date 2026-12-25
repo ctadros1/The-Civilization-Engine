@@ -117,6 +117,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
 
       - name: Attach local Rust build directories
         if: runner.environment == 'self-hosted'
@@ -128,11 +129,39 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          # Diagnostic (scratch, never merged): are worlds lived alike, section by section, with the short
+          # lists (open floods, moved goods, hurts, one gather an answer) and without them, and is the
+          # buildings answer the same to the byte? Before 39b0f6c4, after afa7febe.
+          A="$RUNNER_TEMP/arc"; P="$RUNNER_TEMP/pair"; O="$RUNNER_TEMP/before"
+          mkdir -p "$A" "$P"; nproc; free -g | sed -n 2p; uptime
+          git worktree prune; git worktree add --detach "$O" 39b0f6c4
+          new="$PWD"
+          for side in before after; do
+            [ "$side" = before ] && cd "$O/kernel" || cd "$new"
+            CARGO_TARGET_DIR="$P/target" cargo build --locked --release -p civ-sim --example bench_village
+            cp "$P/target/release/examples/bench_village" "$P/$side"
+          done
+          sha256sum "$P/before" "$P/after"
+          one() { local n=$1; shift; for side in before after; do { timeout 7200 "$P/$side" "$@" --digest 2>&1 || echo "NOT FINISHED: $?"; } > "$P/$n-$side.txt"; done
+            { grep -h "NOT FINISHED" "$P/$n-before.txt" "$P/$n-after.txt" || true
+              echo "sections before: $(grep -c digest "$P/$n-before.txt")"
+              echo "lines that differ:"; diff "$P/$n-before.txt" "$P/$n-after.txt" || true; } > "$A/pair-$n.txt"; }
+          one people60-2y --people 60 --days 730 --seed 2
+          one households --people 60 --groups 3 --household 2 --days 120 --seed 3
+          one people150-1y --people 150 --days 365 --seed 4 --size 1024
+          cd "$new"
+          t() { cargo test --locked -p civ-sim --profile simcheck --test scenes -- --nocapture "$1" 2>&1 || echo "NOT FINISHED"; }
+          t buildings_answer:: > "$P/answer-after.txt"
+          { cargo test --locked --release -p civ-sim --test scenes -- --ignored --nocapture buildings_answer::an_old_towns_answer 2>&1 || echo "NOT FINISHED"; } > "$A/town-timed.txt"
+          cp "$new"/crates/civ-sim/tests/{buildings_answer,scenes}.rs "$O/kernel/crates/civ-sim/tests/"
+          cd "$O/kernel"
+          sed -i -e '/^\/\/ The finds as they were/,$d' -e 's/{Building, GroupState, Plot}/{Building, GroupState}/' \
+            -e 's/sim\.land()\.plot(plot)\.expect/sim.land().plots.iter().find(|p| p.id == plot).expect/' crates/civ-sim/tests/buildings_answer.rs
+          export CARGO_TARGET_DIR="$P/target"
+          t buildings_answer::an_old_villages > "$P/answer-before.txt"
+          { echo BEFORE; tail -25 "$P/answer-before.txt"; echo AFTER; grep -E "the answer:|^test |NOT FINISHED" "$P/answer-after.txt"; } > "$A/answer-bytes.txt"
+          cd "$new"; git worktree remove --force "$O"
+          for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -142,6 +171,9 @@ jobs:
             ${{ runner.temp }}/consistency.json
             ${{ runner.temp }}/notables.json
             ${{ runner.temp }}/dashboard.json
+            ${{ runner.temp }}/saves
+            ${{ runner.temp }}/arc
+            ${{ runner.temp }}/year.txt
           if-no-files-found: ignore
           retention-days: 14
   # A milestone demo's long run (M10 slice EL; M11d), dispatched by the owner: the example's record is

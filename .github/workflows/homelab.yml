@@ -128,11 +128,19 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          # Diagnostic (scratch, never merged): what a household day goes to (L13), alone on its node.
+          A="$RUNNER_TEMP/arc"; mkdir -p "$A"; nproc; free -g | sed -n 2p; uptime
+          cargo build --locked --release -p civ-host --example bench_live
+          B=target/release/examples/bench_live
+          go() { local n=$1 t=$2; shift 2; { uptime; timeout "$t" "$B" --workload shares "$@" 2>&1; echo "EXIT $?"; uptime; } > "$RUNNER_TEMP/$n.txt" || true; tail -400 "$RUNNER_TEMP/$n.txt" | grep -v '^digest' > "$A/$n.txt"; }
+          SMALL="--places 300,500,700,900 --size 1024 --settle 3 --days 8 --digest"
+          go smoke-on 20m $SMALL; go smoke-off 20m $SMALL --timers off
+          { echo "digests: $(grep -c '^digest ' "$RUNNER_TEMP/smoke-on.txt" || true)"
+            diff <(grep '^digest ' "$RUNNER_TEMP/smoke-on.txt" | grep -v '^digest meta ') <(grep '^digest ' "$RUNNER_TEMP/smoke-off.txt" | grep -v '^digest meta ') && echo SAME-LIVES; } > "$A/a-same-lives.txt" || true
+          go shares-seed2 90m --minutes 70
+          go shares-seed3 60m --seed 3 --days 51 --minutes 45
+          go shares-watched 70m --detailed one --days 51 --minutes 55
+          for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -142,6 +150,9 @@ jobs:
             ${{ runner.temp }}/consistency.json
             ${{ runner.temp }}/notables.json
             ${{ runner.temp }}/dashboard.json
+            ${{ runner.temp }}/saves
+            ${{ runner.temp }}/arc
+            ${{ runner.temp }}/year.txt
           if-no-files-found: ignore
           retention-days: 14
   # A milestone demo's long run (M10 slice EL; M11d), dispatched by the owner: the example's record is

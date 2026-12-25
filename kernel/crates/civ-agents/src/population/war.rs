@@ -1330,6 +1330,7 @@ impl Population {
     }
 
     /// For tests: band `band` meets whoever stands against it now, those who arrived being there.
+    #[doc(hidden)]
     pub fn clash_for_tests(&mut self, ctx: &mut Ctx, band: u32) {
         if let Some(bi) = self.order.bands.iter().position(|b| b.id == band) {
             self.clash(ctx, bi);

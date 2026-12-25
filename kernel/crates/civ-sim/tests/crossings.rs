@@ -1314,10 +1314,15 @@ fn landmarks_kept_over_every_days_water_change_no_route_s_cost() {
     pairs.push((banks[0] as usize, banks[1] as usize));
     pairs.push((hearth as usize, banks[1] as usize));
 
-    let (mut found, mut none, mut tied, mut decked, mut wetter) = (0, 0, 0, 0, 0);
-    let mut dry = Vec::new();
+    let (mut found, mut none, mut tied, mut decked) = (0, 0, 0, 0);
+    // The landmarks are laid on the wettest day, and must still be low enough on the dry one after
+    // it: laid on that day's own ground they would not be.
+    let days = [(true, 0.8f32), (false, 0.0), (true, 0.0), (false, 0.3)];
+    let dry_day = 1;
+    // Each pair's seconds on each day, without end where nothing joins it.
+    let mut seconds: Vec<Vec<f32>> = Vec::new();
     let mut first = None;
-    for (swell, depth) in [(false, 0.0f32), (true, 0.0), (true, 0.8), (false, 0.3)] {
+    for (swell, depth) in days {
         let ford_max = sim.nav().params().ford_max_discharge_m3s as f32;
         sim.with_ctx_for_tests(|_, ctx| {
             ctx.land.reach_discharges = open
@@ -1357,7 +1362,8 @@ fn landmarks_kept_over_every_days_water_change_no_route_s_cost() {
         let (map, wear) = (sim.map(), &sim.land().wear);
         let trail = |c: usize| wear.factor(c);
         let days_own = sim.nav().landmarks(&map.elevation, &trail, area);
-        for (k, &(a, b)) in pairs.iter().enumerate() {
+        let mut today = Vec::new();
+        for &(a, b) in &pairs {
             let go = |lm| {
                 let most = wear.max_factor();
                 sim.nav()
@@ -1371,22 +1377,23 @@ fn landmarks_kept_over_every_days_water_change_no_route_s_cost() {
                     found += 1;
                     tied += usize::from(q.cells != r.cells);
                     decked += usize::from(q.cells.contains(&deck));
-                    wetter += usize::from(dry.get(k).is_some_and(|&d: &f32| plain > d));
-                    if dry.len() == k {
-                        dry.push(plain);
-                    }
+                    today.push(plain);
                 }
                 (RouteResult::Unreachable, q, r) => {
                     assert_eq!((q, r), (RouteResult::Unreachable, RouteResult::Unreachable));
                     none += 1;
-                    if dry.len() == k {
-                        dry.push(f32::INFINITY);
-                    }
+                    today.push(f32::INFINITY);
                 }
                 other => panic!("{a} to {b}: {other:?}"),
             }
         }
+        seconds.push(today);
     }
+    let wetter = seconds
+        .iter()
+        .flat_map(|day| day.iter().zip(&seconds[dry_day]))
+        .filter(|&(&s, &dry)| s.is_finite() && s > dry)
+        .count();
     println!(
         "{found} found, {none} with none, {tied} by another way as quick, {decked} over the deck, \
          {wetter} slower than on the dry day"

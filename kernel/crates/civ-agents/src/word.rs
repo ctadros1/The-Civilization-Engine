@@ -277,6 +277,12 @@ impl<'a> IntoIterator for &'a HeardBook {
     }
 }
 
+/// Candidacies a person takes in at most (a design bound): once they carry word of this many
+/// people standing, they take in no more by hearsay until one of those polls is past. A village's
+/// whole field is fewer; a town's is hundreds, and word of each going round to everyone was most of
+/// such a world's memory (plan §7, "Slice LAWS1").
+pub const CANDIDACIES_IN_MIND: usize = 50;
+
 /// What people have heard (ADR-0016 §3).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Word {
@@ -420,6 +426,23 @@ impl Word {
             .rev()
             .find(|c| c.kind == kind && c.subject == Some(subject))
             .map(|c| c.id)
+    }
+
+    /// How many more candidacies `holder` takes in by hearsay ([`CANDIDACIES_IN_MIND`]).
+    pub fn candidacies_room(&self, holder: PermanentId) -> usize {
+        let candidacies = self
+            .heard
+            .of(holder)
+            .iter()
+            .filter(|h| self.of_candidacy(h.claim))
+            .count();
+        CANDIDACIES_IN_MIND.saturating_sub(candidacies)
+    }
+
+    /// Whether claim `claim` is that someone stands in an election.
+    pub fn of_candidacy(&self, claim: u32) -> bool {
+        self.claim(claim)
+            .is_some_and(|c| c.kind == ClaimKind::Candidacy)
     }
 
     /// Whether `holder` has heard claim `claim`.

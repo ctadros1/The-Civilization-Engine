@@ -29,7 +29,7 @@
 //! measured days, so each measured day is a whole household day (M9b slice DJ); `--save-to` also
 //! prints each save section's bytes a person. `--turnout` prints, for each household-resolved
 //! settlement, how many of its body had heard of each gathering and how many came, then every
-//! polity's laws by how they ended, the polity section's bytes and each weekly review's time
+//! polity's laws by how they ended, the polity and word sections' bytes and each weekly review's time
 //! (LAWS1, `docs/briefs/wave-g-prep.md`). Measure speed with `--release`: the simcheck
 //! profile's debug checks scan whole tables.
 
@@ -267,12 +267,20 @@ fn print_turnout(sim: &Sim, sat: &[Sat], from: civ_core::time::SimTime) {
             );
         }
     }
-    let bytes: usize = persist::encode_sections(sim)
-        .iter()
-        .filter(|x| x.tag.to_string() == "polity")
-        .map(|x| x.bytes.len())
-        .sum();
-    println!("polity section: {bytes} bytes");
+    // What the save holds in all, in the polities and in word of mouth, and what that word is of:
+    // word of who stands in a town's election was once most of it.
+    let sections = persist::encode_sections(sim);
+    let bytes = |tag: &str| -> usize {
+        let of = sections.iter().filter(|x| x.tag.to_string() == tag);
+        of.map(|x| x.bytes.len()).sum()
+    };
+    println!(
+        "polity section: {} bytes; word section: {} bytes; every section: {} bytes, uncompressed",
+        bytes("polity"),
+        bytes("word"),
+        sections.iter().map(|x| x.bytes.len()).sum::<usize>()
+    );
+    print_word(sim);
     let mut ms = REVIEWS.lock().expect("one thread").1.clone();
     let each: Vec<String> = ms.iter().map(|x| format!("{x:.0}")).collect();
     ms.sort_by(f64::total_cmp);
@@ -283,6 +291,25 @@ fn print_turnout(sim: &Sim, sat: &[Sat], from: civ_core::time::SimTime) {
         ms.last().copied().unwrap_or(0.0),
         each.join(" ")
     );
+}
+
+/// Word of mouth as it stands: how many hearings of how many claims, by kind.
+fn print_word(sim: &Sim) {
+    let word = &sim.people().word;
+    let mut by: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    for c in &word.claims {
+        by.entry(format!("{:?}", c.kind)).or_default().0 += 1;
+    }
+    for h in word.heard.iter() {
+        if let Some(c) = word.claim(h.claim) {
+            by.entry(format!("{:?}", c.kind)).or_default().1 += 1;
+        }
+    }
+    let each: Vec<String> = by
+        .iter()
+        .map(|(kind, (claims, heard))| format!("{kind} {heard} of {claims}"))
+        .collect();
+    println!("hearings of claims, by kind: {}", each.join(", "));
 }
 
 /// One simulated day, where a profiler can see it alone.

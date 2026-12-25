@@ -5717,7 +5717,7 @@ impl Population {
             MINUTES_PER_DAY - minute + needs::daylight(params.latitude_deg, doy + 1).0
         };
         let evening_end = (sun.1 + 240).min(MINUTES_PER_DAY);
-        let evening_start = sun.1 - 60;
+        let evening_start = sun.1 - needs::EVENING_BEFORE_SUNSET_MIN;
         let evening = if minute >= evening_start && minute < evening_end {
             1.0
         } else {

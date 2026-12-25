@@ -411,11 +411,23 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<Share
     let caps: Vec<f64> = idx.iter().map(|&i| cap(i)).collect();
     let shortened: Vec<bool> = parts.iter().map(Option::is_some).collect();
     let counts = whole_counts(&want, &caps, &shortened);
+    // A gathering and a petition of one evening both sit to its end, so whoever stays through one
+    // finds the other over, as in a Detailed day: the less wanted gives way to the other, and its
+    // time is spent at home. A poll takes its few minutes and leaves time for either.
+    let to_the_end = [Behavior::Attend, Behavior::Petition].map(|b| {
+        (0..idx.len()).find(|&k| counts[k] > 0 && behavior_of(ctx, &plan.cands[idx[k]]) == Some(b))
+    });
+    let less_wanted = match to_the_end {
+        [Some(a), Some(p)] => Some(idx[if want[p] > want[a] { a } else { p }]),
+        _ => None,
+    };
+    let gives_way = |i: usize| less_wanted == Some(i);
     idx.into_iter()
         .zip(counts)
         .zip(parts)
         .map(|((i, whole), part)| Share { i, whole, part })
         .filter(|s| s.whole > 0 || s.part.is_some())
+        .filter(|s| !gives_way(s.i))
         .collect()
 }
 
@@ -824,6 +836,9 @@ impl Population {
                         asleep: true,
                     };
                     let mut blocks = vec![night(0, sunrise)];
+                    // Their own part of the place's company, and whether any of it was at
+                    // something that sits there.
+                    let (own_company, mut came) = (company.len(), false);
                     for (part, minutes_to_share, from, to, home_def) in parts.into_iter().flatten()
                     {
                         let mut t = from;
@@ -967,6 +982,7 @@ impl Population {
                                     .get(usize::from(cand.scored.def))
                                     .map_or(minutes, |a| a.min_minutes.max(1));
                                 company.push((m, minutes, (minutes / session.max(1)).max(1)));
+                                came |= behavior_of(ctx, cand) != Some(Behavior::Socialize);
                             }
                         }
                         // Home for the meal or the night from wherever the part's last block left
@@ -981,6 +997,16 @@ impl Population {
                                 asleep: false,
                             });
                         }
+                    }
+                    // Whoever came to a gathering, a poll or a petition and sat at the hearth
+                    // besides keeps one company for all of it: apart, each block would draw it by
+                    // the same key, and the second would meet the first's people over again.
+                    if came {
+                        let (minutes, sessions) = company[own_company..]
+                            .iter()
+                            .fold((0, 0), |sum, c| (sum.0 + c.1, sum.1 + c.2));
+                        company.truncate(own_company);
+                        company.push((m, minutes, sessions));
                     }
                     blocks.push(night(turn_in, MINUTES_PER_DAY));
                     self.day_blocks.insert(m, blocks);

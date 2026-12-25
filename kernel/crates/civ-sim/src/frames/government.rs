@@ -406,6 +406,15 @@ fn privilege_words(sim: &Sim, org: PermanentId) -> String {
     out
 }
 
+/// Whether what sits at the hearth today has opened: a household-resolved day is lived whole at the
+/// midnight that begins it, so before the evening it holds already who will come.
+fn evening_begun(sim: &Sim) -> bool {
+    use civ_agents::needs;
+    let doy = civ_land::day_of_year(sim.now().day_index());
+    let sunset = needs::daylight(sim.rules.people.latitude_deg, doy).1;
+    sim.now().minute_of_day() >= sunset - needs::EVENING_BEFORE_SUNSET_MIN
+}
+
 /// The petitions of `settlement` in words (wire 1.41, ADR-0017 §3), newest first: "Mira's
 /// faction petitioned the gathering on 3 May of year 2 for an end to the common store's levy (the
 /// store gives what it holds): 9 came; the gathering turned it down".
@@ -429,7 +438,7 @@ pub fn petition_words(sim: &Sim, settlement: civ_core::PermanentId) -> Vec<Strin
             let demand = super::word::petition_demand_words(sim, p);
             let on = day_words(SimTime::from_minutes(p.day * 24 * 60));
             if p.day >= today && p.law.is_none() && !p.answered {
-                let so_far = if p.day == today && !p.came.is_empty() {
+                let so_far = if p.day == today && !p.came.is_empty() && evening_begun(sim) {
                     format!("; {} have come so far", p.came.len())
                 } else {
                     String::new()
@@ -699,7 +708,9 @@ pub fn election_words(sim: &Sim, pi: usize) -> Vec<ElectionWords> {
             };
             let turnout = if e.seats.method == SeatMethod::Lot {
                 "drawn by lot from those who put their names in".to_owned()
-            } else if e.ballots.is_empty() {
+            } else if e.ballots.is_empty()
+                || (e.stage == ElectionStage::Polling && !evening_begun(sim))
+            {
                 if e.stage == ElectionStage::Installed {
                     "nobody polled: those who stood sat unopposed".to_owned()
                 } else {
@@ -1201,7 +1212,13 @@ pub fn government_response(sim: &Sim) -> Vec<u8> {
                 (
                     g.law.map_or(0, civ_core::PermanentId::get),
                     g.day * 1440,
-                    g.present.len() as u32,
+                    // Before the evening nobody has come yet, whatever a household-resolved day
+                    // holds of who will.
+                    if evening_begun(sim) {
+                        g.present.len() as u32
+                    } else {
+                        0
+                    },
                 )
             });
         // The cases it is to hear (wire 1.31).

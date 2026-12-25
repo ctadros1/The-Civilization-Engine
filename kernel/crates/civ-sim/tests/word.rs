@@ -435,3 +435,93 @@ fn levy_in_a_year(lean: bool) {
         saves_and_goes_on_alike(&mut sim, content(), DAY);
     }
 }
+
+/// A village's whole field of candidates is heard of; of a town's hundreds a person takes in so
+/// many and no more, drawn and never the first who stood, while other news still reaches them.
+#[test]
+fn a_person_takes_in_word_of_only_so_many_candidates() {
+    use civ_agents::word::{CANDIDACIES_IN_MIND, Claim};
+    let mut sim = world_with(content(), 5);
+    let grown = adults(&sim);
+    let home = |sim: &Sim, p: PermanentId| sim.people().person(p).expect("lives").household;
+    let a = grown[0];
+    // One of another household that has someone else to tell.
+    let b = *grown
+        .iter()
+        .find(|&&q| {
+            let h = home(&sim, q);
+            h != home(&sim, a) && sim.people().household(h).expect("one").members.len() > 1
+        })
+        .expect("another household");
+    let settlement = sim.people().polities[0].settlement;
+    let (day, now) = (sim.now().day_index(), sim.now());
+    let claim = |kind, day, subject| Claim {
+        fire: None,
+        event: None,
+        id: 0,
+        kind,
+        settlement,
+        day,
+        subject,
+        grievance: None,
+        suspected: None,
+    };
+    let stand = |sim: &mut Sim, poll: i64, n: u64| -> Vec<u32> {
+        let word = &mut sim.people_mut_for_tests().word;
+        (0..n)
+            .map(|i| {
+                let who = PermanentId::from_raw(9_000_000 + i);
+                let c = word.make(claim(ClaimKind::Candidacy, poll, who));
+                word.hear(a, c, day, None, Some(a));
+                c
+            })
+            .collect()
+    };
+    let heard = |sim: &Sim, p: PermanentId, of: &[u32]| -> Vec<u32> {
+        let word = &sim.people().word;
+        of.iter()
+            .copied()
+            .filter(|&c| word.has_heard(p, c))
+            .collect()
+    };
+    let meet = |sim: &mut Sim, times: i64| {
+        sim.with_ctx_for_tests(|pop, ctx| {
+            for m in 0..times {
+                ctx.now = now.plus_minutes(m);
+                pop.share_word_for_tests(ctx, a, b);
+            }
+            ctx.now = now;
+        });
+    };
+    // A village's field: every one of them is heard of in a few evenings.
+    let few = stand(&mut sim, day + 3, 20);
+    meet(&mut sim, 12);
+    assert_eq!(heard(&sim, b, &few), few);
+    // A town's: what is left of what one keeps in mind, and not the first of them.
+    let many = stand(&mut sim, day + 5, 400);
+    meet(&mut sim, 1);
+    let took = heard(&sim, b, &many);
+    assert_eq!(few.len() + took.len(), CANDIDACIES_IN_MIND);
+    assert!(
+        took.iter().any(|c| *c > many[200]),
+        "only those who stood first are heard of: {took:?}"
+    );
+    meet(&mut sim, 5);
+    assert_eq!(heard(&sim, b, &many), took, "no more is taken in");
+    // Other news still reaches them.
+    let word = &mut sim.people_mut_for_tests().word;
+    let call = word.make(claim(ClaimKind::Petition, day + 1, None));
+    word.hear(a, call, day, None, Some(a));
+    meet(&mut sim, 12);
+    assert!(sim.people().word.has_heard(b, call));
+    // At home nobody carries more either, and nobody loses what they hold.
+    for _ in 0..3 {
+        sim.with_ctx_for_tests(|pop, ctx| pop.household_word_for_tests(ctx));
+    }
+    let hh = home(&sim, b);
+    for &m in &sim.people().household(hh).expect("one").members {
+        let n = heard(&sim, m, &few).len() + heard(&sim, m, &many).len();
+        assert!(n > 0 && n <= CANDIDACIES_IN_MIND, "{m} heard of {n}");
+    }
+    assert_eq!(heard(&sim, a, &many), many);
+}

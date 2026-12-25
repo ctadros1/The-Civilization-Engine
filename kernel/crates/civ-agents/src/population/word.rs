@@ -16,6 +16,10 @@ pub const PURPOSE_WORD_HOME: u64 = 0x776f_7264_686f_6d65; // "wordhome"
 /// Purpose tag for a companion at the hearth telling another.
 pub const PURPOSE_WORD_HEARTH: u64 = 0x776f_7264_6865_6172; // "wordhear"
 
+/// One telling: who hears it, the claim, who tells it, where their account began, and the draw it
+/// was told by.
+type Told = (PermanentId, u32, PermanentId, Option<PermanentId>, f64);
+
 /// What a draw about word of claim `c` is keyed by: for a gathering or petition its settlement,
 /// for a household's sickness the household, for a suspicion its holder and source; the day and
 /// its kind; so that other claims made or let go never move it (ADR-0016 §6).
@@ -392,19 +396,15 @@ impl Population {
             })
             .collect();
         homes.sort_unstable();
-        let mut told: Vec<(PermanentId, u32, PermanentId, Option<PermanentId>)> = Vec::new();
+        let mut told: Vec<Told> = Vec::new();
         for members in &homes {
             for &(claim, which) in &ahead {
                 for &teller in members {
-                    let Some(origin) = self
-                        .word
-                        .heard_by(teller)
-                        .iter()
-                        .find(|h| h.claim == claim)
-                        .map(|h| h.origin)
-                    else {
+                    let heard = self.word.heard_by(teller);
+                    let Ok(i) = heard.binary_search_by_key(&claim, |h| h.claim) else {
                         continue;
                     };
+                    let origin = heard[i].origin;
                     for &listener in members {
                         if listener == teller || self.word.has_heard(listener, claim) {
                             continue;
@@ -417,15 +417,43 @@ impl Population {
                             which,
                             day as u64,
                         ];
-                        if Rng64::from_key(&key).next_f64() < wp.share_home {
-                            told.push((listener, claim, teller, origin));
+                        let draw = Rng64::from_key(&key).next_f64();
+                        if draw < wp.share_home {
+                            told.push((listener, claim, teller, origin, draw));
                         }
                     }
                 }
             }
         }
-        for (listener, claim, teller, origin) in told {
+        self.keep_in_mind(&mut told);
+        for (listener, claim, teller, origin, _) in told {
             self.hear_told(ctx, listener, claim, day, teller, origin);
+        }
+    }
+
+    /// Leaves out of `told` the candidacies its listeners have no room for
+    /// ([`crate::word::CANDIDACIES_IN_MIND`]): those whose telling drew highest, so that which are
+    /// taken in never goes by who stood first. With room for all, `told` is as it was.
+    fn keep_in_mind(&self, told: &mut Vec<Told>) {
+        let mut standing: BTreeMap<PermanentId, Vec<(u32, f64)>> = BTreeMap::new();
+        for &(listener, claim, _, _, draw) in told.iter() {
+            if self.word.of_candidacy(claim) {
+                standing.entry(listener).or_default().push((claim, draw));
+            }
+        }
+        let mut over: BTreeSet<(PermanentId, u32)> = BTreeSet::new();
+        for (listener, mut of) in standing {
+            // Told by two, it is taken in once, by the lower draw.
+            of.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+            of.dedup_by_key(|x| x.0);
+            let room = self.word.candidacies_room(listener);
+            if of.len() > room {
+                of.sort_unstable_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)));
+                over.extend(of[room..].iter().map(|x| (listener, x.0)));
+            }
+        }
+        if !over.is_empty() {
+            told.retain(|t| !over.contains(&(t.0, t.1)));
         }
     }
 
@@ -467,7 +495,7 @@ impl Population {
         let wp = &ctx.params.word;
         let day = ctx.now.day_index();
         let own = |q: PermanentId| self.person(q).map(|p| p.household);
-        let mut told: Vec<(PermanentId, u32, PermanentId, Option<PermanentId>)> = Vec::new();
+        let mut told: Vec<Told> = Vec::new();
         for (teller, listener) in [(a, b), (b, a)] {
             for h in self.word.heard_by(teller) {
                 let Some((which, chance)) = self
@@ -494,12 +522,14 @@ impl Population {
                     which,
                     ctx.now.minutes() as u64,
                 ];
-                if Rng64::from_key(&key).next_f64() < chance {
-                    told.push((listener, h.claim, teller, h.origin));
+                let draw = Rng64::from_key(&key).next_f64();
+                if draw < chance {
+                    told.push((listener, h.claim, teller, h.origin, draw));
                 }
             }
         }
-        for (listener, claim, teller, origin) in told {
+        self.keep_in_mind(&mut told);
+        for (listener, claim, teller, origin, _) in told {
             self.hear_told(ctx, listener, claim, day, teller, origin);
         }
         // And of the grievances each holds keenly.

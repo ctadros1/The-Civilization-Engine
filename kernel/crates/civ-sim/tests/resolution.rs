@@ -1744,7 +1744,6 @@ fn only_the_bodys_members_come_to_a_gathering_in_a_household_resolved_day() {
 /// Those who come to a gathering keep company there, as in a Detailed day. Nobody sits at the
 /// hearth for its own sake here (a test's setting), so the gathering is all the company there is:
 /// each who came met someone there, and the hearth's company counts in how they feel after it.
-/// That nobody is in the evening's company twice, `keep_company` itself asserts.
 #[test]
 fn those_who_come_to_a_gathering_keep_company_in_a_household_resolved_day() {
     let (mut sim, s, pi) = one_by_household();
@@ -1793,6 +1792,89 @@ fn those_who_come_to_a_gathering_keep_company_in_a_household_resolved_day() {
         mean(&there) > mean(&elsewhere),
         "an evening among the village counts for less than one at home"
     );
+}
+
+/// Whoever comes to a gathering and sits by the hearth besides, that day, keeps one company for all
+/// of it: each session's few companions are others than those before them, while there are others.
+/// Kept as two companies they would be drawn alike, and the second would meet the first's again.
+#[test]
+fn one_who_comes_to_a_gathering_and_sits_by_the_hearth_meets_different_people_at_each() {
+    let (mut sim, s, pi) = one_by_household();
+    let (_, _, away) = call_a_gathering(&mut sim, s);
+    sim.advance_to_midnight().expect("advances");
+    let came = those_who_came(&sim, pi, &away);
+    let (midnight, today) = (sim.now(), sim.now().day_index());
+    let (pop, activities) = (sim.people(), &sim.rules().catalog.activities);
+    // Each one's sessions of company this day, by block.
+    let company_of = |p: PermanentId| {
+        let mut sessions: Vec<usize> = Vec::new();
+        let mut from = None;
+        for m in 0..24 * 60 {
+            let Some(b) = pop.day_block(p, midnight.plus_minutes(m)) else {
+                continue;
+            };
+            let a = &activities[usize::from(b.def)];
+            let company = matches!(
+                a.behavior,
+                civ_agents::Behavior::Socialize | civ_agents::Behavior::Attend
+            );
+            if company && !b.asleep && from != Some(b.from) {
+                from = Some(b.from);
+                sessions.push(usize::from((b.until - b.from) / a.min_minutes.max(1) as u16).max(1));
+            }
+        }
+        sessions
+    };
+    let there: Vec<PermanentId> = grown_households(&sim, s)
+        .into_iter()
+        .flat_map(|h| h.1)
+        .filter(|&p| !company_of(p).is_empty())
+        .collect();
+    let companions = sim.rules().people.ties.companions;
+    let mut twice = 0;
+    for &p in &came {
+        let sessions = company_of(p);
+        let home = pop.person(p).expect("lives").household;
+        let others = there
+            .iter()
+            .filter(|&&q| pop.person(q).expect("lives").household != home)
+            .count();
+        let met = pop.ties.of(p).iter().filter(|t| t.day == today).count();
+        let want = (companions * sessions.iter().sum::<usize>()).min(others);
+        println!("{p}: sessions {sessions:?}, met {met} of {others} others, {want} wanted");
+        assert!(met >= want, "{p} met some of them twice over");
+        twice += usize::from(sessions.len() > 1);
+    }
+    assert!(twice > 0, "nobody sat by the hearth besides");
+}
+
+/// Nobody has come to a gathering before the evening it sits: a household-resolved day, lived whole
+/// at its midnight, holds already who will, and the government page is not told until it opens.
+#[test]
+fn a_gathering_of_a_household_resolved_day_shows_who_came_only_once_it_opens() {
+    let (mut sim, s, pi) = one_by_household();
+    let (_, _, away) = call_a_gathering(&mut sim, s);
+    sim.advance_to_midnight().expect("advances");
+    let came = those_who_came(&sim, pi, &away).len() as u32;
+    let shown = |sim: &Sim| {
+        let payload = civ_sim::frames::government::government_response(sim);
+        civ_schema::flatbuffers::root::<civ_schema::wire::Response>(&payload)
+            .expect("a response")
+            .body_as_government()
+            .expect("the government")
+            .polities()
+            .expect("polities")
+            .get(pi)
+            .gathering_present()
+    };
+    assert_eq!(shown(&sim), 0, "they had come at midnight");
+    let doy = civ_land::day_of_year(sim.now().day_index());
+    let sunset = civ_agents::needs::daylight(sim.rules().people.latitude_deg, doy).1;
+    let opens = sunset - civ_agents::needs::EVENING_BEFORE_SUNSET_MIN;
+    sim.advance_minutes(opens - 1).expect("advances");
+    assert_eq!(shown(&sim), 0, "they had come before it opened");
+    sim.advance_minutes(1).expect("advances");
+    assert_eq!(shown(&sim), came);
 }
 
 /// The two clocks: the evening of a household-resolved day is weighed an hour after sunset
@@ -1936,18 +2018,20 @@ fn those_who_heard_of_a_poll_come_to_it_in_a_household_resolved_day() {
     assert_eq!(polity.seated.len(), 2, "both seats are filled");
 }
 
-/// A faction's petition (ADR-0017 §3) in a household-resolved settlement: some who heard of it
-/// come, and nobody who had not.
-#[test]
-fn those_who_heard_of_a_petition_come_to_it_in_a_household_resolved_day() {
+/// A petition of a faction every adult of settlement `s` belongs to, called for tomorrow, and word
+/// of it told to those not `away`: its id and the adults.
+fn call_a_petition(
+    sim: &mut Sim,
+    s: PermanentId,
+    pi: usize,
+    away: &BTreeSet<PermanentId>,
+) -> (PermanentId, Vec<PermanentId>) {
     use civ_agents::word::{Blamed, Claim, ClaimKind};
-    let (mut sim, s, pi) = one_by_household();
-    let grown: Vec<PermanentId> = grown_households(&sim, s)
+    let grown: Vec<PermanentId> = grown_households(sim, s)
         .into_iter()
         .flat_map(|h| h.1)
         .collect();
     let organizer = grown[0];
-    let away = out_of_hearing(&sim, s, organizer);
     let (faction, petition, ends) = (
         sim.allocate_id_for_tests(),
         sim.allocate_id_for_tests(),
@@ -1998,6 +2082,17 @@ fn those_who_heard_of_a_petition_come_to_it_in_a_household_resolved_day() {
         pop.word
             .hear(m, claim, now.day_index(), None, Some(organizer));
     }
+    (petition, grown)
+}
+
+/// A faction's petition (ADR-0017 §3) in a household-resolved settlement: some who heard of it
+/// come, and nobody who had not.
+#[test]
+fn those_who_heard_of_a_petition_come_to_it_in_a_household_resolved_day() {
+    let (mut sim, s, pi) = one_by_household();
+    let organizer = grown_households(&sim, s)[0].1[0];
+    let away = out_of_hearing(&sim, s, organizer);
+    let (petition, grown) = call_a_petition(&mut sim, s, pi, &away);
     sim.advance_to_midnight().expect("advances");
     let pop = sim.people();
     let p = pop
@@ -2018,6 +2113,34 @@ fn those_who_heard_of_a_petition_come_to_it_in_a_household_resolved_day() {
             .iter()
             .all(|m| grown.contains(m) && !away.contains(m))
     );
+}
+
+/// A gathering and a petition of one evening both sit to its end, so in a household-resolved day
+/// nobody comes to both, as in a Detailed day nobody can stay through both; each still has its own.
+#[test]
+fn nobody_comes_to_both_a_gathering_and_a_petition_of_one_evening() {
+    let (mut sim, s, pi) = one_by_household();
+    let (_, _, away) = call_a_gathering(&mut sim, s);
+    let (petition, _) = call_a_petition(&mut sim, s, pi, &away);
+    sim.advance_to_midnight().expect("advances");
+    let pop = sim.people();
+    let sat = &pop.polities[pi].gathering.as_ref().expect("sat").present;
+    let came = &pop
+        .factions
+        .petitions
+        .iter()
+        .find(|p| p.id == petition)
+        .expect("kept")
+        .came;
+    let both: Vec<_> = sat.iter().filter(|p| came.contains(p)).collect();
+    println!(
+        "{} came to the gathering, {} to the petition, {} to both",
+        sat.len(),
+        came.len(),
+        both.len()
+    );
+    assert!(sat.len() > 1 && came.len() > 1);
+    assert!(both.is_empty(), "{both:?} sat through both");
 }
 
 /// A forum's sitting (ADR-0025 §1) in a household-resolved settlement: the elders drawn to a case

@@ -1,6 +1,6 @@
 //! Wants (`kind = "want"`): what people want beyond food, fuel, tools and a roof, and what meeting
-//! it is worth to them (slice B02; `docs/briefs/breadth-first.md` §5). Compiled only: nobody wants
-//! anything by it until the kernel reads the effect `serve`.
+//! it is worth to them (slice B02; `docs/briefs/breadth-first.md` §5). The goods that meet it say so
+//! by the effect `serve`, and a household weighs them by it (slice B05).
 
 use civ_agents::effects::{Per, WantDef};
 use serde::Deserialize;

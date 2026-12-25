@@ -413,7 +413,7 @@ fn wanted(
                 toward(catalog, known, &mut out, &mut followed, fuel, 0);
             }
         }
-        // What a store is made of is brought home, never made (until B03).
+        // What a store is made of is brought home; what of it is made is not followed here.
         if d.store.is_some() && made_here(g) {
             out[g] = true;
             for r in &catalog.recipes {

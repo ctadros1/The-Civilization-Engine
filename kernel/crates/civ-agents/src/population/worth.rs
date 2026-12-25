@@ -5,11 +5,12 @@
 use civ_core::PermanentId;
 use civ_land::CropAid;
 
-use super::{Ctx, Population, light_hour_cost};
-use crate::effects::Verb;
+use super::{Ctx, Population, light_hour_cost, stores_now};
+use crate::effects::{self, Per, Target, Verb};
+use crate::farm;
 use crate::make;
 use crate::params::{ActivityDef, Catalog};
-use crate::person::Household;
+use crate::person::{Household, stock_kcal};
 
 /// How many times faster activity `def` goes for a household that holds `stores` (the verb
 /// `work`): 1 without a good that helps at it. What plans the work and what does it both ask
@@ -30,7 +31,125 @@ pub(super) fn crop_aid(catalog: &Catalog, stores: &[f64], crop: usize) -> CropAi
     }
 }
 
+/// The share of the food that would see it to its next harvest a household holds before it counts
+/// anything beyond food, fuel, tools and a roof as worth an hour: from here its wants rise in
+/// proportion, to their whole at all of it (a tuning value, slice B05).
+const SECURE_FROM: f64 = 0.75;
+
+/// The most of one good for a want a household weighs keeping: a guard for the count, not a
+/// tuning value.
+const MOST_WEIGHED: f64 = 256.0;
+
+/// Whether good `g` is held only to meet a want: one that is a light or gives power, or that work
+/// needs, is wanted for that.
+pub(super) fn meets_want(catalog: &Catalog, g: usize) -> bool {
+    catalog.effects.serves(g)
+        && catalog.goods.get(g).is_some_and(|d| {
+            d.light.is_none()
+                && d.power.is_none()
+                && d.tool
+                    .as_ref()
+                    .is_some_and(|t| t.per_worker <= 0.0 && t.serves.is_none())
+        })
+}
+
+/// What one more of good `g` is worth over its life to a household of `people` who hold
+/// `held(good)` of each, their food safe, and whether some of them go without what it gives:
+/// hours of their own work. For each want it meets, of those the household has (`knows` the
+/// techniques one of them knows), the want's hours a year by what the good adds
+/// ([`effects::Met::gain`]), what is held counted first, for its mean life.
+fn worth_over_life(
+    catalog: &Catalog,
+    people: f64,
+    held: &dyn Fn(usize) -> f64,
+    knows: &dyn Fn(usize) -> bool,
+    g: usize,
+) -> (f64, bool) {
+    let mut a_year = 0.0;
+    let mut anew = false;
+    for e in catalog.effects.of(g).filter(|e| e.verb == Verb::Serve) {
+        let Target::Want(w) = e.target else {
+            continue;
+        };
+        let Some(want) = catalog.effects.wants.get(w) else {
+            continue;
+        };
+        if !want.needs.iter().all(|&t| knows(t)) {
+            continue;
+        }
+        let people = match want.per {
+            Per::Person => people,
+            Per::Household => people.min(1.0),
+        };
+        let met = catalog.effects.met(w, held);
+        a_year += want.hours_per_year * met.gain(people, e.amount, e.quality);
+        anew |= met.leaves_some(people);
+    }
+    let half_life = catalog.goods.get(g).map_or(0.0, |d| d.half_life_days);
+    (a_year * effects::years_of_use(half_life), anew)
+}
+
 impl Population {
+    /// Days of food household `hh` looks ahead to: to its next harvest, and the margin it likes.
+    pub(super) fn food_outlook_days(&self, ctx: &Ctx, hh: &Household) -> f64 {
+        let (params, catalog) = (ctx.params, ctx.catalog);
+        catalog.crops.get(params.farm.crop).map_or(0.0, |c| {
+            farm::days_to_harvest(c, self.fields_of(ctx.land, hh.id), ctx.now.day_index())
+                + params.household.harvest_margin_days
+        })
+    }
+
+    /// How safe household `hh`, holding `stores`, is in its food, 0 to 1: what its wants beyond
+    /// food, fuel, tools and a roof count for. Whole with food to its next harvest, and nothing
+    /// from [`SECURE_FROM`] of that down, so that nobody weaves, buys or fetches for it while
+    /// they go short.
+    pub(super) fn food_security(&self, ctx: &Ctx, hh: &Household, stores: &[f64]) -> f64 {
+        let food = stock_kcal(stores, &ctx.catalog.goods);
+        if food <= 0.0 {
+            return 0.0;
+        }
+        let a_day = hh.members.len().max(1) as f64 * ctx.params.household.daily_kcal_per_person;
+        let enough = self.food_outlook_days(ctx, hh) * a_day;
+        if enough <= 0.0 {
+            return 1.0;
+        }
+        ((food / enough - SECURE_FROM) / (1.0 - SECURE_FROM)).clamp(0.0, 1.0)
+    }
+
+    /// What one more of good `g` is worth to household `hh`, holding `stores`, over its life,
+    /// hours of its own work: the most it would spend on it, in work or in payment
+    /// ([`worth_over_life`], by how safe its food is). `None` for a good that meets no want,
+    /// whose worth is the work it does.
+    pub(super) fn next_worth(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &[f64],
+        knows: &dyn Fn(usize) -> bool,
+        g: usize,
+    ) -> Option<f64> {
+        if !meets_want(ctx.catalog, g) {
+            return None;
+        }
+        let held = |x: usize| stores.get(x).copied().unwrap_or(0.0).max(0.0);
+        let people = hh.members.len() as f64;
+        let (worth, _) = worth_over_life(ctx.catalog, people, &held, knows, g);
+        if worth <= 0.0 {
+            return Some(0.0);
+        }
+        Some(worth * self.food_security(ctx, hh, stores))
+    }
+
+    /// What one more of good `g` is worth to household `household` as it stands
+    /// ([`Self::next_worth`]): for tests.
+    #[doc(hidden)]
+    pub fn next_worth_for_tests(&self, ctx: &Ctx, household: PermanentId, g: usize) -> Option<f64> {
+        let hh = self.household(household)?;
+        let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
+        let knows = |t: usize| self.household_knows(&hh.members, t);
+        self.next_worth(ctx, hh, &stores, &knows, g)
+    }
+
     /// [`work_factor`] of household `id`, by what its stores last stood at: 1 for one that is not
     /// there.
     pub(super) fn work_factor_of(&self, ctx: &Ctx, id: PermanentId, def: &ActivityDef) -> f64 {
@@ -55,8 +174,9 @@ impl Population {
     /// ([`make::tool_need`] says how much of one it still lacks): tools for the work of its
     /// members ([`make::tool_wants_for`]), a machine only where it could stand and pay
     /// ([`Self::cap_power_wants`]), no tool that costs more than it saves
-    /// ([`Self::cap_unpaid_wants`]), and a light worth its fuel. `knows` the techniques anyone in
-    /// it knows, `costs` its own costs of each good.
+    /// ([`Self::cap_unpaid_wants`]), a light worth its fuel, and the goods that meet its wants
+    /// ([`Self::add_served_wants`]). `knows` the techniques anyone in it knows, `costs` its own
+    /// costs of each good.
     pub(super) fn household_wants(
         &self,
         ctx: &Ctx,
@@ -78,6 +198,7 @@ impl Population {
         if ages.iter().any(|&a| a >= grown) {
             self.add_light_wants(ctx, hh, knows, costs, &mut wants);
         }
+        self.add_served_wants(ctx, hh, stores, knows, costs, &mut wants);
         wants
     }
 
@@ -123,6 +244,79 @@ impl Population {
             if wanted && let Some(w) = wants.get_mut(g) {
                 *w = w.max(1.0);
             }
+        }
+    }
+
+    /// Adds to `wants` the goods that meet what people want beyond food, fuel, tools and a roof
+    /// (content's wants; slice B05): one more of each worth at least what it would cost, made at
+    /// home or at the price it last fetched here, and what is held of it for as long as it serves
+    /// someone or would pay again. A good neither held, made by any of them nor ever sold here is
+    /// passed over before anything is reckoned.
+    fn add_served_wants(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &[f64],
+        knows: &dyn Fn(usize) -> bool,
+        costs: &dyn Fn() -> Vec<Option<f64>>,
+        wants: &mut [f64],
+    ) {
+        let catalog = ctx.catalog;
+        if !catalog.effects.has(Verb::Serve) {
+            return;
+        }
+        let held = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
+        let people = hh.members.len() as f64;
+        let market = hh.settlement.and_then(|s| self.market(s));
+        // The goods someone of it knows how to make, read off the recipes once.
+        let mut made = vec![false; catalog.goods.len()];
+        for r in &catalog.recipes {
+            if r.technique.is_none_or(knows) {
+                for &(o, _) in &r.outputs {
+                    if let Some(m) = made.get_mut(o) {
+                        *m = true;
+                    }
+                }
+            }
+        }
+        let own = std::cell::OnceCell::new();
+        let secure = std::cell::OnceCell::new();
+        for (g, wanted) in wants.iter_mut().enumerate() {
+            if !meets_want(catalog, g) {
+                continue;
+            }
+            let price = market.and_then(|m| m.price_h(g));
+            if held(g) <= 0.0 && !made[g] && price.is_none() {
+                continue;
+            }
+            // Were it to hold `n` of this one, beside all else it holds.
+            let next = |n: f64| {
+                let held = |x: usize| if x == g { n } else { held(x) };
+                worth_over_life(catalog, people, &held, knows, g)
+            };
+            let own: &Vec<Option<f64>> = own.get_or_init(costs);
+            let cost = match (own.get(g).copied().flatten(), price) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+            let pays = |worth: f64| worth > 0.0 && cost.is_some_and(|c| worth >= c);
+            let (worth, _) = next(held(g));
+            let secure = || *secure.get_or_init(|| self.food_security(ctx, hh, stores));
+            if pays(worth) && pays(worth * secure()) {
+                *wanted = wanted.max(held(g) + 1.0);
+                continue;
+            }
+            // No more of it, for now: what it holds is kept in hunger too, and what serves nobody new and would not be got again is spare.
+            let mut kept: f64 = 0.0;
+            while kept < held(g).min(MOST_WEIGHED) {
+                let (worth, anew) = next(kept);
+                if !(worth > 0.0 && (anew || pays(worth))) {
+                    break;
+                }
+                kept = (kept + 1.0).min(held(g));
+            }
+            // As a tool is kept, a little less, so that none is begun in its place.
+            *wanted = wanted.max(kept - 1.5 * make::SPARE_TOOL);
         }
     }
 }

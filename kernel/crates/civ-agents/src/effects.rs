@@ -67,7 +67,7 @@ impl Verb {
 
 /// The verbs the kernel reads now. The slice that first reads a verb adds it here; until then
 /// content that uses it is refused (E3012).
-pub const LIVE: &[Verb] = &[Verb::Know];
+pub const LIVE: &[Verb] = &[Verb::Know, Verb::Serve];
 
 /// The most a household's goods make an hour of trying count for, as a multiple of one without
 /// any: books and glasses help those who look, and do not look for them (a tuning value, slice
@@ -82,6 +82,10 @@ pub const BASELINE_RISK: &str = "any cause";
 /// The least of a good, of one, that still does what it does: a good with an effect wears by its
 /// half-life and not by use, so it serves until half of it is left (a tuning value, slice B05).
 pub const FIT: f64 = 0.5;
+
+/// The most years ahead a household counts on a good that meets a want: a good that keeps for
+/// ever, or nearly, is worth this many of its years (a tuning value, slice B05).
+pub const MOST_YEARS: f64 = 20.0;
 
 /// What an effect is aimed at, resolved from its `target` in content by its verb.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -123,8 +127,8 @@ pub enum Per {
     Household,
 }
 
-/// Something people want beyond food, fuel, tools and a roof (content kind `want`). Compiled only:
-/// nothing reads it until the verb `serve` is live.
+/// Something people want beyond food, fuel, tools and a roof (content kind `want`): what the goods
+/// that meet it are worth is reckoned from it (slice B05; `population/worth.rs`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct WantDef {
     /// Content id, for example `later:want/warmth`.
@@ -233,10 +237,81 @@ impl Effects {
             ))
     }
 
+    /// Whether good `good` meets a want.
+    pub fn serves(&self, good: usize) -> bool {
+        self.of(good)
+            .any(|e| e.verb == Verb::Serve && matches!(e.target, Target::Want(_)))
+    }
+
+    /// How far want `want` is met by one who holds `held(g)` of each good `g`.
+    pub fn met(&self, want: usize, held: &dyn Fn(usize) -> f64) -> Met {
+        self.goods
+            .iter()
+            .filter(|e| e.verb == Verb::Serve && e.target == Target::Want(want))
+            .fold(Met::default(), |m, e| {
+                m.with(held(e.good), e.amount, e.quality)
+            })
+    }
+
     /// The want with content id `id`, by index.
     pub fn want_index(&self, id: &str) -> Option<usize> {
         self.wants.iter().position(|w| w.id == id)
     }
+}
+
+/// How far a want is met by the goods held for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Met {
+    /// People served, each as often as there is a good for them: a household's one want counts as
+    /// one person's.
+    pub people: f64,
+    /// Those servings, each by the quality it is served at.
+    pub quality: f64,
+}
+
+impl Met {
+    /// With `units` more of a good that serves `amount` people each at `quality`.
+    pub fn with(self, units: f64, amount: f64, quality: f64) -> Met {
+        let served = units.max(0.0) * amount;
+        Met {
+            people: self.people + served,
+            quality: self.quality + served * quality,
+        }
+    }
+
+    /// Whether some of `people` go without.
+    pub fn leaves_some(&self, people: f64) -> bool {
+        self.people < people
+    }
+
+    /// What one more good, serving `amount` people at `quality`, adds to how well `people` are
+    /// served, in people whose want is met whole: for each it is the first for, the logarithm of
+    /// one more than its quality, and for each who had one, what it adds to theirs in the same
+    /// measure. So better is always worth a little more, with no ceiling, and one that serves
+    /// nobody new is worth less than the last.
+    pub fn gain(&self, people: f64, amount: f64, quality: f64) -> f64 {
+        let people = people.max(0.0);
+        let served = self.people.min(people);
+        let had = if served > 0.0 {
+            self.quality / served
+        } else {
+            0.0
+        };
+        let reached = amount.min(people);
+        let anew = reached.min(people - served);
+        let more = (had + quality).ln_1p() - had.ln_1p();
+        anew * quality.ln_1p() + (reached - anew) * more
+    }
+}
+
+/// Years a good that halves every `half_life_days` serves, over its whole life, as one kept new
+/// would: its mean life, at most [`MOST_YEARS`]. Goods that meet a want wear so, never by work
+/// (`make::wear`).
+pub fn years_of_use(half_life_days: f64) -> f64 {
+    if half_life_days <= 0.0 {
+        return MOST_YEARS;
+    }
+    (half_life_days / std::f64::consts::LN_2 / civ_core::time::DAYS_PER_YEAR as f64).min(MOST_YEARS)
 }
 
 #[cfg(test)]
@@ -282,6 +357,40 @@ mod tests {
         near(x.know(&[2.0, 1.0, 0.0, 0.0], Some(3)), 1.5);
         near(x.know(&[1.0; 4], Some(3)), MOST_KNOW);
         near(Effects::default().know(&[1.0; 4], Some(3)), 1.0);
+    }
+
+    #[test]
+    fn a_good_is_worth_more_the_better_it_is_and_less_when_it_serves_nobody_new() {
+        let none = Met::default();
+        // Better is worth more at every quality, by less and less.
+        let of = |q: f64| none.gain(4.0, 1.0, q);
+        let mut last = f64::INFINITY;
+        for q in 1..200 {
+            let step = of(f64::from(q) + 1.0) - of(f64::from(q));
+            assert!(step > 0.0 && step < last, "at {q}: {step} after {last}");
+            last = step;
+        }
+        assert!((of(1.0) - 2f64.ln()).abs() < 1e-12);
+        // Each of four people's first is worth the same; the fifth serves nobody new.
+        let after = |n: f64| none.with(n, 1.0, 1.0).gain(4.0, 1.0, 1.0);
+        for n in 0..4 {
+            assert!((after(f64::from(n)) - 2f64.ln()).abs() < 1e-12);
+        }
+        assert!(after(4.0) > 0.0 && after(4.0) < 0.6 * after(3.0));
+        assert!(after(8.0) < after(4.0));
+        // Half worn out, three serve one and a half, and the next serves another whole.
+        assert!((after(1.5) - after(0.0)).abs() < 1e-12);
+        // One that serves a hundred serves the four there are; to nobody it is nothing.
+        assert!((none.gain(4.0, 100.0, 1.0) - 4.0 * 2f64.ln()).abs() < 1e-12);
+        assert_eq!(none.gain(0.0, 1.0, 1.0), 0.0);
+    }
+
+    #[test]
+    fn a_good_serves_for_its_mean_life_and_no_longer_than_people_look_ahead() {
+        // Halving every year, it serves 1/ln 2 years in all.
+        assert!((years_of_use(365.0) - 1.0 / std::f64::consts::LN_2).abs() < 1e-9);
+        assert_eq!(years_of_use(0.0), MOST_YEARS);
+        assert_eq!(years_of_use(1.0e9), MOST_YEARS);
     }
 
     #[test]

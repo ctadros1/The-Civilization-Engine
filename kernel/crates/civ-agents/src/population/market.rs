@@ -13,7 +13,6 @@ use civ_world::nav::TravelField;
 use super::{Ctx, Population, cell_of, fuel_per_day, stores_now};
 use crate::condition;
 use crate::decide::{TradeOption, TradeWorth};
-use crate::farm;
 use crate::firm::{BookKind, Entry};
 use crate::ledger::{Channel, Leg, Trade};
 use crate::make;
@@ -844,10 +843,7 @@ impl Population {
         let mut want = vec![0.0; n];
         let members = hh.members.len().max(1);
         let kcal_day = members as f64 * params.household.daily_kcal_per_person;
-        let outlook = catalog.crops.get(params.farm.crop).map_or(0.0, |c| {
-            farm::days_to_harvest(c, self.fields_of(ctx.land, hh.id), ctx.now.day_index())
-                + params.household.harvest_margin_days
-        });
+        let outlook = self.food_outlook_days(ctx, hh);
         let food_keep = outlook * kcal_day * (1.0 + FOOD_KEEP_MARGIN);
         let food = stock_kcal(stores, goods);
         let want_food = if food < food_keep || food <= 0.0 {

@@ -5695,7 +5695,7 @@ fn faults_in_an_invention_are_refused_by_file_table_and_code() {
 }
 
 #[test]
-fn wants_check_their_numbers_and_their_verb_is_not_read_yet() {
+fn wants_check_their_numbers_and_the_verb_that_meets_them_is_read() {
     for (from, to, code, needle) in [
         (
             "hours_per_year = 10.0",
@@ -5728,11 +5728,21 @@ fn wants_check_their_numbers_and_their_verb_is_not_read_yet() {
             report.diagnostics
         );
     }
-    // By the verbs the kernel reads, this one not among them yet, the charm is refused.
+    // Where nothing is read the charm is refused; by the verbs the kernel reads it is not.
     let report = load_both(&[(CHARM_AT, CHARM), (LUCK_AT, LUCK)]);
-    if !civ_agents::effects::LIVE.contains(&Verb::Serve) {
-        assert_eq!(codes(&report), ["E3012"]);
-    }
+    assert_eq!(codes(&report), ["E3012"]);
+    let live = civ_agents::effects::LIVE;
+    let report = load_both_as_if_live(&[], &[(CHARM_AT, CHARM), (LUCK_AT, LUCK)], live);
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+    // And a good that uses a verb nothing reads yet still is.
+    let telling = CHARM.replace(
+        "verb = \"serve\"\ntarget = \"later:want/luck\"",
+        "verb = \"tell\"",
+    );
+    assert_ne!(telling, CHARM);
+    assert!(!live.contains(&Verb::Tell));
+    let report = load_both_as_if_live(&[], &[(CHARM_AT, &telling), (LUCK_AT, LUCK)], live);
+    assert!(codes(&report).contains(&"E3012"), "{:?}", codes(&report));
 }
 
 #[test]

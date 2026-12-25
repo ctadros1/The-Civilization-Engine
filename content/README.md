@@ -1548,8 +1548,12 @@ so there.
 
 Something people want beyond food, fuel, tools and a roof: `name`; `hours_per_year`, what meeting it whole
 is worth in the holder's own hours (above 0, at most 2,000); `per`, `person` or `household`; and `needs`,
-techniques one of the household must know, all of them, to have it (optional). **Compiled only**: nobody
-wants anything by it until the kernel reads the effect `serve` (slice B05).
+techniques one of the household must know, all of them, to have it (optional). A household weighs one more
+good that meets it (the effect `serve`; content API 251, slice B05) at the want's hours a year, for each
+person it serves who went without, times ln(1 + `quality`) (less for those who had one already), times how
+safe its food is, over the good's mean life. How safe is 1 with food to the next harvest and 0 from three
+quarters of that down. What the household holds counts first, and nothing is weighed that it neither holds,
+can make nor has seen sold.
 
 ### What goods do: `[[effect]]`, `look` and `field`
 
@@ -1558,7 +1562,7 @@ A good may say what it does by a **verb** the kernel reads, from a closed list, 
 
 | Verb | What it does | Target |
 |---|---|---|
-| `serve` | meets a want | a want |
+| `serve` | meets a want: `amount`, how many people one of the good serves (for a household's want, what share of it), at its `quality` | a want |
 | `work` | an activity goes faster | an activity |
 | `season`, `soil` | a crop grows better; its ground is fed | a crop |
 | `health` | a named risk is lower | the risk's name |
@@ -1568,9 +1572,10 @@ A good may say what it does by a **verb** the kernel reads, from a closed list, 
 | `hands` | works with no person at it | an activity |
 
 **`know` is read** (content API 250, slice B06), though nobody sets out to get a good for it yet, and no good
-has it. The others are not, so a good that uses one is refused (E3012); the slice that first reads a verb adds it
-to `LIVE` in `civ-agents/src/effects.rs`. A good with an effect is a tool with `per_worker = 0`: held and
-worn as a tool, wanted for no work. `look` (one lowercase word) is what the observer may draw a good
+has it. **`serve` is read** (content API 251, slice B05): people want, make, keep and trade the goods that
+meet their wants. No good has it yet either. The others are not, so a good that uses one is refused (E3012); the slice that first reads a verb adds it
+to `LIVE` in `civ-agents/src/effects.rs`. A good with an effect is a tool with `per_worker = 0`: held as
+a tool, wanted for no work and worn by none, so it wears out by its `half_life_days` alone: give it one. `look` (one lowercase word) is what the observer may draw a good
 as. `field` (10 to 1,000 m, a tool only) is the longest side of a field it lets a household work. No rule
 reads either yet.
 

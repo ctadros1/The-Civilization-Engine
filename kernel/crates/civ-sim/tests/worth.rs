@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
-use civ_agents::effects::{BASELINE_RISK, GoodEffect, Target, Verb};
+use civ_agents::effects::{BASELINE_RISK, GoodEffect, Per, Target, Verb, WantDef};
 use civ_agents::make::SPARE_TOOL;
 use civ_agents::market::Market;
 use civ_agents::params::Behavior;
@@ -477,4 +477,104 @@ fn a_good_against_illness_and_accident_spares_its_holders_in_either_kind_of_day(
         let (before, after) = left("some other risk", resolved);
         assert!(after < before / 2, "{after} of {before} left");
     }
+}
+
+/// In this world alone the fat lamp gives no light but comfort, which every person wants
+/// `hours` a year, and half of it is worn out in a year; it is made by hand of nothing, ten hours
+/// the piece, by those who know lamps.
+fn a_comfort(sim: &mut Sim, hours: f64) -> usize {
+    let lamp = good("core:good/fat_lamp");
+    let rules = sim.rules_mut_for_tests().expect("rules of its own");
+    let catalog = &mut rules.catalog;
+    catalog.goods[lamp].light = None;
+    catalog.goods[lamp].half_life_days = 365.0;
+    for r in &mut catalog.recipes {
+        if r.outputs.first().is_some_and(|o| o.0 == lamp) {
+            r.inputs.clear();
+            (r.unit_h, r.session_h) = (10.0, 0.0);
+        }
+    }
+    catalog.effects.wants = vec![WantDef {
+        id: "test:want/comfort".to_owned(),
+        name: "Comfort".to_owned(),
+        hours_per_year: hours,
+        per: Per::Person,
+        needs: Vec::new(),
+    }];
+    catalog.effects.goods = vec![GoodEffect {
+        good: lamp,
+        verb: Verb::Serve,
+        target: Target::Want(0),
+        amount: 1.0,
+        quality: 1.0,
+    }];
+    lamp
+}
+
+/// Household `h` holds food for years (`true`) or none at all.
+fn feed(sim: &mut Sim, h: PermanentId, well: bool) {
+    let goods = &content().catalog.goods;
+    let mut food: Vec<(usize, f64)> = (0..goods.len())
+        .filter(|&g| goods[g].kcal_per_kg > 0.0)
+        .map(|g| (g, 0.0))
+        .collect();
+    if well {
+        food.push((good("core:good/grain"), 100_000.0));
+    }
+    set(sim, h, &food);
+}
+
+fn lamps() -> usize {
+    content()
+        .catalog
+        .technique_index("core:technique/lamps")
+        .expect("lamps")
+}
+
+#[test]
+fn what_meets_a_want_is_wanted_while_it_is_worth_its_cost_and_food_is_safe() {
+    let mut sim = world();
+    let (h, grown) = a_household(&sim);
+    let people = sim.people().household(h).expect("them").members.len() as f64;
+    let lamp = a_comfort(&mut sim, 1_000.0);
+    let read = |sim: &mut Sim, held: f64| {
+        set(sim, h, &[(lamp, held)]);
+        sim.with_ctx_for_tests(|pop, ctx| {
+            (
+                pop.tools_wanted_for_tests(ctx, h)[lamp],
+                pop.keep_for_tests(ctx, h)[lamp],
+                pop.next_worth_for_tests(ctx, h, lamp).expect("a comfort"),
+            )
+        })
+    };
+    feed(&mut sim, h, true);
+    // Neither held, made by any of them nor ever sold here: not looked at.
+    let (wanted, keep, worth) = read(&mut sim, 0.0);
+    assert_eq!((wanted, keep), (0.0, 0.0));
+    // Worth a year of its hours, halving each year as it does: 1,000 x ln 2 / ln 2.
+    assert!((worth - 1_000.0).abs() < 1e-6, "{worth}");
+    teach(&mut sim, grown[0], lamps());
+    assert_eq!(read(&mut sim, 0.0).0, 1.0);
+    // What is held counts first: one more than it is wanted while someone goes without, and
+    // another round of them is worth less.
+    let (wanted, keep, worth) = read(&mut sim, people - 1.0);
+    assert_eq!((wanted, keep), (people, people + SPARE_TOOL));
+    assert!((worth - 1_000.0).abs() < 1e-6, "{worth}");
+    let (_, _, again) = read(&mut sim, people);
+    assert!(again > 0.0 && again < 0.6 * worth, "{again} after {worth}");
+    // Short of food, no more is wanted, and what is held is kept.
+    feed(&mut sim, h, false);
+    assert_eq!(read(&mut sim, 0.0), (0.0, 0.0, 0.0));
+    let (wanted, keep, worth) = read(&mut sim, 1.0);
+    assert_eq!(worth, 0.0);
+    assert!(wanted > 0.0 && keep < 1.0 && keep > 0.8, "{keep} kept");
+    assert_eq!(civ_agents::make::tool_need(wanted, 1.0), 0.0);
+    // A want too faint for ten hours' work gets nothing made for it, and what serves nobody new
+    // is spare.
+    a_comfort(&mut sim, 1.0);
+    feed(&mut sim, h, true);
+    assert_eq!(read(&mut sim, 0.0).0, 0.0);
+    let (wanted, keep, _) = read(&mut sim, people + 3.0);
+    assert_eq!(civ_agents::make::tool_need(wanted, people + 3.0), 0.0);
+    assert!(keep > people - 1.0 && keep < people, "{keep} for {people}");
 }

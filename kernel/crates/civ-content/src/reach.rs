@@ -941,7 +941,8 @@ impl Reach {
                         && !d.answers_spoilage.iter().any(|&g| want[g])
                         && !d.answers.goods.iter().any(|&g| want[g])
                         && !d.answers.activities.iter().any(|&a| worth_doing(a))
-                        && d.answers.hazards.is_empty(),
+                        && d.answers.hazards.is_empty()
+                        && d.answers.wants.is_empty(),
                 }
             })
             .collect();

@@ -761,3 +761,80 @@ fn what_others_want_is_made_to_sell_by_one_who_has_enough() {
         );
     }
 }
+
+#[test]
+fn a_want_goes_unmet_by_those_it_leaves_without_and_only_while_food_is_safe() {
+    let mut sim = world();
+    let (h, _) = a_household(&sim);
+    let people = sim.people().household(h).expect("them").members.len() as f64;
+    let lamp = a_comfort(&mut sim, 300.0);
+    let mut unmet = |held: f64, fed: bool| {
+        feed(&mut sim, h, fed);
+        set(&mut sim, h, &[(lamp, held)]);
+        sim.with_ctx_for_tests(|pop, ctx| pop.unmet_hours_for_tests(ctx, h, 0))
+    };
+    assert!((unmet(0.0, true) - 300.0 * people).abs() < 1e-6);
+    assert!((unmet(people - 1.0, true) - 300.0).abs() < 1e-6);
+    assert_eq!(unmet(people, true), 0.0);
+    assert_eq!(unmet(0.0, false), 0.0);
+}
+
+#[test]
+fn a_little_of_what_nobody_there_has_is_made_to_see_what_it_is_good_for() {
+    let burning = activity("core:activity/burn_charcoal");
+    let (coal, wood) = (good("core:good/charcoal"), good("core:good/firewood"));
+    let technique = content()
+        .catalog
+        .technique_index("core:technique/charcoal_burning")
+        .expect("charcoal");
+    // Of three hundred choices of one of a household that knows charcoal burning and no other
+    // craft, those to burn some, and why.
+    let chosen = |curious: f64, held: f64, burnt_lately: bool| {
+        let mut sim = world();
+        to_morning(&mut sim);
+        let (h, grown) = a_household(&sim);
+        let members = sim.people().household(h).expect("them").members.clone();
+        for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+            if members.contains(&p.id) {
+                p.knows.clear();
+            }
+        }
+        teach(&mut sim, grown[0], technique);
+        {
+            let people = &mut sim.rules_mut_for_tests().expect("rules of its own").people;
+            people.knowledge.trying.curious_share = curious;
+            // As likely to take up anything worth doing as anything else.
+            people.decision.min_temperature = 1e6;
+            people.decision.w_effort = 0.0;
+        }
+        feed(&mut sim, h, true);
+        set(&mut sim, h, &[(coal, held), (wood, 3_000.0)]);
+        if burnt_lately {
+            let day = sim.now().day_index();
+            for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+                if x.id == h {
+                    x.tallies.worked(day, burning as u16, 2.0);
+                }
+            }
+        }
+        let mut whys = Vec::new();
+        for _ in 0..300 {
+            sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, grown[0]));
+            let p = sim.people().person(grown[0]).expect("them");
+            let c = &p.receipts.back().expect("a receipt").chosen;
+            if usize::from(c.def) == burning {
+                whys.push(c.terms.iter().map(|t| t.reason).collect::<Vec<_>>());
+            }
+        }
+        whys
+    };
+    let whys = chosen(1.0, 0.0, false);
+    assert!(!whys.is_empty(), "nobody burnt any in 300 choices");
+    for w in &whys {
+        assert!(w.contains(&Reason::Curiosity), "{w:?}");
+    }
+    // Not by the incurious, nor where some lies at home, nor again so soon.
+    assert!(chosen(0.0, 0.0, false).is_empty());
+    assert!(chosen(1.0, 1.0, false).is_empty());
+    assert!(chosen(1.0, 0.0, true).is_empty());
+}

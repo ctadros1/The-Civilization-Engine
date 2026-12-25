@@ -834,6 +834,12 @@ pub enum MakeWorth {
         /// Kcal.
         kcal: f64,
     },
+    /// A small lot of something they know how to make and have none of, to see what it is good for
+    /// (slice B05): what an hour of trying is worth to them at the least, decision points.
+    Curious {
+        /// Decision points.
+        points: f64,
+    },
     /// Work an office asks of its holder (M7d slice CE2b: striking the metal brought to the
     /// mint they keep): what the duty is worth to them, decision points.
     Office {
@@ -2969,6 +2975,7 @@ pub fn candidates(
                         term(&mut terms, Reason::Spoiling, w.w_food * worth);
                     }
                     MakeWorth::Office { points } => term(&mut terms, Reason::Duty, points),
+                    MakeWorth::Curious { points } => term(&mut terms, Reason::Curiosity, points),
                     MakeWorth::Called { owed } => term(&mut terms, Reason::Tend, w.w_tend * owed),
                     MakeWorth::Tool { tool, need } => {
                         term(&mut terms, Reason::Tools, w.w_tools * need.clamp(0.0, 1.0));

@@ -1299,6 +1299,11 @@ fn resolve(
     }
     activities.sort_by(|a, b| a.id.cmp(&b.id));
     let activity_index = |id: &str| activities.iter().position(|a| a.id == id);
+    // The wants a technique answers, by their place once compiled, which is by id
+    // ([`resolve_effects`]).
+    let mut want_ids: Vec<&str> = parsed.wants.iter().map(|d| d.file.id.as_str()).collect();
+    want_ids.sort_unstable();
+    let want_index = |id: &str| want_ids.iter().position(|w| *w == id);
     let mut techniques = Vec::new();
     for d in &parsed.techniques {
         let f = &d.file;
@@ -1345,6 +1350,12 @@ fn resolve(
                     .iter()
                     .map(|g| ("answers.goods", g, good_index(g).is_some())),
             )
+            .chain(
+                f.answers
+                    .wants
+                    .iter()
+                    .map(|w| ("answers.wants", w, want_index(w).is_some())),
+            )
         {
             if !found {
                 missing(c, parsed, &d.rel, field, id);
@@ -1352,7 +1363,13 @@ fn resolve(
             }
         }
         if ok {
-            techniques.extend(f.def(&skill_index, &technique_index, &activity_index, &good_index));
+            techniques.extend(f.def(
+                &skill_index,
+                &technique_index,
+                &activity_index,
+                &good_index,
+                &want_index,
+            ));
         }
     }
     techniques.sort_by(|a, b| a.id.cmp(&b.id));

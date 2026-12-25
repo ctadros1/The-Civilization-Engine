@@ -6,6 +6,7 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
+use civ_agents::effects::{GoodEffect, Per, Target, Verb, WantDef};
 use civ_agents::knowledge::Pace;
 use civ_agents::make::{ToolAge, tool_ages};
 use civ_agents::params::{Answers, GoodUse, Hazard};
@@ -600,6 +601,52 @@ fn the_harder_a_trouble_presses_the_sooner_people_try_again() {
     let [just_felt, hardest] = gaps;
     assert!(just_felt.0 >= 6.8 && just_felt.1 < 9.0, "{just_felt:?}");
     assert!(hardest.0 >= 2.0 && hardest.1 < 3.5, "{hardest:?}");
+}
+
+#[test]
+fn a_household_whose_want_goes_unmet_tries_at_what_answers_it() {
+    let index = |id: &str| {
+        let goods = &content().catalog.goods;
+        goods.iter().position(|g| g.id == id).expect(id)
+    };
+    let (lamp, grain) = (index("core:good/fat_lamp"), index("core:good/grain"));
+    let settling = "core:technique/settling";
+    let answers = Answers {
+        wants: vec![0],
+        ..Answers::default()
+    };
+    let mut variant = answered_only(vec![(settling, answers)]);
+    variant.catalog.effects.wants = vec![WantDef {
+        id: "test:want/comfort".to_owned(),
+        name: "Comfort".to_owned(),
+        hours_per_year: 1_000.0,
+        per: Per::Person,
+        needs: Vec::new(),
+    }];
+    variant.catalog.effects.goods = vec![GoodEffect {
+        good: lamp,
+        verb: Verb::Serve,
+        target: Target::Want(0),
+        amount: 1.0,
+        quality: 1.0,
+    }];
+    // With none and with enough for all, their food safe for years.
+    let tried = [0.0, 100.0].map(|lamps| {
+        let mut sim = world(&variant, 5, 40);
+        at_what_presses(&mut sim);
+        let stock = |h: &mut Household| {
+            h.stores[lamp] = lamps;
+            h.stores[grain] = 100_000.0;
+        };
+        let homes = &mut sim.people_mut_for_tests().households;
+        homes.iter_mut().for_each(|(_, h)| stock(h));
+        by_household(&mut sim);
+        live_with(&mut sim, 28, &stock);
+        toward(&sim, technique(&sim, settling))
+    });
+    println!("hours at settling with the want unmet and met: {tried:?}");
+    assert!(tried[0] > 5.0, "{tried:?}");
+    assert_eq!(tried[1], 0.0);
 }
 
 #[test]

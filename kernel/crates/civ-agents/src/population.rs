@@ -6786,6 +6786,8 @@ impl Population {
         // with all it holds (the cooking-fuel brief's §3.6 (a) count): for the record only.
         let oven_weighed: std::cell::Cell<Option<(f64, f64)>> = std::cell::Cell::new(None);
         let weigh = ways::Ways::new(self, ctx, &hh, &stores, &costs);
+        // The good they would make a little of this season to see what it is good for (slice B05).
+        let curious_good = OnceCell::new();
         let best_make = |def: usize,
                          _blocked: &[usize]|
          -> Result<MakeOption, (Reason, Option<usize>)> {
@@ -7046,6 +7048,19 @@ impl Population {
                     },
                     want_kcal / per_unit,
                 )
+            } else if let Some(units) = self.lot_to_see(
+                ctx,
+                &hh,
+                (def, r),
+                (held_of(out), waiting),
+                &|g| {
+                    tool_material.get(g).is_none_or(|&kg| kg <= 0.0)
+                        && build_need.get(g).is_none_or(|&kg| kg <= 0.0)
+                },
+                &curious_good,
+            ) {
+                let points = params.knowledge.trying.w_least;
+                (MakeWorth::Curious { points }, units)
             } else {
                 return Err((Reason::NotNeeded, None));
             };

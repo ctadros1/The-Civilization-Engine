@@ -858,14 +858,17 @@ pub struct Answers {
     pub goods: Vec<usize>,
     /// Harms that come on it.
     pub hazards: Vec<Hazard>,
-    // The wants it leaves unmet belong here once goods serve them (slice B05): its reckoning of
-    // wants met and unmet is the share, read by `Population::trouble_of`.
+    /// Wants of theirs that go unmet, by index in the wants (slice B05).
+    pub wants: Vec<usize>,
 }
 
 impl Answers {
     /// Whether it eases none.
     pub fn is_empty(&self) -> bool {
-        self.activities.is_empty() && self.goods.is_empty() && self.hazards.is_empty()
+        self.activities.is_empty()
+            && self.goods.is_empty()
+            && self.hazards.is_empty()
+            && self.wants.is_empty()
     }
 }
 

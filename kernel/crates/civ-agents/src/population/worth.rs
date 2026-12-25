@@ -210,6 +210,49 @@ impl Population {
         (0..needs.len()).map(share).collect()
     }
 
+    /// What going without want `want` costs household `hh`, holding `stores`, hours of its own work
+    /// a year: what meeting it is worth for each of them nothing it holds serves, by how safe its
+    /// food is, and nothing for a want it does not have.
+    pub(super) fn unmet_hours(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &[f64],
+        want: usize,
+    ) -> f64 {
+        let effects = &ctx.catalog.effects;
+        let Some(w) = effects.wants.get(want) else {
+            return 0.0;
+        };
+        if !w
+            .needs
+            .iter()
+            .all(|&t| self.household_knows(&hh.members, t))
+        {
+            return 0.0;
+        }
+        let held = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
+        let people = hh.members.len() as f64;
+        let people = match w.per {
+            Per::Person => people,
+            Per::Household => people.min(1.0),
+        };
+        let without = people - effects.met(want, &held).people;
+        if without <= 0.0 {
+            return 0.0;
+        }
+        w.hours_per_year * without * self.food_security(ctx, hh, stores)
+    }
+
+    /// [`Self::unmet_hours`] of want `want` for household `household` as it stands: for tests.
+    #[doc(hidden)]
+    pub fn unmet_hours_for_tests(&self, ctx: &Ctx, household: PermanentId, want: usize) -> f64 {
+        self.household(household).map_or(0.0, |hh| {
+            let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
+            self.unmet_hours(ctx, hh, &stores, want)
+        })
+    }
+
     /// What one more of good `g` is worth to household `household` as it stands
     /// ([`Self::next_worth`]): for tests.
     #[doc(hidden)]

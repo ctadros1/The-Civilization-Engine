@@ -85,6 +85,9 @@ pub(crate) struct Answers {
     /// Harms that come on it: `fire`, `flood`, `illness` or `hunger`.
     #[serde(default)]
     pub hazards: Vec<String>,
+    /// Content API 251 (slice B05): wants of theirs that go unmet: want ids.
+    #[serde(default)]
+    pub wants: Vec<String>,
 }
 
 fn hazard(name: &str) -> Option<Hazard> {
@@ -100,6 +103,7 @@ impl TechniqueFile {
         technique_index: &dyn Fn(&str) -> Option<usize>,
         activity_index: &dyn Fn(&str) -> Option<usize>,
         good_index: &dyn Fn(&str) -> Option<usize>,
+        want_index: &dyn Fn(&str) -> Option<usize>,
     ) -> Option<TechniqueDef> {
         let domain = if self.domain.is_empty() {
             None
@@ -159,6 +163,12 @@ impl TechniqueFile {
                     .iter()
                     .filter_map(|h| hazard(h))
                     .collect(),
+                wants: self
+                    .answers
+                    .wants
+                    .iter()
+                    .map(|w| want_index(w))
+                    .collect::<Option<Vec<_>>>()?,
             },
             birth: self
                 .birth

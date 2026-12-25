@@ -5728,6 +5728,21 @@ fn wants_check_their_numbers_and_the_verb_that_meets_them_is_read() {
             report.diagnostics
         );
     }
+    // What people know may be come upon by those whose want goes unmet, of the wants there are.
+    let spoils = "spoilage = [\"core:good/grain\"]";
+    let answering = |want: &str| {
+        let sack = later(SACK).replace(spoils, &format!("{spoils}\nwants = [\"{want}\"]"));
+        assert_ne!(sack, later(SACK));
+        load_both(&[(SACK, &sack), (LUCK_AT, LUCK)])
+    };
+    assert_eq!(codes(&answering("later:want/fame")), ["E2006"]);
+    let c = registry(answering("later:want/luck")).catalog;
+    let plaiting = c.technique_index("later:technique/plaiting");
+    let answers = &c.techniques[plaiting.expect("plaiting")].answers;
+    assert_eq!(
+        answers.wants,
+        [c.effects.want_index("later:want/luck").expect("luck")]
+    );
     // Where nothing is read the charm is refused; by the verbs the kernel reads it is not.
     let report = load_both(&[(CHARM_AT, CHARM), (LUCK_AT, LUCK)]);
     assert_eq!(codes(&report), ["E3012"]);

@@ -11,9 +11,9 @@ use crate::history::Reason;
 use crate::knowledge::{
     AtHand, HANDFUL_STEPS, at_home, by_pressing, drawn, handful, has_route, one_of, pressing,
 };
-use crate::params::{Catalog, GoodDef, GoodUse, Hazard};
+use crate::params::{Catalog, GoodDef, GoodUse, Hazard, RecipeDef};
 use crate::person::{Household, KnowSource, Person};
-use crate::tallies::{LOOK_DAYS, Look};
+use crate::tallies::{LOOK_DAYS, Look, season_of};
 use crate::{decide, make};
 
 /// The ground a try is made on: the land, how it was made and its map.
@@ -197,6 +197,7 @@ impl Population {
             return Err(self.after_trying(p));
         }
         let troubles = Troubles {
+            people: self,
             hh,
             stores,
             kcal_day,
@@ -355,6 +356,59 @@ impl Population {
         found
     }
 
+    /// How many units of recipe `r`, which activity `activity` works, household `hh` would make to
+    /// see what they are good for (slice B05), nothing else calling for them: a first lot of a
+    /// material or fuel ([`made_to_see`]) nobody at home has any of (`held` of it) nor has worked at
+    /// this season or last, when it is the one they are curious about this season
+    /// (`curious`, [`Self::good_to_see`]) and nothing it takes is wanted for something (`spared`);
+    /// or what of one is `waiting` in a batch begun. `None` for no such lot. What it makes lies at
+    /// home for whoever comes to need it, so nobody makes it again while any is left.
+    pub(super) fn lot_to_see(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        (activity, r): (usize, &RecipeDef),
+        (held, waiting): (f64, f64),
+        spared: &dyn Fn(usize) -> bool,
+        curious: &OnceCell<Option<usize>>,
+    ) -> Option<f64> {
+        let &(out, per) = r.outputs.first()?;
+        let share = ctx.params.knowledge.trying.curious_share;
+        if share <= 0.0 || held > 0.0 || per <= 0.0 || !made_to_see(&ctx.catalog.goods, r) {
+            return None;
+        }
+        if waiting > 0.0 {
+            return Some(waiting);
+        }
+        let day = ctx.now.day_index();
+        (hh.tallies.hours_at(day, activity as u16) <= 0.0
+            && *curious.get_or_init(|| self.good_to_see(ctx, hh)) == Some(out)
+            && r.inputs.iter().all(|&(g, _)| spared(g)))
+        .then(|| LOT_KG / per)
+    }
+
+    /// The good household `hh` is curious about this season, of those its members know how to
+    /// make: in the share of seasons that sessions of trying are for curiosity's sake, one drawn
+    /// from them all, those it has seen among them, so that each is come to once in a while.
+    fn good_to_see(&self, ctx: &Ctx, hh: &Household) -> Option<usize> {
+        let season = season_of(ctx.now.day_index());
+        let mut draw = Rng64::from_key(&[ctx.seed, PURPOSE_LOT, hh.id.get(), season as u64]);
+        if !draw.chance(ctx.params.knowledge.trying.curious_share) {
+            return None;
+        }
+        let mut known: Vec<usize> = ctx
+            .catalog
+            .recipes
+            .iter()
+            .filter(|r| made_to_see(&ctx.catalog.goods, r))
+            .filter(|r| r.technique.is_some_and(|t| self.known_at_home(hh, t)))
+            .filter_map(|r| r.outputs.first().map(|o| o.0))
+            .collect();
+        known.sort_unstable();
+        known.dedup();
+        one_of(&known, draw.next_f64())
+    }
+
     /// Why someone who tried lately does not try again yet: nothing came of it, if they found
     /// nothing by it, else that they tried.
     fn after_trying(&self, p: &Person) -> Reason {
@@ -385,6 +439,27 @@ fn session_draw(seed: u64, p: &Person, now: SimTime) -> Rng64 {
 /// Its key in the world's draws.
 const PURPOSE_TRY: u64 = 0x7472_7969_6e67; // "trying"
 
+/// The key of a season's curiosity about a good in the world's draws.
+const PURPOSE_LOT: u64 = 0x6669_7273_746c_6f74; // "firstlot"
+
+/// How much of a good is made to see what it is good for, kilograms: enough to work with, and no
+/// more than a few hours' work and a few armfuls of wood in the hardest of them (a tuning value).
+const LOT_KG: f64 = 1.0;
+
+/// Whether recipe `r` makes a material or a fuel a small lot of could be made to see what it is
+/// good for: by hand, of nothing eaten, with no setup that eats a kilnful of wood however little
+/// is made, and not a money, which everyone knows the use of.
+fn made_to_see(goods: &[GoodDef], r: &RecipeDef) -> bool {
+    let eaten = |g: usize| goods[g].purpose == GoodUse::Food;
+    r.tools.is_empty()
+        && r.session_inputs.is_empty()
+        && !r.inputs.iter().any(|&(g, _)| eaten(g))
+        && r.outputs.first().is_some_and(|&(g, _)| {
+            matches!(goods[g].purpose, GoodUse::Material | GoodUse::Fuel)
+                && goods[g].money.is_none()
+        })
+}
+
 /// A trouble a household has, of those it could try to find a way out of.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Trouble<'a> {
@@ -396,14 +471,14 @@ enum Trouble<'a> {
     Lack(usize),
     /// A harm that comes on it.
     Harm(Hazard),
-    // Two more belong here, and wait for the slice that serves wants (B05): a want unmet, by the
-    // share of a year it goes unmet as that slice reckons it; and, as a kind of curiosity rather
-    // than a trouble, a first small batch of a good the household can make and has never seen used.
+    /// A want of theirs that nothing they have meets, or not for all of them (slice B05).
+    Want(usize),
 }
 
 /// What a household's troubles are reckoned from: what it has and what it has been through, which
 /// is all it knows. Nothing here asks what finding a way out would bring.
 struct Troubles<'a> {
+    people: &'a Population,
     hh: &'a Household,
     stores: &'a [f64],
     kcal_day: f64,
@@ -434,6 +509,10 @@ impl Troubles<'_> {
             .hazards
             .iter()
             .filter_map(|&z| felt(Trouble::Harm(z), self.harm_share(z), k.least_share));
+        let wants = def.answers.wants.iter().filter_map(|&w| {
+            let hours = self.people.unmet_hours(ctx, self.hh, self.stores, w);
+            felt(Trouble::Want(w), self.beside_work(hours), k.least_share)
+        });
         (!def.answers_spoilage.is_empty())
             .then(|| {
                 let share = self.spoiling_share(ctx, &def.answers_spoilage);
@@ -448,6 +527,7 @@ impl Troubles<'_> {
             .chain(work)
             .chain(lacks)
             .chain(harms)
+            .chain(wants)
             .collect()
     }
 
@@ -512,9 +592,14 @@ impl Troubles<'_> {
                     .sum()
             }
         };
-        let worked =
-            t.hours(self.day).max(LEAST_TALLIED_H) * DAYS_PER_YEAR as f64 / DAYS_OF_TWO_SEASONS;
-        lost / (lost + worked)
+        self.beside_work(lost)
+    }
+
+    /// The share `hours` a year are of them and the household's own work of a year together.
+    fn beside_work(&self, hours: f64) -> f64 {
+        let worked = self.hh.tallies.hours(self.day).max(LEAST_TALLIED_H) * DAYS_PER_YEAR as f64
+            / DAYS_OF_TWO_SEASONS;
+        hours / (hours + worked)
     }
 }
 

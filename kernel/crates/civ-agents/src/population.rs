@@ -160,6 +160,7 @@ mod watch;
 mod wells;
 pub use wells::WellWeighed;
 mod word;
+mod worth;
 
 pub use deposits::{
     DepositKnown, FIND_M, GroundLooked, LOOKED_BLOCK_M, Prospect, looked_block, looked_block_cells,
@@ -6041,9 +6042,7 @@ impl Population {
                 .get_or_init(|| self.own_costs_of(ctx, &hh))
                 .clone()
         };
-        let mut wants = make::tool_wants_for(catalog, &ages, params.family.independent_age, &knows);
-        self.cap_power_wants(ctx, &hh, &knows, &costs, &mut wants);
-        self.cap_unpaid_wants(ctx, &hh, &stores, &knows, &costs, &mut wants);
+        let mut wants = self.household_wants(ctx, &hh, &stores, &knows, &costs);
         // As the market would ask them again for the purchase weighed below.
         let tool_wants = wants.clone();
         // What it keeps and wants of each good, from these stores, as its sale, purchase and paid

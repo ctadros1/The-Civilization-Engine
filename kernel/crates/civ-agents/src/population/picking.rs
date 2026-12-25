@@ -547,22 +547,9 @@ impl Population {
         let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
         let costs = std::cell::OnceCell::new();
         let holding = std::cell::OnceCell::new();
-        let ages: Vec<f64> = hh
-            .members
-            .iter()
-            .filter_map(|m| self.person(*m))
-            .map(|p| p.age_years(ctx.now))
-            .collect();
         let knows = |t: usize| self.household_knows(&hh.members, t);
-        let mut wants = make::tool_wants_for(
-            ctx.catalog,
-            &ages,
-            ctx.params.family.independent_age,
-            &knows,
-        );
         let own = || costs.get_or_init(|| self.own_costs_of(ctx, hh)).clone();
-        self.cap_power_wants(ctx, hh, &knows, &own, &mut wants);
-        self.cap_unpaid_wants(ctx, hh, &stores, &knows, &own, &mut wants);
+        let wants = self.household_wants(ctx, hh, &stores, &knows, &own);
         let ways: Vec<std::cell::OnceCell<Option<usize>>> = (0..ctx.catalog.goods.len())
             .map(|_| Default::default())
             .collect();

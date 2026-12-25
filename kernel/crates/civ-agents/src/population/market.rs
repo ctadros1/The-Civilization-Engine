@@ -641,26 +641,16 @@ impl Population {
     }
 
     /// How many of each good household `household` wants as a tool, by good, as its keep reckons
-    /// them ([`make::tool_wants_for`] and its caps): for tests.
+    /// them ([`Self::household_wants`]): for tests.
     #[doc(hidden)]
     pub fn tools_wanted_for_tests(&self, ctx: &Ctx, household: PermanentId) -> Vec<f64> {
         let Some(hh) = self.household(household) else {
             return Vec::new();
         };
         let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
-        let ages: Vec<f64> = hh
-            .members
-            .iter()
-            .filter_map(|m| self.person(*m))
-            .map(|p| p.age_years(ctx.now))
-            .collect();
         let knows = |t: usize| self.household_knows(&hh.members, t);
-        let grown = ctx.params.family.independent_age;
-        let mut wants = make::tool_wants_for(ctx.catalog, &ages, grown, &knows);
         let costs = || self.own_costs_of(ctx, hh);
-        self.cap_power_wants(ctx, hh, &knows, &costs, &mut wants);
-        self.cap_unpaid_wants(ctx, hh, &stores, &knows, &costs, &mut wants);
-        wants
+        self.household_wants(ctx, hh, &stores, &knows, &costs)
     }
 
     /// What a household's goods cost it, hours of its own work per unit, at its best member's
@@ -882,12 +872,6 @@ impl Population {
                 keep[g] = held(g) - spare;
             }
         }
-        let ages: Vec<f64> = hh
-            .members
-            .iter()
-            .filter_map(|m| self.person(*m))
-            .map(|p| p.age_years(ctx.now))
-            .collect();
         let knows = |t: usize| self.household_knows(&hh.members, t);
         let costs_here = std::cell::OnceCell::new();
         let costs_once = known.map_or(&costs_here, |k| k.costs);
@@ -898,13 +882,7 @@ impl Population {
         };
         let wants = match known {
             Some(k) => k.wants.to_vec(),
-            None => {
-                let mut wants =
-                    make::tool_wants_for(catalog, &ages, params.family.independent_age, &knows);
-                self.cap_power_wants(ctx, hh, &knows, &costs, &mut wants);
-                self.cap_unpaid_wants(ctx, hh, stores, &knows, &costs, &mut wants);
-                wants
-            }
+            None => self.household_wants(ctx, hh, stores, &knows, &costs),
         };
         let weigh = super::ways::Ways::new(self, ctx, hh, stores, &costs);
         let lookup_here = make::Lookup::of(catalog);

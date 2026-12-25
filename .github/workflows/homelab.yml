@@ -131,7 +131,7 @@ jobs:
           # Diagnostic (scratch, never merged): how large a founding band feeds itself. Twenty bands of
           # 125 lost 365 of 2,629 people to hunger in their second year (run 51635380402). Four bands of
           # each size on one map and with one identity, then twenty of 50 to tell size from crowding.
-          # Those seven worlds again (run 51677503220 lived them at 8b52dcf3), with that, and the ground still lacked
+          # Those seven worlds again (run 51677503220 lived them at 8b52dcf3), with the seed line, and the ground lacked
           # pressing on breaking it out of the sowing season (claude/enough-ground, both commits).
           # First its checks: each one's output is kept beside the worlds', and a failure is noted
           # and does not stop the job. They end before the worlds begin.

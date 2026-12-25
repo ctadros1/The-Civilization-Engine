@@ -418,6 +418,18 @@ table BandBrief {
   words: string (id: 5);
 }
 
+// Wire 1.126 (live scale, slice L02): whether the host lives the world as fast as was chosen.
+table Pace {
+  // Simulated seconds really lived a second of real time, over about the last ten; 0 while too few
+  // minutes were lived since the clock started or changed speed to tell.
+  achieved_speed: float (id: 0);
+  // Real seconds the world is owed, at most 30: beyond that, time is dropped. It is repaid at a
+  // quarter over the chosen speed at most.
+  owed_seconds: float (id: 1);
+  // "keeping pace", "catching up" or "behind".
+  words: string (id: 2);
+}
+
 table Snapshot {
   world: WorldInfo (id: 0);
   clock: Clock (id: 1);
@@ -496,6 +508,10 @@ table Snapshot {
   // parcel it was given changes (0 = no plot yet). Fetch the land map with GetLand when it
   // differs.
   land_rev: ulong (id: 26);
+  // Wire 1.126: how the world keeps up with the speed chosen for it. Only while its clock runs at
+  // a Detailed speed; none while paused, at an Accelerated speed or Max, and while running ahead,
+  // where no such pace is promised.
+  pace: Pace (id: 27);
 }
 
 // ---- Events: ordered log -------------------------------------------------------------------

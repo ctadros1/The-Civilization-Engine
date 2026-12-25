@@ -86,6 +86,9 @@ struct SettlementBriefBuilder;
 struct BandBrief;
 struct BandBriefBuilder;
 
+struct Pace;
+struct PaceBuilder;
+
 struct Snapshot;
 struct SnapshotBuilder;
 
@@ -5757,6 +5760,88 @@ inline ::flatbuffers::Offset<BandBrief> CreateBandBriefDirect(
       words__);
 }
 
+struct Pace FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef PaceBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_ACHIEVED_SPEED = 4,
+    VT_OWED_SECONDS = 6,
+    VT_WORDS = 8
+  };
+  float achieved_speed() const {
+    return GetField<float>(VT_ACHIEVED_SPEED, 0.0f);
+  }
+  float owed_seconds() const {
+    return GetField<float>(VT_OWED_SECONDS, 0.0f);
+  }
+  const ::flatbuffers::String *words() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_WORDS);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<float>(verifier, VT_ACHIEVED_SPEED, 4) &&
+           VerifyField<float>(verifier, VT_OWED_SECONDS, 4) &&
+           VerifyOffset(verifier, VT_WORDS) &&
+           verifier.VerifyString(words()) &&
+           verifier.EndTable();
+  }
+};
+
+struct PaceBuilder {
+  typedef Pace Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_achieved_speed(float achieved_speed) {
+    fbb_.AddElement<float>(Pace::VT_ACHIEVED_SPEED, achieved_speed, 0.0f);
+  }
+  void add_owed_seconds(float owed_seconds) {
+    fbb_.AddElement<float>(Pace::VT_OWED_SECONDS, owed_seconds, 0.0f);
+  }
+  void add_words(::flatbuffers::Offset<::flatbuffers::String> words) {
+    fbb_.AddOffset(Pace::VT_WORDS, words);
+  }
+  explicit PaceBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<Pace> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<Pace>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<Pace> CreatePace(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    float achieved_speed = 0.0f,
+    float owed_seconds = 0.0f,
+    ::flatbuffers::Offset<::flatbuffers::String> words = 0) {
+  PaceBuilder builder_(_fbb);
+  builder_.add_words(words);
+  builder_.add_owed_seconds(owed_seconds);
+  builder_.add_achieved_speed(achieved_speed);
+  return builder_.Finish();
+}
+
+struct Pace::Traits {
+  using type = Pace;
+  static auto constexpr Create = CreatePace;
+};
+
+inline ::flatbuffers::Offset<Pace> CreatePaceDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    float achieved_speed = 0.0f,
+    float owed_seconds = 0.0f,
+    const char *words = nullptr) {
+  auto words__ = words ? _fbb.CreateString(words) : 0;
+  return tce::wire::CreatePace(
+      _fbb,
+      achieved_speed,
+      owed_seconds,
+      words__);
+}
+
 struct Snapshot FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef SnapshotBuilder Builder;
   struct Traits;
@@ -5787,7 +5872,8 @@ struct Snapshot FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_WAYS_REV = 50,
     VT_VEHICLES_REV = 52,
     VT_PLANS_REV = 54,
-    VT_LAND_REV = 56
+    VT_LAND_REV = 56,
+    VT_PACE = 58
   };
   const tce::wire::WorldInfo *world() const {
     return GetPointer<const tce::wire::WorldInfo *>(VT_WORLD);
@@ -5870,6 +5956,9 @@ struct Snapshot FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint64_t land_rev() const {
     return GetField<uint64_t>(VT_LAND_REV, 0);
   }
+  const tce::wire::Pace *pace() const {
+    return GetPointer<const tce::wire::Pace *>(VT_PACE);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -5911,6 +6000,8 @@ struct Snapshot FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint64_t>(verifier, VT_VEHICLES_REV, 8) &&
            VerifyField<uint64_t>(verifier, VT_PLANS_REV, 8) &&
            VerifyField<uint64_t>(verifier, VT_LAND_REV, 8) &&
+           VerifyOffset(verifier, VT_PACE) &&
+           verifier.VerifyTable(pace()) &&
            verifier.EndTable();
   }
 };
@@ -6000,6 +6091,9 @@ struct SnapshotBuilder {
   void add_land_rev(uint64_t land_rev) {
     fbb_.AddElement<uint64_t>(Snapshot::VT_LAND_REV, land_rev, 0);
   }
+  void add_pace(::flatbuffers::Offset<tce::wire::Pace> pace) {
+    fbb_.AddOffset(Snapshot::VT_PACE, pace);
+  }
   explicit SnapshotBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -6039,7 +6133,8 @@ inline ::flatbuffers::Offset<Snapshot> CreateSnapshot(
     uint64_t ways_rev = 0,
     uint64_t vehicles_rev = 0,
     uint64_t plans_rev = 0,
-    uint64_t land_rev = 0) {
+    uint64_t land_rev = 0,
+    ::flatbuffers::Offset<tce::wire::Pace> pace = 0) {
   SnapshotBuilder builder_(_fbb);
   builder_.add_land_rev(land_rev);
   builder_.add_plans_rev(plans_rev);
@@ -6060,6 +6155,7 @@ inline ::flatbuffers::Offset<Snapshot> CreateSnapshot(
   builder_.add_fields_rev(fields_rev);
   builder_.add_chronicle_head(chronicle_head);
   builder_.add_last_autosave_unix_ms(last_autosave_unix_ms);
+  builder_.add_pace(pace);
   builder_.add_bands(bands);
   builder_.add_settlements(settlements);
   builder_.add_people(people);
@@ -6104,7 +6200,8 @@ inline ::flatbuffers::Offset<Snapshot> CreateSnapshotDirect(
     uint64_t ways_rev = 0,
     uint64_t vehicles_rev = 0,
     uint64_t plans_rev = 0,
-    uint64_t land_rev = 0) {
+    uint64_t land_rev = 0,
+    ::flatbuffers::Offset<tce::wire::Pace> pace = 0) {
   auto last_error__ = last_error ? _fbb.CreateString(last_error) : 0;
   auto people__ = people ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::PersonBrief>>(*people) : 0;
   auto settlements__ = settlements ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::SettlementBrief>>(*settlements) : 0;
@@ -6137,7 +6234,8 @@ inline ::flatbuffers::Offset<Snapshot> CreateSnapshotDirect(
       ways_rev,
       vehicles_rev,
       plans_rev,
-      land_rev);
+      land_rev,
+      pace);
 }
 
 struct Event FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {

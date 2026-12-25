@@ -152,6 +152,7 @@ export { Origin } from './wire/origin.js';
 export { OutbreakInfo } from './wire/outbreak-info.js';
 export { OutbreakRow } from './wire/outbreak-row.js';
 export { OutbreakSource } from './wire/outbreak-source.js';
+export { Pace } from './wire/pace.js';
 export { Paths } from './wire/paths.js';
 export { PeopleYear } from './wire/people-year.js';
 export { PersonBrief } from './wire/person-brief.js';

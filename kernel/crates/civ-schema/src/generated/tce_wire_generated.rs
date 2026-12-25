@@ -8977,6 +8977,136 @@ impl ::core::fmt::Debug for BandBrief<'_> {
       ds.finish()
   }
 }
+pub enum PaceOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct Pace<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for Pace<'a> {
+  type Inner = Pace<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> Pace<'a> {
+  pub const VT_ACHIEVED_SPEED: ::flatbuffers::VOffsetT = 4;
+  pub const VT_OWED_SECONDS: ::flatbuffers::VOffsetT = 6;
+  pub const VT_WORDS: ::flatbuffers::VOffsetT = 8;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    Pace { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args PaceArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<Pace<'bldr>> {
+    let mut builder = PaceBuilder::new(_fbb);
+    if let Some(x) = args.words { builder.add_words(x); }
+    builder.add_owed_seconds(args.owed_seconds);
+    builder.add_achieved_speed(args.achieved_speed);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn achieved_speed(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(Pace::VT_ACHIEVED_SPEED, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn owed_seconds(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(Pace::VT_OWED_SECONDS, Some(0.0)).unwrap()}
+  }
+  #[inline]
+  pub fn words(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(Pace::VT_WORDS, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for Pace<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<f32>("achieved_speed", Self::VT_ACHIEVED_SPEED, false)?
+     .visit_field::<f32>("owed_seconds", Self::VT_OWED_SECONDS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("words", Self::VT_WORDS, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct PaceArgs<'a> {
+    pub achieved_speed: f32,
+    pub owed_seconds: f32,
+    pub words: Option<::flatbuffers::WIPOffset<&'a str>>,
+}
+impl<'a> Default for PaceArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    PaceArgs {
+      achieved_speed: 0.0,
+      owed_seconds: 0.0,
+      words: None,
+    }
+  }
+}
+
+pub struct PaceBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> PaceBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_achieved_speed(&mut self, achieved_speed: f32) {
+    self.fbb_.push_slot::<f32>(Pace::VT_ACHIEVED_SPEED, achieved_speed, 0.0);
+  }
+  #[inline]
+  pub fn add_owed_seconds(&mut self, owed_seconds: f32) {
+    self.fbb_.push_slot::<f32>(Pace::VT_OWED_SECONDS, owed_seconds, 0.0);
+  }
+  #[inline]
+  pub fn add_words(&mut self, words: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Pace::VT_WORDS, words);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> PaceBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    PaceBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<Pace<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for Pace<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("Pace");
+      ds.field("achieved_speed", &self.achieved_speed());
+      ds.field("owed_seconds", &self.owed_seconds());
+      ds.field("words", &self.words());
+      ds.finish()
+  }
+}
 pub enum SnapshotOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -9020,6 +9150,7 @@ impl<'a> Snapshot<'a> {
   pub const VT_VEHICLES_REV: ::flatbuffers::VOffsetT = 52;
   pub const VT_PLANS_REV: ::flatbuffers::VOffsetT = 54;
   pub const VT_LAND_REV: ::flatbuffers::VOffsetT = 56;
+  pub const VT_PACE: ::flatbuffers::VOffsetT = 58;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -9050,6 +9181,7 @@ impl<'a> Snapshot<'a> {
     builder.add_fields_rev(args.fields_rev);
     builder.add_chronicle_head(args.chronicle_head);
     builder.add_last_autosave_unix_ms(args.last_autosave_unix_ms);
+    if let Some(x) = args.pace { builder.add_pace(x); }
     if let Some(x) = args.bands { builder.add_bands(x); }
     if let Some(x) = args.settlements { builder.add_settlements(x); }
     if let Some(x) = args.people { builder.add_people(x); }
@@ -9251,6 +9383,13 @@ impl<'a> Snapshot<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<u64>(Snapshot::VT_LAND_REV, Some(0)).unwrap()}
   }
+  #[inline]
+  pub fn pace(&self) -> Option<Pace<'a>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<Pace>>(Snapshot::VT_PACE, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Snapshot<'_> {
@@ -9286,6 +9425,7 @@ impl ::flatbuffers::Verifiable for Snapshot<'_> {
      .visit_field::<u64>("vehicles_rev", Self::VT_VEHICLES_REV, false)?
      .visit_field::<u64>("plans_rev", Self::VT_PLANS_REV, false)?
      .visit_field::<u64>("land_rev", Self::VT_LAND_REV, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<Pace>>("pace", Self::VT_PACE, false)?
      .finish();
     Ok(())
   }
@@ -9318,6 +9458,7 @@ pub struct SnapshotArgs<'a> {
     pub vehicles_rev: u64,
     pub plans_rev: u64,
     pub land_rev: u64,
+    pub pace: Option<::flatbuffers::WIPOffset<Pace<'a>>>,
 }
 impl<'a> Default for SnapshotArgs<'a> {
   #[inline]
@@ -9350,6 +9491,7 @@ impl<'a> Default for SnapshotArgs<'a> {
       vehicles_rev: 0,
       plans_rev: 0,
       land_rev: 0,
+      pace: None,
     }
   }
 }
@@ -9468,6 +9610,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> SnapshotBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<u64>(Snapshot::VT_LAND_REV, land_rev, 0);
   }
   #[inline]
+  pub fn add_pace(&mut self, pace: ::flatbuffers::WIPOffset<Pace<'b >>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<Pace>>(Snapshot::VT_PACE, pace);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> SnapshotBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     SnapshotBuilder {
@@ -9512,6 +9658,7 @@ impl ::core::fmt::Debug for Snapshot<'_> {
       ds.field("vehicles_rev", &self.vehicles_rev());
       ds.field("plans_rev", &self.plans_rev());
       ds.field("land_rev", &self.land_rev());
+      ds.field("pace", &self.pace());
       ds.finish()
   }
 }

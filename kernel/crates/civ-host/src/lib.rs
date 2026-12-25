@@ -2,7 +2,7 @@
 //! content and smoke seeds, and the localhost server the web observer talks to.
 //!
 //! - [`engine`]: the thread that owns the current world.
-//! - [`pace`]: what time the world is paid and owed at a Detailed speed (not in use yet).
+//! - [`pace`]: what time the world is paid and owed at a Detailed speed, and whether it keeps up.
 //! - [`server`]: HTTP and the observer WebSocket (ADR-0001), on 127.0.0.1 only.
 //! - [`protocol`]: requests and the host's payloads.
 //! - [`session`]: the saves directory, the session marker and crash recovery.

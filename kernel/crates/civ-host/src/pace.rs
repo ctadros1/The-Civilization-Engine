@@ -27,8 +27,8 @@
 //! Detailed speed is chosen: it then keeps no account, pays nothing, and has no word.
 //!
 //! Pure: it reads no clock and does no work; whoever uses it says how much real time has passed.
-//! The engine uses it (`docs/briefs/live-scale-slices.md`, L02); what it says is not on the wire
-//! yet.
+//! The engine uses it (`docs/briefs/live-scale-slices.md`, L02) and tells observers what it says
+//! with each snapshot.
 //!
 //! In use, each time round: [`Pace::pass`] the real time since the last call; [`Pace::pay`], and
 //! live for a while; [`Pace::pass_living`] the time that took and [`Pace::lived`] with the whole

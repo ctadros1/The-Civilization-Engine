@@ -40,7 +40,9 @@ use commons_persist::{SaveDir, SaveKind};
 use tokio::sync::{broadcast, oneshot, watch};
 
 use crate::pace::Pace;
-use crate::protocol::{self, EventRecord, RecoveryOffer, Request, SnapshotParts, TaskView};
+use crate::protocol::{
+    self, EventRecord, PaceView, RecoveryOffer, Request, SnapshotParts, TaskView,
+};
 use crate::session::{self, PathError, SessionMarker};
 
 /// Longest stretch of real time counted at once towards the next day at an Accelerated speed. At
@@ -327,6 +329,18 @@ impl World {
     fn lived(&mut self, lived: &Advance) {
         self.month_ended |= lived.months > 0;
         self.pace.lived(lived.minutes);
+    }
+
+    /// How it keeps up with the speed chosen: known only while its clock runs at a Detailed speed.
+    fn pace_view(&self) -> Option<PaceView> {
+        if self.sim.paused() || self.sim.lives_by_day() {
+            return None;
+        }
+        Some(PaceView {
+            achieved_speed: self.pace.achieved_speed(),
+            owed: self.pace.owed(),
+            keeping: self.pace.keeping()?,
+        })
     }
 }
 
@@ -2419,6 +2433,10 @@ impl Engine {
             recovery: self.recovery.as_ref(),
             last_error: self.last_error.as_deref(),
             last_autosave_unix_ms: world.map_or(0, |w| w.last_autosave_unix_ms),
+            // Running ahead keeps no pace: it goes as fast as the machine allows.
+            pace: world
+                .filter(|_| self.run_ahead.is_none())
+                .and_then(World::pace_view),
         };
         let payload = protocol::snapshot_payload(&parts, &mut self.kept);
         let sim_time = world.map_or(0, |w| w.sim.now().minutes());
@@ -2763,6 +2781,71 @@ mod tests {
         h.engine.changed = true;
         h.publish_time();
         assert!(seen.has_changed().expect("the engine runs"));
+    }
+
+    #[test]
+    fn how_the_world_keeps_up_is_told_at_detailed_speeds_and_nowhere_else() {
+        let mut h = Harness::new(None, None);
+        h.create("Pace");
+        // What a snapshot made now says: the word and the seconds owed.
+        let said = |h: &mut Harness| {
+            h.engine.publish();
+            let out = Arc::clone(&h.engine.snapshot_rx.borrow());
+            flatbuffers::root::<wire::Snapshot>(&out.payload)
+                .expect("decodes")
+                .pace()
+                .map(|p| (p.words().unwrap_or_default().to_owned(), p.owed_seconds()))
+        };
+        h.set_clock(true, civ_sim::SPEED_1X);
+        assert_eq!(said(&mut h), None, "paused");
+        h.set_clock(false, civ_sim::SPEED_1X);
+        h.engine.tick(Duration::from_millis(100));
+        let (word, owed) = said(&mut h).expect("told at 1x");
+        assert_eq!(word, "keeping pace");
+        assert!(owed <= 2.0, "{owed}");
+        // A long hold: it is owed, and told.
+        h.engine.tick(Duration::from_secs(20));
+        let (word, owed) = said(&mut h).expect("told at 1x");
+        assert_eq!(word, "behind");
+        assert!((15.0..=30.0).contains(&owed), "{owed}");
+        // A longer one: what is over 30 s is dropped, and the word stays.
+        h.engine.tick(Duration::from_secs(60));
+        let (word, owed) = said(&mut h).expect("told at 1x");
+        assert_eq!(word, "behind");
+        assert!((15.0..=30.0).contains(&owed), "{owed}");
+
+        // Nothing at Max, before its first midnight and after, nor at 60x.
+        h.set_clock(false, civ_sim::SPEED_MAX);
+        assert_eq!(h.sim().mode(), Mode::Detailed);
+        assert_eq!(said(&mut h), None);
+        h.tick_until(|e| {
+            e.world
+                .as_ref()
+                .is_some_and(|w| w.sim.mode() == Mode::Accelerated)
+        });
+        assert_eq!(said(&mut h), None);
+        h.set_clock(false, 60.0 * civ_sim::SPEED_1X);
+        h.engine.tick(Duration::from_millis(100));
+        assert_eq!(said(&mut h), None);
+
+        // Nor while running ahead, which goes as fast as it can.
+        h.set_clock(false, civ_sim::SPEED_1X);
+        h.tick_until(|e| {
+            e.world
+                .as_ref()
+                .is_some_and(|w| w.sim.mode() == Mode::Detailed && w.pace.keeping().is_some())
+        });
+        assert!(said(&mut h).is_some());
+        let minute = h.minute() + civ_core::time::MINUTES_PER_YEAR;
+        let reply = h.ask(Request::RunUntil {
+            minute,
+            skip: false,
+            stop_on: 0,
+        });
+        assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
+        h.engine.tick(Duration::from_millis(100));
+        assert!(h.engine.run_ahead.is_some());
+        assert_eq!(said(&mut h), None);
     }
 
     #[test]

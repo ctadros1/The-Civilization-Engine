@@ -3,6 +3,8 @@
 //! snapshot, events, save lists, acknowledgements and errors). World payloads come from
 //! `civ_sim::frames`.
 
+use std::time::Duration;
+
 use civ_content::ContentRegistry;
 use civ_schema::flatbuffers::{self, FlatBufferBuilder, WIPOffset};
 use civ_schema::{WIRE_SCHEMA, wire};
@@ -10,6 +12,8 @@ use civ_sim::frames::RasterQuery;
 use civ_sim::frames::kept::Kept;
 use civ_sim::{NewWorld, Sim};
 use commons_wire::{FrameKind, FrameMeta, Sequencer, WireError};
+
+use crate::pace::Keeping;
 
 /// Bounds on frames from clients: requests are small.
 pub const CLIENT_LIMITS: commons_wire::Limits = commons_wire::Limits {
@@ -404,6 +408,17 @@ pub struct TaskView {
     pub fraction: f32,
     /// Whether it can be cancelled.
     pub cancellable: bool,
+}
+
+/// How the world keeps up with the Detailed speed chosen for it, as the snapshot shows it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PaceView {
+    /// The speed it is really lived at, simulated seconds per real second; none until it is known.
+    pub achieved_speed: Option<f64>,
+    /// Real time it is owed.
+    pub owed: Duration,
+    /// Whether it keeps up.
+    pub keeping: Keeping,
 }
 
 /// The save offered after an unclean shutdown or an internal error.
@@ -1153,6 +1168,8 @@ pub struct SnapshotParts<'a> {
     pub last_error: Option<&'a str>,
     /// When the current world was last autosaved, Unix milliseconds (0 = not yet).
     pub last_autosave_unix_ms: i64,
+    /// How it keeps up, while its clock runs at a Detailed speed.
+    pub pace: Option<PaceView>,
 }
 
 /// A `Snapshot` payload, made with what `kept` holds from the world's last one.
@@ -1227,6 +1244,17 @@ pub fn snapshot_payload(parts: &SnapshotParts<'_>, kept: &mut Kept) -> Vec<u8> {
         )
     });
     let last_error = parts.last_error.map(|e| fbb.create_string(e));
+    let pace = parts.pace.map(|p| {
+        let words = fbb.create_string(p.keeping.word());
+        wire::Pace::create(
+            &mut fbb,
+            &wire::PaceArgs {
+                achieved_speed: p.achieved_speed.unwrap_or(0.0) as f32,
+                owed_seconds: p.owed.as_secs_f32(),
+                words: Some(words),
+            },
+        )
+    });
     let root = wire::Snapshot::create(
         &mut fbb,
         &wire::SnapshotArgs {
@@ -1257,6 +1285,7 @@ pub fn snapshot_payload(parts: &SnapshotParts<'_>, kept: &mut Kept) -> Vec<u8> {
             vehicles_rev,
             plans_rev,
             land_rev,
+            pace,
         },
     );
     finish(fbb, root)
@@ -2159,6 +2188,41 @@ mod tests {
         assert_eq!(c.header.meta.sequence, 0);
         // Responses must answer a request.
         assert!(frame(&mut seq, FrameKind::Response, 0, 0, &[]).is_err());
+    }
+
+    #[test]
+    fn a_snapshot_says_how_the_world_keeps_up_only_when_told() {
+        let said = |pace: Option<PaceView>| {
+            let parts = SnapshotParts {
+                pace,
+                ..SnapshotParts::default()
+            };
+            let bytes = snapshot_payload(&parts, &mut Kept::default());
+            flatbuffers::root::<wire::Snapshot>(&bytes)
+                .expect("decodes")
+                .pace()
+                .map(|p| {
+                    let words = p.words().unwrap_or_default().to_owned();
+                    (p.achieved_speed(), p.owed_seconds(), words)
+                })
+        };
+        assert_eq!(said(None), None);
+        let slow = PaceView {
+            achieved_speed: Some(38.5),
+            owed: Duration::from_millis(12_500),
+            keeping: Keeping::Behind,
+        };
+        assert_eq!(said(Some(slow)), Some((38.5, 12.5, "behind".to_owned())));
+        // Not known yet: 0.
+        let begun = PaceView {
+            achieved_speed: None,
+            owed: Duration::ZERO,
+            keeping: Keeping::Pace,
+        };
+        assert_eq!(
+            said(Some(begun)),
+            Some((0.0, 0.0, "keeping pace".to_owned()))
+        );
     }
 
     #[test]

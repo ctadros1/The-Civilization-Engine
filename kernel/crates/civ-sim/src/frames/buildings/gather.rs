@@ -75,7 +75,7 @@ fn parted<'a, T>(
 
 /// The part of `by` under `id`, empty for none.
 fn part<T>(by: &FastMap<PermanentId, Vec<T>>, id: PermanentId) -> &[T] {
-    by.get(&id).map_or(&[][..], Vec::as_slice)
+    by.get(&id).map(Vec::as_slice).unwrap_or_default()
 }
 
 fn rooms(sim: &Sim) -> Vec<[f64; 3]> {

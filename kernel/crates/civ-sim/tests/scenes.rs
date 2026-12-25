@@ -9,6 +9,7 @@ mod batches;
 mod best_way;
 mod boats;
 mod bottlenecks;
+mod buildings_answer;
 mod carrying;
 mod carts;
 mod closure;

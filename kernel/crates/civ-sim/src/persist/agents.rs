@@ -8262,6 +8262,8 @@ fn decode_order(bytes: &[u8], rules: &Rules) -> Result<civ_agents::crime::Order,
             metal_kg: b.metal_kg(),
         });
     }
+    // Who is kept from work by a blow is read from the encounters, not saved.
+    order.catch_up_hurts();
     let problems = order_problems(&order);
     if !problems.is_empty() {
         return Err(LoadError::Invalid(problems));

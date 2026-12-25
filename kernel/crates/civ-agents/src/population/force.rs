@@ -219,6 +219,7 @@ impl Population {
         let owed = owed.then_some(ob.beneficiary);
         let name = self.encounter_words(&record, owed, ctx);
         self.order.encounters.push(record);
+        self.order.catch_up_hurts();
         // What it leaves (04-10 §1.7): the household holds what was taken by force, and a blow
         // to one of its own, against the watch; whoever is struck thinks the worse of the one
         // who struck them.

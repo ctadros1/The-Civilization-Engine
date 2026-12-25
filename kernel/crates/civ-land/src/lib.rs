@@ -2330,7 +2330,7 @@ mod tests {
     }
 
     /// Land on the test map, made on `today`.
-    fn create(p: &LandParams, seed: u64, today: i64) -> Land {
+    pub(crate) fn create(p: &LandParams, seed: u64, today: i64) -> Land {
         Land::create(&map(), p, seed, today, climatology(p, seed))
     }
 

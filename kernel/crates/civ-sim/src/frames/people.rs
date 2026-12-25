@@ -1170,7 +1170,12 @@ pub fn describe_target(
 
 /// A firm in words, by its founder and what it makes: "Wren's sickle workshop".
 pub fn firm_name(sim: &Sim, id: PermanentId) -> String {
-    match sim.people.firm(id) {
+    firm_words(sim, sim.people.firm(id))
+}
+
+/// [`firm_name`] of a firm already found, or of none.
+pub(super) fn firm_words(sim: &Sim, firm: Option<&civ_agents::firm::Firm>) -> String {
+    match firm {
         Some(f) => f.name(&sim.people.name_of(f.founder), &sim.rules.catalog.goods),
         None => "a workshop".to_owned(),
     }
@@ -1199,7 +1204,7 @@ pub(crate) fn whose_building(sim: &Sim, b: &Building) -> String {
 
 /// Building `id` as its owners call it, or "a building since gone".
 pub(crate) fn building_name(sim: &Sim, id: PermanentId) -> String {
-    sim.land.buildings.iter().find(|b| b.id == id).map_or_else(
+    sim.land.building(id).map_or_else(
         || "a building since gone".to_owned(),
         |b| whose_building(sim, b),
     )
@@ -1211,9 +1216,7 @@ pub(crate) fn building_name_from(sim: &Sim, id: PermanentId, home: Option<Perman
     let name = building_name(sim, id);
     let there = sim
         .land
-        .buildings
-        .iter()
-        .find(|b| b.id == id)
+        .building(id)
         .and_then(|b| sim.people.household(b.household))
         .and_then(|h| h.settlement)
         .filter(|&s| Some(s) != home)

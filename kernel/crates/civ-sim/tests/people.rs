@@ -1767,6 +1767,16 @@ fn a_hand_set_out_by_hand_is_counted_against_the_offer(
     use civ_agents::person::{Step, Target};
     sim.advance_minutes(60).expect("advances");
     let offer = |sim: &mut Sim| {
+        // The observer's offers, the hands out for hire gathered once for them all (live-scale
+        // slice L09a), are those each household gives asked alone.
+        let mut asked: Vec<PermanentId> = sim.land().fields.iter().map(|f| f.household).collect();
+        asked.sort_unstable();
+        asked.dedup();
+        let alone: Vec<_> = sim.with_ctx_for_tests(|pop, ctx| {
+            let one = |&h: &PermanentId| Some((h, pop.field_hire(ctx, h)?));
+            asked.iter().filter_map(one).collect()
+        });
+        assert_eq!(sim.field_hire_offers(), alone);
         sim.with_ctx_for_tests(|pop, ctx| pop.field_hire(ctx, employer))
             .filter(|o| o.task == task)
     };

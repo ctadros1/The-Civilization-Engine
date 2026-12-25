@@ -906,21 +906,38 @@ impl Population {
                 None => {}
             }
         }
+        if tied.is_empty() {
+            return Vec::new();
+        }
         tied.sort_by(|p, q| q.1.total_cmp(&p.1).then(p.0.cmp(&q.0)));
+        // What they know themselves, worked out once: every home is held against it, and most know
+        // no more than they do.
+        let mut known = vec![false; catalog.techniques.len()];
+        for k in x
+            .members
+            .iter()
+            .filter_map(|&m| self.person(m))
+            .flat_map(|q| q.knows.iter().filter(|k| k.known))
+        {
+            if let Some(known) = known.get_mut(usize::from(k.technique)) {
+                *known = true;
+            }
+        }
         tied.iter()
             .filter_map(|&(o, _)| self.household(o))
             .filter(|o| o.settlement == x.settlement)
-            .filter_map(|o| self.as_company(a, x, o))
+            .filter_map(|o| self.as_company(a, x, &known, o))
             .take(MOST_COMPANY)
             .collect()
     }
 
-    /// The people of household `o` as company for household `x`; `None` where they know nothing
-    /// more, or nobody of them grown and well does.
+    /// The people of household `o` as company for household `x`, whose people know the techniques
+    /// `known`; `None` where they know nothing more, or nobody of them grown and well does.
     fn as_company<'a>(
         &'a self,
         a: Asking<'a>,
         x: &'a Household,
+        known: &[bool],
         o: &Household,
     ) -> Option<Company<'a>> {
         let day = a.now.day_index();
@@ -929,7 +946,7 @@ impl Population {
             let able = q.age_years(a.now) >= TEACHES_FROM && !self.sickness.ill(q.id, day);
             for k in q.knows.iter().filter(|k| k.known) {
                 let t = usize::from(k.technique);
-                if knows.contains(&t) || !self.household_knows(&x.members, t) {
+                if known.get(t).is_some_and(|known| !known) {
                     knows.push(t);
                     if able {
                         could_show.push((t, q.id));

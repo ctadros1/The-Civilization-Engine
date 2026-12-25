@@ -7,7 +7,10 @@ is changed.** The table is printed from the loaded content by
 cd kernel && cargo test -p civ-content --profile simcheck --test later -- --nocapture
 ```
 
-so read it again after any change to content; the figures here are the day's. Every machine a later
+so read it again after any change to content; the figures here are the day's. **Changed 2026-12-25:**
+the wagon, the locomotive and the road engine now weigh what they are made of (see the end of "What
+the test holds"). Their rows here, and the family counts marked † below, are worked out by hand from
+the printed table and wait for the next run; every other figure is as printed. Every machine a later
 slice adds gets its row by itself, and the test fails until the slice says what the machine is for
 (`use_of`) and what it expects it to cost (`HELD`).
 
@@ -46,9 +49,9 @@ tilt hammer                1021     2540      60       0     600     300     690
 water wheel                 373      374       0       0     600     800        3       1       0
 dugout                      315      322       0       0    1300       0        7       3       0
 handcart                     46       47       0       0      60       0        0       0       0
-locomotive                31064   106943    3000       0       0       0   345000   30000       0
+locomotive                51644   183168    5200       0       0       0   598000   52000       0
 road engine               39918   141090    4000       0       0       0   460000   40000       0
-wagon                       148      151       0       0     300       0        2       1       0
+wagon                       174      177       0       0     600       0        2       1       0
 
 A FAMILY'S YEAR: 1009 kg of flour, 382 h hoeing, 356 h reaping, 20 h felling, 0.4 kg of new iron for its tools, 4073 kg carried home, 188 h of light
 
@@ -84,9 +87,9 @@ tilt hammer                1395       2   580.6   20.0      1395      24    58.1
 water wheel                 373     239     1.6   20.0       373    2387     0.2   20.0         1        1
 dugout                      315      11    28.4   12.0       315      60     5.3   12.0         4        4
 handcart                     46      57     0.8    8.0        46     565     0.1    8.0         1        1
-locomotive                37168      16    >999   20.0     37168     110   336.4   20.0    nobody   nobody
-road engine               39918      16    >999   20.0     39918     109   365.7   20.0    nobody   nobody
-wagon                      5957      15   392.3   15.0      5957     100    59.4   15.0        42       42
+locomotive                57800      16    >999   20.0     57800     110   523.1   20.0    nobody   nobody
+road engine               39918      16    >999   20.0     39918     110   363.8   20.0    nobody   nobody
+wagon                      5983      15   394.0   15.0      5983     100    59.7   15.0        42       42
 
 DRIVES SIDE BY SIDE, were each to turn a family's millstones
                            kW  work %    kg/kW    hours    h/kWh  saves 1  years 1 years 10
@@ -95,7 +98,7 @@ destructor                6.0     5.0      200    14799     0.00      167     88
 dynamo                   10.0    80.0       32     4462     0.00        -        -        -
 gas engine                3.0    12.0      210     6913     0.39      215    179.8     18.0
 water wheel               3.0    30.0        0      373     0.00      239      1.6      0.2
-locomotive                7.5     3.0      400    31064     0.22        -        -        -
+locomotive                7.5     3.0      693    51644     0.22        -        -        -
 road engine               6.0     5.0      667    39918     0.13        -        -        -
 ```
 
@@ -140,8 +143,8 @@ wire or main a home; two wagons to a locomotive. Goods are carried on foot in al
   and one family never; the content does not let it.
 - **Nobody would, for hours saved:** the locomotive and road engine, up to 10,000 families, because
   wagons pushed by hand carry nearly as cheaply over 1 km and loading is most of the work (where no
-  rails can be laid and the rival is the handcart, the road engine pays from 192; the locomotive
-  against the handcart from 177; neither at the first makers' price); the iron hoe (it only
+  rails can be laid and the rival is the handcart, the road engine pays from 191†; the locomotive
+  against the handcart from 276†; neither at the first makers' price); the iron hoe (it only
   outlasts five wooden ones, and costs more than five); gas light, whose main alone takes 1,250 kg
   of iron a home; the gas engine burning that gas for light; and the destructor.
 - **Hours say nothing** of the kiln, converter, rolling mill, lift, settling tank, telegraph and
@@ -160,8 +163,9 @@ wire or main a home; two wagons to a locomotive. Goods are carried on foot in al
 - *Places half as rich:* a dynamo is 9,860 hours by the first makers' ways and 4,559 with works.
   Game is what changes: light costs nearly twice as much, so the dynamo pays from 4 families and the
   destructor from 18.
-- *Everything 3 km away:* the road engine pays from 282 families, the wagon from 56, the dugout from
-  2, and the dynamo nobody. Nothing else a family could want alone stops paying it in either.
+- *Everything 3 km away* (read with the old weights of the wagon and the road engine; the new ones
+  move these little): the road engine pays from 282 families, the wagon from 56, the dugout from 2,
+  and the dynamo nobody. Nothing else a family could want alone stops paying it in either.
 - *Eight deer a year, a lamp every evening:* the dynamo pays from one family, the gas engine from
   10 and the destructor from 24; gas light still pays nobody. The light rows hang on this figure
   more than on any other.
@@ -178,7 +182,7 @@ wire or main a home; two wagons to a locomotive. Goods are carried on foot in al
   recipe's kWh, and ten times too much of each other part: all are caught, but for parts under a
   fifteenth of the weight, which move the cost little.
 - No drive gives more work than its fuel's heat; steam at most 5 % (07-06 §2.3), any engine 25 %.
-- Metal for each kilowatt: engines 100 to 700 kg (the core's are 112 to 667), a dynamo 15 to 60 (32).
+- Metal for each kilowatt: engines 100 to 700 kg (the core's are 112 to 693), a dynamo 15 to 60 (32).
   The engine once proposed, 460 kg for 8 kW, is refused.
 - Every tool and vehicle has a use; those ten families never win back, those no hours speak for, and
   goods with no way to be made are each exactly a named list with reasons, so a stale name fails too.
@@ -186,7 +190,25 @@ wire or main a home; two wagons to a locomotive. Goods are carried on foot in al
   in its place.
 - The parts of every good add up to its price, and the dynamo and the proposed engine stay near what
   was reckoned by hand.
-- Named, not mended: the locomotive, road engine and wagon weigh more than what they are made of.
+- **A vehicle weighs what it is made of, less its waste.** A timber one keeps 60 to 90 % of what
+  goes into it and an iron one 90 to 98 % (`STAYS_IN`: authoring priors, as no report read gives what
+  hewing or forging wastes; each vehicle's file states its own). An engine pulls no more than a
+  fifth of its weight, what its wheels hold before they slip ([m10-rail-gas.md](m10-rail-gas.md)
+  §1.2). A boat's file names no weight. Until 2026-12-25 three were named here as heavier than what
+  they were made of, and were mended so:
+
+  | | Goes into it | Its weight | Its pull |
+  | --- | --- | --- | --- |
+  | Wagon | 300 → **600 kg** of timber | 500 kg, kept (a sixth cut away) | a person's 200 N |
+  | Locomotive | 3,000 → **5,200 kg** of iron | 5,000 kg, kept (a twenty-fifth lost) | 9,810 N, kept |
+  | Road engine | 4,000 kg of iron, kept | 6,000 → **3,840 kg** (a twenty-fifth lost) | 9,000 → **7,530 N** |
+
+  The wagon and the locomotive move as before and cost more: a wagon 26 hours, a locomotive 20,580
+  with works and 76,225 without, and 14.0 t of ore by the blast furnace where it took 8.1. The road
+  engine costs the same and goes better: loaded, it reaches its top speed of 2.2 m/s on a level way,
+  where it made 2.04, and climbs 6.8 % where it climbed 6.2; on a trail's roughness it would make
+  0.98 m/s for 0.76. A trip burns coal by the hour, so a quicker one burns less. No vehicle leaves
+  scrap when it is worn out, so nothing given back changes.
 
 ## What it leaves out
 

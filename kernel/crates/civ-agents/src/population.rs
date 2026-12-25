@@ -3055,6 +3055,7 @@ impl Population {
         self.forget_offers();
         self.boat_fields.clear();
         self.across_fields.clear();
+        self.floods.forget_open();
     }
 
     /// Starts a person's life in the simulation: they decide what to do first.

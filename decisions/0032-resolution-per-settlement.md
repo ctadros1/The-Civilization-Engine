@@ -217,7 +217,10 @@ compose by sum (offsets) and product (factors).
   weighs begins; everything else is still weighed at sunset + 60. Those who come join the evening's
   pool and keep company, as an arrival does in a Detailed day. Quorums and the cost of proposing are
   as they were. A scene holds the two clocks together: it fails if either the hour or
-  `gathering_minutes` is changed alone (plan §7, "slice LAWS1").
+  `gathering_minutes` is changed alone (plan §7, "slice LAWS1"). Whoever comes and sits at the hearth
+  besides keeps one company for both, and nobody comes to both a gathering and a petition of one
+  evening, which sit to the same end. The day holds from its midnight who will come; the observer is
+  told only once the evening begins.
 - **Options moved by a boat or a cart** (paddling, hauling, handling a load) are left out of a
   household-resolved day until slice DJ gives such journeys their block; making a boat or a cart
   is shared.

@@ -14050,7 +14050,7 @@ Only days lived by household on which something sits are lived differently.
 - **The mend:** that day's planning asks those four at sunset, when the evening it weighs begins.
   Those who come join the evening's company at the hearth and meet the others, as an arrival does in
   a Detailed day. No quorum is lowered, and proposing costs what it did.
-- **Scenes** (`resolution::`, seven new, each seen to fail with its own part switched off), and the
+- **Scenes** (`resolution::`, ten new, and one of `word::`, each seen to fail with its own part switched off), and the
   share of those who had heard that came: a called gathering (15 of 19; the quorum met, the law
   decided, all with something at stake there, the four with nothing at home, nobody who had not
   heard); one that only the elders decide (5 of 7); a contested poll (13 of 19); a petition (19 of
@@ -14070,6 +14070,10 @@ Only days lived by household on which something sits are lived differently.
 | Of them without a quorum | 181 of 190 → 0 of 65 | 17 of 17 → 0 of 14 | 1 of 1 → 0 of 2 |
 | Passed | 8 → 46 | 0 → 6 | 0 → 2 |
 | Polity section, KB | 317 → 470 | 11 → 490 | 230 → 1,078 |
+| Word section after 17 days, MB: before → after, unbounded → with 50 in mind | not read | not read | under 1.0 → 315.1 → 24.5 |
+| Whole save after 17 days, MB, compressed: the same three | not read | not read | 32.7 → 88.8 → 36.9 |
+| Peak memory over 17 days, MB: the same three | not read | not read | 837 → 2,503 → 880 |
+| Days 16 and 17, s: the same three | not read | not read | 22 and 21 → 62 and 74 → 21 and 25 |
 | Weekly review after the first gathering, ms | no rise seen | 25 → 313 (752 in another run) | 131 → 8,320 |
 
 - **What it shows.** (1) *In a town the review after a town-wide gathering is dear:* everyone who
@@ -14077,17 +14081,34 @@ Only days lived by household on which something sits are lived differently.
   rare so far: after two such gatherings each of the three smaller places had narrowed its body to 4 to
   9 people, whose reviews add nothing to speak of. (2) *A town's reviews take about a second each from
   the tenth week, before the mend as after it:* that is not this slice's, was not traced, and is
-  L06's. (3) *The save grows by whole-town stances:* two gatherings of a thousand brought some 255 KB
-  in the town's first 60 days; what the rest of its 490 KB holds was not split. (4) *In the 10,000
-  world the last week's days took 40 s against 16 and peak memory was 2.5 GB against 0.8,* builds
-  running beside both. Its two laws passed; what they set going was not traced. (5) *Coming
+  L06's. (3) *The save grows by whole-town stances,* two gatherings of a
+  thousand bringing some 255 KB in the town's first 60 days (what the rest of its 490 KB holds was not
+  split), *and far more, for a week, by word of who stands* (4). (4) *An election was the town's dearest
+  thing, found in review:* the laws a town can now pass lead to one, 655 people stood in it, and word of
+  each went round to all 10,015: 6.6 million hearings, 315 MB of saved state (655 × 10,015 × 48 bytes is
+  that within a tenth of a per cent), three times the memory and days two to three times as long, until the
+  poll. It is bounded in this slice (below). (5) *Coming
   is all or nothing where people's stakes are alike:* the day rounds its shares with no draw, so in a
   scene the turnout fell from 19 of 19 to 1 of 19 within 0.05 of a point.
+- **So many candidates in mind:** once a person carries word of 50 people standing
+  (`CANDIDACIES_IN_MIND`, a design bound), they take in no more by hearsay until a poll is past; of
+  several told at once those told by the lowest draw are taken in, so it never goes by who stood
+  first. Whoever stands may still be chosen by anyone: a voter who has not heard where a candidate
+  stands weighs them without it, as before. A field of 50 or fewer, a village's, goes round as it did.
+  In the town of 10,000 the poll was held and passed within 27 days, at most 966 MB and 32 s a day.
+- **One company an evening:** whoever comes to a gathering, a poll or a petition and sits by the hearth
+  besides keeps one company for all of it. Kept as two they drew by the same key, so the sitting met
+  people of the gathering over again; in a scene each of the 15 who came now meets 15 others. (Two blocks of plain
+  sitting still draw alike, as before the slice: mending that changes days on which nothing sits.)
+- **Not both:** a gathering and a petition of one evening sit to the same end, so nobody comes to both;
+  the less wanted gives way. A poll takes its half hour and leaves time for either.
+- **Shown only once it opens:** the government page is told nobody has come to a gathering, a petition
+  or a poll before the evening begins, though a day lived whole at its midnight holds already who will.
 - **Proposed, not built: LAWS2, those a gathering reached weigh in turns.** In a body of more than
   about 150, whoever came to a gathering or learnt a law weighs at one of the next few reviews, by a
   turn keyed by person, so that about 150 of them weigh at each; notables and those something pressed
   weigh as now. `periodic_turn` is there already. At 10,000 people that would be about 0.2 s, not 8.
-  Villages would live as they do.
+  Villages would live as they do. It bounds the review only, not an election.
 - **Lives that must not change did not:** `bench_village --digest` against the base, every section
   equal but `meta`, which holds the time a world was made: village500 (Detailed, 90 days) and ten60
   (Detailed, 40 days), and two worlds with places lived by household in which nothing sat (3 × 150,
@@ -14097,12 +14118,7 @@ Only days lived by household on which something sits are lived differently.
   one who comes alone can be the quorum. A figure for 10,000 people beyond three weeks:
   `cargo run --release -p civ-sim --example bench_village -- --seed 2 --people 10000 --size 2048
   --household 1 --days 180 --window 30 --known --max --turnout`, one to two hours on this machine.
-- **Checks** (`simcheck` for tests): fmt; clippy `-D warnings` (workspace, all targets); lib tests of
-  civ-agents (379) and civ-sim (41); all 34 scenes of `resolution::`, on the final code. The digests and
-  readings are of the same kernel code, built before the scenes were finished.
-  **Left to the homelab chain:** every other scene module, `polity::`, `faction::`, `forum::`,
-  `council::` and `word::` among them, civ-host's tests, Gate C and the browser's (web and saves
-  untouched). **Not merged with the batch**, which has moved since (B17).
+- **Checks:** being run again on the final code.
 
 ---
 
@@ -20433,4 +20449,5 @@ One line each. Don't re-litigate without a reason written next to the entry.
 - **Everyone may come to what sits at the hearth (2026-12-24; slice LAWS1, [wave-g-prep.md](docs/briefs/wave-g-prep.md); §7 "Slice LAWS1"; ADR-0032, amended; decision 1 of the entry above):** Decided by Claude under standing owner authority (2026-12-24).
   1. **Only the four things that sit at the hearth are asked at sunset;** all else of a household-resolved evening is still weighed an hour after it. *Reason:* it is the least change that lets people come, and evenings on which nothing sits stay exactly as they were.
   2. **Coming counts as company** in such a day, for a gathering, a poll and a petition alike. *Reason:* a Detailed day does so, and without it those who came to a full hearth were the lonelier for it.
-  3. **The town's dear review is recorded, not bounded here.** The review after a gathering of 5,862 took 8.3 s against 0.13 before. A bound (LAWS2, those reached weigh in turns) is proposed as a slice of its own. *Reason:* it changes who proposes, which deserves its own reading, and no quorum or cost may be moved to hide it.
+  3. **A person takes in word of 50 candidates at most, by hearsay,** until those polls are past. *Reason:* word of 655 candidates going round to a whole town of 10,000 was 315 MB of its save and most of its days for a week; nobody keeps hundreds of candidates in mind, a village's field is smaller, and every candidate may still be chosen.
+  4. **The town's dear review is recorded, not bounded here.** The review after a gathering of 5,862 took 8.3 s against 0.13 before. A bound (LAWS2, those reached weigh in turns) is proposed as a slice of its own. *Reason:* it changes who proposes, which deserves its own reading, and no quorum or cost may be moved to hide it.

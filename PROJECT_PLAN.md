@@ -13544,9 +13544,9 @@ and M6a gives rivers a daily flow.
     | drying 233, framing 179, reckoning 97, trussed roofs 27, plaiting 23, storeyed framing 23, tied masonry 19, wheels 18 | curiosity | 619 |
 
     Three people found the frame and four plaiting. At the year's end 44 people were alive with 291 days of
-    food, the base's 43 with 295. The second year held 2,062: 925 at plaiting, 565 at the rotary quern (435 of
-    them for curiosity, 130 for the hours of grinding and pounding), 264 and 28 at wheels, 142 at coal and 10
-    at the water mill, by households that had not both of what it stands on. **Read with care:** nearly half
+    food, the base's 43 with 295. The second year held 2,062 against 4, and ended with 42 people and 444 days
+    of food against 43 and 429: 925 at plaiting, 565 at the rotary quern (435 of them for curiosity, 130 for
+    the hours of grinding and pounding), 292 at wheels, 142 at coal and 10 at the water mill, by households that had not both of what it stands on. **Read with care:** nearly half
     of all trying is at plaiting, for grain spoiling on the floor; it is over for a household once it plaits,
     and the content line is alone in its commit (`22e33932`), so it can be taken out alone. Nobody tried at
     charcoal, a bloomery or lime in two years: at pace 1 what comes after pots stays shut, and is B30's,
@@ -13589,13 +13589,21 @@ and M6a gives rivers a daily flow.
     ground was broken, the thing for the paired dashboard to read.** In the second farming rose from 3.993 to
     4.016, with 282 fields against 285. People were 505 against 504, and 602 against 602. No slower a day
     was seen (1.60 s against 1.83, and 3.07 against 4.07, on a machine whose load differed).
-    **Checks** (`simcheck`; the last source change since the scenes is comments and one test's words): the
-    scenes trying 8, inventions 3, discovery 9, progress 5, roundtrip 115, old_saves 2, going_on_alike 9
-    (three year-long ones ignored as before), coal 14, knowledge 13 (one ignored), deposits 7. Two failed on
-    the first run and were mended and run again alone: the way to the wheel, which chance kept from it, and a
-    session kept by a save, whose last line held that nobody else had tried. The web's build, its unit tests
-    (328) and the browser tests of the two pages touched (founding and progress, 5).
-    Fmt, clippy, the lib, content and host tests: running as this is written.
+    **Checks** (`simcheck` where built for tests): fmt; clippy `-D warnings` (workspace, all targets), which
+    found the C interface's test without the new field; the lib tests of `civ-agents` (384), `civ-content`
+    (14), `civ-land` (163), `civ-schema` (3) and `civ-sim` (41); `civ-content`'s content tests (98); `civ-ffi`'s `api` (5). `civ-host`'s own tests: running as this is written. The scenes trying 8, inventions 3,
+    discovery 9, progress 5, roundtrip 115, old_saves 2, going_on_alike 9 (three year-long ones ignored as
+    before), coal 14, knowledge 13 (one ignored), deposits 7, start 5, culture 6 and telegraph 21. **Failed at
+    first, and why:** the way to the wheel, which chance kept from it; a session kept by a save, whose last
+    line held that nobody else had tried; the sack written out by hand, which had not followed its file; and
+    a telegraph scene, in which a household making its own iron now came to 1.5 kg of bar in 60 days and not
+    4. In four worlds it had 1.5, 5.4, 8.0 and 7.5 kg while it tried and 7.4 to 7.7 while nobody did, so
+    nobody tries there now: **trying can put off a long chain of work by weeks**, a thing for the dashboard to
+    watch. Each was run again alone, not with its whole module. The web's build, its unit tests (328) and the
+    browser tests of the two pages touched (founding and progress, 5).
+    **Left to the homelab chain:** every other scene module (iron, metal, homes, copper, determinism and
+    the rest, none run with trying as it is now), the rest of `civ-ffi`, the smoke worlds and the other
+    browser tests.
     **Not done:** *the first batch* (one small lot of a good made to see what it is good for) waits for B05's
     making commit, and *the trouble of an unmet want* for B05's `worth.rs`; both have their place in
     `population/trying.rs`. Until the first batch, charcoal and blooms are at nobody's home before they are
@@ -20255,5 +20263,5 @@ One line each. Don't re-litigate without a reason written next to the entry.
   11. **A find in everyday work counts what the work had when it began.** *Reason:* a potter who used all the clay could not find firing.
   12. **Each work of a day lived by household draws on its place in the day.** *Reason:* two works of one length shared a draw, so finds were rarer there than their hours said.
   13. **`know` adds up to twice the hours.** *Reason:* a ceiling, so that no pile of books makes a find sure; no good has the effect yet.
-  14. **Tests changed openly.** The discovery and progress scenes, about food spoiling, make it the one trouble there; the scene that an invention nobody knows moves nobody has nobody trying, since one more thing to come on changes what is drawn; and a session kept by a save now holds that everyone is as they were, not that nobody else had tried; the reach test of what waits on a good nobody wants names forging and no longer copper smelting, whose ore can be fetched. *Reason:* each recorded that spoilage alone was tried at, or that a try needed the goods at home.
+  14. **Tests changed openly.** The discovery and progress scenes, about food spoiling, make it the one trouble there; the scene that an invention nobody knows moves nobody has nobody trying, since one more thing to come on changes what is drawn; and a session kept by a save now holds that everyone is as they were, not that nobody else had tried; the telegraph scene of a household making its own iron has nobody trying, as the hours fell on its days of smelting; the reach test of what waits on a good nobody wants names forging and no longer copper smelting, whose ore can be fetched. *Reason:* each recorded that spoilage alone was tried at, or that a try needed the goods at home.
   15. **What the way to metal still needs is a slice of its own, B30 "Doors to metal", and is not built here.** *Reason:* the reading of an ordinary village (§7) shows the quern and the frame tried at and nothing past pots; this slice had grown past its size, and the first batch waits for B05 in any case.

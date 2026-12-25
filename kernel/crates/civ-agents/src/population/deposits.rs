@@ -81,6 +81,25 @@ impl GroundLooked {
         self.by.get(&key).map_or(0, BTreeMap::len)
     }
 
+    /// The middle cell of each block of `map` that `key`'s people have looked over.
+    pub fn places<'a>(
+        &'a self,
+        map: &'a WorldMap,
+        key: PermanentId,
+    ) -> impl Iterator<Item = usize> + 'a {
+        let b = looked_block_cells(map);
+        let cols = map.width.div_ceil(b);
+        self.by
+            .get(&key)
+            .into_iter()
+            .flat_map(|x| x.keys())
+            .map(move |&block| {
+                let x = (block % cols * b + b / 2).min(map.width - 1);
+                let y = (block / cols * b + b / 2).min(map.height - 1);
+                (y * map.width + x) as usize
+            })
+    }
+
     /// Every block looked over, `(key, block, day)`, by key and block.
     pub fn entries(&self) -> impl Iterator<Item = (PermanentId, u32, i32)> + '_ {
         self.by

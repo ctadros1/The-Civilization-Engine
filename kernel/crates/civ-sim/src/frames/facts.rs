@@ -56,6 +56,30 @@ pub(super) fn facts<'a>(
     fbb.create_vector(&list)
 }
 
+/// How fast things are found out in the world, and who set it so (slice B06).
+pub(super) fn pace_row(sim: &Sim) -> Row {
+    let pace = sim.finding_pace();
+    let kind = civ_agents::influence::InfluenceKind::Pace;
+    let set = sim.people.influences.list.iter().find(|i| i.kind == kind);
+    let why = match set {
+        Some(i) => format!(
+            "set by the observer, last {}; it scales the chance that hours of work or trying find \
+             something, and nothing else",
+            civ_agents::polity::day_words(i.last)
+        ),
+        None => "times the content's own; it scales the chance that hours of work or trying find \
+                 something, and nothing else"
+            .to_owned(),
+    };
+    Row {
+        key: "finding.pace".to_owned(),
+        label: "Pace of finding".to_owned(),
+        value: pace.words(),
+        unit: "×".to_owned(),
+        why,
+    }
+}
+
 /// Hours in words: "0", "0.4", "12".
 fn hours(h: f64) -> String {
     if h > 0.0 && h < 9.95 {
@@ -121,13 +145,19 @@ fn trying_row(sim: &Sim, of: Option<&[PermanentId]>) -> Row {
     }
 }
 
-/// The activities by which a person of `age` years could come upon technique `d`: trying, where
-/// it answers a problem trying is given to, and the everyday work it is tried in.
+/// The activities by which a person of household `h`, `age` years old, could come upon technique
+/// `d`: trying, where it answers a trouble or the household has lately done the work it is tried
+/// in, which is what curiosity turns to; and that everyday work itself.
 fn ways_to_find<'s>(
     sim: &'s Sim,
+    h: &'s Household,
     d: &'s TechniqueDef,
     age: f64,
 ) -> impl Iterator<Item = &'s ActivityDef> + 's {
+    let day = sim.now().day_index();
+    let worked = |&a: &usize| h.tallies.hours_at(day, a as u16) > 0.0;
+    let tried =
+        !d.answers_spoilage.is_empty() || !d.answers.is_empty() || d.tried_in.iter().any(worked);
     sim.rules
         .catalog
         .activities
@@ -135,7 +165,7 @@ fn ways_to_find<'s>(
         .enumerate()
         .filter(move |(a, def)| {
             let way = if def.behavior == Behavior::Try {
-                !d.answers_spoilage.is_empty()
+                tried
             } else {
                 d.tried_in.contains(a)
             };
@@ -147,11 +177,12 @@ fn ways_to_find<'s>(
 /// Each technique household `h` could find now, with the hours of trying it is expected to take
 /// (the hours to an even chance over ln 2, the mean of a chance that does not change by the hour;
 /// ADR-0008 §3): somebody of an age to do the work it is found by does not know it, knows a route
-/// to it, and has at home and in the ground what it needs.
+/// to it, and has at home and in the ground what it needs, or for trying, knows where to fetch it.
 fn could_find_rows(sim: &Sim, h: &Household) -> Vec<Row> {
     let now = sim.now();
     let (catalog, params) = (&sim.rules.catalog, &sim.rules.people);
     let k = &params.knowledge;
+    let ease = sim.people.find_ease(k);
     let stores = stores_now(h, now, params, &catalog.goods);
     let members: Vec<&Person> = h
         .members
@@ -168,11 +199,18 @@ fn could_find_rows(sim: &Sim, h: &Household) -> Vec<Row> {
         let mut tries = false;
         let mut aware = false;
         for p in &members {
-            if !sim.people.could_find_now(catalog, &sim.land, p, t, &stores) {
-                continue;
-            }
+            let ground = (&sim.land, &sim.rules.land, &*sim.map);
+            let by_trying = sim.people.could_try(ground, catalog, p, t, &stores);
+            let at_work = sim.people.could_find_now(catalog, &sim.land, p, t, &stores);
             let mut any = false;
-            for def in ways_to_find(sim, d, p.age_years(now)) {
+            for def in ways_to_find(sim, h, d, p.age_years(now)) {
+                if !(if def.behavior == Behavior::Try {
+                    by_trying
+                } else {
+                    at_work
+                }) {
+                    continue;
+                }
                 any = true;
                 if def.behavior == Behavior::Try {
                     tries = true;
@@ -209,7 +247,7 @@ fn could_find_rows(sim: &Sim, h: &Household) -> Vec<Row> {
         rows.push(Row {
             key: format!("find.{}", d.id),
             label: format!("Expected hours to find {}", d.name.to_lowercase()),
-            value: hours(d.e50_h / std::f64::consts::LN_2),
+            value: hours(civ_agents::knowledge::mean_find_h(d.e50_h, ease)),
             unit: "h".to_owned(),
             why,
         });

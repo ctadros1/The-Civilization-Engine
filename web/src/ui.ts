@@ -116,6 +116,8 @@ import {
   foundedBy,
   foundersBrought,
   groupCount,
+  paceHint,
+  paceText,
   startById,
   startHint,
 } from "./founding.js";
@@ -182,6 +184,7 @@ export interface Actions {
     neighboursKnown: boolean;
     /** The start, by content id (wire 1.123); empty = none, the people profile's alone. */
     startId: string;
+    findingPace: number;
     /** Each founding group's culture, by content id, the first band's first (wire 1.123); empty
      * when none is chosen. */
     cultures: string[];
@@ -294,6 +297,8 @@ export interface Actions {
   drought(months: number, depth: number): Promise<void>;
   /** Changes the climate (wire 1.96, ADR-0032 §9). */
   forceClimate(offsetC: number, wetFactor: number, rampYears: number): Promise<void>;
+  /** Sets how fast things are found out from now on, in thousandths (wire 1.125). */
+  setFindingPace(thousandths: number): Promise<void>;
   /** Shake the ground over the whole map with a sideways share `strength` of every building's
    * weight (god tool, M8d slice DA). */
   shake(strength: number): Promise<void>;
@@ -411,6 +416,10 @@ export function bindUi(store: Store, actions: Actions): void {
   nwNeighbours.addEventListener("input", knownApplies);
   const nwRegime = $<HTMLSelectElement>("nw-regime");
   const nwStart = $<HTMLSelectElement>("nw-start");
+  const nwPace = $<HTMLSelectElement>("nw-pace");
+  const describePace = (): void =>
+    setText($("nw-pace-description"), paceHint(store.state.welcome, Number(nwPace.value)));
+  nwPace.addEventListener("change", describePace);
   const nwCultures = $("nw-cultures");
   /** Each founding group's culture select, the first band's first (wire 1.123). */
   let cultureSelects: HTMLSelectElement[] = [];
@@ -546,6 +555,8 @@ export function bindUi(store: Store, actions: Actions): void {
     knownApplies();
     // Each opening begins with no start and no culture (wire 1.123).
     nwStart.value = "";
+    nwPace.value = "1000";
+    describePace();
     describeStart();
     cultureSelects = [];
     nwCultures.replaceChildren();
@@ -592,6 +603,7 @@ export function bindUi(store: Store, actions: Actions): void {
         neighbours,
         neighboursKnown: neighbours.length > 0 && nwKnown.checked,
         startId: nwStart.value,
+        findingPace: Number(nwPace.value),
         cultures: chosenCultures(cultureSelects.slice(0, 1 + neighbours.length).map((x) => x.value)),
       })
       .then(() => nwDialog.close())
@@ -858,6 +870,12 @@ export function bindUi(store: Store, actions: Actions): void {
       void actions.forceClimate(offset, factor, years);
     }
   });
+  const findingPace = $<HTMLSelectElement>("finding-pace");
+  findingPace.addEventListener("change", () => {
+    const thousandths = Number(findingPace.value);
+    findingPace.value = "";
+    if (thousandths > 0) void actions.setFindingPace(thousandths);
+  });
   const shakeGround = $<HTMLSelectElement>("shake-ground");
   shakeGround.addEventListener("change", () => {
     const strength = Number(shakeGround.value);
@@ -1080,6 +1098,8 @@ export function bindUi(store: Store, actions: Actions): void {
       ["Land tenure", world.regimeName || "household fields"],
       // Wire 1.123: the start it was created with, or the people profile's techniques alone.
       ["Founders brought", foundersBrought(world, state.welcome)],
+      // Wire 1.125: how fast things are found out there.
+      ["Pace of finding", paceText(world.findingPace)],
       ["Saved", world.generation ? `generation ${world.generation}` : "not yet"],
       ["Autosaved", formatAge(state.snapshot?.lastAutosaveUnixMs ?? 0)],
     ];
@@ -4555,6 +4575,7 @@ export function bindUi(store: Store, actions: Actions): void {
     for (const id of ["drought-months", "drought-depth"]) $<HTMLSelectElement>(id).disabled = rain.disabled;
     // The climate (M9c slice DM).
     $<HTMLSelectElement>("force-climate").disabled = rain.disabled;
+    $<HTMLSelectElement>("finding-pace").disabled = rain.disabled;
     // The shaking (M8d slice DA): the whole map, once.
     $<HTMLSelectElement>("shake-ground").disabled = !open || !world;
     // The fire (M6b slice BC): the building clicked is set alight.

@@ -1,11 +1,11 @@
 # The gas engine (M11b, first part; ADR-0036 §2, §7; research 07-13 §5.3 C02, the first commercial
-# gas engines, 1867: precision cylinders, a gas supply, ignition and cooling). It is found by smiths
-# who know an engine's cylinder and piston and how gas is made of coal, with coal and iron at home:
-# at the forge, building an engine, or making gas. The forge carries most of it: nobody sets up a
-# gasworks of their own accord yet, so few ever make gas. Half of them would need 500,000 qualified
-# hours (an authoring prior: as gas making, one step beyond both it and the engine it turns to
-# gas). Learnt in 400 hours beside a knower. Founders do not bring it; what follows from it is
-# people's choice.
+# gas engines, 1867: precision cylinders, a gas supply, ignition and cooling). It is found by
+# smiths who know an engine's cylinder and piston and how gas is made of coal, with coal and iron
+# at home: at the forge, building an engine, digging coal where one pumps, coking it, or making
+# gas. The forge and the pit carry most of it: nobody sets up a gasworks of their own accord yet,
+# so few ever make gas. Half of them would need 500,000 qualified hours (an authoring prior: as gas
+# making, one step beyond both it and the engine it turns to gas). Learnt in 400 hours beside a
+# knower. Founders do not bring it; what follows from it is people's choice.
 kind = "technique"
 id = "core:technique/gas_engine"
 name = "The gas engine"
@@ -15,6 +15,8 @@ requires = [["core:technique/forging", "core:technique/gas_making", "core:techni
 tried_in = [
   "core:activity/forge_bar",
   "core:activity/build_atmospheric_engine",
+  "core:activity/dig_coal",
+  "core:activity/coke_coal",
   "core:activity/make_gas",
 ]
 needs = ["core:good/coal", "core:good/iron"]

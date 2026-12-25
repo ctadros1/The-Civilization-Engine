@@ -212,6 +212,20 @@ COMMON RULES. Older saves load. No plot. Never weaken a test. The later pack is 
 
 ## B06. Trying at any trouble, and the pace of finding
 
+**Built 2026-12-24** on `claude/trying-and-pace`, wire 1.125, saves 237, content API 250 (`PROJECT_PLAN.md` §7 M11 and
+§9, "Trying at any trouble"); the paired dashboards and the arcs at pace 1 and 10 are still to run. Where it departs
+from this spec, and why:
+
+- *The first batch and the trouble of an unmet want* are not built: they read B05's making and `worth.rs`. Their places
+  are marked in `population/trying.rs`. Until then a bloom and charcoal are at nobody's home before they are wanted, and the
+  reach report still lists the bloomery, forging and what follows.
+- *A trouble is felt from 5 % of a household's life, but one kind of work from 2 % of its work.* Grinding is about 2 % of
+  waking hours and 6 to 9 % of work: a floor of a twentieth of life would have left the water mill's own trouble unfelt.
+- *Points run from 1.4 to 2.0,* not in proportion to the share: rest is worth 1, and nothing under it is chosen.
+- *The pace multiplies the hours inside the chance,* not the chance: at 100 times the chance would pass one.
+- *Curiosity's quarter and the fifth at what cannot come off* were added by wave B's review and by "Trying at nothing".
+- *No `NewWorld` field:* the pace is set on the world just made, before its first minute.
+
 - **Branch:** `claude/trying-and-pace`. **Size:** L. **Waits for:** B02, B03.
 - **Saves and wire:** save: pace and tallies, additive; wire: additive
 - **What changes in lived worlds:** People try at what troubles them most, more often when it hurts, and finds come about six times as quickly as today.
@@ -248,6 +262,31 @@ COMMON RULES. Older saves load at pace 1. No dates, no guaranteed find.
 **Proof.** Statistical test of the chance at paces 1 and 10. Pace 1 with find_scale 1 and one-person trying gives the old chance. Mid-season save and load continue exactly. A changed pace is in the chronicle and survives a save. Paired dashboard, hunger and hours lost to trying read first. Arc runs at pace 1 and 10.
 
 ## B30. Doors to metal
+
+**Written 2026-12-25** on `claude/doors-to-metal`, no new save, wire or content API number. **It compiles
+and lints; none of it has been run or measured yet**, so the proof below, the reach report and the paired dashboard are all still to come.
+Where it departs from this spec, and why:
+
+- *The handful asks that a good be a material or a fuel,* and the first thing its recipe makes: nobody makes a handful of
+  an engine, nor smelts for the slag. Three makings are allowed, one after another (`HANDFUL_STEPS`, NUDGE).
+- *A trouble is one trouble however many techniques answer it,* and which of its answers people happen on is a draw of
+  its own, or the three answers to the want of an axe would make it three times the trouble.
+- *Forging's own work* is making axes, hoes and sickles of stone and wood, and copper work. *The dynamo* is also tried at
+  copper work and at minding a mill's wheel; *the gas engine* at digging and coking coal; *telegraphy* at smelting copper
+  and at writing. Lighting lamps was thought of for the gas engine and left: it is one paid round, not everyday work.
+- *The first engine's second place is the forge.* That alone would not have been enough: it also asked for coal at home.
+  It is tried with firewood now, as it burns any fuel. Bailing iron and clay pits would have been the truer place, but
+  only coal lets water into a pit here.
+- *No new content API number:* these are values of keys the content has, and content files alone never raised it.
+
+Reckon with, when it is read: one hour in a hundred of all wood gathered counts toward charcoal now, for whoever can
+fire and has wood at home, beside the sessions; and each gathering by someone who does not know charcoal reads the
+household's stores once more. Firing, not touched here, is still tried only at making pots, and is the first door.
+
+The scenes are in `kernel/crates/civ-sim/tests/doors.rs`. The long ones, three foundings of 120 people for up to ten
+years with everything in place and ten with a part taken out, are ignored and carry their command; how long they take is
+not known. The parts taken out are the handful and the new work. The third, whose turn it is, has no switch: the scene
+says which two files to put back to see it fail without. The spec's reasons are in `wave-h-prep.md`.
 
 - **Branch:** `claude/doors-to-metal`. **Size:** S to M. **Waits for:** B06, and a reading of where a default year's hours go (`claude/season-hours-diag`).
 - **Saves and wire:** none; the content API number at landing.

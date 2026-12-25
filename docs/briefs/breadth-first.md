@@ -84,7 +84,9 @@ Paths are under `kernel/crates/civ-agents/src/` unless given.
     choose tile or fired brick (`build.rs`, the fire block that sets the covering and `WALL_KIND`), but
     what is held, needed and used is read from the building program's own materials (`build.rs`,
     `held_by_slot`, `need_by_good`; `population.rs`, `use_materials`), which are timber and thatch. The
-    firings that lead to lime, charcoal and copper are then never made for homes. B27 and B06 open both.
+    firings that lead to lime, charcoal and copper are then never made for homes. B27 and B06 open both. B06
+    opened less than it was meant to: charcoal and a bloom were still at nobody's home, and the crafts of
+    fire were tried only at kilns. B30 opens those.
 
 ## 3. How long finding takes: the arithmetic
 
@@ -230,7 +232,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | A | **B27** Homes made of what they are designed in | M | - | Brick and tile are wanted, so kilns are lit |
 | A | **F01** Firings that fit a day (built 2026-12-24) | S | B27 | Anybody who knows how can fire brick, tile, lime and clinker |
 | B | **B05** Wants, and goods that meet them | L | B02, B03 | Clothes, blankets, soap: made, sold, worn out |
-| B | **B06** Trying at any trouble; the pace | L | B02, B03 | Finds at a workable rate, shown and adjustable |
+| B | **B06** Trying at any trouble; the pace (built 2026-12-24, the first batch aside) | L | B02, B03 | Finds at a workable rate, shown and adjustable |
 | B | **B30** Doors to metal | S-M | B06 | Charcoal, copper and iron can be found by work people do |
 | B | **B17** Any drive, by the day (built 2026-12-24) | L | B03 | Engines and motors do the wheel's work |
 | B | **B19** Crafts pass between families | M | B06 | A find leaves the family that made it |

@@ -55,8 +55,7 @@ use commons_wire::SchemaId;
 /// Major version of the wire schema. Peers with a different major cannot talk.
 pub const WIRE_SCHEMA_MAJOR: u16 = 1;
 /// Minor version of the wire schema: bumped by additive changes. 125: the pace of finding (slice
-/// B06), which is not in this build. 126: how the world keeps up with the speed chosen for it (live
-/// scale, slice L02).
+/// B06). 126: how the world keeps up with the speed chosen for it (live scale, slice L02).
 pub const WIRE_SCHEMA_MINOR: u16 = 126;
 /// The identity carried in every frame header.
 pub const WIRE_SCHEMA: SchemaId = SchemaId::new(*b"TCE\0", WIRE_SCHEMA_MAJOR, WIRE_SCHEMA_MINOR);
@@ -75,8 +74,9 @@ pub const SAVE_ENGINE_TAG: [u8; 8] = *b"TCE\0\0\0\0\0";
 /// (`docs/briefs/live-scale.md` L03). 235: a world counts the deposit rules that have laid down
 /// their bodies in it, so that an older one gains, once, the bodies of rules added since (B18; it
 /// was built as 233, which was never released and is refused). 236: what the drives of each
-/// household and workshop have given today, and the fuel burned for it (B17).
-pub const SAVE_SCHEMA_VERSION: u32 = 236;
+/// household and workshop have given today, and the fuel burned for it (B17). 237: what each
+/// household's life went to, season by season, and the pace of finding (slice B06).
+pub const SAVE_SCHEMA_VERSION: u32 = 237;
 /// File extension of save generations.
 pub const SAVE_EXTENSION: &str = "tcesave";
 
@@ -103,6 +103,7 @@ mod tests {
                 neighbours_known: false,
                 start_id: None,
                 cultures: None,
+                finding_pace: 1_000,
             },
         );
         let command = wire::Command::create(

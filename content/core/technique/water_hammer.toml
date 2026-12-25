@@ -17,3 +17,5 @@ upbringing = true
 
 [answers]
 spoilage = []
+# The hours of hammering. (slice B06)
+activities = ["core:activity/forge_bar"]

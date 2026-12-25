@@ -33,6 +33,13 @@ fn quick_drying(needs: Option<&str>) -> ContentRegistry {
         .technique_index("core:technique/drying")
         .expect("drying");
     c.catalog.techniques[t].e50_h = 0.05;
+    // Food spoiling is the one trouble tried at here, as it was the only one there was before slice
+    // B06: the others, and trying for its own sake, have scenes of their own (`trying.rs`).
+    for d in &mut c.catalog.techniques {
+        d.answers = Default::default();
+    }
+    let k = &mut c.people.params.knowledge.trying;
+    (k.curious_share, k.blind_share) = (0.0, 0.0);
     if let Some(id) = needs {
         let g = c.catalog.goods.iter().position(|g| g.id == id).expect(id);
         c.catalog.techniques[t].needs = vec![g];
@@ -386,9 +393,23 @@ fn a_smith_of_iron_and_copper_with_a_shaft_to_turn_it_can_find_the_dynamo() {
         &[
             "forge_bar",
             "forge_bar_by_hammer",
+            "smelt_copper",
+            "cast_copper_axe",
+            "grind_grain_water",
             "build_telegraph_instrument",
             "build_gas_engine",
         ],
+    );
+}
+
+#[test]
+fn a_smith_who_frames_timber_can_find_the_first_engine_with_or_without_a_pit() {
+    // Tried with wood to burn, not coal, so that a place without coal is not shut out (slice B30).
+    found_only_by_those_who_could(
+        "atmospheric_engine",
+        &[&["forging", "jointed_frame"]],
+        &["firewood", "iron"],
+        &["dig_coal", "forge_bar"],
     );
 }
 
@@ -398,7 +419,13 @@ fn a_smith_who_knows_gas_and_engines_can_find_the_gas_engine() {
         "gas_engine",
         &[&["forging", "gas_making", "atmospheric_engine"]],
         &["coal", "iron"],
-        &["forge_bar", "build_atmospheric_engine", "make_gas"],
+        &[
+            "forge_bar",
+            "build_atmospheric_engine",
+            "dig_coal",
+            "coke_coal",
+            "make_gas",
+        ],
     );
 }
 
@@ -425,7 +452,12 @@ fn a_smith_who_writes_can_find_the_telegraph() {
         "telegraphy",
         &[&["writing", "forging", "copper_smelting"]],
         &["copper", "iron"],
-        &["forge_bar", "cast_copper_axe"],
+        &[
+            "forge_bar",
+            "smelt_copper",
+            "cast_copper_axe",
+            "write_a_record",
+        ],
     );
 }
 

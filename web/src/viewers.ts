@@ -40,6 +40,7 @@ export const COMMAND_CONTROLS = [
   "#drought-months",
   "#drought-depth",
   "#force-climate",
+  "#finding-pace",
   "#shake-ground",
   "#set-fire",
   "#raise-river",

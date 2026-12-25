@@ -43,6 +43,7 @@ fn options() -> ArcOptions {
         known: true,
         regime: None,
         start: Some(START.to_owned()),
+        pace: None,
         identity: Some(IDENTITY),
         load: None,
         years: 2,
@@ -313,7 +314,8 @@ fn a_skip_lived_under_the_command_is_the_skip_lived_without_it_and_its_rows_are_
     assert_eq!(header["band"], 30);
     assert_eq!(header["known"], true);
     assert_eq!(header["start"], START);
-    assert_eq!(header["pace"], 1);
+    // A number of times since slice B06, which made a pace of a tenth one that can be set.
+    assert_eq!(header["pace"], 1.0);
     assert_eq!(header["mode"], "skip");
     assert_eq!(header["content"], content().fingerprint_hex());
     assert_eq!(header["identity"], plain.meta().world_id_hex());

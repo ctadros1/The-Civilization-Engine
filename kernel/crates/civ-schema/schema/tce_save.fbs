@@ -48,6 +48,9 @@ table Meta {
   // drew as the content does; a save naming a culture the loaded content does not have is
   // refused.
   cultures: [FoundingCulture] (id: 15);
+  // Schema 237 (slice B06): the pace of finding, thousandths; written only when it was set to
+  // other than one. Absent in older saves, which go on at one.
+  finding_pace: uint = 1000 (id: 16);
 }
 
 // Section "clock": simulation time and the scheduler's state.
@@ -562,6 +565,29 @@ table Household {
   // Schema 220 (§8 20, eleventh; appended within the unreleased saves 220): firewood by heat its
   // hearth has yet to burn less, the wood of dishes it skipped while short of fuel; absent, none.
   fuel_credit_kg: double (id: 34);
+  // Schema 237 (slice B06): what its life went to this season and last; absent, nothing yet.
+  tallies: TalliesSave (id: 35);
+}
+
+// What a household's life went to, season by season (schema 237; civ_agents::tallies).
+table TalliesSave {
+  // Which quarter of a year `now` is, counted from the calendar's start.
+  season: long (id: 0);
+  now: SeasonSave (id: 1);
+  last: SeasonSave (id: 2);
+}
+
+table SeasonSave {
+  // Hours its members gave each work, by its place in Households.activities.
+  activities: [ushort] (id: 0);
+  hours: [float] (id: 1);
+  // The looks that found it short of each good, the goods indexing Households.goods.
+  lacked: [ushort] (id: 2);
+  lacked_looks: [ushort] (id: 3);
+  looks: ushort (id: 4);
+  // The shares of its members found ill and going hungry, added up over the looks.
+  ill: float (id: 5);
+  hungry: float (id: 6);
 }
 
 // A household's count at a mill review (schema 174): the day and the kilograms it had made in
@@ -635,6 +661,8 @@ table Households {
   // Schema 3: good and resource content ids at save time.
   goods: [string] (id: 1);
   resources: [string] (id: 2);
+  // Schema 237: activity content ids at save time.
+  activities: [string] (id: 3);
 }
 
 // Section "history": everyone who ever lived here, and the chronicle. Kept forever.

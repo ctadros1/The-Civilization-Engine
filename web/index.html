@@ -209,6 +209,13 @@
             <h2 id="progress-heading">Progress</h2>
             <div class="chronicle-filter">
               <select id="progress-order" aria-label="Order techniques by"></select>
+              <select id="finding-pace" aria-label="Set the pace of finding" title="Set how fast things are found out from now on: it scales the chance that hours of work or trying find something, and nothing else; the world's chronicle says it was changed" disabled>
+                <option value="">Pace of finding…</option>
+                <option value="100">0.1 ×</option>
+                <option value="1000">1 ×</option>
+                <option value="10000">10 ×</option>
+                <option value="100000">100 ×</option>
+              </select>
             </div>
             <div class="panel-body" id="progress-body"></div>
           </section>
@@ -308,6 +315,13 @@
         <select id="nw-start" name="start"></select>
         <p class="hint" id="nw-start-description"></p>
         <ul class="hint rules" id="nw-start-adds"></ul>
+        <label for="nw-pace">Pace of finding</label>
+        <select id="nw-pace" name="pace">
+          <option value="1000" selected>1 ×</option>
+          <option value="10000">10 ×</option>
+          <option value="100000">100 ×</option>
+        </select>
+        <p class="hint" id="nw-pace-description"></p>
         <div class="nw-cultures" id="nw-cultures"></div>
         <p class="form-error" id="nw-error" role="alert" hidden></p>
         <div class="dialog-buttons">

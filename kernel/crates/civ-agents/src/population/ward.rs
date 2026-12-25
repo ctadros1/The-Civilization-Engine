@@ -66,6 +66,7 @@ classed! {
         home_sites: own!(Derived),
         home_grounds: own!(Derived),
         water_trips: own!(Derived),
+        ground_borne: own!(Derived),
         mend_asks: own!(Household, "the day's asks, by the household asked"),
         first_home_for: own!(Derived),
         stage_needs: own!(Derived),
@@ -74,10 +75,12 @@ classed! {
         views: own!(Derived, "in Accelerated mode a kept one is chosen by till midnight"),
         switched: own!(Person, "until the next midnight"),
         resolved: own!(ReadByAll, "a run setting, by settlement"),
+        finding_pace: own!(ReadByAll, "a setting of the world's"),
         held: own!(Derived),
         planning: own!(Derived, "while a household's day is lived"),
         planned: own!(Derived, "while a household's day is lived"),
         enact_span: own!(Derived, "while a household's day is lived"),
+        enacted_works: own!(Derived, "while a household's day is lived"),
         crew_held: own!(Derived, "while a settlement's day is lived"),
         alongside: own!(Derived, "while a settlement's day is lived"),
         resolving: own!(Derived, "while a settlement's day is lived"),
@@ -260,6 +263,7 @@ classed! {
         gave_way: own!(Household),
         batches: own!(Household),
         mill_seen: own!(Household),
+        tallies: own!(Household),
     }
 }
 

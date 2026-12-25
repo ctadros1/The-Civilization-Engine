@@ -163,6 +163,15 @@ export interface Welcome {
   starts: StartInfo[];
   /** Wire 1.123: the cultures a founding group may be created under; empty from an older host. */
   cultures: CultureInfo[];
+  /** Wire 1.125: the fewest years in which worlds of some sizes would find out all there is, at a
+   * pace of 1; empty from an older host. */
+  finding: FindingYears[];
+}
+
+/** The fewest years in which `people` people would find out every technique founders lack. */
+export interface FindingYears {
+  people: number;
+  years: number;
 }
 
 /** A disease content names (wire 1.62): how it passes, in words ("by water and between those
@@ -209,6 +218,8 @@ export interface WorldInfo {
    * whose founders brought the people profile's techniques alone, or from an older host. */
   startId: string;
   startName: string;
+  /** Wire 1.125: how fast things are found out there, in thousandths of the content's pace. */
+  findingPace: number;
 }
 
 export interface Clock {
@@ -2827,6 +2838,9 @@ export function newWorld(args: {
   /** Each founding group's culture, by content id, the first band's first (wire 1.123); an empty
    * entry, or none past the end, is a group drawn as the content's people are. */
   cultures?: string[];
+  /** How fast things are found out, in thousandths of the content's pace (wire 1.125); absent =
+   * 1000, which is not written either. */
+  findingPace?: number;
 }): Uint8Array {
   const b = new flatbuffers.Builder(128);
   const preset = b.createString(args.presetId);
@@ -2855,6 +2869,7 @@ export function newWorld(args: {
     args.neighboursKnown ?? false,
     start,
     cultures,
+    args.findingPace ?? 1000,
   );
   return command(b, W.CommandBody.NewWorld, body);
 }
@@ -2992,6 +3007,12 @@ export function plague(person: number, disease: number): Uint8Array {
   const b = new flatbuffers.Builder(32);
   const body = W.Plague.createPlague(b, BigInt(person), disease);
   return command(b, W.CommandBody.Plague, body);
+}
+
+/** The observer sets how fast things are found out from now on (wire 1.125), in thousandths. */
+export function setFindingPace(thousandths: number): Uint8Array {
+  const b = new flatbuffers.Builder(32);
+  return command(b, W.CommandBody.SetFindingPace, W.SetFindingPace.createSetFindingPace(b, thousandths));
 }
 
 /**
@@ -3458,6 +3479,11 @@ export function decodeWelcome(payload: Uint8Array): Welcome {
       shifts: Array.from({ length: c.shiftsLength() }, (_, k) => c.shifts(k) ?? ""),
     });
   }
+  const finding: FindingYears[] = [];
+  for (let i = 0; i < w.findingLength(); i++) {
+    const f = w.finding(i);
+    if (f) finding.push({ people: f.people(), years: f.years() });
+  }
   const reasons: Record<number, string> = {};
   for (let i = 0; i < w.reasonsLength(); i++) {
     const r = w.reasons(i);
@@ -3488,6 +3514,7 @@ export function decodeWelcome(payload: Uint8Array): Welcome {
     diseases,
     starts,
     cultures,
+    finding,
   };
 }
 
@@ -3520,6 +3547,7 @@ function worldInfo(w: W.WorldInfo): WorldInfo {
     regimeName: w.regimeName() ?? "",
     startId: w.startId() ?? "",
     startName: w.startName() ?? "",
+    findingPace: w.findingPace(),
   };
 }
 

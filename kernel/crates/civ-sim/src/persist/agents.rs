@@ -135,7 +135,8 @@ use super::{
     SCHEMA_V209, SCHEMA_V210, SCHEMA_V211, SCHEMA_V212, SCHEMA_V213, SCHEMA_V214, SCHEMA_V215,
     SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
     SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, SCHEMA_V229, SCHEMA_V230, SCHEMA_V231,
-    SCHEMA_V232, SCHEMA_V234, SCHEMA_V235, finish, section, section_root, single_chunk, unreadable,
+    SCHEMA_V232, SCHEMA_V234, SCHEMA_V235, SCHEMA_V236, finish, section, section_root,
+    single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
 
@@ -278,7 +279,7 @@ pub(super) fn encode(sim: &Sim) -> Vec<SectionData> {
         section(
             SECTION_HOUSES,
             0,
-            encode_households(&sim.people, &goods, &resources, &recipes),
+            encode_households(&sim.people, &activities, &goods, &resources, &recipes),
         ),
         section(SECTION_HISTORY, 0, encode_history(&sim.people)),
         section(
@@ -975,9 +976,9 @@ pub(super) fn decode<R: Read + Seek>(
         SCHEMA_V230 => Schema::V230,
         // A sewer's day's leaked kilograms (schema 232) are read wherever saved.
         SCHEMA_V231 | SCHEMA_V232 => Schema::V231,
-        // And the deposit rules laid (schema 235) and a day's work of the drives (236), none counted
-        // in a save without them.
-        SCHEMA_V234 | SCHEMA_V235 | SAVE_SCHEMA_VERSION => Schema::V234,
+        // And the deposit rules laid (schema 235), a day's work of the drives (236) and households'
+        // tallies (237), none counted in a save without them.
+        SCHEMA_V234 | SCHEMA_V235 | SCHEMA_V236 | SAVE_SCHEMA_VERSION => Schema::V234,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -6656,8 +6657,83 @@ fn carried(
 
 // ---- houses ------------------------------------------------------------------------------------
 
+/// One season of a household's tallies (schema 237).
+fn encode_season<'a>(
+    fbb: &mut FlatBufferBuilder<'a>,
+    s: &civ_agents::tallies::Season,
+) -> flatbuffers::WIPOffset<save::SeasonSave<'a>> {
+    let (activities, hours): (Vec<u16>, Vec<f32>) = s.hours.iter().copied().unzip();
+    let (lacked, lacked_looks): (Vec<u16>, Vec<u16>) = s.lacked.iter().copied().unzip();
+    let args = save::SeasonSaveArgs {
+        activities: Some(fbb.create_vector(&activities)),
+        hours: Some(fbb.create_vector(&hours)),
+        lacked: Some(fbb.create_vector(&lacked)),
+        lacked_looks: Some(fbb.create_vector(&lacked_looks)),
+        looks: s.looks,
+        ill: s.ill,
+        hungry: s.hungry,
+    };
+    save::SeasonSave::create(fbb, &args)
+}
+
+/// A household's tallies as saved, each work and good put where the loaded content has it and
+/// those it no longer has left out; empty for one saved before schema 237.
+fn decode_tallies(
+    saved: Option<save::TalliesSave<'_>>,
+    activities: &[Option<u16>],
+    goods: &[Option<usize>],
+    household: PermanentId,
+) -> Result<civ_agents::tallies::Tallies, LoadError> {
+    let Some(t) = saved else {
+        return Ok(Default::default());
+    };
+    let bad = |why: &str| LoadError::Malformed(format!("household {household} tallies {why}"));
+    let season = |s: Option<save::SeasonSave<'_>>| {
+        let Some(s) = s else {
+            return Ok(civ_agents::tallies::Season::default());
+        };
+        let list = |v: Option<flatbuffers::Vector<'_, u16>>| v.iter().flatten().collect();
+        let (acts, lacked): (Vec<u16>, Vec<u16>) = (list(s.activities()), list(s.lacked()));
+        let hours: Vec<f32> = s.hours().iter().flatten().collect();
+        let looks: Vec<u16> = list(s.lacked_looks());
+        let rising = |v: &[u16], len: usize| {
+            v.windows(2).all(|w| w[0] < w[1]) && v.last().is_none_or(|&x| usize::from(x) < len)
+        };
+        if acts.len() != hours.len()
+            || lacked.len() != looks.len()
+            || !rising(&acts, activities.len())
+            || !rising(&lacked, goods.len())
+        {
+            return Err(bad("work or goods out of order"));
+        }
+        Ok(civ_agents::tallies::Season {
+            hours: acts.into_iter().zip(hours).collect(),
+            lacked: lacked.into_iter().zip(looks).collect(),
+            looks: s.looks(),
+            ill: s.ill(),
+            hungry: s.hungry(),
+        })
+    };
+    let out = civ_agents::tallies::Tallies {
+        season: t.season(),
+        now: season(t.now())?,
+        last: season(t.last())?,
+    };
+    if let Some(why) = out.problem() {
+        return Err(bad(why));
+    }
+    Ok(out.carried_over(
+        &|a| activities.get(usize::from(a)).copied().flatten(),
+        &|g| {
+            let g = goods.get(usize::from(g)).copied().flatten()?;
+            u16::try_from(g).ok()
+        },
+    ))
+}
+
 fn encode_households(
     pop: &Population,
+    activities: &[&str],
     goods: &[&str],
     resources: &[&str],
     recipes: &[&str],
@@ -6667,6 +6743,7 @@ fn encode_households(
     let mut fbb = FlatBufferBuilder::new();
     let good_dictionary = strings(&mut fbb, goods);
     let resource_dictionary = strings(&mut fbb, resources);
+    let activity_dictionary = strings(&mut fbb, activities);
     let list: Vec<_> = households
         .into_iter()
         .map(|h| {
@@ -6768,6 +6845,15 @@ fn encode_households(
                     },
                 )
             });
+            // What its life went to (schema 237), absent before anything was tallied.
+            let tallies = (h.tallies != Default::default()).then(|| {
+                let args = save::TalliesSaveArgs {
+                    season: h.tallies.season,
+                    now: Some(encode_season(&mut fbb, &h.tallies.now)),
+                    last: Some(encode_season(&mut fbb, &h.tallies.last)),
+                };
+                save::TalliesSave::create(&mut fbb, &args)
+            });
             // What was thrown on its midden whole (ADR-0044 §1), absent while nothing was.
             let (discard_goods, discard_kg) = if h.midden.discards.is_empty() {
                 (None, None)
@@ -6819,6 +6905,7 @@ fn encode_households(
                     gave_way,
                     batches,
                     mill_seen,
+                    tallies,
                 },
             )
         })
@@ -6830,6 +6917,7 @@ fn encode_households(
             households: Some(list),
             goods: Some(good_dictionary),
             resources: Some(resource_dictionary),
+            activities: Some(activity_dictionary),
         },
     );
     finish(fbb, root)
@@ -6844,6 +6932,7 @@ fn decode_households(
     let root =
         section_root::<save::Households>(bytes).map_err(|e| unreadable(SECTION_HOUSES, &e))?;
     let goods = good_map(&read_strings(root.goods()), rules);
+    let activities = activity_map(&read_strings(root.activities()), rules);
     let resources: Vec<Option<u16>> = read_strings(root.resources())
         .iter()
         .map(|id| rules.land.resource(id).map(|r| r as u16))
@@ -7381,6 +7470,7 @@ fn decode_households(
                 }
                 None => None,
             },
+            tallies: decode_tallies(h.tallies(), &activities, &goods, hh_id)?,
         });
     }
     Ok(out)
@@ -17154,7 +17244,8 @@ fn decode_influences(
             | InfluenceKind::Storm
             | InfluenceKind::Earthquake
             | InfluenceKind::Climate
-            | InfluenceKind::DepositRemoved => i.subject(),
+            | InfluenceKind::DepositRemoved
+            | InfluenceKind::Pace => i.subject(),
             InfluenceKind::Ideology | InfluenceKind::Agitator => {
                 match map.get(i.subject() as usize) {
                     Some(Some(k)) => *k,

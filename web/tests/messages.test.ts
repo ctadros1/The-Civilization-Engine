@@ -188,6 +188,20 @@ describe("builders", () => {
     expect([f.offsetC(), f.wetFactor(), f.rampYears()]).toEqual([2, Math.fround(0.85), 10]);
   });
 
+  it("builds the observer's pace of finding, and a world's from its start (wire 1.125)", () => {
+    const command = W.Command.getRootAsCommand(bb(M.setFindingPace(10_000)));
+    expect(command.bodyType()).toBe(W.CommandBody.SetFindingPace);
+    expect((command.body(new W.SetFindingPace()) as W.SetFindingPace).thousandths()).toBe(10_000);
+    const args = { seed: 1n, presetId: "p", sizeCells: 512, name: "" };
+    const made = (bytes: Uint8Array): number =>
+      (W.Command.getRootAsCommand(bb(bytes)).body(new W.NewWorld()) as W.NewWorld).findingPace();
+    expect(made(M.newWorld({ ...args, findingPace: 100_000 }))).toBe(100_000);
+    // The content's own pace is not written: the command is byte for byte as before.
+    const plain = M.newWorld(args);
+    expect(made(plain)).toBe(1000);
+    expect(Array.from(M.newWorld({ ...args, findingPace: 1000 }))).toEqual(Array.from(plain));
+  });
+
   it("builds the observer's drought", () => {
     const command = W.Command.getRootAsCommand(bb(M.drought(9, 1.5)));
     expect(command.bodyType()).toBe(W.CommandBody.Drought);

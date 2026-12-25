@@ -1,8 +1,8 @@
 //! Whether people could ever come by what the content offers, worked out from the content alone
 //! (slice B02; `docs/briefs/breadth-first.md` §2, §3 and §7): which techniques can be found from
 //! the founders' crafts, by the cheapest route, in how many hours; which of them ask for goods
-//! nobody would want before they are known; which goods do nothing; and which nobody could put a
-//! cost to. The loader refuses content by it (E3008 to E3011), and
+//! nobody would want before they are known, nor could make a handful of; which goods do nothing;
+//! and which nobody could put a cost to. The loader refuses content by it (E3008 to E3011), and
 //! `cargo run --release -p civ-sim --example reach` prints it.
 //!
 //! It says what is open, never what will happen: nobody in a world reads it.
@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use civ_agents::effects::Verb;
+use civ_agents::knowledge::{AtHand, HANDFUL_STEPS, handful};
 use civ_agents::make;
 use civ_agents::params::{Behavior, Catalog, GoodUse, RecipeDef};
 use civ_land::LandParams;
@@ -61,7 +62,8 @@ pub struct TechniqueReach {
     pub founders: bool,
     /// The cheapest route found; `None` where there is none, and empty for a founders' craft.
     pub route: Option<Route>,
-    /// Goods it must be tried with that nobody would want before it is known, by index.
+    /// Goods it must be tried with that nobody would want before it is known, nor could make a
+    /// handful of, by index.
     pub unwanted: Vec<usize>,
     /// Everything it is tried in is work nobody would do before it is known.
     pub idle_work: bool,
@@ -316,7 +318,7 @@ pub fn beyond_finding(catalog: &Catalog, land: &LandParams, founders: &[usize]) 
 /// are known, as the kernel decides it today (`population.rs`, `best_make` and the needs before
 /// it): food; a fuel gathered or dug that its hearth may burn; tools for work it does, and what
 /// they are made of; what a store it can make is plaited or thrown from; what its homes, boats and
-/// lines are built of; and a good with a live effect. A slice that makes people want more says so
+/// lines are built of; and a good with a live effect but `know`. A slice that makes people want more says so
 /// here. Goods only a law or a works wants are left out.
 fn wanted(
     catalog: &Catalog,
@@ -368,9 +370,11 @@ fn wanted(
         .map(|w| w > 0.0)
         .collect();
     for (g, d) in goods.iter().enumerate() {
-        // A lamp it can make is wanted for its evenings; a good with a live effect for that.
+        // A lamp it can make is wanted for its evenings; a good with a live effect for that, but
+        // for what helps people find things out (`know`), which nobody sets out to get yet.
         let lamp = d.light.as_ref().is_some_and(|l| !l.piped);
-        let effect = catalog.effects.of(g).any(|e| live.contains(&e.verb));
+        let mut effects = catalog.effects.of(g);
+        let effect = effects.any(|e| e.verb != Verb::Know && live.contains(&e.verb));
         if (lamp || effect) && made_here(g) {
             tools[g] = true;
         }
@@ -454,6 +458,39 @@ fn wanted(
         }
     }
     out
+}
+
+/// Whether good `g` is a raw thing people may fetch a little of for a try: a material or a fuel
+/// that grows, lies about or is dug.
+fn fetched(catalog: &Catalog, land: &LandParams, g: usize) -> bool {
+    matches!(catalog.goods[g].purpose, GoodUse::Material | GoodUse::Fuel)
+        && (land.resources.iter().any(|r| r.good == g) || land.deposits.iter().any(|r| r.good == g))
+}
+
+/// What people have to try with who know `known` and hold what they want of what is to be had, for
+/// the rule a household's own tries go by ([`handful`]).
+struct Everyones<'a> {
+    catalog: &'a Catalog,
+    land: &'a LandParams,
+    known: &'a [bool],
+    had: &'a [bool],
+    want: &'a [bool],
+}
+
+impl AtHand for Everyones<'_> {
+    fn has(&self, g: usize) -> bool {
+        // A raw thing of the ground is fetched for a try by those who know where it lies, whatever
+        // else it is good for (slice B06).
+        self.want[g] || fetched(self.catalog, self.land, g)
+    }
+
+    fn knows(&self, t: usize) -> bool {
+        self.known[t]
+    }
+
+    fn stands(&self, g: usize) -> bool {
+        self.want[g] && self.had[g]
+    }
 }
 
 /// Goods that do something: eaten, kept as seed, burnt, paid with, a store, a tool of work, a
@@ -567,7 +604,7 @@ fn members(set: &Set) -> impl Iterator<Item = usize> + '_ {
 
 /// Hours of trying to find technique `t`, on average.
 fn mean_h(catalog: &Catalog, t: usize) -> f64 {
-    catalog.techniques[t].e50_h / std::f64::consts::LN_2
+    civ_agents::knowledge::mean_find_h(catalog.techniques[t].e50_h, 1.0)
 }
 
 /// The finds each technique takes by the cheapest route found, and the work it is tried in on it:
@@ -755,6 +792,30 @@ impl Bill<'_> {
     }
 }
 
+/// The sizes of world whose years of finding are told where a pace is chosen.
+pub const FINDING_PEOPLE: [u32; 3] = [150, 1_000, 5_000];
+
+/// The years `hours` of trying take `people` people of whom [`GROWN`] are grown and [`TRYING`] of
+/// those try [`TRYING_H_YEAR`] hours a year.
+fn trying_years(hours: f64, people: f64) -> f64 {
+    hours / (people * GROWN * TRYING * TRYING_H_YEAR)
+}
+
+/// The fewest years in which `people` people would find out every technique the `founders` lack, at
+/// `find_scale`: always trying at something they could find, each find known to all at once.
+pub fn years_to_find_all(
+    catalog: &Catalog,
+    founders: &[usize],
+    find_scale: f64,
+    people: u32,
+) -> f64 {
+    let hours: f64 = (0..catalog.techniques.len())
+        .filter(|t| !founders.contains(t))
+        .map(|t| mean_h(catalog, t))
+        .sum();
+    trying_years(hours / find_scale, f64::from(people))
+}
+
 impl Reach {
     /// What the content of `catalog` and `land` leaves open to people who begin with the
     /// `founders`' crafts and build by `programs`, where goods in `named` are asked for by a law
@@ -859,13 +920,28 @@ impl Reach {
                         _ => true,
                     }
                 };
+                let at_hand = Everyones {
+                    catalog,
+                    land,
+                    known: &without,
+                    had: &had,
+                    want: &want,
+                };
                 TechniqueReach {
                     founders: false,
                     route,
-                    unwanted: d.needs.iter().copied().filter(|&g| !want[g]).collect(),
+                    unwanted: d
+                        .needs
+                        .iter()
+                        .copied()
+                        .filter(|&g| !handful(catalog, &at_hand, g, HANDFUL_STEPS))
+                        .collect(),
                     // What answers a trouble at home is tried there in spare hours too (ADR-0008 §3).
                     idle_work: !d.tried_in.iter().any(|&a| worth_doing(a))
-                        && !d.answers_spoilage.iter().any(|&g| want[g]),
+                        && !d.answers_spoilage.iter().any(|&g| want[g])
+                        && !d.answers.goods.iter().any(|&g| want[g])
+                        && !d.answers.activities.iter().any(|&a| worth_doing(a))
+                        && d.answers.hazards.is_empty(),
                 }
             })
             .collect();
@@ -889,9 +965,7 @@ impl Reach {
     /// cost. `held` is the ore a world holds, if one was asked about.
     pub fn report(&self, catalog: &Catalog, find_scale: f64, held: Option<OreKg>) -> String {
         let mut out = String::new();
-        let years = |hours: f64, people: f64| {
-            hours / find_scale / (people * GROWN * TRYING * TRYING_H_YEAR)
-        };
+        let years = |hours: f64, people: f64| trying_years(hours / find_scale, people);
         let _ = writeln!(
             out,
             "Routes from the founders' crafts, least hours first, the hours of finding divided by \
@@ -967,7 +1041,7 @@ impl Reach {
         };
         list("No route", named(&|x| x.route.is_none().then(String::new)));
         list(
-            "Needs goods at home that nobody would want before it is known",
+            "Needs goods nobody would want before it is known, nor could make a handful of",
             named(&|x| (!x.unwanted.is_empty()).then(|| format!(": {}", ids(&x.unwanted)))),
         );
         list(

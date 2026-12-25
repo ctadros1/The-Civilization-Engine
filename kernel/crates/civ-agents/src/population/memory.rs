@@ -50,6 +50,7 @@ fn person(p: &Person) -> usize {
 
 /// A household's lists, but for its flow counters.
 fn household(h: &Household) -> usize {
+    let tallies = [&h.tallies.now, &h.tallies.last].into_iter();
     list(&h.members)
         + list(&h.stores)
         + list(&h.known)
@@ -59,6 +60,9 @@ fn household(h: &Household) -> usize {
         + list(&h.fire_losses)
         + list(&h.gave_way)
         + list(&h.batches)
+        + tallies
+            .map(|s| list(&s.hours) + list(&s.lacked))
+            .sum::<usize>()
 }
 
 /// A firm's lists and its books, but for its flow counters.
@@ -289,6 +293,7 @@ impl Population {
                 "written",
                 "deposits_known",
                 "ground_looked",
+                "ground_borne",
             ],
         ),
         (
@@ -509,7 +514,7 @@ mod tests {
     ];
 
     /// The fields that hold nothing beyond their own few bytes.
-    const HOLD_NOTHING: [&str; 30] = [
+    const HOLD_NOTHING: [&str; 32] = [
         "next_trip",
         "settled_stale",
         "routes_rev",
@@ -540,6 +545,8 @@ mod tests {
         "stop_trade_between",
         "errands_unwalked",
         "facilities_rev",
+        "finding_pace",
+        "enacted_works",
     ];
 
     #[test]

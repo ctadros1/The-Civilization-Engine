@@ -1184,14 +1184,13 @@ fn a_session_of_trying_survives_a_save_and_load() {
         civ_agents::person::Target::Technique(drying as u16)
     );
     assert_eq!(p.tried, Some(now));
-    // Nobody else has tried.
-    assert!(
-        loaded
-            .people()
-            .people
-            .iter()
-            .all(|(_, q)| q.id == someone || q.tried.is_none())
-    );
+    // Everyone else is as they were: some have tried at something by now (slice B06; until then
+    // nobody had, for only food spoiling was tried at).
+    let tried = |sim: &Sim| -> Vec<_> {
+        let people = &sim.people().people;
+        people.iter().map(|(_, q)| (q.id, q.tried)).collect()
+    };
+    assert_eq!(tried(&loaded), tried(&sim));
 }
 
 #[test]
@@ -3428,10 +3427,11 @@ fn every_schema_since_171_loads_with_the_current_sections() {
     // Schemas 171 onward share one people-and-land decoder (each added a field read wherever
     // saved): a save of any of them loads. Schema 179 once had no arm, so saves made between the
     // first lamp lit and ways' track would not load. This build has no schemas 223 and 224
-    // (claimed by work not in it, 2026-12-16) or 233 (never released): a save of one is refused,
-    // as is a save of any schema past the one it writes, 236 (a day's work of the drives, after
-    // 226's agreements, 227's start, 228's founding cultures, 229's share sown, 230's two slots of
-    // an impression, 231's ferry holds, 232's sewer leaks, 234's rows and 235's deposit rules laid).
+    // (claimed by work not in it, 2026-12-16) or 233 (never released): a save of one is refused, as
+    // is a save of any schema past the one it writes, 237 (households' tallies, after 226's
+    // agreements, 227's start, 228's founding cultures, 229's share sown, 230's two slots of an
+    // impression, 231's ferry holds, 232's sewer leaks, 234's rows, 235's deposit rules laid and
+    // 236's day's work of the drives).
     let sim = load_first();
     let sections = persist::encode_sections(&sim);
     for version in persist::SCHEMA_V171..=SAVE_SCHEMA_VERSION {
@@ -3448,9 +3448,8 @@ fn every_schema_since_171_loads_with_the_current_sections() {
         persist::load(&path, content())
             .unwrap_or_else(|e| panic!("schema {version} does not load: {e:?}"));
     }
-    // Nothing past the schema this build writes loads (236 and 237 among them: the numbers the
-    // work after the deposit rules is to take).
-    for version in SAVE_SCHEMA_VERSION + 1..=237.max(SAVE_SCHEMA_VERSION + 1) {
+    // Nothing past the schema this build writes loads.
+    for version in SAVE_SCHEMA_VERSION + 1..=SAVE_SCHEMA_VERSION + 2 {
         let mut info = fixture().first_info.clone();
         info.schema_version = version;
         let path = republish(&format!("schema-{version}"), &info, &sections);

@@ -534,8 +534,13 @@ experiment_share = 0.01
 # Trying counts three times its hours for someone already aware of what they try toward:
 # finding again what is known of is easier than inventing (07-02 §1.7; a tuning value).
 aware_try_factor = 3.0
-# Utility points for trying at a problem at home, times the share of the household's food it
-# would cost (a tuning value, about what useful work is worth).
+# What every technique's `e50_h` is divided by (slice B06; content API 250). NUDGE, 1 -> 6: the
+# hardest of the core's finds, 600,000 hours for an even chance, becomes 100,000, the most that
+# 07-01 §2.3's grid tests. Those hours are for a craft with a whole region at it, and a world here
+# holds hundreds, who stand for that wider one. The hours of each technique stay as authored.
+find_scale = 6.0
+# Utility points for a session of trying at a trouble as pressing as any (a tuning value, about what
+# useful work is worth); `trying.w_least` at one just felt.
 w_try = 2.0
 # How far, metres, someone at another settlement's hearth, or at a seller's door there, sees its
 # people at work well enough to know of a technique the work needs (M5b slice AR; content API 58).
@@ -546,9 +551,39 @@ watch_m = 100.0
 # 07-09 §2.2: 20-90 worker-minutes a complex document, and a technique's procedures many of them):
 # a design prior, ten two-hour sessions.
 record_h = 20.0
-# Least days between one person's sessions of trying: an hour a week at most, about 2 % of
-# working time (07-01 §2.3 tests 0-5 %; 07-11 §2.2 finds 0-10 % protected time for craft workers).
+# Least days between one person's sessions of trying at a trouble just felt: an hour a week at most,
+# about 2 % of working time (07-01 §2.3 tests 0-5 %; 07-11 §2.2 finds 0-10 % protected time for
+# craft workers); `trying.hard_gap_days` at one as pressing as any.
 try_gap_days = 7.0
+
+# What turns people to trying (slice B06; content API 250): a trouble at home, by the share of the
+# household's life it takes, and never by what a way out of it would bring, which nobody knows.
+# Tuning values, all: no research says how much of a trouble moves anyone to look for a way out.
+[knowledge.trying]
+# The share of its life a trouble must take to be felt at all.
+least_share = 0.05
+# The same for the hours one kind of work takes, as a share of all the household's work: grinding
+# is some 5 % of it (NUDGE, below the rest because a chore is felt every day it is done).
+least_work_share = 0.02
+# The share at which a trouble presses as hard as any can; between, in proportion.
+hard_share = 0.5
+# Days between sessions there: an hour every other day, about 7 % of working time, inside the 0-10 %
+# of 07-11 §2.2. A quarter of the time is for those paid to look.
+hard_gap_days = 2.0
+# Utility points of a session at a trouble just felt. An hour's trying costs 0.2 to 0.35 points of
+# effort as the day wears on, and resting is worth 1.0: at less than about 1.3, small troubles would
+# never be tried at however long the gap allowed (measured with `civ-sim --example try_worth`).
+w_least = 1.4
+# What going without a good it needs all season comes to, as a share of a household's life.
+lack_share = 0.3
+# The share of sessions that answer no trouble: people try at something for its own sake, at the work
+# their household did last season, each thing that might be found there as likely, however many hours
+# the work takes. Without it nothing would ever be tried at charcoal or coke, which ease no trouble
+# anyone has before what they are for is known (NUDGE).
+curious_share = 0.25
+# The share of the rest spent on what cannot be done yet, for want of something nobody there knows
+# or has: hours nothing comes of (NUDGE).
+blind_share = 0.2
 
 [ties]                           # what people remember of one another (ADR-0014); tuning values
 # Ties a person keeps (research 04-06 §2.2: 32-128 directed records; 04-11 §2.4: 16-64). When a

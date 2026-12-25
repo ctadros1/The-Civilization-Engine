@@ -5,6 +5,7 @@
 
 use std::time::Duration;
 
+use civ_agents::knowledge::Pace;
 use civ_content::ContentRegistry;
 use civ_schema::flatbuffers::{self, FlatBufferBuilder, WIPOffset};
 use civ_schema::{WIRE_SCHEMA, wire};
@@ -23,8 +24,8 @@ pub const CLIENT_LIMITS: commons_wire::Limits = commons_wire::Limits {
 /// Something a client asked for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
-    /// Generate a world.
-    NewWorld(NewWorld),
+    /// Generate a world, where things are found out at a pace (wire 1.125).
+    NewWorld(NewWorld, Pace),
     /// Save the current world.
     SaveWorld {
         /// Label for the save browser.
@@ -176,6 +177,8 @@ pub enum Request {
         /// Whole years to reach it, 0 to 100.
         ramp_years: u32,
     },
+    /// Set how fast things are found out from now on (wire 1.125).
+    SetFindingPace(Pace),
     /// Hold back the rain over the settlement for a while (god tool, M6a slice BA, ADR-0021 §8).
     Drought {
         /// How many months it holds, 3 to 24.
@@ -588,6 +591,11 @@ pub fn check_hello(frame: &commons_wire::Frame<'_>) -> Result<String, String> {
     Ok(hello.client().unwrap_or("unknown client").to_owned())
 }
 
+/// A pace of finding asked for in thousandths, or why it cannot be set.
+fn finding_pace(thousandths: u32) -> Result<Pace, String> {
+    Pace::new(thousandths).ok_or_else(|| Pace::refusal(thousandths))
+}
+
 /// Decodes a command or query payload.
 pub fn decode_request(kind: FrameKind, payload: &[u8]) -> Result<Request, String> {
     let missing = |what: &str| format!("the {what} has no body");
@@ -600,7 +608,8 @@ pub fn decode_request(kind: FrameKind, payload: &[u8]) -> Result<Request, String
                     let b = command
                         .body_as_new_world()
                         .ok_or_else(|| missing("command"))?;
-                    Ok(Request::NewWorld(NewWorld {
+                    let pace = finding_pace(b.finding_pace())?;
+                    let world = NewWorld {
                         name: b.name().unwrap_or_default().to_owned(),
                         seed: b.seed(),
                         preset_id: b.preset_id().unwrap_or_default().to_owned(),
@@ -617,7 +626,8 @@ pub fn decode_request(kind: FrameKind, payload: &[u8]) -> Result<Request, String
                             .map(|v| v.iter().map(str::to_owned).collect())
                             .unwrap_or_default(),
                         regime_id: b.regime_id().unwrap_or_default().to_owned(),
-                    }))
+                    };
+                    Ok(Request::NewWorld(world, pace))
                 }
                 wire::CommandBody::SaveWorld => {
                     let b = command
@@ -784,6 +794,12 @@ pub fn decode_request(kind: FrameKind, payload: &[u8]) -> Result<Request, String
                         wet_factor: b.wet_factor(),
                         ramp_years: b.ramp_years(),
                     })
+                }
+                wire::CommandBody::SetFindingPace => {
+                    let b = command
+                        .body_as_set_finding_pace()
+                        .ok_or_else(|| missing("command"))?;
+                    Ok(Request::SetFindingPace(finding_pace(b.thousandths())?))
                 }
                 wire::CommandBody::SetFire => {
                     let b = command
@@ -1123,6 +1139,22 @@ pub fn welcome_payload(content: &ContentRegistry) -> Vec<u8> {
     let host = fbb.create_string("civ-host");
     let version = fbb.create_string(env!("CARGO_PKG_VERSION"));
     let fingerprint = fbb.create_string(&content.fingerprint_hex());
+    let known = &content.people.params.knowledge;
+    let founders: Vec<usize> = known.founders.iter().map(|&(t, _)| t).collect();
+    let finding: Vec<_> = civ_content::reach::FINDING_PEOPLE
+        .iter()
+        .map(|&people| {
+            let years = civ_content::reach::years_to_find_all(
+                &content.catalog,
+                &founders,
+                known.find_scale,
+                people,
+            ) as f32;
+            let args = wire::FindingYearsArgs { people, years };
+            wire::FindingYears::create(&mut fbb, &args)
+        })
+        .collect();
+    let finding = fbb.create_vector(&finding);
     let root = wire::Welcome::create(
         &mut fbb,
         &wire::WelcomeArgs {
@@ -1150,6 +1182,7 @@ pub fn welcome_payload(content: &ContentRegistry) -> Vec<u8> {
             diseases: Some(diseases),
             starts: Some(starts),
             cultures: Some(cultures),
+            finding: Some(finding),
         },
     );
     finish(fbb, root)
@@ -1720,6 +1753,23 @@ mod tests {
                 ramp_years: 10,
             })
         );
+        for (thousandths, pace) in [(10_000, Pace::new(10_000)), (100_001, None), (99, None)] {
+            let mut fbb = FlatBufferBuilder::new();
+            let args = wire::SetFindingPaceArgs { thousandths };
+            let body = wire::SetFindingPace::create(&mut fbb, &args);
+            let root = wire::Command::create(
+                &mut fbb,
+                &wire::CommandArgs {
+                    body_type: wire::CommandBody::SetFindingPace,
+                    body: Some(body.as_union_value()),
+                },
+            );
+            let decoded = decode_request(FrameKind::Command, &finish(fbb, root));
+            match pace {
+                Some(pace) => assert_eq!(decoded, Ok(Request::SetFindingPace(pace))),
+                None => assert!(decoded.is_err(), "{thousandths}"),
+            }
+        }
         let mut fbb = FlatBufferBuilder::new();
         let body = wire::Shake::create(
             &mut fbb,
@@ -2050,7 +2100,7 @@ mod tests {
             },
         );
         match decode_request(FrameKind::Command, &finish(fbb, root)) {
-            Ok(Request::NewWorld(w)) => {
+            Ok(Request::NewWorld(w, _)) => {
                 assert_eq!((w.seed, w.regime_id.as_str()), (7, "core:regime/village"));
             }
             other => panic!("{other:?}"),
@@ -2084,7 +2134,7 @@ mod tests {
             },
         );
         match decode_request(FrameKind::Command, &finish(fbb, root)) {
-            Ok(Request::NewWorld(w)) => {
+            Ok(Request::NewWorld(w, _)) => {
                 assert_eq!(w.start_id, "core:start/kilns_and_copper");
                 assert_eq!(w.cultures, ["", "core:culture/households_first"]);
             }
@@ -2101,7 +2151,7 @@ mod tests {
             },
         );
         match decode_request(FrameKind::Command, &finish(fbb, root)) {
-            Ok(Request::NewWorld(w)) => {
+            Ok(Request::NewWorld(w, _)) => {
                 assert!(w.start_id.is_empty() && w.cultures.is_empty(), "{w:?}");
             }
             other => panic!("{other:?}"),

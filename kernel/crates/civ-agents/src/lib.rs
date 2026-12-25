@@ -84,6 +84,7 @@ pub mod standing;
 pub mod structure;
 pub mod style;
 pub mod suspicion;
+pub mod tallies;
 pub mod ties;
 pub mod traffic;
 pub mod travel;

@@ -227,6 +227,17 @@ table Welcome {
   // Wire 1.123 (item 10): the cultures a founding group may be created under, in id order; none
   // chosen is a group drawn as the content's people are.
   cultures: [CultureInfo] (id: 23);
+  // Wire 1.125 (breadth first B06): what finding out all there is takes, for worlds of some sizes,
+  // for the new-world dialog's paces.
+  finding: [FindingYears] (id: 24);
+}
+
+// Wire 1.125: the fewest years in which `people` people would find out every technique founders lack,
+// at the content's own pace: if a third of the grown put 100 hours a year each into trying, always
+// at something they could find, and everyone knew each find at once.
+table FindingYears {
+  people: uint (id: 0);
+  years: float (id: 1);
 }
 
 // ---- Snapshot: replaceable host and world state --------------------------------------------
@@ -324,6 +335,9 @@ table WorldInfo {
   // both empty for a world whose founders brought the people profile's techniques alone.
   start_id: string (id: 23);
   start_name: string (id: 24);
+  // Wire 1.125 (breadth first B06): how fast things are found out there, in thousandths of the pace
+  // the content sets. The observer may change it at any time (SetFindingPace).
+  finding_pace: uint = 1000 (id: 25);
 }
 
 table Task {
@@ -580,6 +594,9 @@ table NewWorld {
   // the first band's first. An empty entry, or none past the list's end, is a group drawn as the
   // content's people are; an id the content lacks, or more entries than groups, is refused.
   cultures: [string] (id: 9);
+  // Wire 1.125 (breadth first B06): how fast things are found out, in thousandths of the pace the
+  // content sets (100 to 100,000); out of that range is refused.
+  finding_pace: uint = 1000 (id: 10);
 }
 
 table SaveWorld {
@@ -717,6 +734,13 @@ table ForceClimate {
   ramp_years: uint (id: 2);
 }
 
+// Wire 1.125 (breadth first B06): the observer sets how fast things are found out from now on, in
+// thousandths of the pace the content sets (100 to 100,000): it scales the chance that work or
+// trying finds something and nothing else. Saved with the world and told in its chronicle.
+table SetFindingPace {
+  thousandths: uint (id: 0);
+}
+
 // Wire 1.110 (M12b, ADR-0039 §6): the driver hands the driving to the connection `to` (a
 // ViewerInfo id); refused from anyone but the driver.
 table HandOver {
@@ -762,7 +786,7 @@ table SetResolution {
   follow_person: ulong (id: 3);
 }
 
-union CommandBody { NewWorld, SaveWorld, LoadWorld, SetClock, CancelTask, RecoverWorld, SpawnFamily, RunUntil, IntroduceTechnique, PlaceDeposit, Whisper, TellOfIdeology, SendAgitator, Bless, SendWave, Plague, Drought, SetFire, RaiseRiver, SendStorm, Shake, SetResolution, ForceClimate, HandOver, RemoveDeposit }
+union CommandBody { NewWorld, SaveWorld, LoadWorld, SetClock, CancelTask, RecoverWorld, SpawnFamily, RunUntil, IntroduceTechnique, PlaceDeposit, Whisper, TellOfIdeology, SendAgitator, Bless, SendWave, Plague, Drought, SetFire, RaiseRiver, SendStorm, Shake, SetResolution, ForceClimate, HandOver, RemoveDeposit, SetFindingPace }
 
 table Command {
   body: CommandBody (id: 1);

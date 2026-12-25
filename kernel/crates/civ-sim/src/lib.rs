@@ -1220,6 +1220,28 @@ impl Sim {
         self.influence(|people, ctx| people.force_climate(ctx, offset_c, wet_factor, ramp_years))
     }
 
+    /// The observer sets how fast things are found out here from now on (slice B06): the chance
+    /// that hours of work or trying find something is scaled by it, and nothing else. Logged and
+    /// told in the chronicle.
+    pub fn set_finding_pace(
+        &mut self,
+        pace: civ_agents::knowledge::Pace,
+    ) -> Result<civ_agents::population::Reached, String> {
+        self.influence(|people, ctx| people.set_finding_pace(ctx, pace))
+    }
+
+    /// Makes a world just created one where things are found out at `pace` from the start: part of
+    /// what it was made as, like its preset, so nothing of it is told in the chronicle.
+    pub fn begin_at_pace(&mut self, pace: civ_agents::knowledge::Pace) {
+        self.people.finding_pace = pace;
+        self.dirty = true;
+    }
+
+    /// How fast things are found out here ([`Self::set_finding_pace`]).
+    pub fn finding_pace(&self) -> civ_agents::knowledge::Pace {
+        self.people.finding_pace
+    }
+
     /// The observer sets building `building`'s covering alight (god tool, M6b slice BC; ADR-0022
     /// §14). It burns as any fire does: whether it spreads, and what it takes, is the fire's and
     /// the weather's.

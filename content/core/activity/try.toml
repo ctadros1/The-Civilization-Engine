@@ -1,9 +1,11 @@
-# Spare hours at home trying toward a way to answer a problem there: food spoiling before it is
-# eaten (ADR-0008 §3). Which technique, and whether it is found, is decided at run time: the
-# session's hours count toward the one whose problem would cost the household the most food,
-# among those the person could find, and the find is a draw against them. A light session by
-# the hearth (the activity ratio is a tuning value); people try at most once a week
-# (`knowledge.try_gap_days`).
+# Spare hours at home trying toward a technique nobody there knows (ADR-0008 §3). Which one, and
+# whether it is found, is decided at run time: most sessions are at one that might answer
+# (`[answers]`) the trouble that takes most of the household's life, whether food spoiling, the hours
+# a work eats, a tool or fuel gone without, sickness, hunger, fire or flood; some are for curiosity,
+# at the work the household does; and some at what cannot come off yet (`knowledge.trying`). The
+# find is a draw against the hours. A light session by the hearth (the activity ratio is a tuning
+# value); a person tries at most once in `knowledge.try_gap_days` (7) at a trouble just felt, down to
+# `knowledge.trying.hard_gap_days` (2) at one as pressing as any.
 kind = "activity"
 id = "core:activity/try"
 name = "Try something new"

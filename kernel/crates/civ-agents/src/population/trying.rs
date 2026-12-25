@@ -1,18 +1,184 @@
-//! Trying toward a technique not known yet: what a household's trouble makes worth an hour of
-//! trying (ADR-0008 §3).
+//! Trying toward a technique not known yet: which of a household's troubles makes an hour of trying
+//! worth it, and how often (ADR-0008 §3; slice B06).
 
-use civ_core::Handle;
-use civ_core::time::MINUTES_PER_DAY;
+use std::cell::OnceCell;
 
-use super::{Ctx, Population};
-use crate::decide;
+use civ_core::time::{DAYS_PER_YEAR, MINUTES_PER_DAY};
+use civ_core::{Handle, Rng64, SimTime};
+
+use super::{Ctx, LEAN_FUEL_DAYS, Population, fuel_kg, fuel_per_day, may_eat_reserve, stores_now};
 use crate::history::Reason;
-use crate::person::{Household, Person};
+use crate::knowledge::{
+    AtHand, HANDFUL_STEPS, at_home, by_pressing, drawn, handful, has_route, one_of, pressing,
+};
+use crate::params::{Catalog, GoodDef, GoodUse, Hazard};
+use crate::person::{Household, KnowSource, Person};
+use crate::tallies::{LOOK_DAYS, Look};
+use crate::{decide, make};
+
+/// The ground a try is made on: the land, how it was made and its map.
+pub type Ground<'a> = (
+    &'a civ_land::Land,
+    &'a civ_land::LandParams,
+    &'a civ_world::WorldMap,
+);
+
+impl Ctx<'_> {
+    /// The ground, for what asks whether something could be tried ([`Population::could_try`]).
+    pub(super) fn ground(&self) -> Ground<'_> {
+        (self.land, self.land_params, self.map)
+    }
+}
+
+/// What one household could try with, each answer kept while it is asked about: every technique
+/// nobody there knows is asked about whenever one of them weighs a session, and many stand on the
+/// same few others and need the same few goods (iron, charcoal). It is made for one weighing and
+/// dropped with it, so it cannot go stale.
+struct ToTry<'a> {
+    people: &'a Population,
+    ground: Ground<'a>,
+    catalog: &'a Catalog,
+    x: &'a Household,
+    stores: &'a [f64],
+    /// By technique: someone at home knows it.
+    known: Vec<OnceCell<bool>>,
+    /// By good: some is at home, or theirs for the fetching.
+    had: Vec<OnceCell<bool>>,
+    /// By good: a handful of it could be come by.
+    handfuls: Vec<OnceCell<bool>>,
+}
+
+impl<'a> ToTry<'a> {
+    fn of(
+        people: &'a Population,
+        ground: Ground<'a>,
+        catalog: &'a Catalog,
+        x: &'a Household,
+        stores: &'a [f64],
+    ) -> ToTry<'a> {
+        ToTry {
+            people,
+            ground,
+            catalog,
+            x,
+            stores,
+            known: vec![OnceCell::new(); catalog.techniques.len()],
+            had: vec![OnceCell::new(); catalog.goods.len()],
+            handfuls: vec![OnceCell::new(); catalog.goods.len()],
+        }
+    }
+
+    /// Whether one of them could come upon technique `t` ([`Population::could_try`]).
+    fn could(&self, t: usize) -> bool {
+        let def = &self.catalog.techniques[t];
+        let (land, _, _) = self.ground;
+        !self.knows(t)
+            && has_route(def, &|u| self.knows(u))
+            && def
+                .needs_known
+                .iter()
+                .all(|&g| self.people.knows_a_body_of(land, self.x.settlement, g))
+            && def.needs.iter().all(|&g| self.a_handful(g))
+    }
+
+    /// Whether they could come by a handful of good `g` ([`handful`]).
+    fn a_handful(&self, g: usize) -> bool {
+        *self.handfuls[g].get_or_init(|| handful(self.catalog, self, g, HANDFUL_STEPS))
+    }
+}
+
+impl AtHand for ToTry<'_> {
+    fn has(&self, g: usize) -> bool {
+        *self.had[g].get_or_init(|| {
+            at_home(self.stores, g)
+                || self
+                    .people
+                    .could_fetch(self.ground, &self.catalog.goods, self.x, g)
+        })
+    }
+
+    fn knows(&self, t: usize) -> bool {
+        *self.known[t].get_or_init(|| self.people.known_at_home(self.x, t))
+    }
+
+    fn stands(&self, g: usize) -> bool {
+        let held = |g: usize| self.stores.get(g).copied().unwrap_or(0.0);
+        make::tools_for(&self.catalog.goods, g, &held) > 0.0
+    }
+}
 
 impl Population {
-    /// Trying toward a technique that would answer a problem at home (ADR-0008 §3): the one
-    /// whose problem would cost household `hh`, holding `stores` and eating `kcal_day` a day, the
-    /// most food, among those the person at `h` could find.
+    /// The week's look at the households whose day it is ([`LOOK_DAYS`]): what each goes without
+    /// that it needs, and who in it is ill or hungry, kept in its tallies (slice B06). It reads
+    /// households one at a time, each by itself, and changes nothing else.
+    pub(super) fn look_at_households(&mut self, ctx: &Ctx) {
+        let day = ctx.now.day_index();
+        let due: Vec<_> = self
+            .households
+            .iter()
+            .filter(|(_, x)| {
+                !x.members.is_empty() && (day + x.id.get() as i64).rem_euclid(LOOK_DAYS) == 0
+            })
+            .map(|(hd, x)| (hd, self.look_at(ctx, x)))
+            .collect();
+        for (hd, look) in due {
+            if let Some(x) = self.households.get_mut(hd) {
+                x.tallies.looked(day, &look);
+            }
+        }
+    }
+
+    /// What a look at household `x` finds today: each tool the work it knows needs of which it has
+    /// not one in working order, by what lets work use one ([`decide::MIN_TOOL`]: a worn axe still
+    /// fells); every fuel it knows how to burn, when all it holds is less than a
+    /// day's; and the shares of its members ill and going hungry, by the measure the rest of the
+    /// kernel has for that ([`may_eat_reserve`]). A body short of the day's meals is no measure:
+    /// at midnight a day lived by household still owes them.
+    fn look_at(&self, ctx: &Ctx, x: &Household) -> Look {
+        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let day = now.day_index();
+        let stores = stores_now(x, now, params, goods);
+        let members = || x.members.iter().filter_map(|&m| self.person(m));
+        let ages: Vec<f64> = members().map(|p| p.age_years(now)).collect();
+        let knows = |t: usize| members().any(|p| p.knows(t));
+        let wants = make::tool_wants_for(ctx.catalog, &ages, params.family.independent_age, &knows);
+        let held = |g: usize| stores.get(g).copied().unwrap_or(0.0);
+        // A tool no work needs (an engine, a dynamo) is not gone without: nobody misses it.
+        let used = make::tool_ages(ctx.catalog, &knows);
+        let no_tool = |g: usize| {
+            wants[g] > 0.0
+                && matches!(used[g], make::ToolAge::From(_))
+                && make::tools_for(goods, g, &held) < decide::MIN_TOOL
+        };
+        let fuel_day = fuel_per_day(params, x.members.len(), day);
+        let no_fire = fuel_kg(&stores, goods) < LEAN_FUEL_DAYS * fuel_day;
+        let burnt = |g: &GoodDef| {
+            g.purpose == GoodUse::Fuel && g.fuel.and_then(|f| f.technique).is_none_or(knows)
+        };
+        let lacked: Vec<u16> = (0..goods.len())
+            .filter(|&g| no_tool(g) || (no_fire && burnt(&goods[g])))
+            .map(|g| g as u16)
+            .collect();
+        let share = |n: usize| n as f32 / x.members.len().max(1) as f32;
+        Look {
+            lacked,
+            ill: share(members().filter(|p| self.sickness.ill(p.id, day)).count()),
+            hungry: share(
+                members()
+                    .filter(|p| may_eat_reserve(p, now, params))
+                    .count(),
+            ),
+        }
+    }
+
+    /// Trying toward a technique that might ease a trouble at home (ADR-0008 §3; slice B06): the
+    /// household `hh`, holding `stores` and eating `kcal_day` a day, tries at one of the troubles
+    /// that something it could find answers, drawn by how hard each presses; which of its answers
+    /// they happen on is a draw too, since nobody who tries knows what there is to find. Some
+    /// sessions are for curiosity's sake, at the work the household does, and some at what cannot
+    /// come off yet; with no trouble and nothing they are curious about, none is held. How often
+    /// they try, and what an hour of it is worth to them, is set by the trouble that presses most.
+    /// `None` while they tried lately, the longer the less it presses.
     pub(super) fn try_option(
         &self,
         ctx: &Ctx,
@@ -21,43 +187,341 @@ impl Population {
         stores: &[f64],
         kcal_day: f64,
     ) -> Result<decide::TryOption, Reason> {
-        let (now, params, catalog) = (ctx.now, ctx.params, ctx.catalog);
-        let goods = &catalog.goods;
-        let try_gap_min = (params.knowledge.try_gap_days * MINUTES_PER_DAY as f64) as i64;
+        let (now, catalog, k) = (ctx.now, ctx.catalog, &ctx.params.knowledge);
+        let t = &k.trying;
         let p = self.people.get(h).ok_or(Reason::NoProblem)?;
-        if p.tried
-            .is_some_and(|t| now.minutes() - t.minutes() < try_gap_min)
-        {
-            return Err(Reason::TriedLately);
+        let rested = |gap_days: f64| {
+            let gap = (gap_days * MINUTES_PER_DAY as f64) as i64;
+            p.tried.is_none_or(|t| now.minutes() - t.minutes() >= gap)
+        };
+        if !rested(t.hard_gap_days.min(k.try_gap_days)) {
+            return Err(self.after_trying(p));
         }
-        let half = (params.decision.trip_half_worth_days * kcal_day).max(1.0);
-        let knows = |t: usize| p.knows(t);
-        let mut best: Option<(f64, usize)> = None;
-        for (t, def) in catalog.techniques.iter().enumerate() {
-            if def.answers_spoilage.is_empty()
-                || p.knows(t)
-                || !crate::knowledge::could_find(catalog, t, &knows, stores)
-            {
-                continue;
+        let troubles = Troubles {
+            hh,
+            stores,
+            kcal_day,
+            day: now.day_index(),
+        };
+        // What this session is for, whatever the day brings: something tried for its own sake,
+        // something that cannot come off yet, or a trouble with an answer they could find.
+        let mut draw = session_draw(ctx.seed, p, now);
+        let (curious, blind) = (draw.chance(t.curious_share), draw.chance(t.blind_share));
+        let at_hand = ToTry::of(self, ctx.ground(), catalog, hh, stores);
+        let open: Vec<(usize, bool)> = (0..catalog.techniques.len())
+            .filter(|&t| !at_hand.knows(t))
+            .map(|t| (t, at_hand.could(t)))
+            .collect();
+        // Each technique that might ease a trouble they feel, whether they could find it (`can`), the
+        // trouble and how hard it presses.
+        let felt: Vec<(usize, bool, Trouble, f64)> = open
+            .iter()
+            .flat_map(|&(t, can)| {
+                let eased = troubles.eased_by(ctx, t).into_iter();
+                eased.map(move |(trouble, presses)| (t, can, trouble, presses))
+            })
+            .collect();
+        // The troubles answered by what they could find (`can`) or by what they could not, each
+        // once however many answers it has: a trouble is no worse for having many.
+        let among = |can: bool| {
+            let mut all: Vec<(Trouble, f64)> = Vec::new();
+            for f in felt.iter().filter(|f| f.1 == can) {
+                if all.iter().all(|x| x.0 != f.2) {
+                    all.push((f.2, f.3));
+                }
             }
-            let kcal = crate::knowledge::spoiling_kcal(
-                goods,
-                stores,
-                hh.sheltered,
-                kcal_day,
-                &def.answers_spoilage,
-            );
-            let share = kcal / (kcal + half);
-            if best.is_none_or(|(b, _)| share > b) {
-                best = Some((share, t));
-            }
-        }
-        let (share, t) = best
-            .filter(|&(share, _)| share >= crate::knowledge::MIN_PROBLEM_SHARE)
+            (!all.is_empty()).then_some((can, all))
+        };
+        let at_trouble = || {
+            blind
+                .then(|| among(false))
+                .flatten()
+                .or_else(|| among(true))
+        };
+        // Whose turn it is, each choice by a draw of its own: which of what they are curious about,
+        // which trouble, and which of its answers.
+        let [pick, which, answer] = [draw.next_f64(), draw.next_f64(), draw.next_f64()];
+        let (technique, pressing, why) = curious
+            .then(|| one_of(&troubles.curious_about(ctx, &open), pick))
+            .flatten()
+            .map(|t| {
+                let presses = felt.iter().map(|f| f.3).fold(0.0, f64::max);
+                (t, presses, Reason::Curiosity)
+            })
+            .or_else(|| {
+                let (can, all) = at_trouble()?;
+                let presses: Vec<f64> = all.iter().map(|x| x.1).collect();
+                let trouble = all[drawn(&presses, which)?].0;
+                let answers: Vec<usize> = felt
+                    .iter()
+                    .filter(|f| f.1 == can && f.2 == trouble)
+                    .map(|f| f.0)
+                    .collect();
+                let why = match trouble {
+                    Trouble::Spoiling(_) => Reason::Problem,
+                    _ => Reason::Trouble,
+                };
+                let most = presses.iter().copied().fold(0.0, f64::max);
+                Some((one_of(&answers, answer)?, most, why))
+            })
             .ok_or(Reason::NoProblem)?;
+        if !rested(by_pressing(k.try_gap_days, t.hard_gap_days, pressing)) {
+            return Err(self.after_trying(p));
+        }
         Ok(decide::TryOption {
-            technique: t as u16,
-            points: params.knowledge.w_try * share,
+            technique: technique as u16,
+            points: by_pressing(t.w_least, k.w_try, pressing),
+            why,
         })
     }
+
+    /// Whether anyone of household `x` knows technique `t`: a household tries with what its members
+    /// know between them, each showing the others their part (slice B06). Everyday work is one
+    /// person's, and finds by what they know themselves.
+    fn known_at_home(&self, x: &Household, t: usize) -> bool {
+        let members = x.members.iter().filter_map(|&m| self.person(m));
+        members.into_iter().any(|p| p.knows(t))
+    }
+
+    /// Whether person `p` could come upon technique `t` by a session of trying, their household's
+    /// `stores` at hand: nobody at home knows it, or they would be taught it; a route to it is known
+    /// to its members between them ([`Self::known_at_home`]), what must be known in
+    /// the ground is, and of each good it needs a handful is at home, theirs for the fetching
+    /// ([`Self::could_fetch`]) or made of such things in a few makings they know ([`handful`]).
+    /// Everyday work, which uses what it is done with, asks for it at home
+    /// ([`Self::could_find_now`]).
+    pub fn could_try(
+        &self,
+        ground: Ground<'_>,
+        catalog: &Catalog,
+        p: &Person,
+        t: usize,
+        stores: &[f64],
+    ) -> bool {
+        self.household(p.household)
+            .is_some_and(|x| ToTry::of(self, ground, catalog, x, stores).could(t))
+    }
+
+    /// Whether household `x` knows where a little of good `g`, a raw thing of the ground, is to be
+    /// had for a try: a deposit its settlement knows with some left, a place someone there has
+    /// gathered it, or ground of the kind that bears it which its people have walked over (stone,
+    /// timber, loose ore, bog ore). What is fetched for a try is a handful, and neither its weight
+    /// nor the walk for it is counted.
+    pub(super) fn could_fetch(
+        &self,
+        (land, land_params, map): Ground<'_>,
+        goods: &[GoodDef],
+        x: &Household,
+        g: usize,
+    ) -> bool {
+        if !matches!(goods[g].purpose, GoodUse::Material | GoodUse::Fuel) {
+            return false;
+        }
+        if self.knows_a_body_of(land, x.settlement, g) {
+            return true;
+        }
+        let bears: Vec<usize> = (0..land_params.resources.len())
+            .filter(|&r| land_params.resources[r].good == g)
+            .collect();
+        if bears.is_empty() {
+            return false;
+        }
+        if x.known.iter().any(|k| {
+            bears.contains(&usize::from(k.resource))
+                && k.rate > 0.0
+                && land.patches.class.len() > k.patch as usize
+        }) {
+            return true;
+        }
+        let key = x.settlement.unwrap_or(x.id);
+        let walked = self.ground_looked.blocks(key);
+        // Whether any ground walked over bears it, kept while they walk over no more: what kind
+        // of ground a place is does not change.
+        let memo = (key, g as u16);
+        let mut borne = self.ground_borne.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(&(blocks, found)) = borne.get(&memo)
+            && (found || blocks == walked)
+        {
+            return found;
+        }
+        let found = self.ground_looked.places(map, key).any(|cell| {
+            let p = land.patches.of_cell(cell, map.width);
+            bears.iter().any(|&r| {
+                let res = &land_params.resources[r];
+                res.lives_in(usize::from(land.patches.class[p]))
+                    && land.patches.resource_ha(res, p) > 0.0
+            })
+        });
+        borne.insert(memo, (walked, found));
+        found
+    }
+
+    /// Why someone who tried lately does not try again yet: nothing came of it, if they found
+    /// nothing by it, else that they tried.
+    fn after_trying(&self, p: &Person) -> Reason {
+        let found = p
+            .knows
+            .iter()
+            .any(|k| k.known && k.source == KnowSource::Found && Some(k.since) >= p.tried);
+        if found {
+            Reason::TriedLately
+        } else {
+            Reason::NothingFound
+        }
+    }
 }
+
+/// The draws of person `p`'s next session, from when they last tried and the week: the same however
+/// often they are asked in it.
+fn session_draw(seed: u64, p: &Person, now: SimTime) -> Rng64 {
+    Rng64::from_key(&[
+        seed,
+        PURPOSE_TRY,
+        p.id.get(),
+        p.tried.map_or(u64::MAX, |t| t.minutes() as u64),
+        now.day_index().div_euclid(7) as u64,
+    ])
+}
+
+/// Its key in the world's draws.
+const PURPOSE_TRY: u64 = 0x7472_7969_6e67; // "trying"
+
+/// A trouble a household has, of those it could try to find a way out of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Trouble<'a> {
+    /// Food spoiling before it is eaten: these goods.
+    Spoiling(&'a [usize]),
+    /// The hours a work takes.
+    Work(usize),
+    /// Going without a good it needs.
+    Lack(usize),
+    /// A harm that comes on it.
+    Harm(Hazard),
+    // Two more belong here, and wait for the slice that serves wants (B05): a want unmet, by the
+    // share of a year it goes unmet as that slice reckons it; and, as a kind of curiosity rather
+    // than a trouble, a first small batch of a good the household can make and has never seen used.
+}
+
+/// What a household's troubles are reckoned from: what it has and what it has been through, which
+/// is all it knows. Nothing here asks what finding a way out would bring.
+struct Troubles<'a> {
+    hh: &'a Household,
+    stores: &'a [f64],
+    kcal_day: f64,
+    day: i64,
+}
+
+impl Troubles<'_> {
+    /// The troubles the household feels of those technique `t` might ease, and how hard each
+    /// presses, 0 to 1.
+    fn eased_by<'c>(&self, ctx: &Ctx<'c>, t: usize) -> Vec<(Trouble<'c>, f64)> {
+        let catalog: &'c Catalog = ctx.catalog;
+        let def = &catalog.techniques[t];
+        let k = &ctx.params.knowledge.trying;
+        let felt = |trouble: Trouble<'c>, share: f64, least: f64| {
+            Some((trouble, pressing(share, least, k.hard_share)?))
+        };
+        let work = def
+            .answers
+            .activities
+            .iter()
+            .filter_map(|&a| felt(Trouble::Work(a), self.hours_share(a), k.least_work_share));
+        let lacks = def.answers.goods.iter().filter_map(|&g| {
+            let share = k.lack_share * self.hh.tallies.lacked(self.day, g as u16);
+            felt(Trouble::Lack(g), share, k.least_share)
+        });
+        let harms = def
+            .answers
+            .hazards
+            .iter()
+            .filter_map(|&z| felt(Trouble::Harm(z), self.harm_share(z), k.least_share));
+        (!def.answers_spoilage.is_empty())
+            .then(|| {
+                let share = self.spoiling_share(ctx, &def.answers_spoilage);
+                felt(
+                    Trouble::Spoiling(&def.answers_spoilage),
+                    share,
+                    k.least_share,
+                )
+            })
+            .flatten()
+            .into_iter()
+            .chain(work)
+            .chain(lacks)
+            .chain(harms)
+            .collect()
+    }
+
+    /// The techniques of `open` that could be found (`true` beside them) by practising work the
+    /// household has done, however much of it: a few hours at one work give as much to wonder at as
+    /// many at another, and by the hours all wonder would go to the day's longest chores.
+    fn curious_about(&self, ctx: &Ctx, open: &[(usize, bool)]) -> Vec<usize> {
+        let does = |t: usize| {
+            let at = &ctx.catalog.techniques[t].tried_in;
+            at.iter()
+                .any(|&a| self.hh.tallies.hours_at(self.day, a as u16) > 0.0)
+        };
+        open.iter()
+            .filter(|&&(t, can)| can && does(t))
+            .map(|o| o.0)
+            .collect()
+    }
+
+    /// The share of its food it would lose to `goods` spoiling: what would spoil against some days
+    /// of eating.
+    fn spoiling_share(&self, ctx: &Ctx, goods: &[usize]) -> f64 {
+        let half = (ctx.params.decision.trip_half_worth_days * self.kcal_day).max(1.0);
+        let kcal = crate::knowledge::spoiling_kcal(
+            &ctx.catalog.goods,
+            self.stores,
+            self.hh.sheltered,
+            self.kcal_day,
+            goods,
+        );
+        kcal / (kcal + half)
+    }
+
+    /// The share of its hours of work that activity `a` takes, this season and last.
+    fn hours_share(&self, a: usize) -> f64 {
+        let t = &self.hh.tallies;
+        t.hours_at(self.day, a as u16) / t.hours(self.day).max(LEAST_TALLIED_H)
+    }
+
+    /// The share of its life `hazard` takes: for illness and hunger, of its members' time; for fire
+    /// and flood, what the year's losses cost it in work, against the work it does.
+    fn harm_share(&self, hazard: Hazard) -> f64 {
+        let t = &self.hh.tallies;
+        let year = |day: i64| self.day - day < DAYS_PER_YEAR;
+        let lost: f64 = match hazard {
+            Hazard::Illness => return t.ill(self.day),
+            Hazard::Hunger => return t.hungry(self.day),
+            Hazard::Fire => {
+                let losses = self.hh.fire_losses.iter();
+                losses
+                    .filter(|l| l.own && year(l.day))
+                    .map(|l| f64::from(l.hours))
+                    .sum()
+            }
+            Hazard::Flood => {
+                let losses = self.hh.flood_losses.iter().filter(|l| year(l.day));
+                // Food lost as the days of work it took to get: a day's food a day's work.
+                let day_h = t.hours(self.day) / DAYS_OF_TWO_SEASONS;
+                losses
+                    .map(|l| {
+                        f64::from(l.hours) + f64::from(l.kcal) / self.kcal_day.max(1.0) * day_h
+                    })
+                    .sum()
+            }
+        };
+        let worked =
+            t.hours(self.day).max(LEAST_TALLIED_H) * DAYS_PER_YEAR as f64 / DAYS_OF_TWO_SEASONS;
+        lost / (lost + worked)
+    }
+}
+
+/// Hours of work a household must have behind it before a work's share of them is what it seems:
+/// some weeks of one person's. Before that a day's chore would look like a life's.
+const LEAST_TALLIED_H: f64 = 200.0;
+
+/// Days a household's tallies run over, on average: the last season and half of this one.
+const DAYS_OF_TWO_SEASONS: f64 = 1.5 * DAYS_PER_YEAR as f64 / 4.0;

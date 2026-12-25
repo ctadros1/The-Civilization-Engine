@@ -213,6 +213,7 @@ fn new_world_command(preset: &str) -> Vec<u8> {
             regime_id: None,
             start_id: None,
             cultures: None,
+            finding_pace: 1000,
         },
     )
     .as_union_value();

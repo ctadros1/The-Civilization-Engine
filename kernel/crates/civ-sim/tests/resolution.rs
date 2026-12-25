@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use civ_agents::person::Flow;
+use civ_agents::population::counted;
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_core::time::MINUTES_PER_DAY;
@@ -1502,5 +1503,88 @@ fn a_household_resolved_block_whose_field_is_weeded_goes_on_to_the_households_ne
                     .collect::<Vec<_>>()
             ))
             .collect::<Vec<_>>()
+    );
+}
+
+/// What a day of `sim`, both its settlements household-resolved, looks at: buildings for each
+/// time a household's own were asked for, and households for each place found, to tell them of it.
+fn looked_at(sim: &mut Sim) -> (f64, f64) {
+    let all: Vec<_> = sim.land().settlements.iter().map(|s| s.id).collect();
+    sim.set_household_resolved(all);
+    let before = counted::so_far();
+    sim.advance_minutes(2 * MINUTES_PER_DAY).expect("advances");
+    let now = counted::so_far();
+    let each = |n: u64, times: u64| n as f64 / times.max(1) as f64;
+    assert!(now.homes_asked > before.homes_asked, "homes were asked for");
+    assert!(now.tellings > before.tellings, "places found were told of");
+    (
+        each(
+            now.buildings - before.buildings,
+            now.homes_asked - before.homes_asked,
+        ),
+        each(now.told - before.told, now.tellings - before.tellings),
+    )
+}
+
+#[test]
+fn a_household_day_looks_at_no_more_when_the_world_has_more_in_it() {
+    if !cfg!(debug_assertions) {
+        return; // Nothing is counted.
+    }
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let mut sim = two_settlements();
+    let start = save(&mut sim, dir.path(), "start");
+    let (buildings, told) = looked_at(&mut load(&start));
+    // The same world with four times its buildings, the rest of them of a household far off,
+    // where nobody of these goes.
+    let mut more = load(&start);
+    let standing = more.land().buildings.clone();
+    assert!(!standing.is_empty(), "something is built");
+    let other = more.allocate_id_for_tests();
+    for _ in 0..3 {
+        for b in &standing {
+            let mut b = b.clone();
+            b.id = more.allocate_id_for_tests();
+            b.household = other;
+            more.land_mut_for_tests().buildings.push(b);
+        }
+    }
+    // And with four times its households, the rest of them of a settlement far off, empty.
+    let living: Vec<_> = more
+        .people()
+        .households
+        .iter()
+        .map(|(_, x)| x.clone())
+        .collect();
+    let (households, far) = (living.len(), more.allocate_id_for_tests());
+    for _ in 0..3 {
+        for x in &living {
+            let mut x = x.clone();
+            x.id = more.allocate_id_for_tests();
+            x.settlement = Some(far);
+            x.members.clear();
+            more.people_mut_for_tests().insert_household(x);
+        }
+    }
+    let (buildings_more, told_more) = looked_at(&mut more);
+    let still = more
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(far))
+        .count();
+    assert_eq!(still, 3 * households, "the far ones are there all along");
+    let households = households as f64;
+    let largest = standing.len() as f64;
+    // A few of its own, and any put up that day: never the world's.
+    assert!(
+        buildings <= 3.0 && buildings_more <= 3.0,
+        "{buildings} buildings looked at for a household's own among {largest}, \
+         {buildings_more} among four times as many"
+    );
+    assert!(
+        told < households && told_more < households,
+        "{told} households looked at to tell of a place found, of {households}, and {told_more} \
+         among four times as many"
     );
 }

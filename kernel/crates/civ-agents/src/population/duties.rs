@@ -32,6 +32,20 @@ pub(crate) struct BoughtAway {
     pub paid: f64,
 }
 
+impl BoughtAway {
+    /// Trade `t`, which market `m` remembers.
+    pub(super) fn of(m: &crate::market::Market, t: &crate::ledger::Trade) -> BoughtAway {
+        BoughtAway {
+            household: t.buyer,
+            market: m.settlement,
+            good: usize::from(t.good),
+            units: f64::from(t.units),
+            payment: usize::from(t.payment),
+            paid: f64::from(t.paid),
+        }
+    }
+}
+
 impl Population {
     /// Purchases by households of `settlement` at other settlements' doors on or after day
     /// `since`, from the trades each market remembers, in market then trade order.
@@ -43,14 +57,7 @@ impl Population {
                 .iter()
                 .filter(|t| t.from == Some(settlement) && t.at.day_index() >= since)
             {
-                out.push(BoughtAway {
-                    household: t.buyer,
-                    market: m.settlement,
-                    good: usize::from(t.good),
-                    units: f64::from(t.units),
-                    payment: usize::from(t.payment),
-                    paid: f64::from(t.paid),
-                });
+                out.push(BoughtAway::of(m, t));
             }
         }
         out

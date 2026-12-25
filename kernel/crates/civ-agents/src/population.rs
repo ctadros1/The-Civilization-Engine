@@ -45,6 +45,8 @@ mod boating;
 mod bottlenecks;
 mod cases;
 mod contagion;
+#[doc(hidden)]
+pub mod counted;
 mod crime;
 mod crossings;
 mod deposits;
@@ -66,6 +68,7 @@ mod founding;
 mod gas;
 mod giving_up;
 pub use giving_up::{PlanView, outlook_night};
+mod held;
 mod holds;
 mod ideology;
 mod influence;
@@ -98,8 +101,10 @@ mod seed_probe;
 mod sewers;
 mod shortfall;
 mod sowing;
+mod stake;
 mod telegraph;
 mod tips;
+mod told;
 mod trains;
 mod transit;
 mod trying;
@@ -944,6 +949,10 @@ pub struct Population {
     /// of what has faded ([`Self::remember_patch`]): cleared again that day, they would lose
     /// nothing. Derived; forgotten when the household's places come from elsewhere.
     known_pruned: FastMap<(PermanentId, u16), i64>,
+    /// While the day's reviews of where people belong are held ([`Self::factions_day`]), what the
+    /// people of each settlement bought elsewhere within a year, listed at the first review that
+    /// asks. Never saved.
+    bought_today: Option<stake::BoughtToday>,
     /// The fields each household works, by index into the land's fields, in order, for the
     /// first `fields_indexed` of them ([`Self::fields_of`]). Brought up to date at midnight;
     /// emptied when a field changes hands. Derived.
@@ -3626,10 +3635,7 @@ impl Population {
     /// Brings the index of buildings by household up to the land's buildings: those added since
     /// are added to it, and it is made again if any it holds was taken out since.
     fn index_buildings(&mut self, land: &civ_land::Land) {
-        let n = self.buildings_indexed;
-        let stands = n <= land.buildings.len()
-            && n.checked_sub(1).map(|i| land.buildings[i].id) == self.buildings_last;
-        if !stands {
+        if !self.building_index_stands(land) {
             self.buildings_moved();
         }
         for (i, b) in land
@@ -3999,8 +4005,7 @@ impl Population {
         if let Some(&drop) = drops.get(&key) {
             return drop;
         }
-        let bed = |x: f64, y: f64| civ_land::earth::bed_height(map, (x, y));
-        let drop = civ_land::earth::drop_across(rect, &bed);
+        let drop = civ_land::earth::bed_drop_across(map, rect);
         if drops.len() >= MOST_KEPT {
             drops.clear();
         }
@@ -5562,6 +5567,15 @@ impl Population {
         }
     }
 
+    /// A part of a weighing is done: told to a bench only while a household's day is weighed, so
+    /// that an event's own decisions stay the event's ([`laps`]).
+    #[inline]
+    fn weighed(&self, part: &'static str) {
+        if self.planning {
+            laps::lap(part);
+        }
+    }
+
     fn decide(&mut self, ctx: &mut Ctx, h: Handle<Person>, depth: u32) {
         // Someone of a household-resolved settlement decides nothing: their day is lived at
         // midnight (ADR-0032 §2).
@@ -5922,6 +5936,7 @@ impl Population {
                 > 0.0,
             shelter: hearth,
         };
+        self.weighed("household days: weighing, how things stand");
         let limits = Limits {
             sleep_needed_min: needs::minutes_to_rest(&params.sleep, f64::from(p.sleep_pressure)),
             sleep_min: params.sleep.min_hours * 60.0,
@@ -6046,6 +6061,7 @@ impl Population {
             }
             Err(_) => (Vec::new(), 0.0, Vec::new()),
         };
+        self.weighed("household days: weighing, field and home");
         // Tools: what the household wants for its working members, what of it is free (not in
         // the hands of members at work), and what the tools it lacks are made of.
         let catalog = ctx.catalog;
@@ -6240,6 +6256,7 @@ impl Population {
                 fuel: tool_fuel,
             },
         );
+        self.weighed("household days: weighing, goods wanted");
         let knows_any = |t: usize| knows(t);
         let home = self.homes.get(&field_key);
         // Where to gather, dig and pick is sought from the field with the boat, if any.
@@ -6807,7 +6824,7 @@ impl Population {
             let curing = p
                 .building
                 .filter(|_| cast)
-                .and_then(|id| ctx.land.buildings.iter().find(|b| b.id == id))
+                .and_then(|id| ctx.land.building(id))
                 .and_then(|b| build::curing_until(def, &catalog.goods, b));
             if curing.is_some_and(|until| ctx.now < until) {
                 return Err(Reason::NoWork);
@@ -9109,9 +9126,7 @@ impl Population {
                         let with = match act_target {
                             Target::Field(f) => ctx
                                 .land
-                                .fields
-                                .iter()
-                                .find(|x| x.id == f)
+                                .field(f)
                                 .map_or(act_target, |x| Target::Household(x.household)),
                             t => t,
                         };
@@ -9816,58 +9831,6 @@ impl Population {
         });
     }
 
-    /// Records what a trip found at a place: `(resource, place, units, hours, day)`, and for a
-    /// stock that only falls, `left`, what as many hours more there would have given as they left
-    /// it, which replaces what was seen before (ADR-0043 §1). Households of a settlement share
-    /// what they learn (they talk at the hearth), so every one of them remembers it; what has
-    /// faded to almost nothing is dropped.
-    fn remember_patch(
-        &mut self,
-        household: PermanentId,
-        (resource, patch, units, hours, day): (u16, u32, f64, f64, i64),
-        left: Option<f64>,
-        renewal_days: f64,
-    ) {
-        let settlement = self.household(household).and_then(|h| h.settlement);
-        for (_, hh) in self.households.iter_mut() {
-            if hh.id != household && (settlement.is_none() || hh.settlement != settlement) {
-                continue;
-            }
-            // What has faded is let go, once a day: a place seen since was seen that day, and
-            // has not faded (M5a slice AL).
-            if self.known_pruned.insert((hh.id, resource), day) != Some(day) {
-                hh.known.retain(|k| {
-                    k.resource != resource
-                        || k.weight(day, renewal_days) >= 0.05 * f64::from(k.hours)
-                });
-            }
-            match hh
-                .known
-                .iter_mut()
-                .find(|k| k.resource == resource && k.patch == patch)
-            {
-                Some(k) => match left {
-                    Some(l) => k.saw_left(units, l, hours, day),
-                    None => k.observe(units, hours, day, renewal_days),
-                },
-                None => {
-                    let mut k = KnownPatch {
-                        resource,
-                        patch,
-                        rate: 0.0,
-                        hours: 0.0,
-                        seen_day: day,
-                    };
-                    match left {
-                        Some(l) => k.saw_left(units, l, hours, day),
-                        None => k.observe(units, hours, day, renewal_days),
-                    }
-                    hh.known.push(k);
-                }
-            }
-        }
-    }
-
     /// Household `giver` gives household `to`, which asked, food it can spare: up to what brings
     /// `to` to the days of food it tries to keep, and no more than one person carries home. The
     /// most perishable food goes first. No debt is kept (research 08-11 §5.4: need-based help).
@@ -10122,7 +10085,7 @@ impl Population {
         field: PermanentId,
     ) -> Option<f64> {
         let hh = *self.hh_index.get(&household)?;
-        let fi = ctx.land.fields.iter().position(|f| f.id == field)?;
+        let fi = ctx.land.field_at(field)?;
         self.walk_to_field_min(ctx, hh, fi)
     }
 
@@ -10135,10 +10098,8 @@ impl Population {
         field: PermanentId,
         hours: f64,
     ) {
-        let (Some(&hh), Some(fi)) = (
-            self.hh_index.get(&household),
-            ctx.land.fields.iter().position(|f| f.id == field),
-        ) else {
+        let (Some(&hh), Some(fi)) = (self.hh_index.get(&household), ctx.land.field_at(field))
+        else {
             return;
         };
         self.manure_field(ctx, hh, fi, hours);
@@ -10203,7 +10164,7 @@ impl Population {
         hours: f64,
     ) {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
-        let Some(fi) = ctx.land.fields.iter().position(|f| f.id == field) else {
+        let Some(fi) = ctx.land.field_at(field) else {
             return;
         };
         let Some(crop) = ctx.catalog.crops.get(usize::from(ctx.land.fields[fi].crop)) else {
@@ -10510,7 +10471,7 @@ impl Population {
     ) {
         let (now, params, catalog) = (ctx.now, ctx.params, ctx.catalog);
         let goods = &catalog.goods;
-        let Some(bi) = ctx.land.buildings.iter().position(|b| b.id == building) else {
+        let Some(bi) = ctx.land.building_at(building) else {
             return;
         };
         // Its own, or one it was asked to mend, or a home it was asked to build (research 11-04
@@ -10699,7 +10660,7 @@ impl Population {
             (x.sheltered, x.keeping) =
                 shelter_with(&self.letting.lets, ctx.land, ctx.catalog, params, owner);
         }
-        let Some(bi) = ctx.land.buildings.iter().position(|b| b.id == building) else {
+        let Some(bi) = ctx.land.building_at(building) else {
             return;
         };
         let first = !self

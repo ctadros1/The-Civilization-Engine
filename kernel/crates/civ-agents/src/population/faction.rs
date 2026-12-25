@@ -50,11 +50,14 @@ impl Population {
             .filter_map(|(_, p)| Some((p.id, self.household(p.household)?.settlement?)))
             .collect();
         due.sort_unstable();
+        // What was bought elsewhere is listed once for them all: no review makes a trade.
+        self.bought_today = Some(stake::BoughtToday::new());
         for (person, settlement) in due {
             if self.polity_of(settlement).is_some() {
                 self.review_belonging(ctx, person, settlement);
             }
         }
+        self.bought_today = None;
     }
 
     /// Lets go of memberships of those dead or gone from the faction's settlement; passes a
@@ -258,14 +261,9 @@ impl Population {
         if duties.is_empty() {
             return 0.0;
         }
-        let at = self.polities[pi].settlement;
-        let households: Vec<PermanentId> = self
-            .households
-            .iter()
-            .filter(|(_, y)| y.settlement == Some(at) && !y.members.is_empty())
-            .map(|(_, y)| y.id)
-            .collect();
-        let trade = self.trade_forecast(ctx, pi, &households);
+        let trade = self.duty_forecast(ctx, pi, h, purpose);
+        #[cfg(debug_assertions)]
+        self.check_duty_forecast(ctx, pi, &trade, (h, purpose), &duties);
         let best = duties
             .iter()
             .map(|&(rate, exempt)| {

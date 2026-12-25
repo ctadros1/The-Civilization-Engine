@@ -12,9 +12,11 @@
 //! publishing and of autosaves; every stretch in which the thread answers nothing (a *hold*), how
 //! long a request waits, and what the longest holds were spent on; the time the clock lost, which
 //! is what each hold took over 250 ms, the day's own midnight included; and the midnight by system,
-//! `polity_day` and `band_day` in their parts, with work outside household days as its own row. At the end: a publish by its parts, its bytes, a save split into encoding, compressing,
-//! writing and checking, and memory by structure with bytes a cell. Lines beginning `LIVE` are the
-//! same figures by tab, for `tools/ci/bench-compare.sh`.
+//! `polity_day`, `band_day` and the household days in their parts (beginning a place, settling and
+//! the night, weighing, living, the household's water, closing a place), with work outside
+//! household days as its own row. At the end: a publish by its parts, its bytes, a save split into
+//! encoding, compressing, writing and checking, and memory by structure with bytes a cell. Lines
+//! beginning `LIVE` are the same figures by tab, for `tools/ci/bench-compare.sh`.
 //!
 //! Autosaves go to a temporary directory (`TMPDIR` says where; the host keeps the last five), and
 //! are counted from the first measured day on, through every day and speed of the run. They leave
@@ -531,7 +533,7 @@ fn paced_day(
         household * 1e3,
         (all - household) * 1e3
     );
-    table("    ", &midnight, 14);
+    table("    ", &midnight, 24);
     println!("  events, CPU ms:");
     table("    ", &events, 6);
     println!(

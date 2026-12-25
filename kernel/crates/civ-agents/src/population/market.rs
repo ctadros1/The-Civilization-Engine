@@ -666,6 +666,7 @@ impl Population {
     /// What a household's goods cost it, hours of its own work per unit, at its best member's
     /// skills and from what it knows of the land.
     pub(crate) fn own_costs_of(&self, ctx: &Ctx, hh: &Household) -> Vec<Option<f64>> {
+        super::counted::own_costs();
         self.own_costs_with(
             ctx.catalog,
             ctx.params,
@@ -1007,7 +1008,7 @@ impl Population {
     /// what it builds with stays for that ([`Self::holding_with`]).
     pub(crate) fn housed(&self, ctx: &Ctx, hh: &Household) -> bool {
         let catalog = ctx.catalog;
-        let mine = || ctx.land.buildings.iter().filter(|b| b.household == hh.id);
+        let mine = || self.buildings_held(ctx.land, hh.id);
         let mending = |b: &civ_land::Building| {
             catalog
                 .building_index(&b.spec.program)

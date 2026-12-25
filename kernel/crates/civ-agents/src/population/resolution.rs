@@ -56,6 +56,11 @@ fn night_minutes(sleep: &crate::params::SleepParams, sun: (i64, i64), turn_in: i
     night.clamp(sleep.min_hours * 60.0, sleep.max_hours * 60.0)
 }
 
+/// The two parts of a household's day a bench is told of again and again ([`laps`]): what each of
+/// its people weighs, and the blocks lived through.
+const WEIGHING: &str = "household days: weighing, the options";
+const LIVING: &str = "household days: living";
+
 /// Most trips for water a household makes in a household-resolved day (a design bound).
 const MAX_WATER_TRIPS: usize = 8;
 
@@ -260,9 +265,7 @@ fn task_done(ctx: &Ctx, c: &decide::Candidate) -> bool {
         return false;
     }
     ctx.land
-        .fields
-        .iter()
-        .find(|f| f.id == field)
+        .field(field)
         .and_then(|f| {
             let crop = ctx.catalog.crops.get(usize::from(f.crop))?;
             Some(f.task(crop, ctx.now.day_index()) != Some(task))
@@ -719,6 +722,8 @@ impl Population {
             // hearth, and that span: the company their relatedness eases toward until then.
             let mut relating: Vec<(Handle<Person>, f64, f64, f64)> = Vec::new();
             let households: Vec<PermanentId> = self.households_in(s).map(|x| x.id).collect();
+            self.index_buildings(ctx.land);
+            laps::lap("household days: beginning a place");
             for id in households {
                 let Some(hh) = self.household(id).cloned() else {
                     continue;
@@ -753,6 +758,7 @@ impl Population {
                             turn_in_minute(&params.sleep, f64::from(p.sleep_pressure), woke, sun);
                     }
                     let sleep_min = night_minutes(&params.sleep, sun, turn_in);
+                    laps::lap("household days: settling and night");
                     let plan = self.plan_day(ctx, h, wake);
                     // The afternoon is weighed as it stands at midday, the evening an hour after
                     // sunset, in the dark (ADR-0032 §2, amended): what they weigh changes nobody's
@@ -760,6 +766,7 @@ impl Population {
                     let noon = (sun.0 + sun.1) / 2;
                     let afternoon = self.plan_evening(ctx, h, midnight.plus_minutes(noon));
                     let evening = self.plan_evening(ctx, h, midnight.plus_minutes(sun.1 + 60));
+                    laps::lap(WEIGHING);
                     self.eat(ctx, h, id);
                     let Some(plan) = plan else {
                         continue;
@@ -977,6 +984,7 @@ impl Population {
                     if let Some(p) = self.people.get_mut(h) {
                         p.burn_kcal_min = burn_rate(p, wake, params, day_par);
                     }
+                    laps::lap(LIVING);
                 }
                 // Water the household uses in a day, by the trip a member would make for it.
                 if let Some((h, mut cand)) = water_cand {
@@ -1020,7 +1028,7 @@ impl Population {
                         p.burn_kcal_min = rate;
                     }
                 }
-                laps::lap("household days: a household");
+                laps::lap("household days: the household's water");
             }
             // The works' machines whose crews came today run (M10a slice DT).
             self.run_held_crews(ctx);
@@ -1051,7 +1059,7 @@ impl Population {
                         / span.max(1.0)) as f32;
                 }
             }
-            laps::lap("household days: a place's crews and company");
+            laps::lap("household days: closing a place");
         }
         self.resolving = false;
         // The views the day's weighings kept (ADR-0032's serial amendment) are set aside, as
@@ -1097,7 +1105,10 @@ impl Population {
         done: &decide::Candidate,
         at: SimTime,
     ) -> Option<decide::Candidate> {
-        self.plan_evening(ctx, h, at)?.cands.into_iter().find(|c| {
+        laps::lap(LIVING);
+        let again = self.plan_evening(ctx, h, at);
+        laps::lap(WEIGHING);
+        again?.cands.into_iter().find(|c| {
             c.scored.def == done.scored.def
                 && matches!(c.scored.target, Target::Field(_))
                 && !task_done(ctx, c)

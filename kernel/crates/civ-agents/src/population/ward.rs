@@ -86,6 +86,7 @@ classed! {
         day_blocks_day: own!(Derived, "only shown"),
         at_hearth: own!(Derived),
         known_pruned: own!(Derived),
+        bought_today: own!(Derived, "while the day's reviews are held"),
         field_index: own!(Derived),
         fields_indexed: own!(Derived),
         building_index: own!(Derived),

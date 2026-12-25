@@ -9,7 +9,10 @@ use std::sync::OnceLock;
 
 use civ_agents::faction::{Admit, Decides, Faction, FactionEventKind, Member, Stake, Why};
 use civ_agents::params::GoodUse;
-use civ_agents::polity::{IssueKind, Law, LawStatus, Outcome as Decided};
+use civ_agents::polity::{
+    HeldHow, HeldSettlement, IssueKind, Law, LawStatus, Outcome as Decided, PolityEnd,
+};
+use civ_agents::population::counted;
 use civ_agents::reports::{PriceReport, ReportHow};
 use civ_agents::ties::Act;
 use civ_agents::word::{Blamed, Wrong};
@@ -669,4 +672,125 @@ fn a_recognized_organization_s_members_owe_no_duty_on_its_goods() {
     assert!(until_bought(&mut sc, 10), "a purchase away");
     let c = compliance_of(&sc.sim, duty);
     assert_eq!(c.complied + c.evaded, 1, "{c:?}");
+}
+
+/// Household `h`'s stake in a duty on tools, by the points of its adult, and how many times
+/// households' costs were worked out for it. Where debug checks are on, the points of each duty it
+/// weighs are held to the bit against the whole forecast's, as every review's are.
+fn stake_in_tools(sim: &mut Sim, h: PermanentId) -> (f64, u64) {
+    let person = adult_of(sim, h);
+    sim.with_ctx_for_tests(|pop, ctx| {
+        let before = counted::so_far().own_costs;
+        let points = pop.stake_points_for_tests(ctx, person, GoodUse::Tool);
+        (points, counted::so_far().own_costs - before)
+    })
+}
+
+#[test]
+fn one_member_s_stake_in_a_duty_is_the_whole_forecast_s_without_the_town_s_costs() {
+    let mut sc = scene();
+    // Before anyone has bought elsewhere there is nothing for a duty to fall on.
+    let seller = households_of(&sc.sim, sc.a)
+        .into_iter()
+        .find(|&h| h != sc.buyer)
+        .expect("another household");
+    assert!(bought_by(&sc.sim, sc.b, sc.a).is_empty());
+    let (points, costs) = stake_in_tools(&mut sc.sim, seller);
+    assert_eq!((points, costs), (0.0, 0), "nothing bought elsewhere");
+    assert!(until_bought(&mut sc, 10), "a purchase away");
+    let seller = home_seller(&mut sc);
+    let sickle = sc.sickle;
+    assert!(
+        sc.sim
+            .people()
+            .household(seller)
+            .is_some_and(|x| x.offers.iter().any(|o| usize::from(o.good) == sickle)),
+        "it offers sickles"
+    );
+    // The seller's, the buyer's and one with no part in it, under no duty yet: every one's stake
+    // is what the whole forecast gives it, by one working out of its own costs at the most.
+    let neither = households_of(&sc.sim, sc.a)
+        .into_iter()
+        .find(|&h| h != sc.buyer && h != seller)
+        .expect("a third household");
+    let (points, costs) = stake_in_tools(&mut sc.sim, seller);
+    assert!(points > 0.0, "a duty would bring the seller something");
+    if cfg!(debug_assertions) {
+        assert_eq!(costs, 1, "its own costs, once");
+    }
+    for h in [sc.buyer, neither] {
+        assert!(stake_in_tools(&mut sc.sim, h).1 <= 1);
+    }
+    // The buyer's organization recognized, its members are spared the duty: the buyer's share
+    // and the seller's are still the whole forecast's.
+    let buyer = adult_of(&sc.sim, sc.buyer);
+    let org = organization(&mut sc, buyer, Admit::Open, Decides::Organizer);
+    law(&mut sc.sim, sc.a, "core:policy/duty_on_tools", 0.5, None);
+    let owing = stake_in_tools(&mut sc.sim, seller).0;
+    law(
+        &mut sc.sim,
+        sc.a,
+        "core:policy/recognize_organization",
+        0.0,
+        Some(org),
+    );
+    let spared = stake_in_tools(&mut sc.sim, seller).0;
+    assert!(
+        spared < owing,
+        "the store takes nothing of a recognized member's purchase: {spared} against {owing}"
+    );
+    // The town doubled, one member's stake works out no more households' costs than it did.
+    let homes = households_of(&sc.sim, sc.a);
+    for &h in &homes {
+        let mut x = sc.sim.people().household(h).expect("household").clone();
+        x.id = sc.sim.allocate_id_for_tests();
+        sc.sim.people_mut_for_tests().insert_household(x);
+    }
+    assert_eq!(households_of(&sc.sim, sc.a).len(), 2 * homes.len());
+    assert_eq!(
+        stake_in_tools(&mut sc.sim, seller).1,
+        costs,
+        "the costs worked out for one member's stake grow with the town"
+    );
+}
+
+#[test]
+fn one_of_a_place_taken_in_weighs_a_duty_as_the_seat_s_forecast_has_it() {
+    let mut sc = scene();
+    assert!(until_bought(&mut sc, 10), "a purchase away");
+    // The first settlement's polity takes the second in: its own ends, and the one who sells
+    // there is a member of the first's, whose forecast is of its seat's households alone.
+    let (a, b, day) = (sc.a, sc.b, sc.sim.now().day_index());
+    let pop = sc.sim.people_mut_for_tests();
+    let at = |pop: &civ_agents::population::Population, s| {
+        pop.polities
+            .iter()
+            .position(|p| p.settlement == s && p.ended.is_none())
+            .expect("a polity")
+    };
+    let (seat, taken) = (at(pop, a), at(pop, b));
+    let (by, from) = (pop.polities[seat].id, pop.polities[taken].id);
+    let how = HeldHow::Merged;
+    pop.polities[taken].ended = Some(PolityEnd { day, by, how });
+    pop.polities[seat].held.push(HeldSettlement {
+        settlement: b,
+        since: day,
+        how,
+        from,
+    });
+    let far = households_of(&sc.sim, b)[0];
+    let sickle = sc.sickle;
+    assert!(
+        sc.sim
+            .people()
+            .household(far)
+            .is_some_and(|x| x.offers.iter().any(|o| usize::from(o.good) == sickle)),
+        "it offers sickles still"
+    );
+    let (points, costs) = stake_in_tools(&mut sc.sim, far);
+    assert_eq!(
+        (points, costs),
+        (0.0, 0),
+        "no household of the seat's, it is worth nothing to it"
+    );
 }

@@ -14111,10 +14111,14 @@ sum for a way of making (`value::way_h`).
   differing only in `meta`; ten60 with one place by household (60 days) the same; and equal in all
   114 a lived-in save of year 3, 783 people (30 days, one place of six by household), the 20,003
   people with all ten places by household (5 days, a weekly review among them) and the 10,054 in one town by
-  household (5 days).
+  household (5 days). After the review's fixes, which change only debug checks, counts and tests, the
+  first three were run again on the last code, with the same result; the last three were not.
 - **Checks** (`simcheck` for tests): fmt; clippy `-D warnings` (workspace, all targets); lib tests of
-  civ-land (166), civ-agents (380) and civ-sim (41); scenes `organization::` (7) and `resolution::`
-  (28), three of the tests new. All on the final code, before it meets the batch's later slices.
+  civ-land (166), civ-agents (380) and civ-sim (41); scenes `organization::` (7), `resolution::`
+  (28) and `homes::` (23), four of the tests new. All on the final code, before it meets the batch's later slices.
+  With the pits near a home left out on purpose, the new pit scene and the household day's scene both
+  fail at the new debug check. That the count fails alone when who hears is found by reading every
+  household was **not** shown: that run stopped at the pits first, and the disk was too full to build again.
   **Left to the homelab chain:** every other scene module, civ-host's tests and the browser's (web and
   saves untouched), and the whole of it merged with B17 and F01, which this branch does not hold.
 

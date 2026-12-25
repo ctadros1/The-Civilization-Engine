@@ -14170,13 +14170,13 @@ or API change. B11b to B11d are not built.
   are named with `-`.
 - **Not done, and known:** nothing sets a machine in a lived works (B11b), so no lived world shows this. A machine worn at all is
   out of use to whoever would next be hired, and nothing mends one in a works' stores: after its first
-  shift a works with one furnace hires nobody for it. The hired hours are still at most 21 a week, less than
+  shift a works with one furnace hires nobody for it (read in the code, not run). The hired hours are still at most 21 a week, less than
   one furnace shift (B11c).
 - **Checks** (`simcheck`, this machine): fmt; clippy `-D warnings`, workspace and all
-  targets; lib tests of civ-agents (383); civ-content whole (14, 101 and 8); civ-host's five tests of the arc
-  report and its `tests/arc.rs` (3); the scenes `works` (10), `firms` (9), `mills` (5), `drives` (14) and
+  targets; lib tests of civ-agents (383); civ-content whole (14, 101 and 8); civ-host's lib tests (150)
+  and its `tests/arc.rs` (3); the scenes `works` (10), `firms` (9), `mills` (5), `drives` (14) and
   `steel` (22). `bench_village --digest` against the base, every section but `meta` equal: 500 people for 60
-  days, and ten settlements of 60 on seed 1 for 40 days, all by the minute and with one of them by household. **Left to the
+  days and for 90, and ten settlements of 60 on seed 1 for 40 days, all by the minute and with one of them by household. **Left to the
   homelab chain, and not to be taken as passed:** every other scene, civ-sim's lib tests, the replay and save suites, the web, Gates
   B and C and the dashboard.
 

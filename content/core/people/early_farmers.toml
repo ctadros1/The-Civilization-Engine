@@ -577,8 +577,9 @@ w_least = 1.4
 # What going without a good it needs all season comes to, as a share of a household's life.
 lack_share = 0.3
 # The share of sessions that answer no trouble: people try at something for its own sake, at the work
-# their household did last season. Without it nothing would ever be tried at charcoal, a bloom or
-# coke, which ease no trouble anyone has before iron is known (NUDGE).
+# their household did last season, each thing that might be found there as likely, however many hours
+# the work takes. Without it nothing would ever be tried at charcoal or coke, which ease no trouble
+# anyone has before what they are for is known (NUDGE).
 curious_share = 0.25
 # The share of the rest spent on what cannot be done yet, for want of something nobody there knows
 # or has: hours nothing comes of (NUDGE).

@@ -84,7 +84,9 @@ Paths are under `kernel/crates/civ-agents/src/` unless given.
     choose tile or fired brick (`build.rs`, the fire block that sets the covering and `WALL_KIND`), but
     what is held, needed and used is read from the building program's own materials (`build.rs`,
     `held_by_slot`, `need_by_good`; `population.rs`, `use_materials`), which are timber and thatch. The
-    firings that lead to lime, charcoal and copper are then never made for homes. B27 and B06 open both.
+    firings that lead to lime, charcoal and copper are then never made for homes. B27 and B06 open both. B06
+    opened less than it was meant to: charcoal and a bloom were still at nobody's home, and the crafts of
+    fire were tried only at kilns. B30 opens those.
 
 ## 3. How long finding takes: the arithmetic
 

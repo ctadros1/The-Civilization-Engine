@@ -5,7 +5,7 @@
 use civ_core::rng::Rng64;
 use civ_core::{PermanentId, SimTime};
 
-use crate::params::{Catalog, GoodDef, KnowledgeParams};
+use crate::params::{Catalog, GoodDef, GoodUse, KnowledgeParams};
 use crate::person::{Know, KnowSource};
 
 /// What happened to a technique in a settlement. Numeric in saves: append only.
@@ -256,6 +256,32 @@ pub fn by_pressing(just_felt: f64, hardest: f64, pressing: f64) -> f64 {
     just_felt + (hardest - just_felt) * pressing
 }
 
+/// One of `of`, each as likely, by a draw `pick` in 0 to 1; `None` of nothing.
+pub fn one_of<T: Copy>(of: &[T], pick: f64) -> Option<T> {
+    // The product may round up to the length itself.
+    let at = (pick * of.len() as f64) as usize;
+    of.get(at.min(of.len().saturating_sub(1))).copied()
+}
+
+/// Which of `weights`, none below 0, a draw `pick` in 0 to 1 falls on, each as likely as its share
+/// of them all; each alike where all are 0, as troubles only just felt are; `None` of nothing.
+pub fn drawn(weights: &[f64], pick: f64) -> Option<usize> {
+    let all: f64 = weights.iter().sum();
+    if all <= 0.0 {
+        let every: Vec<usize> = (0..weights.len()).collect();
+        return one_of(&every, pick);
+    }
+    let mut left = pick * all;
+    for (i, w) in weights.iter().enumerate() {
+        left -= w;
+        if left < 0.0 {
+            return Some(i);
+        }
+    }
+    // By rounding alone: the last that weighs anything.
+    weights.iter().rposition(|w| *w > 0.0)
+}
+
 /// Whether someone who knows what `knows` says could find technique `t` with the household's
 /// `stores` (ADR-0008 §3): one of its routes is wholly known to them (or it needs none), and the
 /// goods it needs are at home. Whether they know it already is for the caller.
@@ -280,6 +306,51 @@ pub fn has_route(def: &crate::params::TechniqueDef, knows: &dyn Fn(usize) -> boo
 /// Whether there is enough of good `g` in `stores` to try something with.
 pub fn at_home(stores: &[f64], g: usize) -> bool {
     stores.get(g).copied().unwrap_or(0.0) >= NEEDS_MIN
+}
+
+/// Makings, one after another, by which a handful of a made good is reckoned for a try ([`handful`];
+/// a tuning value, NUDGE, slice B30). Bar iron takes three from what the ground gives: its own, the
+/// bloom's and the charcoal's. What takes more is tried with only where some of it, or of what it is
+/// made of, is at home.
+pub const HANDFUL_STEPS: usize = 3;
+
+/// What a handful of a good is reckoned from ([`handful`]): what one household has and knows, or
+/// what the reach report says of people who know all they could.
+pub trait AtHand {
+    /// Some of good `g` is at home, or lies where they can fetch it.
+    fn has(&self, g: usize) -> bool;
+    /// Someone at home knows technique `t`.
+    fn knows(&self, t: usize) -> bool;
+    /// Tool `g`, one that stays where it is made, stands ready at home.
+    fn stands(&self, g: usize) -> bool;
+}
+
+/// Whether those `at` home could come by a handful of good `g` to try something with (slice B30):
+/// they have it, or it is made in at most `steps` makings, one after another, whose recipes they
+/// know, of things they have and with whatever fixed tool each asks standing there. Without it
+/// nobody could try at anything done with a bloom but people who had blooms already, which nobody
+/// makes before they are good for something. The handful itself is not made, nor its hours counted,
+/// as those of what is fetched for a try are not; and a tool they can carry is thought borrowed.
+pub fn handful(catalog: &Catalog, at: &dyn AtHand, g: usize, steps: usize) -> bool {
+    if at.has(g) {
+        return true;
+    }
+    // Nobody makes a handful of an engine, a pot or a meal.
+    let stuff = matches!(catalog.goods[g].purpose, GoodUse::Material | GoodUse::Fuel);
+    if steps == 0 || !stuff {
+        return false;
+    }
+    let fixed = |t: usize| catalog.goods[t].tool.as_ref().is_some_and(|d| d.fixed);
+    catalog.recipes.iter().any(|r| {
+        // What a recipe only leaves over, as smelting does slag, is not what anyone works it for.
+        r.outputs.first().is_some_and(|&(o, _)| o == g)
+            && r.technique.is_none_or(|t| at.knows(t))
+            && r.tools.iter().all(|&t| !fixed(t) || at.stands(t))
+            && r.inputs
+                .iter()
+                .chain(&r.session_inputs)
+                .all(|&(i, _)| handful(catalog, at, i, steps - 1))
+    })
 }
 
 /// Food energy, kcal, expected to spoil from a household's `stores` of the `answered` goods
@@ -354,7 +425,7 @@ pub fn founder_knowledge(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::params::{ActivityDef, Behavior, TechniqueDef};
+    use crate::params::{ActivityDef, Behavior, Eaten, RecipeDef, TechniqueDef, ToolDef};
 
     fn catalog() -> Catalog {
         let activity = |id: &str, min_age: f64, technique: usize| ActivityDef {
@@ -418,6 +489,162 @@ mod tests {
             start_skills: Vec::new(),
             find_scale: 1.0,
         }
+    }
+
+    fn stuff(id: &str, purpose: GoodUse, fixed: Option<bool>) -> GoodDef {
+        GoodDef {
+            id: id.into(),
+            name: id.into(),
+            purpose,
+            kcal_per_kg: 0.0,
+            half_life_days: 0.0,
+            sheltered_half_life_days: 0.0,
+            eaten: Eaten::Never,
+            cook_wood_kg: 0.0,
+            shared: false,
+            reserve_for: None,
+            tool: fixed.map(|fixed| ToolDef {
+                life_h: 100.0,
+                per_worker: 0.1,
+                fixed,
+                serves: None,
+                crew: 1,
+                scrap: None,
+            }),
+            timber: None,
+            store: None,
+            money: None,
+            fire: None,
+            fuel: None,
+            power: None,
+            light: None,
+            holder: None,
+            telegraph: None,
+            lift: None,
+        }
+    }
+
+    /// People of a test: what they have, by good, what they know, by technique, and the fixed tools
+    /// that stand at home.
+    struct Home<'a> {
+        has: &'a [usize],
+        knows: &'a [usize],
+        stands: &'a [usize],
+    }
+
+    impl AtHand for Home<'_> {
+        fn has(&self, g: usize) -> bool {
+            self.has.contains(&g)
+        }
+
+        fn knows(&self, t: usize) -> bool {
+            self.knows.contains(&t)
+        }
+
+        fn stands(&self, g: usize) -> bool {
+            self.stands.contains(&g)
+        }
+    }
+
+    #[test]
+    fn a_handful_is_come_by_where_its_making_is_known_and_what_it_is_made_of_is_had() {
+        let goods = [
+            ("wood", GoodUse::Fuel, None),
+            ("ore", GoodUse::Material, None),
+            ("charcoal", GoodUse::Material, None),
+            ("bloom", GoodUse::Material, None),
+            ("bar", GoodUse::Material, None),
+            ("wire", GoodUse::Material, None),
+            ("brick", GoodUse::Material, None),
+            ("slag", GoodUse::Material, None),
+            ("kiln", GoodUse::Tool, Some(true)),
+            ("hammer", GoodUse::Tool, Some(false)),
+        ];
+        let at = |id: &str| goods.iter().position(|g| g.0 == id).expect(id);
+        let of =
+            |ids: &[&str]| -> Vec<(usize, f64)> { ids.iter().map(|id| (at(id), 1.0)).collect() };
+        let recipe = |t: usize, inputs: &[&str], tools: &[&str], outputs: &[&str]| RecipeDef {
+            id: outputs[0].into(),
+            name: outputs[0].into(),
+            inputs: of(inputs),
+            outputs: of(outputs),
+            session_inputs: Vec::new(),
+            unit_h: 1.0,
+            session_h: 0.0,
+            max_units: 0.0,
+            tools: tools.iter().map(|id| at(id)).collect(),
+            skill: None,
+            technique: Some(t),
+            elapsed_days: 0.0,
+            kwh_per_unit: 0.0,
+        };
+        let (charring, smelting, forging, firing) = (0, 1, 2, 3);
+        let mut catalog = catalog();
+        catalog.goods = goods
+            .iter()
+            .map(|&(id, purpose, fixed)| stuff(id, purpose, fixed))
+            .collect();
+        catalog.recipes = vec![
+            recipe(charring, &["wood"], &[], &["charcoal"]),
+            recipe(smelting, &["ore", "charcoal"], &[], &["bloom", "slag"]),
+            recipe(forging, &["bloom", "charcoal"], &["hammer"], &["bar"]),
+            recipe(forging, &["bar"], &["hammer"], &["wire"]),
+            recipe(firing, &["ore", "wood"], &["kiln"], &["brick"]),
+            recipe(firing, &["ore"], &[], &["kiln"]),
+        ];
+        let could = |id: &str, has: &[&str], knows: &[usize], stands: &[&str]| {
+            let had = |ids: &[&str]| -> Vec<usize> { ids.iter().map(|id| at(id)).collect() };
+            let (has, stands) = (had(has), had(stands));
+            let home = Home {
+                has: &has,
+                knows,
+                stands: &stands,
+            };
+            handful(&catalog, &home, at(id), HANDFUL_STEPS)
+        };
+        let ground = ["wood", "ore"];
+        let all = [charring, smelting, forging, firing];
+        // What is had is had, whatever anyone knows.
+        assert!(could("wood", &ground, &[], &[]));
+        assert!(could("charcoal", &["charcoal"], &[], &[]));
+        // What is made is, by those who know how, of what they have.
+        assert!(could("charcoal", &ground, &[charring], &[]));
+        assert!(!could("charcoal", &ground, &[smelting], &[]));
+        assert!(!could("charcoal", &["ore"], &all, &[]));
+        assert!(could("bloom", &ground, &[charring, smelting], &[]));
+        assert!(!could("bloom", &ground, &[smelting], &[]));
+        assert!(could("bloom", &["ore", "charcoal"], &[smelting], &[]));
+        assert!(!could("bloom", &["wood"], &all, &[]));
+        // Three makings and no more; a hammer is thought borrowed.
+        assert!(could("bar", &ground, &all, &[]));
+        assert!(!could("wire", &ground, &all, &[]));
+        assert!(could("wire", &["ore", "charcoal"], &all, &[]));
+        // A kiln must stand there, and nobody makes a handful of one, or smelts for the slag.
+        assert!(!could("brick", &ground, &all, &[]));
+        assert!(could("brick", &ground, &all, &["kiln"]));
+        assert!(!could("kiln", &ground, &all, &[]));
+        assert!(!could("slag", &ground, &all, &[]));
+    }
+
+    #[test]
+    fn a_draw_falls_on_each_as_often_as_it_weighs_and_on_all_alike_where_none_does() {
+        let times = |weights: &[f64]| {
+            let mut fell = vec![0; weights.len()];
+            for i in 0..1_000 {
+                let at = drawn(weights, (f64::from(i) + 0.5) / 1_000.0).expect("one of them");
+                fell[at] += 1;
+            }
+            fell
+        };
+        assert_eq!(times(&[0.75, 0.0, 0.25]), [750, 0, 250]);
+        assert_eq!(times(&[0.0, 0.0]), [500, 500]);
+        assert_eq!(times(&[0.0, 0.3]), [0, 1_000]);
+        let last = 1.0 - f64::EPSILON / 2.0;
+        assert_eq!(drawn(&[0.1, 0.2, 0.0], last), Some(1));
+        assert_eq!(drawn(&[], 0.5), None);
+        assert_eq!(one_of(&['a', 'b', 'c'], last), Some('c'));
+        assert_eq!(one_of(&['a', 'b', 'c'], 0.34), Some('b'));
+        assert_eq!(one_of::<char>(&[], 0.0), None);
     }
 
     #[test]

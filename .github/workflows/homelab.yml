@@ -117,6 +117,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
 
       - name: Attach local Rust build directories
         if: runner.environment == 'self-hosted'
@@ -128,11 +129,30 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          # Diagnostic (scratch, never merged): the weekly review after a town-wide gathering, before
+          # (de47a7e6) and after (71b230e2) a body's judgement is worked out once. Every section but
+          # meta must be equal. One world at a time, in turn, so that neither side is always first.
+          A="$RUNNER_TEMP/arc"; P="$RUNNER_TEMP/pair"; O="$RUNNER_TEMP/before"
+          mkdir -p "$A" "$P"; nproc; free -g | sed -n 2p; uptime
+          git worktree prune; git worktree add --detach "$O" de47a7e6
+          new="$PWD"
+          for side in before after; do
+            if [ "$side" = before ]; then cd "$O/kernel"; else cd "$new"; fi
+            CARGO_TARGET_DIR="$P/target" cargo build --locked --release -p civ-sim --example bench_village
+            cp "$P/target/release/examples/bench_village" "$P/$side"
+          done
+          sha256sum "$P/before" "$P/after"
+          one() { local n=$1 first=$2 second=$3; shift 3; for side in "$first" "$second"; do
+              { uptime; timeout 7200 "$P/$side" "$@" --digest 2>&1 || echo "NOT FINISHED: $?"; } > "$P/$n-$side.txt"; done
+            { grep -h "NOT FINISHED" "$P/$n-before.txt" "$P/$n-after.txt" || true
+              echo "sections before: $(grep -c '^digest' "$P/$n-before.txt")"
+              echo "digests that differ:"; diff <(grep '^digest' "$P/$n-before.txt") <(grep '^digest' "$P/$n-after.txt") || true
+              for side in before after; do echo "-- $side"; grep -v '^digest' "$P/$n-$side.txt" | tail -60; done; } > "$A/pair-$n.txt"; }
+          one villages before after --seed 3 --people 150 --groups 3 --size 1024 --household 2 --days 120 --window 30 --known --max --turnout
+          one town2000 after before --seed 2 --people 2000 --size 2048 --household 1 --days 90 --window 7 --known --max --turnout
+          one town10000 before after --seed 2 --people 10000 --size 2048 --household 1 --days 27 --window 1 --known --max --turnout
+          cd "$new"; git worktree remove --force "$O"
+          for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -142,6 +162,9 @@ jobs:
             ${{ runner.temp }}/consistency.json
             ${{ runner.temp }}/notables.json
             ${{ runner.temp }}/dashboard.json
+            ${{ runner.temp }}/saves
+            ${{ runner.temp }}/arc
+            ${{ runner.temp }}/year.txt
           if-no-files-found: ignore
           retention-days: 14
   # A milestone demo's long run (M10 slice EL; M11d), dispatched by the owner: the example's record is

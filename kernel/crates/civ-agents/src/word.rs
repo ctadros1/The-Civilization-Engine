@@ -223,6 +223,11 @@ pub struct HeardBook {
 }
 
 impl HeardBook {
+    /// Bytes it holds ([`civ_core::heap`]).
+    pub(crate) fn heap_bytes(&self) -> usize {
+        civ_core::heap::tree_of_lists(&self.by)
+    }
+
     /// How many hearings there are.
     pub fn len(&self) -> usize {
         self.len

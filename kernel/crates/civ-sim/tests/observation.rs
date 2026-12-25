@@ -66,6 +66,48 @@ fn actual_positions_terrain_and_atomic_frames_do_not_change_state() {
     );
 }
 
+/// The account of what a world holds in memory (live-scale slice L14) counts what a lived world
+/// has, each row once, and changes nothing by counting.
+#[test]
+fn the_memory_account_counts_a_lived_world_and_leaves_it_as_it_was() {
+    let mut sim = world();
+    sim.advance_minutes(2 * 1440).expect("lives");
+    let before = persist::encode_sections(&sim);
+    let rows = sim.heap_bytes();
+    let row = |name: &str| {
+        let of: Vec<usize> = rows.iter().filter(|r| r.0 == name).map(|r| r.1).collect();
+        assert_eq!(of.len(), 1, "one row called `{name}`");
+        of[0]
+    };
+    for (name, _) in &rows {
+        row(name);
+    }
+    // Every consideration of every option kept, beside the receipts themselves.
+    let (mut receipts, mut terms) = (0, 0);
+    for (_, p) in sim.people().people.iter() {
+        receipts += p.receipts.len() * size_of::<civ_agents::Receipt>();
+        for r in &p.receipts {
+            let options = std::iter::once(&r.chosen).chain(&r.runner_up);
+            terms += options.map(|s| s.terms.len()).sum::<usize>() * size_of::<civ_agents::Term>();
+        }
+    }
+    assert!(terms > 0, "nobody weighed anything");
+    assert!(row("decision receipts") >= receipts + terms);
+    // 76 bytes a cell, once this thread has searched for a way.
+    assert!(row("route search tables of this thread") >= 76 * sim.map().cell_count());
+    for name in [
+        "flow counters",
+        "yields expected by patch, and shores",
+        "chronicle",
+    ] {
+        assert!(row(name) > 0, "{name}");
+    }
+    assert!(!Sim::heap_not_counted().is_empty());
+    for (a, b) in before.iter().zip(&persist::encode_sections(&sim)) {
+        assert_eq!(a.bytes, b.bytes, "section {}", a.index);
+    }
+}
+
 #[test]
 fn observation_does_not_change_future_events_or_advance_chunking() {
     let mut a = world();

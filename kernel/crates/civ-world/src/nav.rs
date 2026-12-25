@@ -128,6 +128,24 @@ pub fn route_work() -> RouteWork {
     ROUTE_WORK.with(std::cell::Cell::get)
 }
 
+/// Bytes the tables this thread's searches of the ground work in hold ([`civ_core::heap`]): the
+/// best times and ways back (12 a cell of the last grid searched), the speeds of its steps (64 a
+/// cell; neither is kept for a grid of more than 2048² cells), and the parts of the ground found
+/// joined (at most six bits a cell). They belong to the thread and not to a world, and are kept
+/// until the thread ends or asks of a grid of another size; what other threads hold is not seen
+/// from here. The room taken is counted, though pages of the speeds no search has come to are not
+/// yet the process's.
+pub fn search_tables_heap_bytes() -> usize {
+    use civ_core::heap::{list, lists};
+    let scores = DENSE_SCORES.with(|d| list(&d.borrow().cells));
+    let speeds = STEP_SPEEDS.with(|t| list(&t.borrow().speed));
+    let parts = PARTS.with(|p| {
+        let p = p.borrow();
+        lists(&p.whole) + p.sides.iter().map(list).sum::<usize>()
+    });
+    scores + speeds + parts
+}
+
 /// Counts work in [`route_work`].
 fn count_work(add: impl FnOnce(&mut RouteWork)) {
     ROUTE_WORK.with(|c| {
@@ -2418,6 +2436,34 @@ mod tests {
         assert_eq!(route.cells.first(), Some(&0));
         assert_eq!(route.cells.last(), Some(&40));
         assert!(route.seconds.windows(2).all(|w| w[1] > w[0]));
+    }
+
+    #[test]
+    fn a_thread_counts_the_tables_its_own_searches_hold() {
+        // Threads of their own: another test may have searched on this one.
+        let tables = |side: u32, fill: bool| {
+            std::thread::spawn(move || {
+                let map = flat(side, side);
+                let nav = NavGrid::new(&map, params());
+                let before = search_tables_heap_bytes();
+                found(nav.route(&map.elevation, 0, 40, &|_| 0.0, 100_000));
+                let routed = search_tables_heap_bytes();
+                if fill {
+                    assert!(nav.joined(&map.elevation, 0, 40));
+                }
+                (before, routed, search_tables_heap_bytes())
+            })
+            .join()
+            .expect("searches")
+        };
+        let cells = 64 * 64;
+        let (before, routed, filled) = tables(64, true);
+        assert_eq!(before, 0, "nothing until it searches");
+        assert_eq!(routed, 76 * cells, "a time and way back, and eight speeds");
+        assert!(filled >= routed + 2 * cells / 8, "both sides of the fill");
+        assert!(filled <= routed + cells, "a few bits a cell");
+        // A table for each cell, whatever part of the ground was walked.
+        assert_eq!(tables(128, false).1, 4 * routed);
     }
 
     #[test]

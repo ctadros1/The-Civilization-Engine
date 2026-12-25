@@ -2169,6 +2169,14 @@ pub struct KeptYields {
     yields: Vec<f32>,
 }
 
+impl KeptYields {
+    /// Bytes they hold ([`civ_core::heap`]).
+    pub fn heap_bytes(&self) -> usize {
+        use civ_core::heap::list;
+        list(&self.stock) + list(&self.half) + list(&self.yields)
+    }
+}
+
 /// A physical storm evaluation, kept apart from historical damage records.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StormCheck {

@@ -1639,14 +1639,39 @@ impl Sim {
     }
 
     /// Bytes the world holds in memory, by structure, for a bench's account of it
-    /// ([`civ_core::heap`]): the map and the ground first, then the people. What it leaves out
-    /// shows as the difference from what the process holds.
+    /// ([`civ_core::heap`]): the map and the ground first, then the people. The tables route
+    /// searches work in are the calling thread's, so call it on the thread that lives the world.
+    /// What it leaves out ([`Sim::heap_not_counted`]) shows as the difference from what the
+    /// process holds.
     pub fn heap_bytes(&self) -> Vec<(&'static str, usize)> {
         let mut out = self.map.heap_bytes().to_vec();
         out.push(("walking grid", self.nav.heap_bytes()));
+        out.push((
+            "route search tables of this thread",
+            civ_world::nav::search_tables_heap_bytes(),
+        ));
         out.extend(self.land.heap_bytes());
         out.extend(self.people.heap_bytes());
         out
+    }
+
+    /// What [`Sim::heap_bytes`] leaves out, in words: the people's part, then the ground's and
+    /// the world's own.
+    pub fn heap_not_counted() -> Vec<&'static str> {
+        let people = Population::NOT_COUNTED.iter().map(|(words, _)| *words);
+        people
+            .chain([
+                "what fields, plots and buildings point to: a building's design and its parts",
+                "the ground's other books: settlements, deposits, banks, ditches, crossings, ways, \
+                 wells, tips, gas, wires, vehicles and boats, and the weather",
+                "the lakes and inflows of the map",
+                "the events the clock is to live",
+                "the content and the rules read from it",
+                "other threads' route search tables",
+                "what a host keeps to publish and save, and room freed but not given back",
+                "the program itself",
+            ])
+            .collect()
     }
 
     /// Habitat patches, wild stocks and settlements.

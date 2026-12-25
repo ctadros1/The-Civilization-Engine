@@ -1508,6 +1508,7 @@ impl Population {
         };
         let words = self.clash_words(ctx, &b, &record, &taken);
         self.order.clashes.push(record);
+        self.order.catch_up_hurts();
         {
             let band = &mut self.order.bands[bi];
             band.clash = Some(clash_id);

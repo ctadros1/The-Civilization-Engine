@@ -611,7 +611,7 @@ COMMON RULES. Older saves load; new ores reach them once through B18. e50_h at m
 
 ## B22. Arms and protection by content
 
-**Changed 2026-12-24** (`wave-h-prep.md`; its sceptic's verdict wins over the text below): in one piece with a reason to want it, after B05, B08 and B12, when a raided household can want protection and a band can set out in household days. **Now, useful by themselves:** `hurt_until` reads an index that catches up from the lists it has already read (exact); and one small lived change, so that worn tools and metal axes count in a fight: today a spear used for one hunt counts as bare hands, as whole tools are counted.
+**Changed 2026-12-24** (`wave-h-prep.md`; its sceptic's verdict wins over the text below): in one piece with a reason to want it, after B05, B08 and B12, when a raided household can want protection and a band can set out in household days. **Now, useful by themselves:** `hurt_until` (**built 2026-12-25**, plan §7) reads an index that catches up from the lists it has already read (exact); and one small lived change, so that worn tools and metal axes count in a fight: today a spear used for one hunt counts as bare hands, as whole tools are counted.
 
 - **Branch:** `claude/weapons-from-content`. **Size:** S. **Waits for:** B25.
 - **Saves and wire:** save: the content id of what is held, additive
@@ -637,7 +637,7 @@ COMMON RULES. With only spear and axe present, results must be exactly as before
 ## B23. Vehicles chosen by worth; ships and flight
 
 **Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): split, and most of it later. **No default world can make a handcart today:** founders do not know the wheel and axle, no start file gives it, and it takes 50,000 hours to find. Generated hearths lie 3 to 6 km apart, where motors gain nobody anything.
-- **Now:** the wagon, locomotive and road engine are given weights that agree with what they are made of (**built 2026-12-25**, [what-machines-cost.md](what-machines-cost.md); not yet compiled or run). And three readings: sheaves by length of walk, the share of fields a loaded handcart can reach, and the year the wheel is found on a B06 build.
+- **Now:** the wagon, locomotive and road engine are given weights that agree with what they are made of (**built 2026-12-25**, [what-machines-cost.md](what-machines-cost.md); plan §9, "A vehicle takes what it weighs"). And three readings: sheaves by length of walk, the share of fields a loaded handcart can reach, and the year the wheel is found on a B06 build.
 - **B23a, after B06, and only if the mean walk to a field is about 5 minutes or more:** a held cart carries the harvest home, by one travel field for carts a settlement, read alike by choice, work, offers and wages. In the same slice the wish for a cart is formed at the weekly review, apart from errands, with its timber wanted; without that there are no carts to use.
 - **B23b, later:** the choice between kinds, the lorry, the car and the powered boat wait for a road at least 2 m wide (B24), a want for fuel (B08), B25, B11 and a works or merchant with hundreds of tonnes a year to move.
 - **Flight** goes on the deepen-later list until maps pass about 100 km or something light and urgent has to travel. A **rocket** exists only inside B15's relay file.

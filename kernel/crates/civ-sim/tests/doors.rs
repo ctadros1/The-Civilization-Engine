@@ -4,9 +4,12 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
+use civ_agents::params::{Answers, Hazard};
 use civ_agents::person::{KnowSource, KnownPatch};
+use civ_agents::tallies::{Look, Tallies};
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
+use civ_core::time::MINUTES_PER_DAY;
 use civ_sim::{NewWorld, Sim};
 
 fn content() -> &'static ContentRegistry {
@@ -180,4 +183,124 @@ fn what_is_fired_in_a_kiln_is_tried_with_only_where_a_whole_one_stands() {
     know(&mut sim, home, who, &["lime_burning"]);
     assert!(with(&sim, ("brick", 10.0)));
     assert!(!with(&sim, ("kiln", 1.0)));
+}
+
+/// The core's content where only the techniques of `found` can be found, each with nothing at hand
+/// and nothing known, at what work it is given and for what trouble; where nothing ever is, and
+/// only sessions of trying count toward it.
+fn found_only(found: Vec<(&str, Vec<&str>, Answers)>) -> ContentRegistry {
+    let mut variant = content().clone();
+    let work = |id: &str| {
+        let id = format!("core:activity/{id}");
+        let all = &content().catalog.activities;
+        all.iter().position(|a| a.id == id).expect("a work")
+    };
+    for d in &mut variant.catalog.techniques {
+        d.answers_spoilage = Vec::new();
+        d.answers = Answers::default();
+        d.tried_in = Vec::new();
+        d.e50_h = 1e15;
+    }
+    for (name, at, answers) in found {
+        let id = format!("core:technique/{name}");
+        let t = variant.catalog.technique_index(&id).expect(name);
+        let d = &mut variant.catalog.techniques[t];
+        (d.tried_in, d.answers) = (at.into_iter().map(work).collect(), answers);
+        (d.requires, d.needs, d.needs_known) = (Vec::new(), Vec::new(), Vec::new());
+    }
+    variant
+}
+
+/// A world of `variant` where whoever may try does, near enough every day, a share `curious` of
+/// the times for its own sake; every household's tallies are as `lived` leaves them. The hours
+/// given to each of `names` in 40 days, which lie in the season the tallies are of.
+fn tried<const N: usize>(
+    variant: &ContentRegistry,
+    curious: f64,
+    names: [&str; N],
+    lived: &dyn Fn(&mut Tallies, i64),
+) -> [f64; N] {
+    let mut sim = world(variant, 5, 60);
+    let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
+    (k.experiment_share, k.trying.curious_share) = (0.0, curious);
+    k.trying.blind_share = 0.0;
+    (k.try_gap_days, k.trying.hard_gap_days) = (1.0, 1.0);
+    (k.w_try, k.trying.w_least) = (20.0, 20.0);
+    let all: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();
+    sim.set_household_resolved(all);
+    sim.advance_to_midnight().expect("advances");
+    let day = sim.now().day_index();
+    for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
+        h.tallies = Tallies::default();
+        lived(&mut h.tallies, day);
+    }
+    sim.advance_minutes(40 * MINUTES_PER_DAY).expect("advances");
+    let hours: [f64; N] = names.map(|name| {
+        let t = technique(&sim, name);
+        let all = sim.people().trying.all();
+        all.filter(|x| usize::from(x.0) == t).map(|x| x.1).sum()
+    });
+    println!("hours at {names:?}: {hours:.0?}");
+    hours
+}
+
+#[test]
+fn curiosity_gives_a_rare_work_its_turn_as_often_as_an_everyday_one() {
+    let names = ["rotary_quern", "firing", "jointed_frame"];
+    let variant = found_only(vec![
+        (names[0], vec!["grind_grain"], Answers::default()),
+        (names[1], vec!["make_pots"], Answers::default()),
+        (names[2], vec!["strike_coin"], Answers::default()),
+    ]);
+    let index = |id: &str| {
+        let all = &variant.catalog.activities;
+        all.iter().position(|a| a.id == id).expect(id) as u16
+    };
+    let (grinding, pots) = (
+        index("core:activity/grind_grain"),
+        index("core:activity/make_pots"),
+    );
+    // Twenty-five hours of grinding to each of pots, as in a season of a farming household, and so
+    // many that what they do meanwhile changes little; nobody strikes coin.
+    let [quern, firing, coining] = tried(&variant, 1.0, names, &|tallies, day| {
+        tallies.worked(day, grinding, 50_000.0);
+        tallies.worked(day, pots, 2_000.0);
+    });
+    let both = quern + firing;
+    assert!(both > 200.0, "{both} hours");
+    assert!((0.4..0.6).contains(&(firing / both)), "{firing} of {both}");
+    assert_eq!(coining, 0.0, "nobody does that work");
+}
+
+#[test]
+fn every_trouble_is_tried_at_the_oftener_the_harder_it_presses() {
+    let eases = |hazard| Answers {
+        hazards: vec![hazard],
+        ..Answers::default()
+    };
+    // Illness has two answers and hunger one.
+    let names = ["settling", "variolation", "drying"];
+    let variant = found_only(vec![
+        (names[0], Vec::new(), eases(Hazard::Illness)),
+        (names[1], Vec::new(), eases(Hazard::Illness)),
+        (names[2], Vec::new(), eases(Hazard::Hunger)),
+    ]);
+    // Illness presses as hard as anything can, hunger a third as hard: three sessions in four and
+    // one in four, however many ways out of each there are.
+    let t = &variant.people.params.knowledge.trying;
+    let hungry = (t.least_share + (t.hard_share - t.least_share) / 3.0) as f32;
+    let look = Look {
+        ill: 0.8,
+        hungry,
+        ..Look::default()
+    };
+    let [settling, variolation, drying] = tried(&variant, 0.0, names, &|tallies, day| {
+        (0..1_000).for_each(|_| tallies.looked(day, &look));
+    });
+    let all = settling + variolation + drying;
+    assert!(all > 300.0, "{all} hours");
+    assert!((0.18..0.33).contains(&(drying / all)), "{drying} of {all}");
+    for one in [settling, variolation] {
+        assert!((0.28..0.47).contains(&(one / all)), "{one} of {all}");
+    }
 }

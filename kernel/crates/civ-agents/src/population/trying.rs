@@ -8,7 +8,9 @@ use civ_core::{Handle, Rng64, SimTime};
 
 use super::{Ctx, LEAN_FUEL_DAYS, Population, fuel_kg, fuel_per_day, may_eat_reserve, stores_now};
 use crate::history::Reason;
-use crate::knowledge::{AtHand, HANDFUL_STEPS, at_home, by_pressing, handful, has_route, pressing};
+use crate::knowledge::{
+    AtHand, HANDFUL_STEPS, at_home, by_pressing, drawn, handful, has_route, one_of, pressing,
+};
 use crate::params::{Catalog, GoodDef, GoodUse, Hazard};
 use crate::person::{Household, KnowSource, Person};
 use crate::tallies::{LOOK_DAYS, Look};
@@ -169,11 +171,12 @@ impl Population {
     }
 
     /// Trying toward a technique that might ease a trouble at home (ADR-0008 §3; slice B06): the
-    /// household `hh`, holding `stores` and eating `kcal_day` a day, tries at what presses it
-    /// most of the troubles that something it could find answers; which of those
-    /// answers they happen on is a draw, since nobody who tries knows what there is to find. Some
+    /// household `hh`, holding `stores` and eating `kcal_day` a day, tries at one of the troubles
+    /// that something it could find answers, drawn by how hard each presses; which of its answers
+    /// they happen on is a draw too, since nobody who tries knows what there is to find. Some
     /// sessions are for curiosity's sake, at the work the household does, and some at what cannot
-    /// come off yet; with no trouble and nothing they are curious about, none is held.
+    /// come off yet; with no trouble and nothing they are curious about, none is held. How often
+    /// they try, and what an hour of it is worth to them, is set by the trouble that presses most.
     /// `None` while they tried lately, the longer the less it presses.
     pub(super) fn try_option(
         &self,
@@ -208,45 +211,57 @@ impl Population {
             .filter(|&t| !at_hand.knows(t))
             .map(|t| (t, at_hand.could(t)))
             .collect();
-        let felt: Vec<(usize, bool, (Trouble, f64))> = open
+        // Each technique that might ease a trouble they feel, whether they could find it (`can`), the
+        // trouble and how hard it presses.
+        let felt: Vec<(usize, bool, Trouble, f64)> = open
             .iter()
-            .filter_map(|&(t, can)| Some((t, can, troubles.eased_by(ctx, t)?)))
+            .flat_map(|&(t, can)| {
+                let eased = troubles.eased_by(ctx, t).into_iter();
+                eased.map(move |(trouble, presses)| (t, can, trouble, presses))
+            })
             .collect();
-        // How hard the trouble presses that presses most, of those answered by what they could find
-        // (`can`) or not, and its answers. Of several that press as hard all the answers are here,
-        // so that the draw chooses between them and not the order content is in.
-        let worst = |can: bool| {
-            let among = || felt.iter().filter(|f| f.1 == can);
-            let most = among().map(|f| f.2.1).reduce(f64::max)?;
-            let answers: Vec<(usize, Trouble)> = among()
-                .filter(|f| f.2.1 == most)
-                .map(|f| (f.0, f.2.0))
-                .collect();
-            Some((most, answers))
+        // The troubles answered by what they could find (`can`) or by what they could not, each
+        // once however many answers it has: a trouble is no worse for having many.
+        let among = |can: bool| {
+            let mut all: Vec<(Trouble, f64)> = Vec::new();
+            for f in felt.iter().filter(|f| f.1 == can) {
+                if all.iter().all(|x| x.0 != f.2) {
+                    all.push((f.2, f.3));
+                }
+            }
+            (!all.is_empty()).then_some((can, all))
         };
         let at_trouble = || {
             blind
-                .then(|| worst(false))
+                .then(|| among(false))
                 .flatten()
-                .or_else(|| worst(true))
+                .or_else(|| among(true))
         };
-        let pick = draw.next_f64();
+        // Whose turn it is, each choice by a draw of its own: which of what they are curious about,
+        // which trouble, and which of its answers.
+        let [pick, which, answer] = [draw.next_f64(), draw.next_f64(), draw.next_f64()];
         let (technique, pressing, why) = curious
-            .then(|| troubles.curious_about(ctx, &open, pick))
+            .then(|| one_of(&troubles.curious_about(ctx, &open), pick))
             .flatten()
             .map(|t| {
-                let presses = felt.iter().map(|f| f.2.1).fold(0.0, f64::max);
+                let presses = felt.iter().map(|f| f.3).fold(0.0, f64::max);
                 (t, presses, Reason::Curiosity)
             })
             .or_else(|| {
-                let (pressing, answers) = at_trouble()?;
-                let at = (pick * answers.len() as f64) as usize;
-                let (technique, trouble) = answers[at.min(answers.len() - 1)];
+                let (can, all) = at_trouble()?;
+                let presses: Vec<f64> = all.iter().map(|x| x.1).collect();
+                let trouble = all[drawn(&presses, which)?].0;
+                let answers: Vec<usize> = felt
+                    .iter()
+                    .filter(|f| f.1 == can && f.2 == trouble)
+                    .map(|f| f.0)
+                    .collect();
                 let why = match trouble {
-                    Trouble::Spoiling => Reason::Problem,
+                    Trouble::Spoiling(_) => Reason::Problem,
                     _ => Reason::Trouble,
                 };
-                Some((technique, pressing, why))
+                let most = presses.iter().copied().fold(0.0, f64::max);
+                Some((one_of(&answers, answer)?, most, why))
             })
             .ok_or(Reason::NoProblem)?;
         if !rested(by_pressing(k.try_gap_days, t.hard_gap_days, pressing)) {
@@ -372,9 +387,9 @@ const PURPOSE_TRY: u64 = 0x7472_7969_6e67; // "trying"
 
 /// A trouble a household has, of those it could try to find a way out of.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Trouble {
-    /// Food spoiling before it is eaten.
-    Spoiling,
+enum Trouble<'a> {
+    /// Food spoiling before it is eaten: these goods.
+    Spoiling(&'a [usize]),
     /// The hours a work takes.
     Work(usize),
     /// Going without a good it needs.
@@ -396,12 +411,13 @@ struct Troubles<'a> {
 }
 
 impl Troubles<'_> {
-    /// The trouble that presses the household most of those technique `t` might ease, and how hard,
-    /// 0 to 1; `None` where it feels none of them.
-    fn eased_by(&self, ctx: &Ctx, t: usize) -> Option<(Trouble, f64)> {
-        let def = &ctx.catalog.techniques[t];
+    /// The troubles the household feels of those technique `t` might ease, and how hard each
+    /// presses, 0 to 1.
+    fn eased_by<'c>(&self, ctx: &Ctx<'c>, t: usize) -> Vec<(Trouble<'c>, f64)> {
+        let catalog: &'c Catalog = ctx.catalog;
+        let def = &catalog.techniques[t];
         let k = &ctx.params.knowledge.trying;
-        let felt = |trouble: Trouble, share: f64, least: f64| {
+        let felt = |trouble: Trouble<'c>, share: f64, least: f64| {
             Some((trouble, pressing(share, least, k.hard_share)?))
         };
         let work = def
@@ -421,39 +437,33 @@ impl Troubles<'_> {
         (!def.answers_spoilage.is_empty())
             .then(|| {
                 let share = self.spoiling_share(ctx, &def.answers_spoilage);
-                felt(Trouble::Spoiling, share, k.least_share)
+                felt(
+                    Trouble::Spoiling(&def.answers_spoilage),
+                    share,
+                    k.least_share,
+                )
             })
             .flatten()
             .into_iter()
             .chain(work)
             .chain(lacks)
             .chain(harms)
-            .reduce(|a, b| if b.1 > a.1 { b } else { a })
+            .collect()
     }
 
-    /// One of the techniques of `open` that could be found (`true` beside them) by practising work
-    /// the household has done, by the hours it gave that work, where `pick` falls among them.
-    fn curious_about(&self, ctx: &Ctx, open: &[(usize, bool)], pick: f64) -> Option<usize> {
-        let hours = |t: usize| -> f64 {
+    /// The techniques of `open` that could be found (`true` beside them) by practising work the
+    /// household has done, however much of it: a few hours at one work give as much to wonder at as
+    /// many at another, and by the hours all wonder would go to the day's longest chores.
+    fn curious_about(&self, ctx: &Ctx, open: &[(usize, bool)]) -> Vec<usize> {
+        let does = |t: usize| {
             let at = &ctx.catalog.techniques[t].tried_in;
             at.iter()
-                .map(|&a| self.hh.tallies.hours_at(self.day, a as u16))
-                .sum()
+                .any(|&a| self.hh.tallies.hours_at(self.day, a as u16) > 0.0)
         };
-        let by: Vec<(usize, f64)> = open
-            .iter()
-            .filter(|o| o.1)
-            .map(|&(t, _)| (t, hours(t)))
-            .filter(|&(_, h)| h > 0.0)
-            .collect();
-        let mut left = pick * by.iter().map(|x| x.1).sum::<f64>();
-        for &(t, h) in &by {
-            left -= h;
-            if left < 0.0 {
-                return Some(t);
-            }
-        }
-        by.last().map(|x| x.0)
+        open.iter()
+            .filter(|&&(t, can)| can && does(t))
+            .map(|o| o.0)
+            .collect()
     }
 
     /// The share of its food it would lose to `goods` spoiling: what would spoil against some days

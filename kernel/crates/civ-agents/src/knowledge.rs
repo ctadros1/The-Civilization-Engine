@@ -256,6 +256,32 @@ pub fn by_pressing(just_felt: f64, hardest: f64, pressing: f64) -> f64 {
     just_felt + (hardest - just_felt) * pressing
 }
 
+/// One of `of`, each as likely, by a draw `pick` in 0 to 1; `None` of nothing.
+pub fn one_of<T: Copy>(of: &[T], pick: f64) -> Option<T> {
+    // The product may round up to the length itself.
+    let at = (pick * of.len() as f64) as usize;
+    of.get(at.min(of.len().saturating_sub(1))).copied()
+}
+
+/// Which of `weights`, none below 0, a draw `pick` in 0 to 1 falls on, each as likely as its share
+/// of them all; each alike where all are 0, as troubles only just felt are; `None` of nothing.
+pub fn drawn(weights: &[f64], pick: f64) -> Option<usize> {
+    let all: f64 = weights.iter().sum();
+    if all <= 0.0 {
+        let every: Vec<usize> = (0..weights.len()).collect();
+        return one_of(&every, pick);
+    }
+    let mut left = pick * all;
+    for (i, w) in weights.iter().enumerate() {
+        left -= w;
+        if left < 0.0 {
+            return Some(i);
+        }
+    }
+    // By rounding alone: the last that weighs anything.
+    weights.iter().rposition(|w| *w > 0.0)
+}
+
 /// Whether someone who knows what `knows` says could find technique `t` with the household's
 /// `stores` (ADR-0008 §3): one of its routes is wholly known to them (or it needs none), and the
 /// goods it needs are at home. Whether they know it already is for the caller.
@@ -598,6 +624,27 @@ mod tests {
         assert!(could("brick", &ground, &all, &["kiln"]));
         assert!(!could("kiln", &ground, &all, &[]));
         assert!(!could("slag", &ground, &all, &[]));
+    }
+
+    #[test]
+    fn a_draw_falls_on_each_as_often_as_it_weighs_and_on_all_alike_where_none_does() {
+        let times = |weights: &[f64]| {
+            let mut fell = vec![0; weights.len()];
+            for i in 0..1_000 {
+                let at = drawn(weights, (f64::from(i) + 0.5) / 1_000.0).expect("one of them");
+                fell[at] += 1;
+            }
+            fell
+        };
+        assert_eq!(times(&[0.75, 0.0, 0.25]), [750, 0, 250]);
+        assert_eq!(times(&[0.0, 0.0]), [500, 500]);
+        assert_eq!(times(&[0.0, 0.3]), [0, 1_000]);
+        let last = 1.0 - f64::EPSILON / 2.0;
+        assert_eq!(drawn(&[0.1, 0.2, 0.0], last), Some(1));
+        assert_eq!(drawn(&[], 0.5), None);
+        assert_eq!(one_of(&['a', 'b', 'c'], last), Some('c'));
+        assert_eq!(one_of(&['a', 'b', 'c'], 0.34), Some('b'));
+        assert_eq!(one_of::<char>(&[], 0.0), None);
     }
 
     #[test]

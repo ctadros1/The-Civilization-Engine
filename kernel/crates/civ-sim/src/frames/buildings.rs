@@ -215,19 +215,8 @@ fn rules_kept_by(sim: &Sim, b: &Building, def: &BuildingDef) -> Vec<String> {
         return Vec::new();
     };
     let policies = &sim.rules.catalog.policies;
-    let rect = sim
-        .land
-        .plots
-        .iter()
-        .find(|p| p.id == b.plot)
-        .map(|p| p.rect);
-    let plots = |o: &Building| {
-        sim.land
-            .plots
-            .iter()
-            .find(|p| p.id == o.plot)
-            .map(|p| p.rect)
-    };
+    let plots = |o: &Building| sim.land.plot(o.plot).map(|p| p.rect);
+    let rect = plots(b);
     let apart = |m: f32| {
         rect.is_some_and(|r| {
             !civ_agents::rules::near_another(
@@ -621,12 +610,8 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
             let groups = fbb.create_vector(&groups);
             let grammar = fbb.create_string(def.map_or("", |d| d.grammar().name()));
             let purpose = fbb.create_string(def.map_or("", |d| d.use_.name()));
-            let plot = sim
-                .land
-                .plots
-                .iter()
-                .find(|p| p.id == b.plot)
-                .map(|p| p.rect);
+            let ground = sim.land.plot(b.plot);
+            let plot = ground.map(|p| p.rect);
             let settlement = sim
                 .people
                 .household(b.household)
@@ -634,11 +619,7 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
                 .map_or(0, |s| s.get());
             let (fire, fire_id, fire_words) = super::incidents::building_fire(sim, b);
             let fire_words = fbb.create_string(&fire_words);
-            let site = sim
-                .land
-                .plots
-                .iter()
-                .find(|p| p.id == b.plot)
+            let site = ground
                 .map(|p| {
                     let why = p
                         .receipt

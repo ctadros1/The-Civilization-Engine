@@ -177,13 +177,7 @@ impl Population {
             })
             .count()
             .max(1) as f64;
-        let plots = |o: &civ_land::Building| {
-            ctx.land
-                .plots
-                .iter()
-                .find(|p| p.id == o.plot)
-                .map(|p| p.rect)
-        };
+        let plots = |o: &civ_land::Building| ctx.land.plot(o.plot).map(|p| p.rect);
         let mut out = Vec::new();
         for (k, def) in ctx.catalog.policies.iter().enumerate() {
             let Some(rule) = def.rule.as_ref() else {
@@ -1002,13 +996,7 @@ impl Population {
         let Some(b) = ctx.land.buildings.iter().find(|b| b.id == building) else {
             return;
         };
-        let Some(rect) = ctx
-            .land
-            .plots
-            .iter()
-            .find(|p| p.id == b.plot)
-            .map(|p| p.rect)
-        else {
+        let Some(rect) = ctx.land.plot(b.plot).map(|p| p.rect) else {
             return;
         };
         let settlement = x.settlement;
@@ -1022,13 +1010,7 @@ impl Population {
         };
         let elder = self.elder_of(household, ctx.now, ctx.params);
         let wall = self.wall_kind_of(ctx, b);
-        let plots = |o: &civ_land::Building| {
-            ctx.land
-                .plots
-                .iter()
-                .find(|p| p.id == o.plot)
-                .map(|p| p.rect)
-        };
+        let plots = |o: &civ_land::Building| ctx.land.plot(o.plot).map(|p| p.rect);
         let near = |m: f32| {
             crate::rules::near_another(
                 &rect,

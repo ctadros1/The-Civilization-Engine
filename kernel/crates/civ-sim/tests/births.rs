@@ -314,6 +314,12 @@ fn a_world_loaded_puts_off_births_as_the_one_that_went_on() {
     let minded = weighing(&sim);
     let holds = |x: &(PermanentId, Option<ChildPlans>)| x.1.is_some_and(|p| p.left < 0.9);
     assert!(minded.iter().any(holds), "nobody holds off: {minded:?}");
+    let expecting = |sim: &Sim| -> Vec<PermanentId> {
+        let people = sim.people().people.iter().map(|(_, p)| p);
+        let them = people.filter(|p| matches!(p.repro, Repro::Pregnant { .. }));
+        them.map(|p| p.id).collect()
+    };
+    let already = expecting(&sim);
 
     let dir = tempfile::tempdir().expect("tempdir");
     let saves = commons_persist::SaveDir::create(dir.path().join("w"), civ_schema::SAVE_EXTENSION)
@@ -324,7 +330,7 @@ fn a_world_loaded_puts_off_births_as_the_one_that_went_on() {
     loaded.set_household_resolved(sim.household_resolved().clone());
     // What they weigh is not in the save: it is read off the same people and stores.
     assert_eq!(weighing(&loaded), minded);
-    let mut expecting = 0;
+    let mut since: usize = 0;
     for day in 1..=30 {
         sim.advance_to_midnight().expect("advances");
         loaded.advance_to_midnight().expect("advances");
@@ -332,13 +338,13 @@ fn a_world_loaded_puts_off_births_as_the_one_that_went_on() {
             let people = sim.people().people.iter();
             people.map(|(_, p)| (p.id, p.repro)).collect()
         };
-        let lived = repro(&sim);
-        assert_eq!(lived, repro(&loaded), "day {day}");
+        assert_eq!(repro(&sim), repro(&loaded), "day {day}");
         assert_eq!(weighing(&sim), weighing(&loaded), "day {day}");
-        let of = |r: &Repro| matches!(r, Repro::Pregnant { .. });
-        expecting = expecting.max(lived.iter().filter(|x| of(&x.1)).count());
+        let now = expecting(&sim);
+        since = since.max(now.iter().filter(|w| !already.contains(w)).count());
     }
-    assert!(expecting > 0, "nobody conceived in either");
+    // Those expecting before the save say nothing of the nights after it.
+    assert!(since > 0, "nobody conceived after the save in either");
 }
 
 /// Hours people put toward it in a month when nobody knows it, for those who are curious about what

@@ -389,8 +389,13 @@ impl Population {
         let chronicle = chronicle.map(|e| list(&e.people) + text(&e.name));
         let blocks = map(&self.day_blocks) + self.day_blocks.values().map(list).sum::<usize>();
         let word = &self.word;
+        // The walking times, and the room of the maps that keep them.
+        let fields = self.travel_fields().1
+            + map(&self.homes)
+            + map(&self.boat_fields)
+            + map(&self.across_fields);
         vec![
-            ("travel fields", self.travel_fields().1),
+            ("travel fields", fields),
             ("route landmarks", landmarks),
             ("route steps", self.steps.heap_bytes()),
             ("routes and walks remembered", routes),

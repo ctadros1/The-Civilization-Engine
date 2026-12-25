@@ -343,11 +343,15 @@ fn a_household_that_lives_by_a_craft_refuses_a_rival_and_teaches_its_kin() {
     s.review();
     let child = *s.members.last().expect("a child");
     s.refused(child, "lives by selling what it makes");
-    // The same child, the potter's own.
+    // The page says the same while the index of kin waits to be worked out, as after a load.
+    s.sim.people_mut_for_tests().forget_kin();
+    s.refused(child, "lives by selling what it makes");
+    // The same child, the potter's own: no refusal, before the index is worked out or after.
     let potter = s.potter;
     let pop = s.sim.people_mut_for_tests();
     pop.records.get_mut(&child).expect("a record").mother = Some(potter);
     pop.forget_kin();
+    assert_eq!(teaching_words(&s.sim, child), "");
     s.review();
     let e = *s.enrolments().first().expect("enrolled");
     assert_eq!((e.teacher, e.learner, e.fee_kcal), (potter, child, 0.0));

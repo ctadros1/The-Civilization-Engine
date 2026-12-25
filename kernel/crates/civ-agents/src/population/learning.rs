@@ -756,7 +756,7 @@ impl Population {
             })
         };
         let near = |id: &PermanentId| self.near_enough(a, x, from, *id);
-        let mut kin = self.kin_households(x);
+        let mut kin = self.kin_nearby(x);
         kin.retain(near);
         kin.sort_by(|&p, &q| dist(p).total_cmp(&dist(q)).then(p.cmp(&q)));
         let mut tied = self.tied_households(a, x);
@@ -768,6 +768,22 @@ impl Population {
             held: a.food(x),
             kept: a.kept_kcal(x),
         }
+    }
+
+    /// The households of close kin of household `x`'s people that a lesson could be had of: by the
+    /// index of kin, or where that waits to be worked out again (a world just loaded, or someone
+    /// born since), by the records of the homes of its settlement. A review works the index out
+    /// first; a page cannot, and must say the same either way.
+    fn kin_nearby(&self, x: &Household) -> Vec<PermanentId> {
+        if self.children_indexed == self.records.len() {
+            return self.kin_households(x);
+        }
+        self.households
+            .iter()
+            .map(|(_, o)| o)
+            .filter(|o| o.id != x.id && o.settlement == x.settlement && self.of_one_family(x, o))
+            .map(|o| o.id)
+            .collect()
     }
 
     /// Household `h` asks for lessons in the craft it wants (slice B19) of those it may ask
@@ -1176,8 +1192,7 @@ impl Population {
 
     /// The crafts person `who` would be sent to learn today that nobody their household could ask
     /// would teach them, each with the first who would not and why (slice B19): worked out for a
-    /// page as it stands, never saved. None while who is kin to whom is not worked out, which a
-    /// world just loaded has yet to do: a refusal by one who turns out to be kin would be false.
+    /// page as it stands, never saved.
     pub fn lessons_refused(
         &self,
         params: &PeopleParams,
@@ -1190,11 +1205,7 @@ impl Population {
             catalog,
             now,
         };
-        let Some(x) = self
-            .person(who)
-            .and_then(|p| self.household(p.household))
-            .filter(|_| self.children_indexed == self.records.len())
-        else {
+        let Some(x) = self.person(who).and_then(|p| self.household(p.household)) else {
             return Vec::new();
         };
         let asked = self.whom_to_ask(&a, x, None);

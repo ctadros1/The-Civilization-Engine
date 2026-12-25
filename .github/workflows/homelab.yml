@@ -128,11 +128,17 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          # Diagnostic (scratch, never merged): how the landless are fed and the harvest is carried (B09, B23),
+          # and what rows nobody knows cost a world.
+          A="$RUNNER_TEMP/arc"; mkdir -p "$A"; nproc; free -g | sed -n 2p; uptime
+          cargo build --locked --release -p civ-sim --example fed_and_carried --example sleeping_rows
+          go() { local n=$1 t=$2 b=$3; shift 3; { uptime; timeout "$t" "target/release/examples/$b" "$@" 2>&1; echo "EXIT $?"; } > "$RUNNER_TEMP/$n.txt" || true; tail -900 "$RUNNER_TEMP/$n.txt" > "$A/$n.txt"; }
+          go a-fed-smoke 25m fed_and_carried --seeds 1 --years 2 --size 1024 --cut-year 1 --minutes 20
+          go a-rows-smoke 20m sleeping_rows --days 5 --rounds 1 --arms 0,60 --minutes 15
+          go fed 170m fed_and_carried --seeds 1,2,3,4,5 --years 20 --cut-year 4 --cut-to 0.3 --threads "$(nproc)" --minutes 150
+          go rows 70m sleeping_rows --arms 0,60,200,60d,60i --rounds 3 --minutes 60
+          go rows-kinds 50m sleeping_rows --arms 0,200g,200t,200r,200a --rounds 3 --minutes 40
+          for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -142,6 +148,9 @@ jobs:
             ${{ runner.temp }}/consistency.json
             ${{ runner.temp }}/notables.json
             ${{ runner.temp }}/dashboard.json
+            ${{ runner.temp }}/saves
+            ${{ runner.temp }}/arc
+            ${{ runner.temp }}/year.txt
           if-no-files-found: ignore
           retention-days: 14
   # A milestone demo's long run (M10 slice EL; M11d), dispatched by the owner: the example's record is

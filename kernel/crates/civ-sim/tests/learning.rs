@@ -10,7 +10,9 @@ use civ_agents::crime::{Belief, Incident, KnownAmount, Outcome, Source};
 use civ_agents::firm::Firm;
 use civ_agents::knowledge::Enrolment;
 use civ_agents::ledger::{Channel, Trade};
+use civ_agents::params::{Answers, Hazard};
 use civ_agents::person::KnowSource;
+use civ_agents::tallies::Look;
 use civ_agents::ties::Act;
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
@@ -19,7 +21,8 @@ use civ_sim::persist;
 use civ_sim::{NewWorld, Sim};
 use commons_persist::{SaveDir, SaveKind};
 
-/// The core content, with pottery learnt in three hours.
+/// The core content, with pottery learnt in three hours, and nobody moved to ask for lessons by a
+/// trouble or by curiosity: a scene about either says so, and the rest are about what they set up.
 fn content() -> &'static ContentRegistry {
     static CONTENT: OnceLock<ContentRegistry> = OnceLock::new();
     CONTENT.get_or_init(|| {
@@ -33,6 +36,10 @@ fn content() -> &'static ContentRegistry {
             .technique_index("core:technique/pottery")
             .expect("pottery");
         registry.catalog.techniques[pottery].learn_h = 3.0;
+        let trying = &mut registry.people.params.knowledge.trying;
+        trying.curious_share = 0.0;
+        trying.least_share = f64::INFINITY;
+        trying.least_work_share = f64::INFINITY;
         registry
     })
 }
@@ -433,6 +440,105 @@ fn a_workshops_sales_are_its_owners_and_ones_own_ask_for_nothing() {
         } else {
             s.refused(child, "lives by selling what it makes");
         }
+    }
+}
+
+impl Scene {
+    /// Nothing the learning household has bought, holds or lacks would send it for lessons, it has
+    /// heard of no craft it does not know, and pottery is all its friends the potters could teach.
+    fn nothing_asks(&mut self) {
+        self.feed(5_000.0);
+        let (makers, pottery) = (self.makers, self.pottery);
+        let pop = self.sim.people_mut_for_tests();
+        for m in &mut pop.markets {
+            m.recent.clear();
+        }
+        for (_, p) in pop.people.iter_mut() {
+            if p.household == makers {
+                p.knows.retain(|k| usize::from(k.technique) == pottery);
+            } else {
+                p.knows.retain(|k| k.known);
+            }
+        }
+    }
+}
+
+/// A trouble hard enough to set people trying to find a way out of it moves them to ask whoever
+/// knows one, too (slice B19, step 9): with nothing bought and nothing wanting, a hungry household
+/// sends its child to learn what might ease hunger, and one that is not hungry sends nobody.
+#[test]
+fn a_trouble_sends_a_household_for_lessons() {
+    for hungry in [0.0, 1.0] {
+        let mut s = scene(1, false);
+        s.befriend();
+        s.nothing_asks();
+        let pottery = s.pottery;
+        let rules = s.sim.rules_mut_for_tests().expect("rules of its own");
+        rules.people.knowledge.trying.least_share = 0.05;
+        for (t, d) in rules.catalog.techniques.iter_mut().enumerate() {
+            d.answers_spoilage.clear();
+            d.answers = Answers::default();
+            if t == pottery {
+                d.answers.hazards.push(Hazard::Hunger);
+            }
+        }
+        let (home, day) = (s.home, s.sim.now().day_index());
+        for (_, x) in s.sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == home {
+                let look = Look {
+                    hungry,
+                    ..Look::default()
+                };
+                x.tallies.looked(day, &look);
+            }
+        }
+        s.review();
+        let sent: Vec<_> = s
+            .enrolments()
+            .iter()
+            .map(|e| (e.teacher, e.learner))
+            .collect();
+        let child = *s.members.last().expect("a child");
+        let expected = if hungry > 0.0 {
+            vec![(s.potter, child)]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(sent, expected, "hungry {hungry}");
+    }
+}
+
+/// Curiosity alone sends someone to learn a craft they have heard of (slice B19, step 9), in the
+/// share of reviews the content gives it, and nobody for one no member has heard of.
+#[test]
+fn curiosity_sends_someone_after_a_craft_they_have_heard_of() {
+    for (share, heard, sent) in [(1.0, true, 1), (1.0, false, 0), (0.0, true, 0)] {
+        let mut s = scene(1, false);
+        s.befriend();
+        s.nothing_asks();
+        let trying = &mut s
+            .sim
+            .rules_mut_for_tests()
+            .expect("rules of its own")
+            .people
+            .knowledge
+            .trying;
+        trying.curious_share = share;
+        let (now, pottery, potter, grown) = (s.sim.now(), s.pottery, s.potter, s.members[0]);
+        if heard {
+            for (_, p) in s.sim.people_mut_for_tests().people.iter_mut() {
+                if p.id == grown {
+                    p.hear_of(pottery, KnowSource::Taught(potter), now);
+                }
+            }
+        }
+        s.review();
+        assert_eq!(s.enrolments().len(), sent, "share {share}, heard {heard}");
+        assert!(
+            s.enrolments()
+                .iter()
+                .all(|e| e.teacher == potter && usize::from(e.technique) == pottery)
+        );
     }
 }
 

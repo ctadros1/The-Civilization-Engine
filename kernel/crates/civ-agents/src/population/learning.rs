@@ -6,8 +6,9 @@
 //! A craft leaves the family that found it here (slice B19): whom a household may ask is its own
 //! kin, those it buys from and those it has ties with, never everybody, so what a review costs is
 //! its people's ties and not the settlement's size. What moves it to ask is a good it bought or
-//! holds and cannot make, a good it goes without, or work that would take it far fewer hours;
-//! never what a craft may lead to.
+//! holds and cannot make, a good it goes without, work that would take it far fewer hours, a
+//! trouble hard enough that its people would try to find a way out of it themselves, or plain
+//! curiosity about something it has heard of; never what a craft may lead to.
 
 use civ_core::{FastMap, PermanentId, Rng64, SimTime};
 
@@ -15,12 +16,16 @@ use super::knowledge::SESSION_MIN;
 use super::sickness::CALL_FEE_FOOD_DAYS;
 use super::{Ctx, Population, cell_of, stores_now};
 use crate::decide;
-use crate::knowledge::Enrolment;
+use crate::knowledge::{Enrolment, one_of};
 use crate::params::{Behavior, Catalog, PeopleParams};
 use crate::person::{Household, KnowSource, Person, stock_kcal};
 
 /// Keyed-randomness purpose of a household's day of the year for weighing a child's enrolment.
 const PURPOSE_ENROL: u64 = 0x656e_726f_6c6d_656e; // "enrolmen"
+
+/// Keyed-randomness purpose of what a household asks to be taught for curiosity's sake: its own, so
+/// that no other draw moves.
+const PURPOSE_WONDER: u64 = 0x776f_6e64_6572; // "wonder"
 
 /// Keyed-randomness purpose of telling a companion of a craft: its own, so that no other draw of the
 /// hearth moves.
@@ -178,6 +183,24 @@ struct Deal {
     good: usize,
 }
 
+/// Whom a household may ask for any craft, and what the asking turns on, worked out once for all it
+/// asks in a review: nothing a review does changes any of it.
+struct Asked {
+    /// Its people's close kin near enough for lessons, the nearest first.
+    kin: Vec<PermanentId>,
+    /// The homes near enough that its people have ties with, the best regarded first, kin too.
+    tied: Vec<PermanentId>,
+    /// The trades its market remembers.
+    deals: Vec<Deal>,
+    /// The food it holds, and the part of it that pays no fee, kcal.
+    held: f64,
+    kept: f64,
+}
+
+/// The walking field a household plans from, by its key, and the map; `None` for a page, which has
+/// none worked out: then a home of its settlement counts as near.
+type Afoot<'m> = Option<(PermanentId, &'m civ_world::WorldMap)>;
+
 /// What came of asking for one craft.
 #[derive(Default)]
 struct Answer {
@@ -264,9 +287,10 @@ impl Population {
 
     /// Household `h` weighs sending someone to learn a craft (M10c slice EB, second part; ADR-0035
     /// §5; brief §3.2: a household sends someone for what it can see learning brings): each craft
-    /// it wants ([`Population::crafts_wanted`]) in turn, one learner for the first that is to be
-    /// had, and another only where it has the hands and the food for it. Failing them all, letters,
-    /// where they visibly bring something.
+    /// it wants ([`Population::crafts_wanted`], and what it is curious about,
+    /// [`Population::wondered_at`]) in turn, one learner for the first that is to be had, and
+    /// another only where it has the hands and the food for it. Failing them all, letters, where
+    /// they visibly bring something.
     fn review_enrolment(&mut self, ctx: &mut Ctx, h: PermanentId) {
         self.refresh_kin();
         let Some((settlement, home)) = self
@@ -275,15 +299,30 @@ impl Population {
         else {
             return;
         };
-        let wants = self.crafts_wanted(&Asking::of(ctx), h);
+        let mut wants = self.crafts_wanted(&Asking::of(ctx), h);
+        if let Some(technique) = self.wondered_at(ctx, h)
+            && wants.iter().all(|w| w.technique != technique)
+        {
+            wants.push(Want {
+                technique,
+                sellers: Vec::new(),
+            });
+        }
         let mut sent = 0;
         if !wants.is_empty() {
-            let (from, _) = self.walking_field_of(ctx, (h, Some(settlement), home));
+            let (field, _) = self.walking_field_of(ctx, (h, Some(settlement), home));
+            let from: Afoot = Some((field, ctx.map));
+            let Some(asked) = self
+                .household(h)
+                .map(|x| self.whom_to_ask(&Asking::of(ctx), x, from))
+            else {
+                return;
+            };
             for want in &wants {
                 if sent > 0 && !self.could_send_another(ctx, h) {
                     break;
                 }
-                if self.send_to_learn(ctx, h, from, want) {
+                if self.send_to_learn(ctx, h, (from, &asked), want) {
                     sent += 1;
                 }
             }
@@ -302,7 +341,11 @@ impl Population {
     /// - what makes a good it has gone without for as much of the last seasons as makes a trouble
     ///   worth trying at;
     /// - another way of making what it spends hours on, clearly quicker, with tools it has or could
-    ///   make, whose saving comes to the hours of learning it within [`LEARNT_BACK_YEARS`].
+    ///   make, whose saving comes to the hours of learning it within [`LEARNT_BACK_YEARS`];
+    /// - what might ease a trouble it feels, the hardest pressing first: the troubles, and the
+    ///   measure of them, that set its people to trying
+    ///   ([`super::trying::might_ease`]). Being taught a way out is asked after before it is
+    ///   looked for, by the same people for the same reason.
     ///
     /// All of it is what the household sees of its own life. Whether anyone it could ask knows any
     /// of it, it finds out by asking.
@@ -312,16 +355,7 @@ impl Population {
         };
         let (catalog, day) = (a.catalog, a.now.day_index());
         let goods = &catalog.goods;
-        let learning: Vec<usize> = x
-            .members
-            .iter()
-            .flat_map(|&m| {
-                self.courses_of(m)
-                    .into_iter()
-                    .filter(move |e| e.learner == m)
-            })
-            .map(|e| usize::from(e.technique))
-            .collect();
+        let learning = self.being_learnt(x);
         let known = |t: usize| self.household_knows(&x.members, t);
         let mut wants: Vec<Want> = Vec::new();
         let mut want = |t: usize, seller: Option<PermanentId>| {
@@ -399,7 +433,48 @@ impl Population {
         for t in self.quicker_ways(a, x, &held, &known) {
             want(t, None);
         }
+        for t in super::trying::might_ease(a.params, catalog, x, &stores, day) {
+            want(t, None);
+        }
         wants
+    }
+
+    /// The techniques someone of household `x` is having lessons in.
+    fn being_learnt(&self, x: &Household) -> Vec<usize> {
+        x.members
+            .iter()
+            .flat_map(|&m| {
+                self.courses_of(m)
+                    .into_iter()
+                    .filter(move |e| e.learner == m)
+            })
+            .map(|e| usize::from(e.technique))
+            .collect()
+    }
+
+    /// A craft household `h` would have someone learn for no reason but that one of them has heard
+    /// of it or begun it (slice B19), which nobody there knows or is learning: in the share of its
+    /// reviews that a person's sessions of trying are for curiosity's sake, and any of them alike.
+    fn wondered_at(&self, ctx: &Ctx, h: PermanentId) -> Option<usize> {
+        let x = self.household(h)?;
+        let day = ctx.now.day_index() as u64;
+        let mut draw = Rng64::from_key(&[ctx.seed, PURPOSE_WONDER, h.get(), day]);
+        if !draw.chance(ctx.params.knowledge.trying.curious_share) {
+            return None;
+        }
+        let learning = self.being_learnt(x);
+        let mut heard: Vec<usize> = x
+            .members
+            .iter()
+            .filter_map(|&m| self.person(m))
+            .flat_map(|p| p.knows.iter())
+            .filter(|k| !k.known)
+            .map(|k| usize::from(k.technique))
+            .filter(|&t| !learning.contains(&t) && !self.household_knows(&x.members, t))
+            .collect();
+        heard.sort_unstable();
+        heard.dedup();
+        one_of(&heard, draw.next_f64())
     }
 
     /// The techniques none of household `x` knows by which something it spends hours making would
@@ -570,9 +645,15 @@ impl Population {
 
     /// Household `h` sends someone to learn the craft it wants, if it has someone to send and
     /// someone to teach them; returns whether it did. A school the polity keeps takes a child
-    /// first, without a fee (M10c slice EB, third part); else whoever it asks and agrees. `from` is
-    /// the walking field it plans from.
-    fn send_to_learn(&mut self, ctx: &Ctx, h: PermanentId, from: PermanentId, want: &Want) -> bool {
+    /// first, without a fee (M10c slice EB, third part); else whoever of those it may ask agrees
+    /// ([`Population::whom_to_ask`]).
+    fn send_to_learn(
+        &mut self,
+        ctx: &Ctx,
+        h: PermanentId,
+        (from, asked): (Afoot, &Asked),
+        want: &Want,
+    ) -> bool {
         let t = want.technique;
         let a = Asking::of(ctx);
         let Some((learner, grown)) = self.household(h).and_then(|x| self.learner_for(&a, x, t))
@@ -583,7 +664,7 @@ impl Population {
             self.enrol(ctx, h, (teacher, learner, t), 0.0);
             return true;
         }
-        let answer = self.ask_to_teach(&a, h, Some((from, ctx.map)), want);
+        let answer = self.ask_to_teach(&a, h, (from, asked), want);
         if let Some((teacher, fee)) = answer.teacher {
             self.enrol(ctx, h, (teacher, learner, t), fee);
             return true;
@@ -599,69 +680,89 @@ impl Population {
         false
     }
 
-    /// Household `h` asks for lessons in the craft it wants (slice B19): its people's close kin of
-    /// its settlement, the nearest first; then those it buys what the craft makes from; then those
-    /// its people have ties with, the best regarded first; [`MOST_ASKED`] at most besides kin. Only
-    /// a home within a lesson's walk by the walking field `from`, where that is given, with
-    /// someone grown who knows the craft and has room for another learner. The first who would teach
-    /// it, for a fee the household holds and can spare, is taken.
+    /// Whether home `id` is one household `x` could go to for lessons: of its settlement, lived in,
+    /// and within a lesson's walk by the walking field `from`, where that is given.
+    fn near_enough(&self, a: &Asking, x: &Household, from: Afoot, id: PermanentId) -> bool {
+        let reach = from.and_then(|(key, map)| Some((&self.homes.get(&key)?.reach, map)));
+        self.household(id).is_some_and(|o| {
+            id != x.id
+                && !o.members.is_empty()
+                && o.settlement.is_some()
+                && o.settlement == x.settlement
+                && reach.is_none_or(|(reach, map)| {
+                    reach
+                        .seconds_to(cell_of(map, o.home))
+                        .is_some_and(|s| f64::from(s) / 60.0 <= a.longest_walk())
+                })
+        })
+    }
+
+    /// Whom household `x` may ask for a craft ([`Asked`]), planning from the walking field `from`.
+    fn whom_to_ask(&self, a: &Asking, x: &Household, from: Afoot) -> Asked {
+        let dist = |id: PermanentId| {
+            self.household(id).map_or(f64::INFINITY, |o| {
+                f64::from(o.home.0 - x.home.0).hypot(f64::from(o.home.1 - x.home.1))
+            })
+        };
+        let near = |id: &PermanentId| self.near_enough(a, x, from, *id);
+        let mut kin = self.kin_households(x);
+        kin.retain(near);
+        kin.sort_by(|&p, &q| dist(p).total_cmp(&dist(q)).then(p.cmp(&q)));
+        let mut tied = self.tied_households(a, x);
+        tied.retain(near);
+        Asked {
+            kin,
+            tied,
+            deals: self.deals(x.settlement),
+            held: a.food(x),
+            kept: a.kept_kcal(x),
+        }
+    }
+
+    /// Household `h` asks for lessons in the craft it wants (slice B19) of those it may ask
+    /// (`asked`): its people's close kin of its settlement, the nearest first; then those it buys
+    /// what the craft makes from; then those its people have ties with, the best regarded first;
+    /// [`MOST_ASKED`] at most besides kin. Only a home near enough ([`Population::near_enough`]),
+    /// with someone grown who knows the craft and has room for another learner. The first who would
+    /// teach it, for a fee the household holds and can spare, is taken.
     fn ask_to_teach(
         &self,
         a: &Asking,
         h: PermanentId,
-        from: Option<(PermanentId, &civ_world::WorldMap)>,
+        (from, asked): (Afoot, &Asked),
         want: &Want,
     ) -> Answer {
         let mut answer = Answer::default();
         let Some(x) = self.household(h) else {
             return answer;
         };
-        let reach = from.and_then(|(key, map)| Some((&self.homes.get(&key)?.reach, map)));
-        let walk = a.longest_walk();
-        let near = |id: PermanentId| {
-            self.household(id).is_some_and(|o| {
-                id != h
-                    && !o.members.is_empty()
-                    && o.settlement.is_some()
-                    && o.settlement == x.settlement
-                    && reach.is_none_or(|(reach, map)| {
-                        reach
-                            .seconds_to(cell_of(map, o.home))
-                            .is_some_and(|s| f64::from(s) / 60.0 <= walk)
-                    })
-            })
-        };
-        let dist = |id: PermanentId| {
-            self.household(id).map_or(f64::INFINITY, |o| {
-                f64::from(o.home.0 - x.home.0).hypot(f64::from(o.home.1 - x.home.1))
-            })
-        };
-        let mut kin = self.kin_households(x);
-        kin.sort_by(|&p, &q| dist(p).total_cmp(&dist(q)).then(p.cmp(&q)));
         let mut others = want.sellers.clone();
-        for o in self.tied_households(a, x) {
+        others.retain(|&o| self.near_enough(a, x, from, o));
+        for &o in &asked.tied {
             if !others.contains(&o) {
                 others.push(o);
             }
         }
-        others.retain(|o| !kin.contains(o));
-        let deals = self.deals(x.settlement);
-        let (held, kept) = (a.food(x), a.kept_kcal(x));
+        others.retain(|o| !asked.kin.contains(o));
+        let (deals, held, kept) = (asked.deals.as_slice(), asked.held, asked.kept);
         let t = want.technique;
-        for (homes, kin, most) in [(kin, true, usize::MAX), (others, false, MOST_ASKED)] {
+        for (homes, kin, most) in [
+            (asked.kin.as_slice(), true, usize::MAX),
+            (others.as_slice(), false, MOST_ASKED),
+        ] {
             let mut left = most;
-            for id in homes {
+            for &id in homes {
                 if left == 0 {
                     break;
                 }
-                let Some(o) = self.household(id).filter(|_| near(id)) else {
+                let Some(o) = self.household(id) else {
                     continue;
                 };
                 let Some(teacher) = self.knower_with_room(a, o, t) else {
                     continue;
                 };
                 left -= 1;
-                match self.would_teach(a, teacher, x, t, kin, Some(deals.as_slice())) {
+                match self.would_teach(a, teacher, x, t, kin, Some(deals)) {
                     Ok(fee) if held < fee => answer.too_dear = true,
                     Ok(fee) if fee > 0.0 && held < fee + kept => {}
                     Ok(fee) => {
@@ -942,6 +1043,7 @@ impl Population {
         else {
             return Vec::new();
         };
+        let asked = self.whom_to_ask(&a, x, None);
         self.crafts_wanted(&a, x.id)
             .iter()
             .filter(|w| {
@@ -951,7 +1053,7 @@ impl Population {
                     })
             })
             .filter_map(|w| {
-                let answer = self.ask_to_teach(&a, x.id, None, w);
+                let answer = self.ask_to_teach(&a, x.id, (None, &asked), w);
                 if answer.teacher.is_some() || answer.too_dear {
                     return None;
                 }

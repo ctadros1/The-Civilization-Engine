@@ -11,7 +11,7 @@ use crate::history::Reason;
 use crate::knowledge::{
     AtHand, HANDFUL_STEPS, at_home, by_pressing, drawn, handful, has_route, one_of, pressing,
 };
-use crate::params::{Catalog, GoodDef, GoodUse, Hazard};
+use crate::params::{Catalog, GoodDef, GoodUse, Hazard, PeopleParams};
 use crate::person::{Household, KnowSource, Person};
 use crate::tallies::{LOOK_DAYS, Look};
 use crate::{decide, make};
@@ -216,7 +216,7 @@ impl Population {
         let felt: Vec<(usize, bool, Trouble, f64)> = open
             .iter()
             .flat_map(|&(t, can)| {
-                let eased = troubles.eased_by(ctx, t).into_iter();
+                let eased = troubles.eased_by(ctx.params, catalog, t).into_iter();
                 eased.map(move |(trouble, presses)| (t, can, trouble, presses))
             })
             .collect();
@@ -413,10 +413,14 @@ struct Troubles<'a> {
 impl Troubles<'_> {
     /// The troubles the household feels of those technique `t` might ease, and how hard each
     /// presses, 0 to 1.
-    fn eased_by<'c>(&self, ctx: &Ctx<'c>, t: usize) -> Vec<(Trouble<'c>, f64)> {
-        let catalog: &'c Catalog = ctx.catalog;
+    fn eased_by<'c>(
+        &self,
+        params: &PeopleParams,
+        catalog: &'c Catalog,
+        t: usize,
+    ) -> Vec<(Trouble<'c>, f64)> {
         let def = &catalog.techniques[t];
-        let k = &ctx.params.knowledge.trying;
+        let k = &params.knowledge.trying;
         let felt = |trouble: Trouble<'c>, share: f64, least: f64| {
             Some((trouble, pressing(share, least, k.hard_share)?))
         };
@@ -436,7 +440,7 @@ impl Troubles<'_> {
             .filter_map(|&z| felt(Trouble::Harm(z), self.harm_share(z), k.least_share));
         (!def.answers_spoilage.is_empty())
             .then(|| {
-                let share = self.spoiling_share(ctx, &def.answers_spoilage);
+                let share = self.spoiling_share(params, catalog, &def.answers_spoilage);
                 felt(
                     Trouble::Spoiling(&def.answers_spoilage),
                     share,
@@ -468,10 +472,10 @@ impl Troubles<'_> {
 
     /// The share of its food it would lose to `goods` spoiling: what would spoil against some days
     /// of eating.
-    fn spoiling_share(&self, ctx: &Ctx, goods: &[usize]) -> f64 {
-        let half = (ctx.params.decision.trip_half_worth_days * self.kcal_day).max(1.0);
+    fn spoiling_share(&self, params: &PeopleParams, catalog: &Catalog, goods: &[usize]) -> f64 {
+        let half = (params.decision.trip_half_worth_days * self.kcal_day).max(1.0);
         let kcal = crate::knowledge::spoiling_kcal(
-            &ctx.catalog.goods,
+            &catalog.goods,
             self.stores,
             self.hh.sheltered,
             self.kcal_day,
@@ -516,6 +520,33 @@ impl Troubles<'_> {
             t.hours(self.day).max(LEAST_TALLIED_H) * DAYS_PER_YEAR as f64 / DAYS_OF_TWO_SEASONS;
         lost / (lost + worked)
     }
+}
+
+/// The techniques that might ease a trouble household `x`, holding `stores`, feels on `day`, the
+/// hardest pressing trouble's first (ties: the lower index): what moves it to ask to be taught one
+/// (slice B19), by the one measure that moves its people to try for one.
+pub(super) fn might_ease(
+    params: &PeopleParams,
+    catalog: &Catalog,
+    x: &Household,
+    stores: &[f64],
+    day: i64,
+) -> Vec<usize> {
+    let troubles = Troubles {
+        hh: x,
+        stores,
+        kcal_day: x.members.len() as f64 * params.household.daily_kcal_per_person,
+        day,
+    };
+    let mut eased: Vec<(f64, usize)> = (0..catalog.techniques.len())
+        .filter_map(|t| {
+            let presses = troubles.eased_by(params, catalog, t);
+            let most = presses.into_iter().map(|e| e.1).reduce(f64::max)?;
+            Some((most, t))
+        })
+        .collect();
+    eased.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    eased.into_iter().map(|(_, t)| t).collect()
 }
 
 /// Hours of work a household must have behind it before a work's share of them is what it seems:

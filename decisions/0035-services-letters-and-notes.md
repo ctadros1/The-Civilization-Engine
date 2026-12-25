@@ -77,9 +77,12 @@ Amended by slice B19 (crafts pass between families):
 - **What a household asks to learn.** Once a year it asks for the craft behind a good it bought and
   cannot make (a tool bought once, anything else twice from one seller; a workshop's sales count as
   its owners'), a tool it holds and could not make again, a good it has gone without for as large a
-  share of the last seasons as makes a trouble worth trying at, or a way of making that would take
-  it clearly fewer hours than its own. All of these are things it sees in its own life. What a
-  craft may lead to is never read, and no world is given one.
+  share of the last seasons as makes a trouble worth trying at, a way of making that would take
+  it clearly fewer hours than its own, or what might ease a trouble it feels, by the one measure
+  that sets its people to trying (slice B06), the hardest pressing first. Last, in the share of
+  reviews that a session of trying is for curiosity's sake, any one craft someone of it has heard
+  of. All of these are things it sees in its own life. What a craft may lead to is never read, and
+  no world is given one.
 - **Whom it asks.** Close kin first, the nearest first; then those it buys from; then those its
   people have ties with, the best regarded first. Only homes of its settlement within a lesson's
   walk, and at most twelve besides kin. Its own ties are the bound: it never looks through everybody.

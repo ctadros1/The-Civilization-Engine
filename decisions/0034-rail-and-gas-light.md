@@ -40,7 +40,9 @@ wear by mode: a way's walking surface wears and holds only where people walk it.
 *Amended 2026-10-22 (M10a slice DO, measured):* landmarks per settlement were built and found
 slower on the many-settlement bench (5–8 % a day; walks between settlements lost their bound), so
 landmarks stay one set over the walked area; what this section asks of them is met by keeping
-them, and home walking fields, until a change touches the cells they read.
+them, and home walking fields, until a change touches the cells they read. *Amended 2026-12-25
+(slice L05a):* landmarks now read the fastest ground there can be, so only a survey or a deck that
+opens or falls lays them again (ADR-0028 §4).
 
 ### 2. Track
 

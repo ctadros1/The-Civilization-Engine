@@ -5,6 +5,7 @@ Date: 2026-10-17
 Milestone: M8a
 Amends: plan §4.3's M8 row and §7's M8 scale gate; ADR-0011's first revisit trigger; ADR-0003
 §2's delivery of people
+Amended: 2026-12-25, live scale slice L05a: landmarks stay over floods (§4).
 
 ## Context
 
@@ -93,6 +94,11 @@ milestone since M5 has.
 - **Before any mode faster than walking lands** (M8b), the bound is built from the fastest mode, or
   kept per mode, and tested with a way faster than any trail: a bound that a road breaks is not
   admissible.
+
+*Amended 2026-12-25 (live scale, slice L05a):* landmarks are laid on the fastest ground there can be
+(fords open at mean flow, no flood, fence or shut gate, standing decks in place), not on the day's. The
+day's ground is never faster, so the bound holds on every day. They are laid again at a path survey and
+when a deck opens or falls. Route times are equal; among equally fast routes another may be taken.
 
 ### 5. People on the boundary
 

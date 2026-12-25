@@ -142,6 +142,41 @@ fn args() -> Args {
     a
 }
 
+/// Processor seconds this thread has used, and every thread's (Linux; 0 elsewhere): what a change
+/// is judged by where other work shares the machine.
+fn processor_s() -> (f64, f64) {
+    let ns = |path: &str| -> Option<f64> {
+        let line = std::fs::read_to_string(path).ok()?;
+        line.split_whitespace().next()?.parse().ok()
+    };
+    // `/proc/self/stat`: the 14th and 15th fields, in hundredths of a second, after the name.
+    let all = std::fs::read_to_string("/proc/self/stat")
+        .ok()
+        .and_then(|s| {
+            let rest = s.rsplit_once(')')?.1;
+            let mut f = rest.split_whitespace().skip(11);
+            let mut next = || f.next()?.parse::<f64>().ok();
+            Some((next()? + next()?) / 100.0)
+        });
+    (
+        ns("/proc/thread-self/schedstat").unwrap_or(0.0) / 1e9,
+        all.unwrap_or(0.0),
+    )
+}
+
+/// The processor time and the finding of ways ([`civ_world::nav::route_work`]) of the last `days`
+/// days, since `from` was read.
+fn print_work(head: &str, from: (civ_world::nav::RouteWork, (f64, f64)), days: u32) {
+    let ways = civ_world::nav::route_work().since(from.0);
+    let (own, all) = processor_s();
+    let days = f64::from(days.max(1));
+    println!(
+        "{head}processor {:.0} ms a day on this thread, {:.0} on the others; {ways:?}",
+        (own - from.1.0) * 1000.0 / days,
+        ((all - from.1.1) - (own - from.1.0)).max(0.0) * 1000.0 / days,
+    );
+}
+
 /// One simulated day, where a profiler can see it alone.
 #[inline(never)]
 fn profiled_day(sim: &mut Sim) {
@@ -257,6 +292,8 @@ fn main() {
     }
     let lived = Instant::now();
     let mut window = Instant::now();
+    let mut window_work = (civ_world::nav::route_work(), processor_s());
+    let work_before = window_work;
     let (mut slowest, mut slowest_day) = (0.0f64, 0);
     // Errands to fetch goods to sell at home (M5b slice AQ, step two), as planned: those still
     // waiting at a day's end, by household and day planned (a lower bound: one planned and run
@@ -270,8 +307,6 @@ fn main() {
     // Each day's wall time, and the cells route searches on this thread expanded (M8a slice CF;
     // the landmarks' own threads are not counted).
     let mut days_ms: Vec<f64> = Vec::with_capacity(a.days as usize);
-    let cells_before = civ_world::nav::cells_searched();
-    let searches_before = civ_world::nav::searches();
     let counts_before = sim.people().route_counts;
     let views_before = sim.people().view_counts;
     let hire_before = sim.people().hire_tally();
@@ -309,7 +344,9 @@ fn main() {
                 sim.land().fields.len(),
                 sim.land().buildings.len(),
             );
+            print_work("    ", window_work, n);
             window = Instant::now();
+            window_work = (civ_world::nav::route_work(), processor_s());
         }
     }
     let total = lived.elapsed().as_secs_f64();
@@ -774,7 +811,9 @@ fn main() {
         60.0 / (mean_s * year).max(1e-9),
         mean_s * year,
         year,
-        (civ_world::nav::cells_searched() - cells_before) as f64 / 1e6 / f64::from(a.days.max(1)),
+        civ_world::nav::route_work().since(work_before.0).cells as f64
+            / 1e6
+            / f64::from(a.days.max(1)),
         peak_memory()
     );
     // How densely each settlement lives (M8c slice CX): residents a hectare of its footprint and
@@ -810,10 +849,11 @@ fn main() {
     let days = f64::from(a.days.max(1));
     println!(
         "routes: {:.0} searches a day; the cache cleared {} times and full {} times",
-        (civ_world::nav::searches() - searches_before) as f64 / days,
+        civ_world::nav::route_work().since(work_before.0).searches as f64 / days,
         counts.0 - counts_before.0,
         counts.1 - counts_before.1,
     );
+    print_work("all days: ", work_before, a.days);
     let views = sim.people().view_counts;
     println!(
         "views: {:.0} decisions a day found their household's view kept, {:.0} found none; \

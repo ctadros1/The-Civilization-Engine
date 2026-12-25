@@ -18,6 +18,9 @@ needs = []
 e50_h = 200000.0
 learn_h = 50.0
 upbringing = true
+# Learnt from a record alone in twice the hours beside a knower (slice B19; 07-09 §1.10): its steps
+# and amounts can be written down. A design prior.
+codified = 2.0
 
 [answers]
 spoilage = []

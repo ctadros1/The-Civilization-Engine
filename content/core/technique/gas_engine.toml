@@ -23,6 +23,9 @@ needs = ["core:good/coal", "core:good/iron"]
 e50_h = 500000.0                 # an authoring prior
 learn_h = 400.0
 upbringing = true
+# Learnt from a record alone in three times the hours beside a knower (slice B19; 07-09 §1.10): its
+# measures can be written down, but part of it is told by eye and hand. A design prior.
+codified = 3.0
 
 [answers]
 spoilage = []

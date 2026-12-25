@@ -1878,6 +1878,10 @@ takes: 0, the default, for heard of there but never learnt, or 1 to 100). A tech
 technique gating work requires now gates work itself (E3005). The core adds the techniques
 `reckoning`, `reading` and `writing`, the activities `write_a_record` and `read_a_record`, and
 makes `laying_out` codified at 2.
+Slice B19 gives most of the core's techniques a `codified` of their own, with no new key: 2 where
+steps and amounts say nearly all of it (washing hands, Portland cement, the dynamo), 3 where part is
+told by eye and hand (burning lime, an engine), 4 where most is (a jointed frame, steel), and still
+0 where it is all in the hand or the eye (pottery, knapping, forging, a kiln's fire).
 
 Content API 183 (M10c slice EC, third part) adds the policy kind `licence` and the issue
 `unknowing_care` it answers (someone of a household of the polity died within the year in the care

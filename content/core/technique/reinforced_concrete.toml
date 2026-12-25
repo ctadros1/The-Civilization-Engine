@@ -15,6 +15,9 @@ needs = ["core:good/concrete", "core:good/reinforcing_bar"]
 e50_h = 400000.0
 learn_h = 200.0
 upbringing = true
+# Learnt from a record alone in twice the hours beside a knower (slice B19; 07-09 §1.10): its steps
+# and amounts can be written down. A design prior.
+codified = 2.0
 
 [answers]
 spoilage = []

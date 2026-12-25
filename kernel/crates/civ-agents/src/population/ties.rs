@@ -293,6 +293,8 @@ impl Population {
             self.share_ideologies(ctx, me, q);
             // And of the other settlements they know (M5a slice AM, ADR-0018 §4).
             self.share_places(ctx, me, q);
+            // And of crafts the other has never heard of (slice B19).
+            self.share_crafts(ctx, me, q);
             // And of what is offered elsewhere (M5b slice AP, ADR-0019 §1).
             self.share_reports(ctx, me, q);
             // And of the places a polity's law claims (M5c slice AU, ADR-0020 §2).

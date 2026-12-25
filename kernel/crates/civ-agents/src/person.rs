@@ -405,14 +405,16 @@ pub enum KnowSource {
     Founder,
     /// They were brought up in a household where this person knew it.
     Upbringing(PermanentId),
-    /// They worked beside this person, who knew it.
+    /// They worked beside this person, who knew it, or had lessons of them; or, with no hours
+    /// toward it, they only heard of it from them in talk (slice B19).
     Taught(PermanentId),
     /// They found it themselves.
     Found,
     /// The observer introduced it (the god tool).
     Observer,
-    /// They saw its work done, or bought what was made with it, in this settlement, not their
-    /// own (M5b slice AR): awareness only, never knowing (research 07-02 §1.2).
+    /// They saw its work done in this settlement, not their own, or bought what was made with it
+    /// there or at home (M5b slice AR; slice B19): awareness only, never knowing (research 07-02
+    /// §1.2).
     Seen(PermanentId),
     /// They read it in a record this person wrote (M10c slice EC; ADR-0035 §6).
     Read(PermanentId),

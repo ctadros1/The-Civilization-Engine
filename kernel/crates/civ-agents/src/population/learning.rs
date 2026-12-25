@@ -22,6 +22,10 @@ use crate::person::{Household, KnowSource, Person, stock_kcal};
 /// Keyed-randomness purpose of a household's day of the year for weighing a child's enrolment.
 const PURPOSE_ENROL: u64 = 0x656e_726f_6c6d_656e; // "enrolmen"
 
+/// Keyed-randomness purpose of telling a companion of a craft: its own, so that no other draw of the
+/// hearth moves.
+const PURPOSE_CRAFT_NEWS: u64 = 0x6372_6166_746e_6577; // "craftnew"
+
 /// The youngest who are asked to teach someone of another household, years: the age teaching is
 /// done from.
 const TEACHES_FROM: f64 = 16.0;
@@ -955,6 +959,55 @@ impl Population {
                 Some((u16::try_from(w.technique).ok()?, teacher, why))
             })
             .collect()
+    }
+
+    /// `a` and `b` keep company at the hearth and may tell each other of a craft (slice B19): each,
+    /// by the chance of routine talk, of the one craft lately come to them, whether they know it or
+    /// have only heard of it, that the other has never heard of. It gives no hours toward it: who
+    /// has heard of a craft knows there is such a thing to try for or to ask after (ADR-0008 §2).
+    /// Only the grown are told, and only of what nobody at their home knows: children learn that
+    /// there.
+    pub(crate) fn share_crafts(&mut self, ctx: &Ctx, a: PermanentId, b: PermanentId) {
+        for (teller, listener) in [(a, b), (b, a)] {
+            let key = [
+                ctx.seed,
+                PURPOSE_CRAFT_NEWS,
+                teller.get(),
+                listener.get(),
+                ctx.now.minutes() as u64,
+            ];
+            if Rng64::from_key(&key).next_f64() >= ctx.params.word.share_routine {
+                continue;
+            }
+            let (Some(p), Some(q)) = (self.person(teller), self.person(listener)) else {
+                continue;
+            };
+            if q.age_years(ctx.now) < ctx.params.family.independent_age {
+                continue;
+            }
+            let at_home = |t: usize| {
+                self.household(q.household)
+                    .is_some_and(|x| self.household_knows(&x.members, t))
+            };
+            let news = p
+                .knows
+                .iter()
+                .filter(|k| q.know(usize::from(k.technique)).is_none())
+                .filter(|k| !at_home(usize::from(k.technique)))
+                .max_by_key(|k| (k.since, std::cmp::Reverse(k.technique)))
+                .map(|k| usize::from(k.technique));
+            if let Some(t) = news
+                && let Some(q) = self.person_mut_by_id(listener)
+            {
+                q.hear_of(t, KnowSource::Taught(teller), ctx.now);
+            }
+        }
+    }
+
+    /// [`Population::share_crafts`]: for tests.
+    #[doc(hidden)]
+    pub fn share_crafts_for_tests(&mut self, ctx: &Ctx, a: PermanentId, b: PermanentId) {
+        self.share_crafts(ctx, a, b);
     }
 
     /// The holder of an office of household `h`'s polity that asks a technique, and the

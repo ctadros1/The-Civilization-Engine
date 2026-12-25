@@ -624,6 +624,25 @@ COMMON RULES. Both day modes. Pay only from what the store holds. Older saves lo
 
 **Changed 2026-12-24** (`wave-e-prep.md`; its sceptic's verdict wins over the text below): smaller, and no longer waiting for B25. Dropped: dressings, surgery, sulfa and antibiotics (nobody has a wound or an illness they would act on: a wound kills at once or costs days, and no illness starts by itself), the water filter jar, acids, dyes, rubber, plastics, and the tractor (B23). **B13a, births, after B06:** a neutral factor on conception, then a craft of sparing births that founders do not know, found at everyday work that names `hunger` among what it answers, with a domain skill, learned at home; a couple who know it weigh the children living, her age and food, worked out each time and never saved. It is proved found, by count, in a long run. **B13b, soap, after B05, B06 and B20d** (it needs fat): the baseline's risks named in content, with an `other` share that nothing lowers; `health` made live in both of mortality's draws, scaled by the share of people one bar serves; soap lowers the gut and fever share. Neither waits for the other. Fertiliser waits until long runs show yields falling. Everyday disease and lasting wounds are on the deepen-later list, and medicines after them.
 
+**B13a, births. Written, not yet run** (2026-12-25, `claude/sparing-births`, on the batch with B06 and B30; nothing was compiled). In four commits:
+
+1. *Exact.* A woman's chance to conceive takes a last factor, what the couple's own doing leaves of it; at 1 it is the old chance to the bit. Both kinds of day come to conceptions at the same midnight, so there is one place.
+2. *Exact.* Content API 252: a technique's `spares_births` and the people profile's `[fertility.plans]`. How far a couple who know the craft (either will do) are minded to wait is `(1 - 0.5^(children living / 2))` of 0.2, and 0.5 by how far their food falls short of the next harvest, and 0.3 by her age from 25 to 40. It is worked out when asked, only for a woman who would conceive that day and on the same draw, and kept nowhere. No number of children is wanted or allowed, and nobody counts the people there are. No save, no wire, no new field of the population.
+3. *Changes lives.* `later:technique/sparing_births`, "Spacing births": domain medicine, learnt at home, no founder's. It is tried at in gathering plants and in tending the sick, and answers `hunger`. By reading B30's rules it is open to anyone from the first day: it needs no other craft, no good and nothing in the ground; curiosity comes to it wherever a household gathered plants this season or last, and hunger, once felt, has drying and this for its answers. A person's page says for both of a couple why they hold off, when they do.
+4. The reading below.
+
+**What to know when reading it.** With one craft more to come upon, what people try at is drawn otherwise in every world with the later pack, before anyone knows it; births change only for those who do. A household that lives by pay holds few days of food and is counted as short, as it is when it weighs leaving. Children who have left the valley are not counted among the living. The craft gates no work, so nobody learns it by working beside someone: it goes from parents to children, and to others by what `claude/learn-from-others` brings. The household has no page of its own on the wire (its people's pages carry the sentence), and a receipt is of work chosen, so holding off leaves none: the receipt of a session that tried at it says for what trouble.
+
+**NUDGE:** the weights, `spares_births` 0.8 and `e50_h` 10,000. No report gives any of them. They were set by hand so that a couple of 30 with three children and food for half the wait have births some 45 months apart against 41, inside research 05-01 §2.2's 24 to 48 and by the 44 of its §3.3.
+
+**To run.** `births::` among the scenes, `demography::` in civ-agents, and two tests in civ-content's `content.rs`. Then the reading: a village where every grown person knows it from the first day beside the same village where nobody can come to it, ten years, by year: births, deaths, children living, hunger, people. On a homelab runner, from `kernel/` (the demo suite takes only its own two examples, so it wants a step of its own on a diagnostic branch):
+
+```sh
+for seed in 5 6 7; do cargo run --locked --release -p civ-sim --example births_ten_years -- 10 $seed 120 1; done
+```
+
+Still to be proved after that, as the change above asks: that it is come to, by count, in a long run where nobody is shown it.
+
 - **Branch:** `claude/health-and-chemistry`. **Size:** L. **Waits for:** B09, B25.
 - **Saves and wire:** none expected; couples' choice additive if it must persist
 - **What changes in lived worlds:** Where people find and make them, medicines lower deaths, couples choose family size, and fertiliser feeds fields.

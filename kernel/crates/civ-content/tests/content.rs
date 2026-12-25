@@ -2291,7 +2291,7 @@ fn a_craft_of_putting_off_births_is_checked_and_nobody_brings_it() {
             "people/early_farmers.toml",
             &people,
             people.replace("age_until = 40.0", "age_until = 20.0"),
-            "`fertility.plans' ages`",
+            "`fertility.plans` ages must be",
         ),
     ] {
         assert_ne!(*was, body, "{needle}: the edit applies");

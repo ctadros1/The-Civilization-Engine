@@ -4054,11 +4054,8 @@ impl PeopleFile {
             unit("fertility.plans.w_always", w.w_always, &mut p);
             unit("fertility.plans.w_food", w.w_food, &mut p);
             unit("fertility.plans.w_age", w.w_age, &mut p);
-            ascending(
-                "fertility.plans' ages",
-                [w.age_from, w.age_until].into_iter(),
-                &mut p,
-            );
+            let ages = [w.age_from, w.age_until];
+            ascending("fertility.plans", ages.into_iter(), &mut p);
         }
         let y = &self.family;
         for (name, lo, hi) in [

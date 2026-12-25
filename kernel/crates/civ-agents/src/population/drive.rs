@@ -16,7 +16,7 @@ use civ_land::wire::Line;
 
 use super::{Ctx, Population, gas, market, wires};
 use crate::ledger::Channel;
-use crate::make;
+use crate::make::{self, crew_of, hands_h};
 use crate::params::{
     Behavior, Catalog, GoodDef, GoodPower, GoodUse, PeopleParams, PowerSource, RecipeDef,
 };
@@ -1034,7 +1034,7 @@ impl Population {
             {
                 return false;
             }
-            let mut unit_h = r.unit_h * f64::from(crew_of(goods, r)) + r.kwh_per_unit * kwh_h;
+            let mut unit_h = hands_h(goods, r) + r.kwh_per_unit * kwh_h;
             for &(x, a) in &r.inputs {
                 let Some(h) = price(x) else {
                     return false;
@@ -1170,18 +1170,6 @@ fn food_h_per_kcal(goods: &[GoodDef], price: &dyn Fn(usize) -> Option<f64>) -> O
         })
         .collect();
     wires::hours_per_kcal(goods, &costs)
-}
-
-/// The crew recipe `recipe`'s tools need: the most hands any of them wants at it together (M10a
-/// slice DT; ADR-0033 §8), 1 for a recipe of hand tools.
-pub(crate) fn crew_of(goods: &[GoodDef], recipe: &RecipeDef) -> u8 {
-    recipe
-        .tools
-        .iter()
-        .filter_map(|&t| goods.get(t)?.tool.as_ref().map(|x| x.crew))
-        .max()
-        .unwrap_or(1)
-        .max(1)
 }
 
 impl Population {

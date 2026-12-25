@@ -9,10 +9,10 @@ use std::collections::BTreeMap;
 
 use civ_core::PermanentId;
 
-use super::drive::{Water, crew_of};
+use super::drive::Water;
 use super::market::MATERIAL_DEPTH;
 use super::{Ctx, Person, Population};
-use crate::make::{self, Weigh};
+use crate::make::{self, Weigh, crew_of};
 use crate::params::{ActivityDef, Behavior, Catalog, GoodUse, RecipeDef, interpolate};
 use crate::person::Household;
 use crate::{decide, value};

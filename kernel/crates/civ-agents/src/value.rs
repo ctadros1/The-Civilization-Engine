@@ -6,6 +6,7 @@
 use civ_core::time::DAYS_PER_YEAR;
 use civ_land::{CropParams, ResourceParams};
 
+use crate::make::hands_h;
 use crate::params::{Catalog, RecipeDef, interpolate};
 use crate::person::KnownPatch;
 
@@ -222,8 +223,9 @@ pub fn own_costs_turned(
         })
         .collect();
     // Each recipe's level, and the work and quality it gives, are reckoned once, not every round:
-    // its level reads every member.
-    let mut paces: Vec<Option<Option<(f64, f64)>>> = vec![None; catalog.recipes.len()];
+    // its level reads every member. The work is the hours its tools are at it, and its hands' the
+    // hours of every hand of a machine's crew (B11a).
+    let mut paces: Vec<Option<Option<(f64, f64, f64)>>> = vec![None; catalog.recipes.len()];
     for _ in 0..ROUNDS {
         let mut changed = false;
         for (ri, r) in catalog.recipes.iter().enumerate() {
@@ -243,12 +245,13 @@ pub fn own_costs_turned(
                     Some((_, s)) if made_tool => interpolate(&s.quality, level).max(1e-6),
                     _ => 1.0,
                 };
-                Some((r.unit_h / speed, quality))
+                let hands = hands_h(&catalog.goods, r) / speed;
+                Some((r.unit_h / speed, hands, quality))
             });
-            let Some((work, quality)) = pace else {
+            let Some((work, hands, quality)) = pace else {
                 continue;
             };
-            let mut hours = Some(work);
+            let mut hours = Some(hands);
             for &(g, amount) in &r.inputs {
                 hours = match (hours, cost.get(g).copied().flatten()) {
                     (Some(h), Some(c)) => Some(h + amount * c),
@@ -452,6 +455,46 @@ mod tests {
             }],
             ..Catalog::default()
         }
+    }
+
+    #[test]
+    fn a_unit_made_at_a_machine_costs_every_hand_of_its_crew() {
+        // Breadth-first slice B11a: iron (1) from ore (0) at a furnace (2) of 1,000 hours that wants
+        // four hands together, half an hour of the furnace a kilogram.
+        let mut furnace = good("furnace", GoodUse::Tool, Some(1000.0));
+        let tool = furnace.tool.as_mut().expect("a tool");
+        (tool.fixed, tool.crew) = (true, 4);
+        let mut c = catalog();
+        c.goods = vec![
+            good("ore", GoodUse::Material, None),
+            good("iron", GoodUse::Material, None),
+            furnace,
+        ];
+        let r = &mut c.recipes[0];
+        (r.inputs, r.outputs, r.tools) = (vec![(0, 2.0)], vec![(1, 1.0)], vec![2]);
+        (r.unit_h, r.max_units, r.skill) = (0.5, 0.0, None);
+        let had = [Some(0.25), None, Some(200.0)];
+        let costs = own_costs(&c, &|_| Some(0.5), &had, &[]);
+        // Two hours of four hands, half an hour of ore, and half a furnace-hour's wear, once.
+        let due = 4.0 * 0.5 + 2.0 * 0.25 + 0.5 / 1000.0 * 200.0;
+        let iron = costs[1].expect("a way to it");
+        assert!((iron - due).abs() < 1e-9, "{iron}, not {due}");
+        assert!((hands_h(&c.goods, &c.recipes[0]) - 2.0).abs() < 1e-12);
+        // The sum by which ways are weighed says the same.
+        let at = WayAt {
+            units: 1.0,
+            per: 1.0,
+            speed: 1.0,
+            crew: f64::from(crate::make::crew_of(&c.goods, &c.recipes[0])),
+            power: Power::default(),
+        };
+        let way = way_h(&c.goods, &c.recipes[0], at, &|g| costs[g]).expect("a figure");
+        assert!((way - iron).abs() < 1e-9, "{way} against {iron}");
+        // One hand alone costs what it did.
+        let tool = c.goods[2].tool.as_mut().expect("a tool");
+        tool.crew = 1;
+        let alone = own_costs(&c, &|_| Some(0.5), &had, &[])[1].expect("a way to it");
+        assert!((alone - (due - 1.5)).abs() < 1e-9, "{alone}");
     }
 
     #[test]

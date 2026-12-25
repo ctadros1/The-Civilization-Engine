@@ -163,12 +163,24 @@ fn a_two_hand_machine_idles_without_its_second_hand() {
     sim.with_ctx_for_tests(|pop, _| pop.at_work_for_tests(hand, forge, firm, start));
     let two = forged(&mut sim, who);
     assert!(two > 0.0, "two hands work it: {two}");
-    // A hand who came half an hour later does not make the earlier session's crew, but the
-    // first hand, still there, makes the later one's.
+    // A hand who came half an hour later makes a crew from then on: the hammer works the hour and
+    // a half both are at it. (Until breadth-first slice B11a the first hand's session was idle for
+    // the wait and the later hand's worked in full; a machine now runs while its crew is there.)
     let later = SimTime::from_minutes(start.minutes() + 30);
     sim.with_ctx_for_tests(|pop, _| pop.at_work_for_tests(hand, forge, firm, later));
-    assert_eq!(forged(&mut sim, who), 0.0);
-    assert!(forged(&mut sim, hand) > 0.0);
+    let waited = forged(&mut sim, who);
+    assert!(
+        (waited / two - 0.75).abs() < 0.01,
+        "{waited} of {two} in a session half an hour of which was waiting"
+    );
+    // The first hand gone, the last half hour of the other's makes nothing, and what they did
+    // together is not made again.
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        if p.id == who {
+            p.act.step = 1;
+        }
+    }
+    assert_eq!(forged(&mut sim, hand), 0.0);
 }
 
 /// The settlement of household `owner` wants `n` kilograms of iron it could not buy.
@@ -299,7 +311,7 @@ fn a_bell_is_saved_and_loaded() {
 #[test]
 fn in_a_household_resolved_day_a_crew_is_met_in_aggregate() {
     // ADR-0032 §2 (M10a slice DT): sessions at a machine wanting a crew are held while the day is
-    // lived, then it runs once for their summed minutes over its crew if as many hands came.
+    // lived, then it runs for as long as its crew was there, all beginning at the bell (B11a).
     let detailed = {
         let mut sim = new_world(3);
         let (owner, who, firm) = a_hammer_works(&mut sim, true);
@@ -649,8 +661,7 @@ fn a_works_machines_are_told_in_use_only_where_its_books_show_them_at_work() {
     // Its wheel turns with the river; nothing else has worked.
     assert_eq!(of(&sim, "core:good/water_wheel"), Some((1, Some(1))));
     assert_eq!(of(&sim, hammer), Some((1, Some(0))));
-    // A session a missing hand left idle wears the hammer, which still stands, but it made
-    // nothing.
+    // A session a missing hand left idle makes nothing (and since B11a wears nothing).
     let start = sim.now();
     let session = |sim: &mut Sim| {
         sim.with_ctx_for_tests(|pop, ctx| pop.firm_make_for_tests(ctx, who, forge, 120, firm));
@@ -698,4 +709,218 @@ fn a_works_machines_are_told_in_use_only_where_its_books_show_them_at_work() {
     }
     assert!(civ_agents::market::month_of(sim.now()) >= 2);
     assert_eq!(of(&sim, hammer), Some((1, Some(0))));
+}
+
+/// How a shift is lived, for the crowd round one machine (breadth-first slice B11a).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Day {
+    /// Everyone there from the bell to the shift's end, each leaving in turn at the same minute.
+    ByTheMinute,
+    /// Their sessions held while the day is lived, and settled once it is.
+    ByHousehold,
+}
+
+/// What a shift at a works' machine came to.
+#[derive(Clone, Copy, Debug)]
+struct Shift {
+    /// Kilograms of the line made, and of its by-product.
+    made: f64,
+    slag: f64,
+    /// The machine's hours by its wear.
+    worn_h: f64,
+    /// Hours of work on the works' books, its owners' and its hired hands'.
+    labour_h: f64,
+    /// Kilograms taken of what goes in, ore and fuel or bloom and fuel.
+    taken: [f64; 2],
+}
+
+/// `n` hands of like age and skill work a shift of `minutes` at `machines` furnaces of four, all
+/// there together.
+fn a_shift_at_the_furnace(day: Day, n: usize, machines: f64, minutes: u32) -> Shift {
+    let mut sim = new_world(3);
+    let (owner, who, firm) = a_hammer_works(&mut sim, true);
+    let [pig, slag, furnace, ore, charcoal] = [
+        "core:good/pig_iron",
+        "core:good/slag",
+        "core:good/blast_furnace",
+        "core:good/iron_ore",
+        "core:good/charcoal",
+    ]
+    .map(|id| good(&sim, id));
+    let smelt = activity(&sim, "core:activity/smelt_pig_iron");
+    set(
+        &mut sim,
+        owner,
+        &[
+            ("core:good/blast_furnace", machines),
+            ("core:good/iron_ore", 5000.0),
+            ("core:good/charcoal", 5000.0),
+        ],
+    );
+    assert!(sim.with_ctx_for_tests(|pop, ctx| pop.put_in_station(ctx, firm, furnace, machines)));
+    let mut hands: Vec<PermanentId> = grown(&sim)
+        .into_iter()
+        .map(|(_, p)| p)
+        .filter(|&p| p != who)
+        .take(n - 1)
+        .collect();
+    hands.insert(0, who);
+    assert_eq!(hands.len(), n, "enough grown people");
+    let smithing = sim
+        .rules()
+        .catalog
+        .skills
+        .iter()
+        .position(|s| s.id == "core:skill/smithing")
+        .expect("smithing");
+    let start = sim.now();
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        if hands.contains(&p.id) {
+            p.born = SimTime::from_minutes(start.minutes() - 30 * civ_core::time::MINUTES_PER_YEAR);
+            p.set_skill(smithing, 0.5);
+        }
+    }
+    let works = |sim: &Sim| sim.people().firm(firm).expect("works").clone();
+    let owned = |sim: &Sim, g: usize| sim.people().household(owner).expect("owner").stores[g];
+    let before = [owned(&sim, ore), owned(&sim, charcoal)];
+    match day {
+        Day::ByTheMinute => {
+            for &h in &hands {
+                sim.with_ctx_for_tests(|pop, _| pop.at_work_for_tests(h, smelt, firm, start));
+            }
+            for &h in &hands {
+                sim.with_ctx_for_tests(|pop, ctx| {
+                    pop.firm_make_for_tests(ctx, h, smelt, minutes, firm)
+                });
+                // Their work done, they are at it no longer, as when a step ends.
+                for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+                    if p.id == h {
+                        p.act.step = 1;
+                    }
+                }
+            }
+        }
+        Day::ByHousehold => {
+            sim.with_ctx_for_tests(|pop, ctx| pop.resolving_for_tests(ctx, true));
+            for &h in &hands {
+                sim.with_ctx_for_tests(|pop, ctx| {
+                    pop.firm_make_for_tests(ctx, h, smelt, minutes, firm)
+                });
+            }
+            sim.with_ctx_for_tests(|pop, ctx| pop.resolving_for_tests(ctx, false));
+        }
+    }
+    let f = works(&sim);
+    let life = sim.rules().catalog.goods[furnace]
+        .tool
+        .as_ref()
+        .expect("a tool")
+        .life_h;
+    let labour = |h: f64, m: &civ_agents::firm::Statement| h + f64::from(m.owner_h + m.hired_h);
+    Shift {
+        made: f.stores[pig],
+        slag: f.stores[slag],
+        worn_h: (machines - f.stores[furnace]) * life,
+        labour_h: f.books.months.iter().fold(0.0, labour),
+        taken: [
+            before[0] - owned(&sim, ore),
+            before[1] - owned(&sim, charcoal),
+        ],
+    }
+}
+
+#[test]
+fn no_crowd_gets_more_out_of_a_machine_than_the_hours_it_stands_ready() {
+    // Breadth-first slice B11a: one blast furnace of four and a shift of ten hours. Four hands run
+    // it for the shift; five and eight run the same shift and not more, by the minute (where each
+    // hand's end once ran it again) and by household (where all their minutes once did).
+    let shift = 600;
+    let four = a_shift_at_the_furnace(Day::ByTheMinute, 4, 1.0, shift);
+    assert!(four.made > 0.0, "{four:?}");
+    let one: Vec<(Day, usize, Shift)> = [Day::ByTheMinute, Day::ByHousehold]
+        .into_iter()
+        .flat_map(|day| [3, 4, 5, 8].map(|n| (day, n, a_shift_at_the_furnace(day, n, 1.0, shift))))
+        .collect();
+    for (day, n, s) in &one {
+        println!("{day:?}, {n} hands: {s:?}");
+    }
+    for day in [Day::ByTheMinute, Day::ByHousehold] {
+        for &(_, n, s) in one.iter().filter(|x| x.0 == day) {
+            let ran_h = if n < 4 { 0.0 } else { 10.0 };
+            // The same to the rounding of a sum in either way of living the day: a hand practises
+            // once their own session is done, and all began alike.
+            let due = if n < 4 { 0.0 } else { four.made };
+            assert!((s.made - due).abs() < 1e-9, "{day:?}, {n} hands: {s:?}");
+            // Its wear is a machine-hour's for each hour it ran, however many stood by.
+            assert!((s.worn_h - ran_h).abs() < 1e-6, "{day:?}, {n} hands: {s:?}");
+            // Everyone's hours are on the books, whether or not the furnace had room for them.
+            let worked = n as f64 * 10.0;
+            assert!((s.labour_h - worked).abs() < 1e-3, "{day:?}, {n}: {s:?}");
+            // And what went in is what came out and what it takes a kilogram.
+            assert!((s.taken[0] - 2.0 * s.made).abs() < 1e-6, "{day:?}: {s:?}");
+            assert!((s.taken[1] - 3.0 * s.made).abs() < 1e-6, "{day:?}: {s:?}");
+            assert!((s.slag - 0.6 * s.made).abs() < 1e-6, "{day:?}: {s:?}");
+        }
+        // Two furnaces: seven hands run one, eight both, and twelve no more than both.
+        for (n, ran_h) in [(7, 10.0), (8, 20.0), (12, 20.0)] {
+            let s = a_shift_at_the_furnace(day, n, 2.0, shift);
+            assert!((s.worn_h - ran_h).abs() < 1e-6, "{day:?}, {n} hands: {s:?}");
+            let due = four.made * ran_h / 10.0;
+            assert!((s.made - due).abs() < 1e-9, "{day:?}, {n} hands: {s:?}");
+        }
+    }
+}
+
+#[test]
+fn a_works_wage_and_backlog_count_every_hand_of_a_machine_s_crew() {
+    // Breadth-first slice B11a: what an hour at the hammer adds is shared by the two it takes, so a
+    // wage at its most, paid to both, comes to what the bar brings less what went into it; and the
+    // hours wanted are both hands' too.
+    let mut sim = new_world(3);
+    let (owner, _, firm) = a_hammer_works(&mut sim, true);
+    teach_iron(&mut sim, owner);
+    let asked = 2.0;
+    ask_for_iron(&mut sim, owner, asked);
+    let iron = good(&sim, "core:good/iron");
+    let forge = activity(&sim, "core:activity/forge_bar_by_hammer");
+    let recipe = {
+        let c = &sim.rules().catalog;
+        c.recipes[c.activities[forge].recipe.expect("a recipe")].clone()
+    };
+    let plan = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.plan_wage_for_tests(ctx, firm, iron))
+            .expect("the works hires")
+    };
+    let first = plan(&mut sim);
+    assert_eq!(usize::from(first.activity), forge);
+    let hands_h = 2.0 * recipe.unit_h;
+    assert!(
+        (f64::from(first.hours) - asked * hands_h).abs() < 1e-4,
+        "{} h for {asked} kg at {hands_h} h of two hands' work",
+        first.hours
+    );
+    // A wage already past all an hour adds comes back to that.
+    let high = civ_agents::firm::WageOffer {
+        hour_h: 1e6,
+        reviewed: sim.now().day_index(),
+        ..first
+    };
+    for f in &mut sim.people_mut_for_tests().firms {
+        if f.id == firm {
+            f.wage = Some(high);
+        }
+    }
+    let costs = sim.with_ctx_for_tests(|pop, ctx| pop.own_costs_for_tests(ctx, owner));
+    let ask = costs[iron].expect("a cost") * (1.0 + sim.rules().people.market.margin);
+    let inputs: f64 = recipe
+        .inputs
+        .iter()
+        .map(|&(g, a)| a * costs[g].unwrap_or(0.0))
+        .sum();
+    let most = f64::from(plan(&mut sim).hour_h);
+    let paid = most * hands_h;
+    assert!(
+        (paid + inputs - ask).abs() < 1e-3 * ask,
+        "{paid} h of wages and {inputs} of makings a kilogram that brings {ask}"
+    );
 }

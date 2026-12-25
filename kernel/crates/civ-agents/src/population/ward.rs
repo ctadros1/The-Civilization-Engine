@@ -81,7 +81,6 @@ classed! {
         crew_held: own!(Derived, "while a settlement's day is lived"),
         alongside: own!(Derived, "while a settlement's day is lived"),
         resolving: own!(Derived, "while a settlement's day is lived"),
-        crew_run: own!(Derived, "while a settlement's day is lived"),
         day_blocks: own!(Derived, "only shown"),
         day_blocks_day: own!(Derived, "only shown"),
         at_hearth: own!(Derived),

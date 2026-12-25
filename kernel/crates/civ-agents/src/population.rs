@@ -29,7 +29,7 @@ use crate::decide::{
 use crate::farm::{self, FarmView, Site};
 use crate::history::{ChronicleEvent, ChronicleKind, PersonRecord, Reason, Receipt, Union};
 use crate::ledger::{Channel, Leg};
-use crate::make;
+use crate::make::{self, crew_of};
 use crate::needs;
 use crate::params::{
     ActivityDef, Behavior, Catalog, GoodDef, GoodUse, HouseholdParams, LandHolder, PeopleParams,
@@ -179,7 +179,6 @@ mod transfer;
 mod travelled;
 mod trust;
 
-use drive::crew_of;
 pub use drive::{DRIVE_HOURS, DriveBy, DriveDay, turning};
 use knowledge::Gate;
 pub use knowledge::{LOST_AWARE, LOST_MADE_REMAIN};
@@ -919,19 +918,16 @@ pub struct Population {
     enact_span: Option<(SimTime, SimTime)>,
     /// Sessions at a works' machine that wants a crew, lived in a household-resolved day (M10a
     /// slice DT; ADR-0032 §2, crews met in aggregate): held while the settlement's day is lived,
-    /// then the machine runs for their summed minutes over its crew if as many hands as it
-    /// wants worked it ([`Self::run_held_crews`]). Filled and emptied within
-    /// [`Self::live_household_days`] only, never saved.
+    /// then its machines run as those hands' stints give ([`Self::run_held_crews`]). Filled and
+    /// emptied within [`Self::live_household_days`] only, never saved.
     crew_held: Vec<firm::HeldSession>,
     /// Hours worked beside a household's knowers in a household-resolved day (M10c slice EB,
     /// first part; ADR-0035 §5): by those learning a technique, and by those knowing it, at each
     /// household, credited when the day is lived ([`Self::credit_alongside`]). Filled and emptied
     /// within [`Self::live_household_days`] only, never saved.
     alongside: knowledge::Alongside,
-    /// Whether a household-resolved day is being lived, and whether a held crew's run is under
-    /// way (its crew already counted).
+    /// Whether a household-resolved day is being lived.
     resolving: bool,
-    crew_run: bool,
     /// Per parked person, the blocks of the household-resolved day last lived and that day's
     /// index (ADR-0032 §6): what the observer is shown, never read by the simulation, never saved.
     day_blocks: FastMap<PermanentId, Vec<resolution::DayBlock>>,
@@ -9297,13 +9293,11 @@ impl Population {
             None
         };
         let hours = f64::from(minutes) / 60.0;
-        let mut units = make::units_in(recipe, f64::from(minutes), speed);
-        let session = self.session_at(ctx, household, recipe, hours, units);
+        // A machine runs while its crew is at it, and once however many are (B11a).
+        let ran_h = f64::from(self.machine_ran(ctx, h, recipe, minutes, None)) / 60.0;
+        let mut units = make::units_in(recipe, ran_h * 60.0, speed);
+        let session = self.session_at(ctx, household, recipe, ran_h, units);
         units = session.units;
-        // A machine its crew left idles (M10a slice DT).
-        if !self.crewed(ctx, h, crew_of(goods, recipe)) {
-            units = 0.0;
-        }
         // Coin is struck from the metal brought to the mint the worker keeps, in the polity's
         // store, and nobody else strikes it (M7d slice CE2b).
         let coin = recipe
@@ -9455,7 +9449,7 @@ impl Population {
                     .collect();
             }
             let before = x.stores.clone();
-            for (g, kg) in make::wear(&mut x.stores, goods, &session.worn(goods, recipe), hours) {
+            for (g, kg) in make::wear(&mut x.stores, goods, &session.worn(goods, recipe), ran_h) {
                 x.midden.discard(g, kg);
             }
             x.flows

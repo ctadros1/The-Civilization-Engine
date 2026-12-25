@@ -1,10 +1,12 @@
 //! The doors to metal (slice B30; `docs/briefs/breadth-first-slices.md`): what a household must have
-//! to try at something made of what is made, and whose turn it is among all it could try at.
+//! to try at something made of what is made, whose turn it is among all it could try at, and how
+//! far its own work then brings it from pots toward iron.
 
 use std::path::Path;
 use std::sync::OnceLock;
 
-use civ_agents::params::{Answers, Hazard};
+use civ_agents::knowledge::Pace;
+use civ_agents::params::{Answers, GoodUse, Hazard};
 use civ_agents::person::{KnowSource, KnownPatch};
 use civ_agents::tallies::{Look, Tallies};
 use civ_content::ContentRegistry;
@@ -303,4 +305,187 @@ fn every_trouble_is_tried_at_the_oftener_the_harder_it_presses() {
     for one in [settling, variolation] {
         assert!((0.28..0.47).contains(&(one / all)), "{one} of {all}");
     }
+}
+
+/// The steps from pots to iron, copper beside them.
+const STEPS: [&str; 5] = [
+    "firing",
+    "charcoal_burning",
+    "copper_smelting",
+    "bloomery",
+    "forging",
+];
+
+/// The works each of them but firing was tried at before slice B30.
+const TRIED_BEFORE: [(&str, &[&str]); 4] = [
+    (
+        "charcoal_burning",
+        &["burn_lime", "fire_bricks", "smelt_copper"],
+    ),
+    ("copper_smelting", &["burn_lime", "fire_bricks"]),
+    ("bloomery", &["burn_charcoal", "smelt_copper"]),
+    ("forging", &["smelt_iron"]),
+];
+
+fn activity(content: &ContentRegistry, name: &str) -> usize {
+    let id = format!("core:activity/{name}");
+    let all = &content.catalog.activities;
+    all.iter().position(|a| a.id == id).expect(name)
+}
+
+/// `content` with each technique of `names` tried only where it was before slice B30; the bloomery
+/// answered no want then.
+fn as_before(content: &ContentRegistry, names: &[&str]) -> ContentRegistry {
+    let mut variant = content.clone();
+    for (name, works) in TRIED_BEFORE.iter().filter(|x| names.contains(&x.0)) {
+        let id = format!("core:technique/{name}");
+        let t = variant.catalog.technique_index(&id).expect(name);
+        let works = works.iter().map(|w| activity(content, w)).collect();
+        let d = &mut variant.catalog.techniques[t];
+        d.tried_in = works;
+        if *name == "bloomery" {
+            d.answers.goods = Vec::new();
+        }
+    }
+    variant
+}
+
+/// Everyone's hours that could have found technique `name`.
+fn toward(sim: &Sim, name: &str) -> f64 {
+    let t = technique(sim, name);
+    let all = sim.people().trying.all();
+    all.filter(|x| usize::from(x.0) == t).map(|x| x.1).sum()
+}
+
+/// The world's one settlement lives by household from the next midnight on.
+fn by_household(sim: &mut Sim) {
+    let all: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();
+    sim.set_household_resolved(all);
+    sim.advance_to_midnight().expect("advances");
+}
+
+#[test]
+fn people_who_fire_kilns_and_burn_charcoal_try_at_iron_within_a_season_without_copper() {
+    // Nothing leads to copper, as where none lies.
+    let mut open = content().clone();
+    let copper = "core:technique/copper_smelting";
+    let t = open.catalog.technique_index(copper).expect(copper);
+    let copper = &mut open.catalog.techniques[t];
+    (copper.tried_in, copper.answers) = (Vec::new(), Answers::default());
+    let shut = as_before(&open, &["bloomery"]);
+    let a_season = |variant: &ContentRegistry| {
+        let mut sim = world(variant, 5, 60);
+        // Sessions alone are counted: everyday work finds iron only where there is charcoal.
+        let rules = sim.rules_mut_for_tests().expect("rules");
+        rules.people.knowledge.experiment_share = 0.0;
+        by_household(&mut sim);
+        let homes: Vec<(PermanentId, PermanentId)> = sim
+            .people()
+            .households
+            .iter()
+            .filter_map(|(_, h)| Some((h.id, *h.members.first()?)))
+            .collect();
+        for &(home, who) in &homes {
+            know(&mut sim, home, who, &["firing", "charcoal_burning"]);
+            have_gathered(&mut sim, home, &["firewood", "iron_ore"]);
+        }
+        // Each home has made a pot or two lately, as most do in a year: which season they would do
+        // it in is not what is asked.
+        let (day, pots) = (sim.now().day_index(), activity(variant, "make_pots"));
+        for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
+            h.tallies.worked(day, pots as u16, 2.0);
+        }
+        sim.advance_minutes(90 * MINUTES_PER_DAY).expect("advances");
+        let hours = STEPS.map(|name| (name, toward(&sim, name)));
+        let homes = homes.len();
+        println!("{homes} homes, a season's hours at each: {hours:.1?}");
+        assert_eq!(toward(&sim, "copper_smelting"), 0.0);
+        toward(&sim, "bloomery")
+    };
+    let (with, without) = (a_season(&open), a_season(&shut));
+    assert!(with > 0.0, "nobody tried at iron");
+    assert_eq!(without, 0.0, "at the old works alone nobody does");
+}
+
+/// Years a founding is given to come from its pots to a forged tool. A tuning value of these
+/// scenes: at the greatest pace the four finds take some 650 hours of trying on average, and 120
+/// people try some 2,800 a year (docs/briefs/breadth-first.md §3), so they need two or three years
+/// where a tenth of it all goes to the step they are at.
+const YEARS: i64 = 10;
+
+/// A founding of 120 at the greatest pace, nobody shown or given anything: the day one of them first
+/// holds a tool forged of iron, or `None` if none does in [`YEARS`]. The day of each find, and the
+/// hours tried at each step, are printed.
+fn to_a_forged_tool(variant: &ContentRegistry, seed: u64) -> Option<i64> {
+    let mut sim = world(variant, seed, 120);
+    let steps = STEPS.map(|name| technique(&sim, name));
+    let tools = ["iron_axe", "iron_hoe", "iron_sickle"].map(|name| good(&sim, name));
+    sim.begin_at_pace(Pace::MOST);
+    by_household(&mut sim);
+    let mut first: [Option<i64>; STEPS.len()] = [None; STEPS.len()];
+    let mut forged = None;
+    for _ in 0..(YEARS * 365 / 10) {
+        sim.advance_minutes(10 * MINUTES_PER_DAY).expect("advances");
+        let day = sim.now().day_index();
+        for (k, &t) in steps.iter().enumerate() {
+            let known = || sim.people().people.iter().any(|(_, p)| p.knows(t));
+            if first[k].is_none() && known() {
+                first[k] = Some(day);
+                println!("seed {seed}, day {day}: {}", STEPS[k]);
+            }
+        }
+        let mut homes = sim.people().households.iter();
+        let held = |stores: &[f64], g: usize| stores.get(g).is_some_and(|&n| n > 0.0);
+        if homes.any(|(_, h)| tools.iter().any(|&g| held(&h.stores, g))) {
+            forged = Some(day);
+            break;
+        }
+    }
+    let hours = STEPS.map(|name| (name, toward(&sim, name)));
+    let people = sim.people().people.len();
+    println!("seed {seed}: a tool on day {forged:?}, {people} people; hours at each: {hours:.0?}");
+    forged
+}
+
+/// The worlds the scenes below are lived in.
+const SEEDS: [u64; 3] = [5, 6, 7];
+
+/// The three parts of slice B30 together. That it takes the third, whose turn it is, no scene can
+/// show, as it is a rule of the kernel and has no switch: put the two files as they were before it,
+/// run this scene, which should then fail, and put them back.
+///
+/// ```text
+/// git checkout 007c9db4 -- kernel/crates/civ-agents/src/population/trying.rs \
+///     kernel/crates/civ-agents/src/knowledge.rs
+/// git checkout HEAD -- kernel/crates/civ-agents/src
+/// ```
+#[test]
+#[ignore = "three lives of up to ten years: cargo test --profile simcheck -p civ-sim --test scenes -- --ignored doors::at_the_greatest_pace --nocapture"]
+fn at_the_greatest_pace_a_settlement_comes_from_pots_to_a_forged_tool() {
+    let came = SEEDS.map(|seed| to_a_forged_tool(content(), seed));
+    assert!(came.iter().all(Option::is_some), "{came:?} of {SEEDS:?}");
+}
+
+/// Without the first part: charcoal and blooms are made things like a pot, of which nobody thinks
+/// they could make a handful to try with, so only who has some already could try.
+#[test]
+#[ignore = "three lives of ten years: cargo test --profile simcheck -p civ-sim --test scenes -- --ignored doors::at_the_greatest_pace --nocapture"]
+fn at_the_greatest_pace_no_tool_is_forged_where_a_handful_will_not_do() {
+    let mut variant = content().clone();
+    for id in ["core:good/charcoal", "core:good/iron_bloom"] {
+        let goods = &mut variant.catalog.goods;
+        let g = goods.iter_mut().find(|g| g.id == id).expect(id);
+        g.purpose = GoodUse::Store;
+    }
+    let came = SEEDS.map(|seed| to_a_forged_tool(&variant, seed));
+    assert!(came.iter().all(Option::is_none), "{came:?} of {SEEDS:?}");
+}
+
+/// Without the second: each craft of fire is tried only at the works it was before.
+#[test]
+#[ignore = "three lives of ten years: cargo test --profile simcheck -p civ-sim --test scenes -- --ignored doors::at_the_greatest_pace --nocapture"]
+fn at_the_greatest_pace_no_tool_is_forged_by_trying_at_the_old_works() {
+    let variant = as_before(content(), &TRIED_BEFORE.map(|x| x.0));
+    let came = SEEDS.map(|seed| to_a_forged_tool(&variant, seed));
+    assert!(came.iter().all(Option::is_none), "{came:?} of {SEEDS:?}");
 }

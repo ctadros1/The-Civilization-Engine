@@ -5786,6 +5786,25 @@ fn the_reach_report_adds_up_a_route_and_says_what_nobody_would_want() {
         let id = format!("core:technique/{id}");
         assert!(goods(&id).is_empty(), "{id}: {:?}", goods(&id));
     }
+    // Each step from fire to current is tried at some work people do before they know it, and the
+    // first engine by a way that asks for no coal, which many places have none of (slice B30).
+    for id in [
+        "firing",
+        "charcoal_burning",
+        "copper_smelting",
+        "bloomery",
+        "forging",
+        "atmospheric_engine",
+        "gas_engine",
+        "dynamo",
+        "telegraphy",
+    ] {
+        assert!(!of(&format!("core:technique/{id}")).idle_work, "{id}");
+    }
+    let engine = of("core:technique/atmospheric_engine").route.as_ref();
+    let finds = &engine.expect("a route").finds;
+    assert!(finds.contains(&at("core:technique/forging")));
+    assert!(!finds.contains(&at("core:technique/coal_burning")));
     let sack = of("later:technique/plaiting");
     assert!(
         sack.unwanted.is_empty() && !sack.idle_work,

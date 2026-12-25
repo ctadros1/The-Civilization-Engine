@@ -40,6 +40,19 @@ const SECURE_FROM: f64 = 0.75;
 /// tuning value.
 const MOST_WEIGHED: f64 = 256.0;
 
+/// The most of its worth making a good that meets a want is taken to leave: short of all of it, by
+/// which it is told from a tool, whose materials count whole.
+pub(super) const MOST_SHARE: f64 = 0.999;
+
+/// The share of `worth` left to one who gets for `cost` hours what is worth that, 0 to
+/// [`MOST_SHARE`]: nothing where nobody can say what it costs.
+fn left_of(worth: f64, cost: Option<f64>) -> f64 {
+    match cost {
+        Some(c) if worth > 0.0 => (1.0 - c / worth).clamp(0.0, MOST_SHARE),
+        _ => 0.0,
+    }
+}
+
 /// Whether good `g` is held only to meet a want: one that is a light or gives power, or that work
 /// needs, is wanted for that.
 pub(super) fn meets_want(catalog: &Catalog, g: usize) -> bool {
@@ -138,6 +151,36 @@ impl Population {
             return Some(0.0);
         }
         Some(worth * self.food_security(ctx, hh, stores))
+    }
+
+    /// By good, the share of its worth each good that meets a want, of those household `hh`
+    /// `needs`, leaves it over its own cost of making one: what the work of making it, and of
+    /// fetching what it is made of, counts for beside a tool's whole. 1 for every other good, and
+    /// empty where no good meets a want.
+    pub(super) fn want_shares(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &[f64],
+        knows: &dyn Fn(usize) -> bool,
+        costs: &dyn Fn() -> Vec<Option<f64>>,
+        needs: &[f64],
+    ) -> Vec<f64> {
+        if !ctx.catalog.effects.has(Verb::Serve) {
+            return Vec::new();
+        }
+        let own = std::cell::OnceCell::new();
+        let share = |g: usize| {
+            if needs[g] <= 0.0 {
+                return 1.0;
+            }
+            let Some(worth) = self.next_worth(ctx, hh, stores, knows, g) else {
+                return 1.0;
+            };
+            let own: &Vec<Option<f64>> = own.get_or_init(costs);
+            left_of(worth, own.get(g).copied().flatten())
+        };
+        (0..needs.len()).map(share).collect()
     }
 
     /// What one more of good `g` is worth to household `household` as it stands

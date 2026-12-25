@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use civ_agents::effects::{BASELINE_RISK, GoodEffect, Per, Target, Verb, WantDef};
+use civ_agents::history::Reason;
 use civ_agents::make::SPARE_TOOL;
 use civ_agents::market::Market;
 use civ_agents::params::Behavior;
@@ -577,4 +578,44 @@ fn what_meets_a_want_is_wanted_while_it_is_worth_its_cost_and_food_is_safe() {
     let (wanted, keep, _) = read(&mut sim, people + 3.0);
     assert_eq!(civ_agents::make::tool_need(wanted, people + 3.0), 0.0);
     assert!(keep > people - 1.0 && keep < people, "{keep} for {people}");
+}
+
+#[test]
+fn what_meets_a_want_is_made_for_it_and_by_nobody_short_of_food() {
+    let making = activity("core:activity/make_fat_lamp");
+    // Of three hundred choices of one who could make it, in the morning at home, the reasons of
+    // those that were to.
+    let chosen = |hours: f64, fed: bool| {
+        let mut sim = world();
+        to_morning(&mut sim);
+        let (h, grown) = a_household(&sim);
+        teach(&mut sim, grown[0], lamps());
+        let lamp = a_comfort(&mut sim, hours);
+        feed(&mut sim, h, fed);
+        set(&mut sim, h, &[(lamp, 0.0)]);
+        let mut whys = Vec::new();
+        for _ in 0..300 {
+            sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, grown[0]));
+            let p = sim.people().person(grown[0]).expect("them");
+            let receipt = p.receipts.back().expect("a receipt");
+            let terms = &receipt.chosen.terms;
+            assert!(fed || terms.iter().all(|t| t.reason != Reason::Served));
+            if usize::from(receipt.chosen.def) == making {
+                whys.push(terms.iter().map(|t| t.reason).collect::<Vec<_>>());
+            }
+        }
+        whys
+    };
+    let whys = chosen(1_000.0, true);
+    assert!(!whys.is_empty(), "nobody made any in 300 choices");
+    for w in &whys {
+        assert!(
+            w.contains(&Reason::Served) && !w.contains(&Reason::Tools),
+            "{w:?}"
+        );
+    }
+    // Not by those whose food is short, however much they want it, nor for a want worth less
+    // than the work.
+    assert!(chosen(2_000.0, false).is_empty());
+    assert!(chosen(1.0, true).is_empty());
 }

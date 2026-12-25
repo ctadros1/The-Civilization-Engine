@@ -3701,6 +3701,11 @@ pub(super) struct MaterialWants<'a> {
     pub need: &'a mut Vec<f64>,
     pub blocked: &'a mut Vec<bool>,
     pub made_for: &'a mut Vec<Option<(usize, f64)>>,
+    /// The most any one thing each good is wanted for counts for, 0–1: 1 for a tool or a store,
+    /// and for a good that meets a want the share of its worth it leaves (slice B05).
+    pub share: &'a mut Vec<f64>,
+    /// What the one this is asked for counts for.
+    pub counts: f64,
     /// Whether each good is wanted as what a material is made of (ore for a metal), not as one
     /// of a tool's own materials (M11d: what a household goes prospecting for).
     pub raw: &'a mut Vec<bool>,
@@ -3734,6 +3739,9 @@ impl MaterialWants<'_> {
         if blocked && let Some(b) = self.blocked.get_mut(g) {
             *b = true;
         }
+        if short > 0.0 {
+            self.counted(g);
+        }
         if depth == 0 {
             return;
         }
@@ -3764,9 +3772,20 @@ impl MaterialWants<'_> {
                 .is_some_and(|d| d.purpose == GoodUse::Fuel)
                 && let Some(f) = self.fuel.get_mut(i)
             {
-                *f += (a - (self.beyond_hearth)(i)).max(0.0);
+                let more = (a - (self.beyond_hearth)(i)).max(0.0);
+                *f += more;
+                if more > 0.0 {
+                    self.counted(i);
+                }
             }
             self.toward(catalog, held, (t, need, blocked), (i, a), depth - 1);
+        }
+    }
+
+    /// Good `g` is wanted for this: it counts for the most of all it is wanted for.
+    fn counted(&mut self, g: usize) {
+        if let Some(s) = self.share.get_mut(g) {
+            *s = s.max(self.counts);
         }
     }
 }

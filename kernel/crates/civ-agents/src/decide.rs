@@ -499,6 +499,10 @@ pub struct PatchOption {
     pub fuel_tool_kg: f64,
     /// For a material or fuel: whether work waits on the tool it is for.
     pub tool_blocked: bool,
+    /// For a material or fuel wanted only for goods that meet a want: the most of any one's worth
+    /// that is left once it is made, 0–1. `None` where a tool, a store or a lamp wants it too, and
+    /// it is worth fetching whole (slice B05).
+    pub served: Option<f64>,
     /// Where to stand, metres.
     pub at: (f32, f32),
     /// For digging: the deposit dug at, in place of a patch (M3b slice Q).
@@ -536,6 +540,18 @@ pub struct ProspectWalk {
 /// it falls with the share looked over (ADR-0043 §3). A tuning value, logged as a nudge (plan
 /// §9): the research gives no figure for how often prospecting found an outcrop.
 pub const PROSPECT_HOPE: f64 = 1.0;
+
+impl PatchOption {
+    /// What bringing `worth` of the materials it is for counts for, and as what: as much as that
+    /// for a tool, and the share of its worth a good that meets a want leaves, so that a faint
+    /// want never sends anyone out as a missing tool does.
+    fn toward_tools(&self, worth: f64) -> (Reason, f64) {
+        match self.served {
+            None => (Reason::Tools, worth),
+            Some(share) => (Reason::Served, worth * share.clamp(0.0, 1.0)),
+        }
+    }
+}
 
 /// A ride out on a line's train (M10b slice DX, fourth part): the station to walk to, and the
 /// line's end cell to ride to.
@@ -790,6 +806,12 @@ pub enum MakeWorth {
         tool: usize,
         /// Units of the household's want it answers, 0–1.
         need: f64,
+    },
+    /// A good that meets a want of the household's, or a material of one (slice B05): the share of
+    /// its worth over its life that is left once it is made, 0–1.
+    Served {
+        /// 0–1.
+        share: f64,
     },
     /// A material its building is made of (tile for its roof, slice B27).
     Build {
@@ -1439,7 +1461,8 @@ pub fn candidates(
                     let scale = patch.tool_need_kg.min(limits.carry_kg);
                     // As far as the ground is fresh: where they have looked they found nothing.
                     let found = scale / (scale + scale / 2.0).max(1e-6) * fresh.clamp(0.0, 1.0);
-                    term(&mut terms, Reason::Tools, w.w_tools * found * PROSPECT_HOPE);
+                    let (why, found) = patch.toward_tools(found);
+                    term(&mut terms, why, w.w_tools * found * PROSPECT_HOPE);
                     if patch.tool_blocked {
                         term(
                             &mut terms,
@@ -1549,7 +1572,8 @@ pub fn candidates(
                         // (wood for its charcoal), as a material is (M11d, sixth part).
                         let tools = toward(patch.fuel_tool_kg);
                         if tools > 0.0 {
-                            term(&mut terms, Reason::Tools, w.w_tools * tools);
+                            let (why, tools) = patch.toward_tools(tools);
+                            term(&mut terms, why, w.w_tools * tools);
                             if patch.tool_blocked {
                                 term(&mut terms, Reason::Deadline, w.w_deadline * tools);
                             }
@@ -1580,7 +1604,8 @@ pub fn candidates(
                             Reason::Deadline,
                             w.w_deadline * patch.urgency.clamp(0.0, 2.0) * build,
                         );
-                        term(&mut terms, Reason::Tools, w.w_tools * tools);
+                        let (why, tools) = patch.toward_tools(tools);
+                        term(&mut terms, why, w.w_tools * tools);
                         if patch.tool_blocked {
                             term(&mut terms, Reason::Deadline, w.w_deadline * tools);
                         }
@@ -2921,6 +2946,13 @@ pub fn candidates(
                             w.w_tools * share.clamp(0.0, 1.0),
                         );
                     }
+                    MakeWorth::Served { share } => {
+                        term(
+                            &mut terms,
+                            Reason::Served,
+                            w.w_tools * share.clamp(0.0, 1.0),
+                        );
+                    }
                     MakeWorth::Preserve { kcal } => {
                         let half = w.trip_half_worth_days * f.household_kcal_day.max(1.0);
                         let worth = kcal / (kcal + half.max(1.0));
@@ -3687,6 +3719,7 @@ mod tests {
                 tool_need_kg: 0.0,
                 fuel_tool_kg: 0.0,
                 tool_blocked: false,
+                served: None,
                 at: (50.0, 0.0),
                 deposit: None,
                 by_ride: None,
@@ -3769,6 +3802,7 @@ mod tests {
                 tool_need_kg: 0.0,
                 fuel_tool_kg: 0.0,
                 tool_blocked: false,
+                served: None,
                 at: (50.0, 0.0),
                 deposit: None,
                 by_ride: None,
@@ -3823,6 +3857,106 @@ mod tests {
         let chosen: Vec<u16> = cands.iter().map(|c| c.scored.def).collect();
         assert!(chosen.contains(&1) && !chosen.contains(&0), "{chosen:?}");
         assert!(excluded.contains(&(0, Reason::NoTool)));
+    }
+
+    #[test]
+    fn what_a_faint_want_is_made_of_is_fetched_for_its_share_and_a_tools_whole() {
+        let mut fetch = activity("cut_reeds", Behavior::Gather, Vec::new(), 1.0);
+        fetch.resource = Some(0);
+        let mut make = activity("weave", Behavior::Make, Vec::new(), 1.0);
+        make.max_walk_minutes = 0;
+        let defs = vec![fetch, make];
+        // The points for the want, or the tool, of fetching reeds and of the work itself.
+        let points = |served: Option<f64>, worth: MakeWorth, reason: Reason| {
+            let reeds = |_: usize| {
+                Some(PatchOption {
+                    patch: 3,
+                    walk_min: 10.0,
+                    kg_per_hour: 20.0,
+                    purpose: GoodUse::Material,
+                    kcal_per_kg: 0.0,
+                    fuel_ratio: 1.0,
+                    stored_days: 0.0,
+                    need_kg: 0.0,
+                    urgency: 1.0,
+                    tool_need_kg: 10.0,
+                    fuel_tool_kg: 0.0,
+                    tool_blocked: false,
+                    served,
+                    at: (50.0, 0.0),
+                    deposit: None,
+                    by_ride: None,
+                    prospect: None,
+                    picks: false,
+                    sale_kg: 0.0,
+                    sale_share: 0.0,
+                })
+            };
+            let best_make = |_: usize, _: &[usize]| {
+                Ok(MakeOption {
+                    units: 0.5,
+                    minutes: 120.0,
+                    worth,
+                    firm: None,
+                    site: None,
+                })
+            };
+            let shop = Workshop {
+                free_tools: &[],
+                held_tools: &[],
+                best_make: &best_make,
+                makes_tool: &|_| false,
+                knows: &|_| true,
+                work: &|_| 1.0,
+            };
+            let (cands, excluded) = candidates(
+                &defs,
+                &weights(),
+                &facts(),
+                &limits(),
+                &reeds,
+                &|_| Ok(field()),
+                None,
+                &|| None,
+                &|| None,
+                &|| Err(Reason::NoReport),
+                &|| None,
+                Err(Reason::Built),
+                &shop,
+                &|| Err(Reason::NoProblem),
+                &|| Err(Reason::WouldNotTake),
+                &Vec::new,
+            );
+            [0u16, 1].map(|def| {
+                let c = cands
+                    .iter()
+                    .find(|c| c.scored.def == def)
+                    .unwrap_or_else(|| panic!("{def} is an option: {excluded:?}"));
+                // Never for both at once.
+                let other = if reason == Reason::Tools {
+                    Reason::Served
+                } else {
+                    Reason::Tools
+                };
+                assert!(c.scored.terms.iter().all(|t| t.reason != other));
+                c.scored
+                    .terms
+                    .iter()
+                    .filter(|t| t.reason == reason)
+                    .map(|t| f64::from(t.points))
+                    .sum::<f64>()
+            })
+        };
+        let tool = points(None, MakeWorth::Tool { tool: 0, need: 1.0 }, Reason::Tools);
+        // All that is short in one load is two thirds of what the tool counts for.
+        let whole = weights().w_tools;
+        assert!((tool[0] - whole / 1.5).abs() < 1e-4 && (tool[1] - whole).abs() < 1e-4);
+        for share in [0.05, 0.5, 0.95] {
+            let want = points(Some(share), MakeWorth::Served { share }, Reason::Served);
+            for (w, t) in want.iter().zip(tool) {
+                assert!((w - share * t).abs() < 1e-4, "{w} of {t} for {share}");
+            }
+        }
     }
 
     #[test]

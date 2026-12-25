@@ -6097,7 +6097,7 @@ impl Population {
         }
         let held_of = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
         // Nothing is needed of a good not wanted, so the goods serving for it are not summed.
-        let tool_need: Vec<f64> = (0..goods.len())
+        let mut tool_need: Vec<f64> = (0..goods.len())
             .map(|g| {
                 if wants[g] <= 0.0 {
                     0.0
@@ -6106,6 +6106,14 @@ impl Population {
                 }
             })
             .collect();
+        // A good that meets a want is made for the share of its worth that leaves, and not at all
+        // where it leaves nothing, though it might be bought (slice B05).
+        let want_shares = self.want_shares(ctx, &hh, &stores, &knows, &costs, &tool_need);
+        for (need, &share) in tool_need.iter_mut().zip(&want_shares) {
+            if share <= 0.0 {
+                *need = 0.0;
+            }
+        }
         // Pots: as many more as would keep the food that lies anywhere but a raised floor or a
         // pot, and the food the next would keep over the store horizon (M3b slice Q). None of a
         // store nobody in it knows how to make: it would gather what a sack is made of for a
@@ -6146,6 +6154,7 @@ impl Population {
             blocked: tool_material_blocked,
             raw: tool_material_raw,
             made_for,
+            share: tool_material_share,
             fuel: tool_fuel,
             ways,
         } = self.shortfall(
@@ -6157,6 +6166,7 @@ impl Population {
             &costs,
             shortfall::Toward {
                 tools: &tool_need,
+                shares: &want_shares,
                 for_sale: &for_sale,
                 pots: &pots,
                 fuel_day: household_fuel_day,
@@ -6249,6 +6259,11 @@ impl Population {
             Some(d) if d.purpose == GoodUse::Fuel => crate::params::fuel_ratio(&catalog.goods, g),
             _ => 1.0,
         };
+        // What a material wanted only for goods that meet a want counts for (slice B05).
+        let served_of = |g: usize| {
+            let share = tool_material_share.get(g).copied().unwrap_or(0.0);
+            (share > 0.0 && share < 1.0).then_some(share)
+        };
         let dig = |def: usize| -> Option<PatchOption> {
             {
                 let a = catalog.activities.get(def)?;
@@ -6335,6 +6350,7 @@ impl Population {
                                     .get(g)
                                     .copied()
                                     .unwrap_or(false),
+                                served: served_of(g),
                                 at,
                                 deposit: Some(d.id),
                                 by_ride: None,
@@ -6406,6 +6422,7 @@ impl Population {
                         tool_need_kg,
                         fuel_tool_kg,
                         tool_blocked: tool_material_blocked.get(g).copied().unwrap_or(false),
+                        served: served_of(g),
                         at,
                         deposit: None,
                         by_ride: None,
@@ -6484,6 +6501,7 @@ impl Population {
                 tool_need_kg,
                 fuel_tool_kg: 0.0,
                 tool_blocked: tool_material_blocked.get(g).copied().unwrap_or(false),
+                served: served_of(g),
                 at: place.at,
                 deposit: None,
                 by_ride: None,
@@ -6597,6 +6615,7 @@ impl Population {
                             tool_need_kg,
                             fuel_tool_kg,
                             tool_blocked,
+                            served: served_of(res.good),
                             at: cell_centre(map, cell as usize),
                             deposit: None,
                             by_ride: None,
@@ -6902,7 +6921,8 @@ impl Population {
                 // Its need is the need of the tool it serves for, made the way the household
                 // makes that one (M7d slice CE).
                 let served = make::served(goods, out);
-                let need = tool_need.get(served).copied().unwrap_or(0.0);
+                let need = tool_need.get(served).copied().unwrap_or(0.0)
+                    * want_shares.get(served).copied().unwrap_or(1.0);
                 let sale = for_sale.get(out).copied().unwrap_or(0.0);
                 let way = ways
                     .get(served)
@@ -7123,6 +7143,10 @@ impl Population {
                         kcal: half * need / (1.0 - need).max(1e-9) / units,
                     }
                 }
+                // Made to meet a want, or for what does: worth the share of that it leaves.
+                MakeWorth::Tool { tool, need } if worth::meets_want(catalog, tool) => {
+                    MakeWorth::Served { share: need }
+                }
                 worth => worth,
             };
             let worth = match worth {
@@ -7151,7 +7175,8 @@ impl Population {
             // household fewer hours a unit, is the one offered. A tool the household needs has its
             // way already, and a batch whose days are past is only opened, its cost spent.
             let settled = waiting > 0.0
-                || (out_good.tool.is_some() && matches!(worth, MakeWorth::Tool { .. }));
+                || (out_good.tool.is_some()
+                    && matches!(worth, MakeWorth::Tool { .. } | MakeWorth::Served { .. }));
             if let (false, Some(p), Some(ri)) = (settled, person, a.recipe) {
                 let per = r
                     .outputs

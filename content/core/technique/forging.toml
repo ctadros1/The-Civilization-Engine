@@ -1,13 +1,23 @@
 # Consolidating a bloom into bar and forging bar into tools at a hearth with hammer and anvil
 # (research 07-05 §4, I2: develops with practical bloomery production, distinct from reducing
-# ore). Found by those who smelt iron, with a bloom and charcoal at home. Founders do not bring it.
+# ore). Found by those who can smelt iron, with a bloom and charcoal at home: drawing the bloom, or
+# at the work of hammer and edge they do already, making their axes, hoes and sickles of stone and
+# wood and casting copper (slice B30: a bloom nobody can yet work is seldom smelted). Founders do
+# not bring it.
 kind = "technique"
 id = "core:technique/forging"
 name = "Forging iron"
 can = "hammer a bloom into bar iron and forge it into tools"
 domain = "core:skill/smithing"
 requires = [["core:technique/bloomery"]]
-tried_in = ["core:activity/smelt_iron"]
+tried_in = [
+  "core:activity/smelt_iron",
+  "core:activity/make_axe",
+  "core:activity/make_hoe",
+  "core:activity/make_sickle",
+  "core:activity/smelt_copper",
+  "core:activity/cast_copper_axe",
+]
 needs = ["core:good/iron_bloom", "core:good/charcoal"]
 e50_h = 20000.0
 learn_h = 300.0

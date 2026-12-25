@@ -3,12 +3,12 @@
 # manufacture, 1866-67: precision rotating machinery, insulation and a mechanical drive; 07-06's
 # "practical dynamo"; the M11 power brief §2; ADR-0036 §2). It is found by smiths who work both
 # iron and copper and know a shaft that could turn it, a water wheel's or a gas engine's, with both
-# metals at home: at the forge, by hand or under the hammer, or building the machines nearest to
-# it, a telegraph's instrument or a gas engine (the first dynamos came out of telegraph works).
-# Half of them would need 400,000 qualified hours (an authoring prior: as the atmospheric engine, a
-# new kind of machine). What a dynamo's coil does is folded into it: there is no technique of
-# induction or of the battery yet. Learnt in 400 hours beside a knower (a tuning value, as the
-# atmospheric engine). Founders do not bring it.
+# metals at home: at the forge, by hand or under the hammer, smelting or casting copper, minding
+# the wheel as it grinds, or building the machines nearest to it, a telegraph's instrument or a gas
+# engine (the first dynamos came out of telegraph works). Half of them would need 400,000 qualified
+# hours (an authoring prior: as the atmospheric engine, a new kind of machine). What a dynamo's
+# coil does is folded into it: there is no technique of induction or of the battery yet. Learnt in
+# 400 hours beside a knower (a tuning value, as the atmospheric engine). Founders do not bring it.
 kind = "technique"
 id = "core:technique/dynamo"
 name = "The dynamo"
@@ -21,6 +21,9 @@ requires = [
 tried_in = [
   "core:activity/forge_bar",
   "core:activity/forge_bar_by_hammer",
+  "core:activity/smelt_copper",
+  "core:activity/cast_copper_axe",
+  "core:activity/grind_grain_water",
   "core:activity/build_telegraph_instrument",
   "core:activity/build_gas_engine",
 ]

@@ -2,17 +2,23 @@
 # wire as a code of long and short marks, and reading them at the other end. An operator must also
 # write. It wants conductors, an instrument of iron and copper, cells of its own (it waits for no
 # dynamo: 07-13 §1.7) and people who write, so it is found by smiths of both metals who write, with
-# copper and iron at home, at the forge or casting copper. Half of them would need 300,000 qualified
-# hours (an authoring prior: as reading and writing, the least of the industrial finds, for its
-# instrument is small and cheap to try). Learnt in 300 hours beside a knower. Founders do not bring
-# it; what follows from it (offices, wires between them, messages handed in) is people's choice.
+# copper and iron at home, at the forge, smelting or casting copper, or writing. Half of them would
+# need 300,000 qualified hours (an authoring prior: as reading and writing, the least of the
+# industrial finds, for its instrument is small and cheap to try). Learnt in 300 hours beside a
+# knower. Founders do not bring it; what follows from it (offices, wires between them, messages
+# handed in) is people's choice.
 kind = "technique"
 id = "core:technique/telegraphy"
 name = "Telegraphy"
 can = "send words over a wire by a code of marks, and read them at the other end"
 domain = "core:skill/smithing"
 requires = [["core:technique/writing", "core:technique/forging", "core:technique/copper_smelting"]]
-tried_in = ["core:activity/forge_bar", "core:activity/cast_copper_axe"]
+tried_in = [
+  "core:activity/forge_bar",
+  "core:activity/smelt_copper",
+  "core:activity/cast_copper_axe",
+  "core:activity/write_a_record",
+]
 needs = ["core:good/copper", "core:good/iron"]
 e50_h = 300000.0                 # an authoring prior
 learn_h = 300.0

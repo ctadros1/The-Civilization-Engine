@@ -16,6 +16,10 @@ pub struct Listener {
     pub lap: fn(&'static str),
     /// One event has been lived: everything since the last call of either kind was it.
     pub event: fn(&dyn Debug),
+    /// A stretch inside a step begins ([`within`]).
+    pub begins: fn(),
+    /// The stretch begun last has ended, and this was it.
+    pub ends: fn(&'static str),
 }
 
 static LISTENER: OnceLock<Listener> = OnceLock::new();
@@ -38,5 +42,33 @@ pub fn lap(name: &'static str) {
 pub fn event(what: &dyn Debug) {
     if let Some(l) = LISTENER.get() {
         (l.event)(what);
+    }
+}
+
+/// A stretch inside a step, from [`within`] until it is dropped.
+#[derive(Debug)]
+#[must_use]
+pub struct Within {
+    name: &'static str,
+    ends: Option<fn(&'static str)>,
+}
+
+/// The stretch `name` begins, inside whatever step it falls in, and ends where what is given back
+/// is dropped: for work that many steps ask for, such as finding a way.
+#[inline]
+pub fn within(name: &'static str) -> Within {
+    let ends = LISTENER.get().map(|l| {
+        (l.begins)();
+        l.ends
+    });
+    Within { name, ends }
+}
+
+impl Drop for Within {
+    #[inline]
+    fn drop(&mut self) {
+        if let Some(ends) = self.ends {
+            ends(self.name);
+        }
     }
 }

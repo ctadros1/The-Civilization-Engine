@@ -1150,6 +1150,9 @@ fn main() {
         laps::listen(laps::Listener {
             lap: on_lap,
             event: on_event,
+            // Ways found are told by their counts, and stay in the step that asked for them.
+            begins: || {},
+            ends: |_| {},
         });
     }
     let mut kept = Kept::default();

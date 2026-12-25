@@ -732,11 +732,15 @@ struct Shift {
     labour_h: f64,
     /// Kilograms taken of what goes in, ore and fuel or bloom and fuel.
     taken: [f64; 2],
+    /// Kilowatt-hours its wheel gave.
+    kwh: f64,
 }
 
-/// `n` hands of like age and skill work a shift of `minutes` at `machines` furnaces of four, all
-/// there together.
-fn a_shift_at_the_furnace(day: Day, n: usize, machines: f64, minutes: u32) -> Shift {
+/// Hands of like age and skill work at `machines` furnaces of four, all there from the bell, each
+/// for its `minutes`; whoever leaves first is named first.
+fn a_shift_at_the_furnace(day: Day, machines: f64, minutes: &[u32]) -> Shift {
+    let n = minutes.len();
+    assert!(minutes.is_sorted(), "in the order they leave");
     let mut sim = new_world(3);
     let (owner, who, firm) = a_hammer_works(&mut sim, true);
     let [pig, slag, furnace, ore, charcoal] = [
@@ -788,7 +792,7 @@ fn a_shift_at_the_furnace(day: Day, n: usize, machines: f64, minutes: u32) -> Sh
             for &h in &hands {
                 sim.with_ctx_for_tests(|pop, _| pop.at_work_for_tests(h, smelt, firm, start));
             }
-            for &h in &hands {
+            for (&h, &minutes) in hands.iter().zip(minutes) {
                 sim.with_ctx_for_tests(|pop, ctx| {
                     pop.firm_make_for_tests(ctx, h, smelt, minutes, firm)
                 });
@@ -802,7 +806,7 @@ fn a_shift_at_the_furnace(day: Day, n: usize, machines: f64, minutes: u32) -> Sh
         }
         Day::ByHousehold => {
             sim.with_ctx_for_tests(|pop, ctx| pop.resolving_for_tests(ctx, true));
-            for &h in &hands {
+            for (&h, &minutes) in hands.iter().zip(minutes) {
                 sim.with_ctx_for_tests(|pop, ctx| {
                     pop.firm_make_for_tests(ctx, h, smelt, minutes, firm)
                 });
@@ -826,6 +830,10 @@ fn a_shift_at_the_furnace(day: Day, n: usize, machines: f64, minutes: u32) -> Sh
             before[0] - owned(&sim, ore),
             before[1] - owned(&sim, charcoal),
         ],
+        kwh: sim
+            .people()
+            .drive_day(firm, start.day_index())
+            .map_or(0.0, |d| d.given.values().sum()),
     }
 }
 
@@ -835,11 +843,13 @@ fn no_crowd_gets_more_out_of_a_machine_than_the_hours_it_stands_ready() {
     // it for the shift; five and eight run the same shift and not more, by the minute (where each
     // hand's end once ran it again) and by household (where all their minutes once did).
     let shift = 600;
-    let four = a_shift_at_the_furnace(Day::ByTheMinute, 4, 1.0, shift);
+    let four = a_shift_at_the_furnace(Day::ByTheMinute, 1.0, &[shift; 4]);
     assert!(four.made > 0.0, "{four:?}");
     let one: Vec<(Day, usize, Shift)> = [Day::ByTheMinute, Day::ByHousehold]
         .into_iter()
-        .flat_map(|day| [3, 4, 5, 8].map(|n| (day, n, a_shift_at_the_furnace(day, n, 1.0, shift))))
+        .flat_map(|day| {
+            [3, 4, 5, 8].map(|n| (day, n, a_shift_at_the_furnace(day, 1.0, &vec![shift; n])))
+        })
         .collect();
     for (day, n, s) in &one {
         println!("{day:?}, {n} hands: {s:?}");
@@ -860,14 +870,24 @@ fn no_crowd_gets_more_out_of_a_machine_than_the_hours_it_stands_ready() {
             assert!((s.taken[0] - 2.0 * s.made).abs() < 1e-6, "{day:?}: {s:?}");
             assert!((s.taken[1] - 3.0 * s.made).abs() < 1e-6, "{day:?}: {s:?}");
             assert!((s.slag - 0.6 * s.made).abs() < 1e-6, "{day:?}: {s:?}");
+            assert!((s.kwh - 0.5 * s.made).abs() < 1e-6, "{day:?}: {s:?}");
         }
         // Two furnaces: seven hands run one, eight both, and twelve no more than both.
         for (n, ran_h) in [(7, 10.0), (8, 20.0), (12, 20.0)] {
-            let s = a_shift_at_the_furnace(day, n, 2.0, shift);
+            let s = a_shift_at_the_furnace(day, 2.0, &vec![shift; n]);
             assert!((s.worn_h - ran_h).abs() < 1e-6, "{day:?}, {n} hands: {s:?}");
             let due = four.made * ran_h / 10.0;
             assert!((s.made - due).abs() < 1e-9, "{day:?}, {n} hands: {s:?}");
         }
+    }
+    // Hands who leave one by one: the furnace runs until fewer than four are left, eight hours of
+    // the ten, whichever way the day is lived. (By household nobody has an hour to come at, so
+    // hands who came later than the bell would count from it.)
+    for day in [Day::ByTheMinute, Day::ByHousehold] {
+        let s = a_shift_at_the_furnace(day, 1.0, &[300, 480, 540, 600, 600]);
+        assert!((s.worn_h - 8.0).abs() < 1e-6, "{day:?}: {s:?}");
+        assert!((s.made - 0.8 * four.made).abs() < 1e-9, "{day:?}: {s:?}");
+        assert!((s.labour_h - 42.0).abs() < 1e-3, "{day:?}: {s:?}");
     }
 }
 

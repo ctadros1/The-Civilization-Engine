@@ -6,7 +6,9 @@
 //! comes, when those who heard of it may walk to the hearth and name their choices; the next
 //! midnight counts the names by the block vote, a lot settling a tie for the last seats, and
 //! seats those chosen. Every failure is recorded and nothing repairs it: seats left empty stay
-//! empty until the next election.
+//! empty until the next election. Where nobody is left to vote none is called; one already under
+//! way runs to its end, and the seats are called again the first midnight anyone who may vote
+//! lives there.
 
 use civ_core::{PermanentId, Rng64, SimTime};
 
@@ -152,7 +154,7 @@ impl Population {
             .retain(|s| s.until > day && members.binary_search_by_key(&s.holder, |m| m.0).is_ok());
         self.polities[pi].lapse_seats_beyond_custom();
         if !self.polities[pi].elections.iter().any(|e| e.stage.open()) {
-            self.call_election(ctx, pi, seats);
+            self.call_election(ctx, pi, seats, &members);
         }
         let Some(ei) = self.polities[pi]
             .elections
@@ -175,8 +177,15 @@ impl Population {
 
     /// Calls polity `pi`'s election for `seats` if one is due: nobody has been seated under the
     /// present custom yet (it was amended or taken to a council), or the seats' term ends by the
-    /// time an election called today would seat its winners.
-    fn call_election(&mut self, ctx: &mut Ctx, pi: usize, seats: Seats) {
+    /// time an election called today would seat its winners. None is called where nobody of its
+    /// `members` (its adults and their households, in id order) may vote for those seats.
+    fn call_election(
+        &mut self,
+        ctx: &mut Ctx,
+        pi: usize,
+        seats: Seats,
+        members: &[(PermanentId, PermanentId)],
+    ) {
         let ep = &ctx.params.elections;
         let day = ctx.now.day_index();
         let polity = &self.polities[pi];
@@ -203,6 +212,19 @@ impl Population {
             }
             Some(_) => return,
         };
+        // Nobody could stand or poll in it, and the next would be called to nobody again, each
+        // kept on record for good. What makes the seats due stays so, and they are called once
+        // someone may vote.
+        let electorate = self.admitted(
+            seats.electorate,
+            members,
+            &ctx.land.fields,
+            ctx.now,
+            ctx.params,
+        );
+        if electorate.is_empty() {
+            return;
+        }
         let id = polity.elections.last().map_or(1, |e| e.id + 1);
         let stand_until = day + i64::from(ep.stand_days);
         let poll_day = stand_until + 1;
@@ -237,7 +259,7 @@ impl Population {
         // fourteenth). Else, after an election nobody stood for, or for a council a settlement
         // founded as a copy with no law behind it, nobody would ever hear of one again.
         if polity.seated.is_empty() {
-            first.extend(self.electorate(ctx, pi, &seats).into_iter().map(|e| e.0));
+            first.extend(electorate.iter().map(|e| e.0));
         }
         first.sort_unstable();
         first.dedup();

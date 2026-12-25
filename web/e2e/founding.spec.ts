@@ -46,6 +46,15 @@ test("the default dialog creates a world as before: no start, no culture", async
     await expect(page.locator("#nw-culture-0-hint")).toHaveText(
       "Its founders are drawn as the content's people are.",
     );
+    // The pace of finding (wire 1.125): the content's own, with the years it may take.
+    const pace = page.locator("#new-world-dialog").getByLabel("Pace of finding");
+    await expect(pace).toHaveValue("1000");
+    await expect(pace.locator("option")).toHaveCount(3);
+    const years = page.locator("#nw-pace-description");
+    await expect(years).toContainText(/150 people about [\d,]+ years; 1,000 people about/);
+    const atOne = await years.textContent();
+    await pace.selectOption("100000");
+    expect(await years.textContent()).not.toBe(atOne);
     await page.getByLabel("Name").fill("Plain Valley");
     await page.getByLabel("Size").selectOption("256");
     await page.getByLabel("Seed").fill("5");
@@ -53,6 +62,7 @@ test("the default dialog creates a world as before: no start, no culture", async
     await created(page, "Plain Valley");
     const state = await page.evaluate(() => window.__TCE__.state());
     expect([state.world?.startId, state.world?.startName]).toEqual(["", ""]);
+    expect(state.world?.findingPace).toBe(100_000);
     expect(state.settlements.length).toBeGreaterThan(0);
     for (const s of state.settlements) expect([s.foundingCulture, s.foundingCultureName]).toEqual(["", ""]);
     const world = page.locator("#world-body");

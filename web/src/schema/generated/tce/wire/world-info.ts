@@ -161,8 +161,13 @@ startName(optionalEncoding?:any):string|Uint8Array|null {
   return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
 }
 
+findingPace():number {
+  const offset = this.bb!.__offset(this.bb_pos, 54);
+  return offset ? this.bb!.readUint32(this.bb_pos + offset) : 1000;
+}
+
 static startWorldInfo(builder:flatbuffers.Builder) {
-  builder.startObject(25);
+  builder.startObject(26);
 }
 
 static addWorldId(builder:flatbuffers.Builder, worldIdOffset:flatbuffers.Offset) {
@@ -265,12 +270,16 @@ static addStartName(builder:flatbuffers.Builder, startNameOffset:flatbuffers.Off
   builder.addFieldOffset(24, startNameOffset, 0);
 }
 
+static addFindingPace(builder:flatbuffers.Builder, findingPace:number) {
+  builder.addFieldInt32(25, findingPace, 1000);
+}
+
 static endWorldInfo(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createWorldInfo(builder:flatbuffers.Builder, worldIdOffset:flatbuffers.Offset, nameOffset:flatbuffers.Offset, seed:bigint, presetIdOffset:flatbuffers.Offset, width:number, height:number, cellSizeM:number, seaLevelM:number, minElevationM:number, maxElevationM:number, generatorVersion:number, lakes:number, reaches:number, riverLengthKm:number, maxDischargeM3s:number, gentleLandFraction:number, landFraction:number, oceanFraction:number, generation:bigint, contentChanged:boolean, createdUnixMs:bigint, regimeIdOffset:flatbuffers.Offset, regimeNameOffset:flatbuffers.Offset, startIdOffset:flatbuffers.Offset, startNameOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createWorldInfo(builder:flatbuffers.Builder, worldIdOffset:flatbuffers.Offset, nameOffset:flatbuffers.Offset, seed:bigint, presetIdOffset:flatbuffers.Offset, width:number, height:number, cellSizeM:number, seaLevelM:number, minElevationM:number, maxElevationM:number, generatorVersion:number, lakes:number, reaches:number, riverLengthKm:number, maxDischargeM3s:number, gentleLandFraction:number, landFraction:number, oceanFraction:number, generation:bigint, contentChanged:boolean, createdUnixMs:bigint, regimeIdOffset:flatbuffers.Offset, regimeNameOffset:flatbuffers.Offset, startIdOffset:flatbuffers.Offset, startNameOffset:flatbuffers.Offset, findingPace:number):flatbuffers.Offset {
   WorldInfo.startWorldInfo(builder);
   WorldInfo.addWorldId(builder, worldIdOffset);
   WorldInfo.addName(builder, nameOffset);
@@ -297,6 +306,7 @@ static createWorldInfo(builder:flatbuffers.Builder, worldIdOffset:flatbuffers.Of
   WorldInfo.addRegimeName(builder, regimeNameOffset);
   WorldInfo.addStartId(builder, startIdOffset);
   WorldInfo.addStartName(builder, startNameOffset);
+  WorldInfo.addFindingPace(builder, findingPace);
   return WorldInfo.endWorldInfo(builder);
 }
 }

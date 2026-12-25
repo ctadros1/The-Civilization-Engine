@@ -97,8 +97,13 @@ culturesLength():number {
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
+findingPace():number {
+  const offset = this.bb!.__offset(this.bb_pos, 24);
+  return offset ? this.bb!.readUint32(this.bb_pos + offset) : 1000;
+}
+
 static startNewWorld(builder:flatbuffers.Builder) {
-  builder.startObject(10);
+  builder.startObject(11);
 }
 
 static addSeed(builder:flatbuffers.Builder, seed:bigint) {
@@ -170,12 +175,16 @@ static startCulturesVector(builder:flatbuffers.Builder, numElems:number) {
   builder.startVector(4, numElems, 4);
 }
 
+static addFindingPace(builder:flatbuffers.Builder, findingPace:number) {
+  builder.addFieldInt32(10, findingPace, 1000);
+}
+
 static endNewWorld(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createNewWorld(builder:flatbuffers.Builder, seed:bigint, presetIdOffset:flatbuffers.Offset, sizeCells:number, nameOffset:flatbuffers.Offset, bandSize:number, regimeIdOffset:flatbuffers.Offset, neighboursOffset:flatbuffers.Offset, neighboursKnown:boolean, startIdOffset:flatbuffers.Offset, culturesOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createNewWorld(builder:flatbuffers.Builder, seed:bigint, presetIdOffset:flatbuffers.Offset, sizeCells:number, nameOffset:flatbuffers.Offset, bandSize:number, regimeIdOffset:flatbuffers.Offset, neighboursOffset:flatbuffers.Offset, neighboursKnown:boolean, startIdOffset:flatbuffers.Offset, culturesOffset:flatbuffers.Offset, findingPace:number):flatbuffers.Offset {
   NewWorld.startNewWorld(builder);
   NewWorld.addSeed(builder, seed);
   NewWorld.addPresetId(builder, presetIdOffset);
@@ -187,6 +196,7 @@ static createNewWorld(builder:flatbuffers.Builder, seed:bigint, presetIdOffset:f
   NewWorld.addNeighboursKnown(builder, neighboursKnown);
   NewWorld.addStartId(builder, startIdOffset);
   NewWorld.addCultures(builder, culturesOffset);
+  NewWorld.addFindingPace(builder, findingPace);
   return NewWorld.endNewWorld(builder);
 }
 }

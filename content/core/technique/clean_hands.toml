@@ -18,6 +18,8 @@ upbringing = true
 
 [answers]
 spoilage = []
+# Sickness at home. (slice B06)
+hazards = ["illness"]
 
 [birth]
 infection = 0.82

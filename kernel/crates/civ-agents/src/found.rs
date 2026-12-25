@@ -767,6 +767,7 @@ fn add_family(
         gave_way: Vec::new(),
         batches: Vec::new(),
         mill_seen: None,
+        tallies: Default::default(),
     });
     // One who comes alone has no partner; a family's first two are its couple.
     let couple = (family.len() >= 2).then(|| founding_couple(params, family, now, d));
@@ -1832,9 +1833,11 @@ pub(crate) mod tests {
                 aware_try_factor: 3.0,
                 w_try: 2.0,
                 try_gap_days: 7.0,
+                trying: Default::default(),
                 watch_m: 100.0,
                 record_h: 20.0,
                 start_skills: Vec::new(),
+                find_scale: 1.0,
             },
             digging: crate::params::Digging {
                 h_per_m3: 8.0,

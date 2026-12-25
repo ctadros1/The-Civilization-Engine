@@ -11,6 +11,7 @@
 use super::*;
 use crate::ideology::{Holding, adopt_chance, fit};
 use crate::influence::{DAYS_RANGE, InfluenceKind, Luck, SHARE_RANGE};
+use crate::knowledge::Pace;
 use crate::norm::id_key;
 
 /// Purpose tag for taking up an ideology heard of from the observer, keyed by person and ideology.
@@ -385,6 +386,66 @@ impl Population {
         Ok(Reached {
             id,
             repeat: false,
+            holds: true,
+            fit: 0.0,
+            chance: 0.0,
+        })
+    }
+
+    /// The observer sets how fast things are found out here from now on (slice B06): it scales the
+    /// chance that hours of work or trying find something and nothing else, so it moves no draw but
+    /// a find's and changes nobody's reasons. Saved, told in the chronicle each time, and kept in one
+    /// record however often it is changed. Refused where it is so already.
+    pub fn set_finding_pace(&mut self, ctx: &Ctx, pace: Pace) -> Result<Reached, String> {
+        let was = self.finding_pace;
+        if pace == was {
+            return Err(format!(
+                "things are found out at a pace of {} here already",
+                pace.words()
+            ));
+        }
+        let settlement = ctx
+            .land
+            .settlements
+            .first()
+            .map(|s| s.id)
+            .ok_or_else(|| "there is no settlement here to find anything out".to_owned())?;
+        self.finding_pace = pace;
+        let before = self
+            .influences
+            .list
+            .iter_mut()
+            .find(|i| i.kind == InfluenceKind::Pace);
+        let repeat = before.is_some();
+        let id = match before {
+            Some(i) => {
+                i.last = ctx.now;
+                i.uses += 1;
+                i.subject = pace.thousandths();
+                i.id
+            }
+            None => {
+                let kind = InfluenceKind::Pace;
+                self.influences
+                    .add(ctx.now, kind, settlement, pace.thousandths())
+            }
+        };
+        self.chronicle_push(
+            ctx.now,
+            ChronicleKind::Influence,
+            Vec::new(),
+            Some(settlement),
+            None,
+            f64::from(InfluenceKind::Pace.code()),
+            format!(
+                ": {} times what it was made for, from {}.",
+                pace.words(),
+                was.words()
+            ),
+        );
+        Ok(Reached {
+            id,
+            repeat,
             holds: true,
             fit: 0.0,
             chance: 0.0,

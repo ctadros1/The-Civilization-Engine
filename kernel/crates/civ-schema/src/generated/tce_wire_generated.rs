@@ -757,10 +757,10 @@ impl ::flatbuffers::SimpleToVerifyInSlice for FieldStage {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_COMMAND_BODY: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_COMMAND_BODY: u8 = 25;
+pub const ENUM_MAX_COMMAND_BODY: u8 = 26;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_COMMAND_BODY: [CommandBody; 26] = [
+pub const ENUM_VALUES_COMMAND_BODY: [CommandBody; 27] = [
   CommandBody::NONE,
   CommandBody::NewWorld,
   CommandBody::SaveWorld,
@@ -787,6 +787,7 @@ pub const ENUM_VALUES_COMMAND_BODY: [CommandBody; 26] = [
   CommandBody::ForceClimate,
   CommandBody::HandOver,
   CommandBody::RemoveDeposit,
+  CommandBody::SetFindingPace,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
@@ -820,9 +821,10 @@ impl CommandBody {
   pub const ForceClimate: Self = Self(23);
   pub const HandOver: Self = Self(24);
   pub const RemoveDeposit: Self = Self(25);
+  pub const SetFindingPace: Self = Self(26);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 25;
+  pub const ENUM_MAX: u8 = 26;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::NONE,
     Self::NewWorld,
@@ -850,6 +852,7 @@ impl CommandBody {
     Self::ForceClimate,
     Self::HandOver,
     Self::RemoveDeposit,
+    Self::SetFindingPace,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -880,6 +883,7 @@ impl CommandBody {
       Self::ForceClimate => Some("ForceClimate"),
       Self::HandOver => Some("HandOver"),
       Self::RemoveDeposit => Some("RemoveDeposit"),
+      Self::SetFindingPace => Some("SetFindingPace"),
       _ => None,
     }
   }
@@ -6249,6 +6253,7 @@ impl<'a> Welcome<'a> {
   pub const VT_DISEASES: ::flatbuffers::VOffsetT = 46;
   pub const VT_STARTS: ::flatbuffers::VOffsetT = 48;
   pub const VT_CULTURES: ::flatbuffers::VOffsetT = 50;
+  pub const VT_FINDING: ::flatbuffers::VOffsetT = 52;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -6260,6 +6265,7 @@ impl<'a> Welcome<'a> {
     args: &'args WelcomeArgs<'args>
   ) -> ::flatbuffers::WIPOffset<Welcome<'bldr>> {
     let mut builder = WelcomeBuilder::new(_fbb);
+    if let Some(x) = args.finding { builder.add_finding(x); }
     if let Some(x) = args.cultures { builder.add_cultures(x); }
     if let Some(x) = args.starts { builder.add_starts(x); }
     if let Some(x) = args.diseases { builder.add_diseases(x); }
@@ -6456,6 +6462,13 @@ impl<'a> Welcome<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<CultureInfo>>>>(Welcome::VT_CULTURES, None)}
   }
+  #[inline]
+  pub fn finding(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<FindingYears<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<FindingYears>>>>(Welcome::VT_FINDING, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Welcome<'_> {
@@ -6488,6 +6501,7 @@ impl ::flatbuffers::Verifiable for Welcome<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<DiseaseInfo>>>>("diseases", Self::VT_DISEASES, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<StartInfo>>>>("starts", Self::VT_STARTS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<CultureInfo>>>>("cultures", Self::VT_CULTURES, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<FindingYears>>>>("finding", Self::VT_FINDING, false)?
      .finish();
     Ok(())
   }
@@ -6517,6 +6531,7 @@ pub struct WelcomeArgs<'a> {
     pub diseases: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<DiseaseInfo<'a>>>>>,
     pub starts: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<StartInfo<'a>>>>>,
     pub cultures: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<CultureInfo<'a>>>>>,
+    pub finding: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<FindingYears<'a>>>>>,
 }
 impl<'a> Default for WelcomeArgs<'a> {
   #[inline]
@@ -6546,6 +6561,7 @@ impl<'a> Default for WelcomeArgs<'a> {
       diseases: None,
       starts: None,
       cultures: None,
+      finding: None,
     }
   }
 }
@@ -6652,6 +6668,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> WelcomeBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Welcome::VT_CULTURES, cultures);
   }
   #[inline]
+  pub fn add_finding(&mut self, finding: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<FindingYears<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Welcome::VT_FINDING, finding);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> WelcomeBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     WelcomeBuilder {
@@ -6693,6 +6713,120 @@ impl ::core::fmt::Debug for Welcome<'_> {
       ds.field("diseases", &self.diseases());
       ds.field("starts", &self.starts());
       ds.field("cultures", &self.cultures());
+      ds.field("finding", &self.finding());
+      ds.finish()
+  }
+}
+pub enum FindingYearsOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct FindingYears<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for FindingYears<'a> {
+  type Inner = FindingYears<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> FindingYears<'a> {
+  pub const VT_PEOPLE: ::flatbuffers::VOffsetT = 4;
+  pub const VT_YEARS: ::flatbuffers::VOffsetT = 6;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    FindingYears { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args FindingYearsArgs
+  ) -> ::flatbuffers::WIPOffset<FindingYears<'bldr>> {
+    let mut builder = FindingYearsBuilder::new(_fbb);
+    builder.add_years(args.years);
+    builder.add_people(args.people);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn people(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(FindingYears::VT_PEOPLE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn years(&self) -> f32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f32>(FindingYears::VT_YEARS, Some(0.0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for FindingYears<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u32>("people", Self::VT_PEOPLE, false)?
+     .visit_field::<f32>("years", Self::VT_YEARS, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct FindingYearsArgs {
+    pub people: u32,
+    pub years: f32,
+}
+impl<'a> Default for FindingYearsArgs {
+  #[inline]
+  fn default() -> Self {
+    FindingYearsArgs {
+      people: 0,
+      years: 0.0,
+    }
+  }
+}
+
+pub struct FindingYearsBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> FindingYearsBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_people(&mut self, people: u32) {
+    self.fbb_.push_slot::<u32>(FindingYears::VT_PEOPLE, people, 0);
+  }
+  #[inline]
+  pub fn add_years(&mut self, years: f32) {
+    self.fbb_.push_slot::<f32>(FindingYears::VT_YEARS, years, 0.0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> FindingYearsBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    FindingYearsBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<FindingYears<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for FindingYears<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("FindingYears");
+      ds.field("people", &self.people());
+      ds.field("years", &self.years());
       ds.finish()
   }
 }
@@ -7405,6 +7539,7 @@ impl<'a> WorldInfo<'a> {
   pub const VT_REGIME_NAME: ::flatbuffers::VOffsetT = 48;
   pub const VT_START_ID: ::flatbuffers::VOffsetT = 50;
   pub const VT_START_NAME: ::flatbuffers::VOffsetT = 52;
+  pub const VT_FINDING_PACE: ::flatbuffers::VOffsetT = 54;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -7419,6 +7554,7 @@ impl<'a> WorldInfo<'a> {
     builder.add_created_unix_ms(args.created_unix_ms);
     builder.add_generation(args.generation);
     builder.add_seed(args.seed);
+    builder.add_finding_pace(args.finding_pace);
     if let Some(x) = args.start_name { builder.add_start_name(x); }
     if let Some(x) = args.start_id { builder.add_start_id(x); }
     if let Some(x) = args.regime_name { builder.add_regime_name(x); }
@@ -7620,6 +7756,13 @@ impl<'a> WorldInfo<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(WorldInfo::VT_START_NAME, None)}
   }
+  #[inline]
+  pub fn finding_pace(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(WorldInfo::VT_FINDING_PACE, Some(1000)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for WorldInfo<'_> {
@@ -7653,6 +7796,7 @@ impl ::flatbuffers::Verifiable for WorldInfo<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("regime_name", Self::VT_REGIME_NAME, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("start_id", Self::VT_START_ID, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("start_name", Self::VT_START_NAME, false)?
+     .visit_field::<u32>("finding_pace", Self::VT_FINDING_PACE, false)?
      .finish();
     Ok(())
   }
@@ -7683,6 +7827,7 @@ pub struct WorldInfoArgs<'a> {
     pub regime_name: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub start_id: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub start_name: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub finding_pace: u32,
 }
 impl<'a> Default for WorldInfoArgs<'a> {
   #[inline]
@@ -7713,6 +7858,7 @@ impl<'a> Default for WorldInfoArgs<'a> {
       regime_name: None,
       start_id: None,
       start_name: None,
+      finding_pace: 1000,
     }
   }
 }
@@ -7823,6 +7969,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> WorldInfoBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(WorldInfo::VT_START_NAME, start_name);
   }
   #[inline]
+  pub fn add_finding_pace(&mut self, finding_pace: u32) {
+    self.fbb_.push_slot::<u32>(WorldInfo::VT_FINDING_PACE, finding_pace, 1000);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> WorldInfoBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     WorldInfoBuilder {
@@ -7865,6 +8015,7 @@ impl ::core::fmt::Debug for WorldInfo<'_> {
       ds.field("regime_name", &self.regime_name());
       ds.field("start_id", &self.start_id());
       ds.field("start_name", &self.start_name());
+      ds.field("finding_pace", &self.finding_pace());
       ds.finish()
   }
 }
@@ -10112,6 +10263,7 @@ impl<'a> NewWorld<'a> {
   pub const VT_NEIGHBOURS_KNOWN: ::flatbuffers::VOffsetT = 18;
   pub const VT_START_ID: ::flatbuffers::VOffsetT = 20;
   pub const VT_CULTURES: ::flatbuffers::VOffsetT = 22;
+  pub const VT_FINDING_PACE: ::flatbuffers::VOffsetT = 24;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -10124,6 +10276,7 @@ impl<'a> NewWorld<'a> {
   ) -> ::flatbuffers::WIPOffset<NewWorld<'bldr>> {
     let mut builder = NewWorldBuilder::new(_fbb);
     builder.add_seed(args.seed);
+    builder.add_finding_pace(args.finding_pace);
     if let Some(x) = args.cultures { builder.add_cultures(x); }
     if let Some(x) = args.start_id { builder.add_start_id(x); }
     if let Some(x) = args.neighbours { builder.add_neighbours(x); }
@@ -10207,6 +10360,13 @@ impl<'a> NewWorld<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>(NewWorld::VT_CULTURES, None)}
   }
+  #[inline]
+  pub fn finding_pace(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(NewWorld::VT_FINDING_PACE, Some(1000)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for NewWorld<'_> {
@@ -10225,6 +10385,7 @@ impl ::flatbuffers::Verifiable for NewWorld<'_> {
      .visit_field::<bool>("neighbours_known", Self::VT_NEIGHBOURS_KNOWN, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("start_id", Self::VT_START_ID, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("cultures", Self::VT_CULTURES, false)?
+     .visit_field::<u32>("finding_pace", Self::VT_FINDING_PACE, false)?
      .finish();
     Ok(())
   }
@@ -10240,6 +10401,7 @@ pub struct NewWorldArgs<'a> {
     pub neighbours_known: bool,
     pub start_id: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub cultures: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
+    pub finding_pace: u32,
 }
 impl<'a> Default for NewWorldArgs<'a> {
   #[inline]
@@ -10255,6 +10417,7 @@ impl<'a> Default for NewWorldArgs<'a> {
       neighbours_known: false,
       start_id: None,
       cultures: None,
+      finding_pace: 1000,
     }
   }
 }
@@ -10305,6 +10468,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> NewWorldBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(NewWorld::VT_CULTURES, cultures);
   }
   #[inline]
+  pub fn add_finding_pace(&mut self, finding_pace: u32) {
+    self.fbb_.push_slot::<u32>(NewWorld::VT_FINDING_PACE, finding_pace, 1000);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> NewWorldBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     NewWorldBuilder {
@@ -10332,6 +10499,7 @@ impl ::core::fmt::Debug for NewWorld<'_> {
       ds.field("neighbours_known", &self.neighbours_known());
       ds.field("start_id", &self.start_id());
       ds.field("cultures", &self.cultures());
+      ds.field("finding_pace", &self.finding_pace());
       ds.finish()
   }
 }
@@ -12419,6 +12587,102 @@ impl ::core::fmt::Debug for ForceClimate<'_> {
       ds.finish()
   }
 }
+pub enum SetFindingPaceOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct SetFindingPace<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for SetFindingPace<'a> {
+  type Inner = SetFindingPace<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> SetFindingPace<'a> {
+  pub const VT_THOUSANDTHS: ::flatbuffers::VOffsetT = 4;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    SetFindingPace { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args SetFindingPaceArgs
+  ) -> ::flatbuffers::WIPOffset<SetFindingPace<'bldr>> {
+    let mut builder = SetFindingPaceBuilder::new(_fbb);
+    builder.add_thousandths(args.thousandths);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn thousandths(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(SetFindingPace::VT_THOUSANDTHS, Some(0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for SetFindingPace<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u32>("thousandths", Self::VT_THOUSANDTHS, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct SetFindingPaceArgs {
+    pub thousandths: u32,
+}
+impl<'a> Default for SetFindingPaceArgs {
+  #[inline]
+  fn default() -> Self {
+    SetFindingPaceArgs {
+      thousandths: 0,
+    }
+  }
+}
+
+pub struct SetFindingPaceBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> SetFindingPaceBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_thousandths(&mut self, thousandths: u32) {
+    self.fbb_.push_slot::<u32>(SetFindingPace::VT_THOUSANDTHS, thousandths, 0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> SetFindingPaceBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    SetFindingPaceBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<SetFindingPace<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for SetFindingPace<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("SetFindingPace");
+      ds.field("thousandths", &self.thousandths());
+      ds.finish()
+  }
+}
 pub enum HandOverOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -13538,6 +13802,21 @@ impl<'a> Command<'a> {
     }
   }
 
+  #[inline]
+  #[allow(non_snake_case)]
+  pub fn body_as_set_finding_pace(&self) -> Option<SetFindingPace<'a>> {
+    if self.body_type() == CommandBody::SetFindingPace {
+      self.body().map(|t| {
+       // Safety:
+       // Created from a valid Table for this object
+       // Which contains a valid union in this slot
+       unsafe { SetFindingPace::init_from_table(t) }
+     })
+    } else {
+      None
+    }
+  }
+
 }
 
 impl ::flatbuffers::Verifiable for Command<'_> {
@@ -13573,6 +13852,7 @@ impl ::flatbuffers::Verifiable for Command<'_> {
           CommandBody::ForceClimate => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<ForceClimate>>("CommandBody::ForceClimate", pos),
           CommandBody::HandOver => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<HandOver>>("CommandBody::HandOver", pos),
           CommandBody::RemoveDeposit => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<RemoveDeposit>>("CommandBody::RemoveDeposit", pos),
+          CommandBody::SetFindingPace => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<SetFindingPace>>("CommandBody::SetFindingPace", pos),
           _ => Ok(()),
         }
      })?
@@ -13797,6 +14077,13 @@ impl ::core::fmt::Debug for Command<'_> {
         },
         CommandBody::RemoveDeposit => {
           if let Some(x) = self.body_as_remove_deposit() {
+            ds.field("body", &x)
+          } else {
+            ds.field("body", &"InvalidFlatbuffer: Union discriminant does not match value.")
+          }
+        },
+        CommandBody::SetFindingPace => {
+          if let Some(x) = self.body_as_set_finding_pace() {
             ds.field("body", &x)
           } else {
             ds.field("body", &"InvalidFlatbuffer: Union discriminant does not match value.")

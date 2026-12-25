@@ -398,8 +398,9 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
     // calculation's two slots of an impression), 230 (the two slots, before ferry stage 2's
     // holds), 231 (the holds, before a sewer's leaked mass), 232 (the leaked mass, before the rows
     // people and households stand in), 234 (the rows, before the deposit rules laid were counted)
-    // and 235 (the count, before a day's work of the drives was kept) of this world made without one: each loads, with no start, and is saved again at
-    // the current schema.
+    // 235 (the count, before a day's work of the drives was kept) and 236 (that work, before
+    // households' tallies) of this world made without one: each loads, with no start, and is saved
+    // again at the current schema.
     for version in [
         persist::SCHEMA_V225,
         persist::SCHEMA_V226,
@@ -411,6 +412,7 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
         persist::SCHEMA_V232,
         persist::SCHEMA_V234,
         persist::SCHEMA_V235,
+        persist::SCHEMA_V236,
     ] {
         info.schema_version = version;
         let old = tempfile::tempdir().expect("tempdir");
@@ -435,14 +437,15 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
             .clone();
         assert_eq!(header.schema_version, SAVE_SCHEMA_VERSION);
     }
-    // Nothing past this build's schema, nor 233 (never released), is guessed at: 233, 237 and 238
-    // are refused. (230, the number this start held before it was taken as 227, is now the
+    // Nothing past this build's schema, nor a number claimed by work not in it, is guessed at: each
+    // is refused. (230, the number this start held before it was taken as 227, is now the
     // crowding calculation's, and loads above; 231 is ferry stage 2's holds, 232 a sewer's leaked
-    // mass and 234 the rows people and households stand in, and all load above; 235 counts the
-    // deposit rules laid and loads above; 236 keeps a day's work of the drives, the schema this
-    // build writes.)
-    assert_eq!(SAVE_SCHEMA_VERSION, 236);
-    for version in [233, SAVE_SCHEMA_VERSION + 1, SAVE_SCHEMA_VERSION + 2] {
+    // mass, 234 the rows people and households stand in, 235 the deposit rules laid and 236 a day's
+    // work of the drives, and all load above.)
+    for version in persist::SCHEMA_CLAIMED_ELSEWHERE
+        .into_iter()
+        .chain([SAVE_SCHEMA_VERSION + 1, SAVE_SCHEMA_VERSION + 2])
+    {
         info.schema_version = version;
         let dir = tempfile::tempdir().expect("tempdir");
         let path = commons_persist::publish_file(

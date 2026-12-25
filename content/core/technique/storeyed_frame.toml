@@ -17,3 +17,5 @@ upbringing = true
 
 [answers]
 spoilage = []
+# Stores and floors lost under water. (slice B06)
+hazards = ["flood"]

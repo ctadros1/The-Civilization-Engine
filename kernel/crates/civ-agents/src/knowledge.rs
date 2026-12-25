@@ -141,14 +141,79 @@ pub fn upbringing_ages(catalog: &Catalog, t: usize, grown_at: f64) -> Option<(f6
     ))
 }
 
+/// The pace of finding in a world, in thousandths (slice B06): how many times over the hours
+/// people spend toward a find count there. A setting of the world's, chosen by who watches it; 1
+/// unless it is set. It changes the odds of a find and nothing else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Pace(u32);
+
+impl Pace {
+    /// The pace a world has unless it is set otherwise.
+    pub const ONE: Pace = Pace(1_000);
+    /// The slowest and the quickest it can be set to.
+    pub const LEAST: Pace = Pace(100);
+    pub const MOST: Pace = Pace(100_000);
+
+    /// A pace of `thousandths`, if it is one that can be set.
+    pub fn new(thousandths: u32) -> Option<Pace> {
+        let pace = Pace(thousandths);
+        (Pace::LEAST..=Pace::MOST).contains(&pace).then_some(pace)
+    }
+
+    /// In thousandths, as saves and the wire hold it.
+    pub fn thousandths(self) -> u32 {
+        self.0
+    }
+
+    /// In words, as a number of times: "1", "2.5", "100".
+    pub fn words(self) -> String {
+        let s = format!("{:.3}", self.times());
+        s.trim_end_matches('0').trim_end_matches('.').to_owned()
+    }
+
+    /// The range it can be set in, in words, for one that cannot be: `asked` thousandths.
+    pub fn refusal(asked: u32) -> String {
+        format!(
+            "the pace of finding may be set from {} to {} times, not {}",
+            Pace::LEAST.words(),
+            Pace::MOST.words(),
+            Pace(asked).words()
+        )
+    }
+
+    /// As a number of times.
+    pub fn times(self) -> f64 {
+        f64::from(self.0) / f64::from(Pace::ONE.0)
+    }
+}
+
+impl Default for Pace {
+    fn default() -> Pace {
+        Pace::ONE
+    }
+}
+
+/// How many times over every hour spent toward a find counts in a world: the content's
+/// `find_scale` (`KnowledgeParams::find_scale`) and the world's own `pace`.
+pub fn find_ease(find_scale: f64, pace: Pace) -> f64 {
+    find_scale * pace.times()
+}
+
 /// The chance that `qualified_h` hours of experiment find a technique whose median find takes
-/// `e50_h` qualified hours (ADR-0008 §3; research 07-01 §5.3): 1 − exp(−ln 2 · hours / E50).
-/// The hazard is per hour, so splitting the hours changes nothing.
-pub fn find_chance(qualified_h: f64, e50_h: f64) -> f64 {
+/// `e50_h` qualified hours, where each hour counts `ease` times ([`find_ease`]; ADR-0008 §3;
+/// research 07-01 §5.3): 1 − exp(−ln 2 · hours · ease / E50). The hazard is per hour, so splitting
+/// the hours changes nothing, and however great the ease a find stays a chance. Whatever draws or
+/// tells of a find reads it here or in [`mean_find_h`].
+pub fn find_chance(qualified_h: f64, e50_h: f64, ease: f64) -> f64 {
     if !(qualified_h > 0.0 && e50_h > 0.0) {
         return 0.0;
     }
-    1.0 - (-std::f64::consts::LN_2 * qualified_h / e50_h).exp()
+    1.0 - (-std::f64::consts::LN_2 * (qualified_h * ease) / e50_h).exp()
+}
+
+/// The qualified hours a find takes on average, by the same hazard: E50 / ln 2 / ease.
+pub fn mean_find_h(e50_h: f64, ease: f64) -> f64 {
+    e50_h / std::f64::consts::LN_2 / ease
 }
 
 /// Food energy, kcal, expected to spoil from a stock of `kcal` that keeps with a half-life of
@@ -179,9 +244,17 @@ pub fn expected_spoilage_kcal(
 /// Least of a good, kilograms or tools, that counts as holding it for a technique's `needs`.
 pub const NEEDS_MIN: f64 = 0.01;
 
-/// Least share of a household's food that a problem must threaten for anyone to try at it: a
-/// problem nobody has gets no attention (a tuning value).
-pub const MIN_PROBLEM_SHARE: f64 = 0.05;
+/// How pressing a trouble is that takes `share` of a household's life, 0 to 1, where one below
+/// `least` is not felt (`None`) and one of `hard` or more is as pressing as any.
+pub fn pressing(share: f64, least: f64, hard: f64) -> Option<f64> {
+    (share >= least && share > 0.0)
+        .then(|| ((share - least) / (hard - least).max(1e-9)).clamp(0.0, 1.0))
+}
+
+/// From `just_felt` to `hardest` as a trouble goes from just felt to as `pressing` as any.
+pub fn by_pressing(just_felt: f64, hardest: f64, pressing: f64) -> f64 {
+    just_felt + (hardest - just_felt) * pressing
+}
 
 /// Whether someone who knows what `knows` says could find technique `t` with the household's
 /// `stores` (ADR-0008 §3): one of its routes is wholly known to them (or it needs none), and the
@@ -195,12 +268,18 @@ pub fn could_find(
     let Some(def) = catalog.techniques.get(t) else {
         return false;
     };
-    let route = def.requires.is_empty() || def.requires.iter().any(|r| r.iter().all(|&u| knows(u)));
-    route
-        && def
-            .needs
-            .iter()
-            .all(|&g| stores.get(g).copied().unwrap_or(0.0) >= NEEDS_MIN)
+    has_route(def, knows) && def.needs.iter().all(|&g| at_home(stores, g))
+}
+
+/// Whether one of the routes to technique `def` is wholly known to someone who knows what `knows`
+/// says, or it needs none.
+pub fn has_route(def: &crate::params::TechniqueDef, knows: &dyn Fn(usize) -> bool) -> bool {
+    def.requires.is_empty() || def.requires.iter().any(|r| r.iter().all(|&u| knows(u)))
+}
+
+/// Whether there is enough of good `g` in `stores` to try something with.
+pub fn at_home(stores: &[f64], g: usize) -> bool {
+    stores.get(g).copied().unwrap_or(0.0) >= NEEDS_MIN
 }
 
 /// Food energy, kcal, expected to spoil from a household's `stores` of the `answered` goods
@@ -312,6 +391,7 @@ mod tests {
             learn_h: 50.0,
             upbringing,
             answers_spoilage: Vec::new(),
+            answers: Default::default(),
             birth: [0.0; 3],
             group: 3,
             codified: 0.0,
@@ -332,23 +412,65 @@ mod tests {
             aware_try_factor: 3.0,
             w_try: 2.0,
             try_gap_days: 7.0,
+            trying: Default::default(),
             watch_m: 100.0,
             record_h: 20.0,
             start_skills: Vec::new(),
+            find_scale: 1.0,
         }
     }
 
     #[test]
     fn a_find_is_even_odds_at_the_median_hours_however_the_hours_are_split() {
-        assert!((find_chance(1000.0, 1000.0) - 0.5).abs() < 1e-12);
-        assert_eq!(find_chance(0.0, 1000.0), 0.0);
-        let (a, b) = (find_chance(300.0, 1000.0), find_chance(700.0, 1000.0));
+        assert!((find_chance(1000.0, 1000.0, 1.0) - 0.5).abs() < 1e-12);
+        assert_eq!(find_chance(0.0, 1000.0, 1.0), 0.0);
+        let (a, b) = (
+            find_chance(300.0, 1000.0, 1.0),
+            find_chance(700.0, 1000.0, 1.0),
+        );
         assert!((1.0 - (1.0 - a) * (1.0 - b) - 0.5).abs() < 1e-12);
         // Keyed draws at the median find half the time.
         let finds = (0..10_000u64)
-            .filter(|&i| Rng64::from_key(&[3, i]).next_f64() < find_chance(500.0, 500.0))
+            .filter(|&i| Rng64::from_key(&[3, i]).next_f64() < find_chance(500.0, 500.0, 1.0))
             .count();
         assert!((4850..=5150).contains(&finds), "{finds}");
+    }
+
+    #[test]
+    fn a_pace_makes_every_hour_count_more_and_never_makes_a_find_certain() {
+        // At the world's own pace and the hours as authored, nothing is changed at all.
+        assert_eq!(find_ease(1.0, Pace::ONE), 1.0);
+        for h in [0.01, 1.0, 40.0, 5_000.0] {
+            let as_before = 1.0 - (-std::f64::consts::LN_2 * h / 700.0).exp();
+            assert_eq!(find_chance(h, 700.0, find_ease(1.0, Pace::ONE)), as_before);
+        }
+        // Ten times the pace is ten times the hours, in one session or in ten.
+        let ten = find_ease(1.0, Pace(10_000));
+        assert!((find_chance(30.0, 700.0, ten) - find_chance(300.0, 700.0, 1.0)).abs() < 1e-12);
+        let one = find_chance(3.0, 700.0, ten);
+        assert!((1.0 - (1.0 - one).powi(10) - find_chance(30.0, 700.0, ten)).abs() < 1e-12);
+        assert!((find_ease(6.0, Pace(2_500)) - 15.0).abs() < 1e-12);
+        assert_eq!(Pace::new(99), None);
+        assert_eq!(Pace::new(100_001), None);
+        assert_eq!(Pace::new(100), Some(Pace::LEAST));
+        // The quickest pace over the hardest find: a chance still.
+        let most = find_chance(1.0, 1_000.0, find_ease(6.0, Pace::MOST));
+        assert!(most > 0.3 && most < 0.5, "{most}");
+        // What keyed draws find an hour at a time is what the hazard says, and the mean its own.
+        for pace in [Pace::ONE, Pace(10_000)] {
+            let ease = find_ease(1.0, pace);
+            let chance = find_chance(1.0, 200.0, ease);
+            let hours: u64 = (0..4_000u64)
+                .map(|i| {
+                    (1..)
+                        .find(|&h| Rng64::from_key(&[11, i, h]).next_f64() < chance)
+                        .expect("found")
+                })
+                .sum();
+            let mean = hours as f64 / 4_000.0 - 0.5;
+            let want = mean_find_h(200.0, ease);
+            assert!((mean / want - 1.0).abs() < 0.05, "{mean} for {want}");
+        }
     }
 
     #[test]

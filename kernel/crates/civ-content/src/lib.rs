@@ -63,7 +63,7 @@ pub use start::StartDef;
 /// Version of the authoring format this build understands.
 pub const CONTENT_SCHEMA: u32 = 1;
 /// Version of the kernel's content API (which kinds and meanings exist).
-pub const KERNEL_CONTENT_API: u32 = 249;
+pub const KERNEL_CONTENT_API: u32 = 250;
 /// The base pack. It names no other pack's ids (E2007), and the rules for what a pack adds (E3009
 /// to E3011) are only reported for it ([`reach::Reach`]).
 pub const CORE_PACK: &str = "core";
@@ -1330,6 +1330,18 @@ fn resolve(
                     .spoilage
                     .iter()
                     .map(|g| ("answers.spoilage", g, good_index(g).is_some())),
+            )
+            .chain(
+                f.answers
+                    .activities
+                    .iter()
+                    .map(|a| ("answers.activities", a, activity_index(a).is_some())),
+            )
+            .chain(
+                f.answers
+                    .goods
+                    .iter()
+                    .map(|g| ("answers.goods", g, good_index(g).is_some())),
             )
         {
             if !found {

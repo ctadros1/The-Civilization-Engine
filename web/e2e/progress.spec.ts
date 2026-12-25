@@ -149,6 +149,13 @@ test("a save of an older release shows its progress", async ({ page, browser }) 
     await expect(panel).toContainText("brought by founders");
     // Its founders are a month in: their first huts are begun and none is finished.
     await expect(panel).toContainText("No finished building stands");
+    // It was made before there was a pace of finding: it goes at 1, and the observer may change it.
+    const pace = panel.getByLabel("Pace of finding");
+    expect(await page.evaluate(() => window.__TCE__.state().world?.findingPace)).toBe(1000);
+    await pace.selectOption("10000");
+    await expect(page.locator("#chronicle")).toContainText("10 times");
+    await page.waitForFunction(() => window.__TCE__.state().world?.findingPace === 10_000);
+    await expect(panel.locator('dd[data-fact="finding.pace"]')).toContainText("10");
     await shoot(browser, host.url, "progress-old-save");
     // It fits a phone's width.
     await page.setViewportSize({ width: 375, height: 812 });

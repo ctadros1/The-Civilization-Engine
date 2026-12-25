@@ -20,3 +20,5 @@ upbringing = true
 
 [answers]
 spoilage = []
+# The hours spent carrying. (slice B06)
+activities = ["core:activity/carry_sheaves", "core:activity/gather_wood", "core:activity/cut_poles"]

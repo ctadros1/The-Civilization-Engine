@@ -15,3 +15,5 @@ upbringing = true
 
 [answers]
 spoilage = []
+# Going without tools that last. (slice B06)
+goods = ["core:good/axe", "core:good/hoe", "core:good/sickle"]

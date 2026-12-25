@@ -17,3 +17,5 @@ upbringing = true
 
 [answers]
 spoilage = []
+# The hours charcoal takes. (slice B06)
+activities = ["core:activity/burn_charcoal"]

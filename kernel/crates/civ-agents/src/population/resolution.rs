@@ -176,8 +176,8 @@ pub const NOT_TAKEN: [Behavior; 10] = [
 ];
 
 /// Behaviours taken at most once a day: a claim on someone else's goods or work, a round of the
-/// watch, or coming to a gathering, poll or petition.
-const ONCE: [Behavior; 16] = [
+/// watch, coming to a gathering, poll or petition, or a session of trying.
+const ONCE: [Behavior; 17] = [
     Behavior::Ask,
     Behavior::Trade,
     Behavior::Hire,
@@ -194,7 +194,12 @@ const ONCE: [Behavior; 16] = [
     Behavior::Attend,
     Behavior::Poll,
     Behavior::Petition,
+    Behavior::Try,
 ];
+
+/// What a day's trips for water count their works from, for their draws
+/// ([`Population::enacted_works`]): past any a person's own day holds.
+const WATER_WORKS: u32 = 1_000;
 
 /// The company a behaviour's work is done in, as [`Population::start_work`] sets it: `Some(true)`
 /// at the hearth, `Some(false)` among the household at home, `None` away from both.
@@ -846,6 +851,7 @@ impl Population {
                     // Their own part of the place's company, and whether any of it was at
                     // something that sits there.
                     let (own_company, mut came) = (company.len(), false);
+                    self.enacted_works = Some(0);
                     for (part, minutes_to_share, from, to, home_def) in parts.into_iter().flatten()
                     {
                         let mut t = from;
@@ -857,6 +863,15 @@ impl Population {
                         for share in shares(ctx, part, minutes_to_share, hh.home) {
                             let cand = &part.cands[share.i];
                             let one = option_minutes(ctx, cand, hh.home);
+                            // The day's parts are weighed before any of it is lived, so more than
+                            // one may hold a session of trying: the first is had, and the time of
+                            // the others goes to the part's next block.
+                            if behavior_of(ctx, cand) == Some(Behavior::Try)
+                                && self.people.get(h).and_then(|p| p.tried) == Some(midnight)
+                            {
+                                spare += one * f64::from(share.whole);
+                                continue;
+                            }
                             let more = if once(ctx, cand) {
                                 0
                             } else {
@@ -1015,6 +1030,7 @@ impl Population {
                         company.truncate(own_company);
                         company.push((m, minutes, sessions));
                     }
+                    self.enacted_works = None;
                     blocks.push(night(turn_in, MINUTES_PER_DAY));
                     self.day_blocks.insert(m, blocks);
                     relating.push((h, away, at_hearth, (MINUTES_PER_DAY - sunrise) as f64));
@@ -1035,6 +1051,7 @@ impl Population {
                     // the whole day at it. The day's level is put back after them (plan §9, "The
                     // household day's water fetcher keeps the day's energy level").
                     let day_rate = self.people.get(h).map(|p| p.burn_kcal_min);
+                    self.enacted_works = Some(WATER_WORKS);
                     for _ in 0..MAX_WATER_TRIPS {
                         let short = self.household(id).map_or(0.0, |x| {
                             let day =
@@ -1064,6 +1081,7 @@ impl Population {
                         }
                         self.enact(ctx, h, &cand, None, &hh, None, false);
                     }
+                    self.enacted_works = None;
                     if let (Some(rate), Some(p)) = (day_rate, self.people.get_mut(h)) {
                         p.burn_kcal_min = rate;
                     }
@@ -1301,6 +1319,7 @@ impl Population {
                         _ => {}
                     }
                     self.end_step(ctx, h);
+                    self.enacted_works = self.enacted_works.map(|n| n + 1);
                 }
                 Step::Deposit => self.deposit(ctx, h),
                 // A ride (M10b slice DX, fourth part) takes its seat and fare on a run of the day's

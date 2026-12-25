@@ -509,6 +509,7 @@ and when it is lost are decided at run time. Nothing in content says when a tech
 | `requires` | Its prerequisites as alternative routes, each a list of technique ids: `[["a", "b"], ["c"]]` is a and b, or c. `[]` for none. Someone finds it only if they know one route wholly. |
 | `tried_in`, `needs`, `e50_h` | For discovery (slice N): the activities whose practice counts toward finding it (a share of their hours, `knowledge.experiment_share`), the goods a household must hold to find or try toward it, and the qualified hours at which half of those trying have found it. |
 | `[answers]` `spoilage` | The household problem it answers, which draws people to try toward it: goods whose loss to spoiling it would prevent (good ids; `[]` for none). |
+| `[answers]` `activities`, `goods`, `hazards` | Content API 250 (slice B06): the other troubles it might ease, each optional: works that eat a household's hours (activity ids), goods it needs and goes without (good ids), and harms that come on it (`fire`, `flood`, `illness`, `hunger`). A person tries at the trouble that takes most of their household's life, and which of its answers they happen on is a draw: an answer says what the trouble is, never what is worth finding. The people profile's `[knowledge.trying]` says how much of a trouble is felt, how often it is tried at, and what share of trying is for curiosity's sake or comes to nothing. |
 | `learn_h` | Hours of work beside someone who knows it that teach it. |
 | `upbringing` | Children learn it at home: a child not yet grown, in a household where someone knows it, learns it on reaching the youngest age of the work it gates, or in the year before growing up if the work comes later. |
 
@@ -524,8 +525,10 @@ The people profile's `[knowledge]` table (every value a tuning value):
 | `w_learn` | Utility points for working beside someone to learn what they know. |
 | `experiment_share` | The share of routine work's hours that counts as experiment toward what its practice can find (research 07-01 §2.3: 1 %). |
 | `aware_try_factor` | How many times its hours trying counts for someone already aware of the technique. |
-| `w_try` | Utility points for trying at a problem at home, times the share of the household's food the problem would cost. |
-| `try_gap_days` | Least days between one person's sessions of trying. |
+| `find_scale` | Content API 250 (slice B06; 0.01 to 1,000, 1 when left out): what every technique's `e50_h` is divided by. The core's 6 lets a world of hundreds stand for the wider one each craft's hours were authored for. A world's own pace of finding (0.1 to 100, the observer's) multiplies it. |
+| `w_try` | Utility points for a session of trying at a trouble as pressing as any. |
+| `try_gap_days` | Least days between one person's sessions of trying at a trouble just felt. |
+| `[knowledge.trying]` | Content API 250 (slice B06), what turns people to trying. `least_share`, `least_work_share`: the share of a household's life a trouble must take, and the share of its work one kind of work must take, to be felt at all. `hard_share`: the share at which a trouble presses as hard as any; between, in proportion. `hard_gap_days`, `w_least`: days between sessions there, and points of a session at a trouble just felt. `lack_share`: what going without a needed good all season comes to. `curious_share`: the share of sessions that answer no trouble, tried at the work the household did last season. `blind_share`: the share of the rest spent on what cannot be done yet, which come to nothing. |
 | `watch_m` | How far, metres (0 to 1,000; 0, never), someone at another settlement's hearth or a seller's door there sees its people at work well enough to come to know of a technique the work needs (content API 58, M5b slice AR). Awareness only. |
 
 The core pack has thirteen techniques. Ten are the founders' repertoire of today's work, known by
@@ -1559,12 +1562,13 @@ A good may say what it does by a **verb** the kernel reads, from a closed list, 
 | `work` | an activity goes faster | an activity |
 | `season`, `soil` | a crop grows better; its ground is fed | a crop |
 | `health` | a named risk is lower | the risk's name |
-| `know` | an hour of trying counts for more | a skill, or none |
+| `know` | an hour of a session of trying counts for more: `amount` times `quality` more, for each kind of good the household holds one of, up to twice as much in all | the skill of what is tried at, or none for any |
 | `tell` | word travels | none |
 | `drive` | turns machines | none |
 | `hands` | works with no person at it | an activity |
 
-**No verb is read yet**, so a good that uses one is refused (E3012); the slice that first reads a verb adds it
+**`know` is read** (content API 250, slice B06), though nobody sets out to get a good for it yet, and no good
+has it. The others are not, so a good that uses one is refused (E3012); the slice that first reads a verb adds it
 to `LIVE` in `civ-agents/src/effects.rs`. A good with an effect is a tool with `per_worker = 0`: held and
 worn as a tool, wanted for no work. `look` (one lowercase word) is what the observer may draw a good
 as. `field` (10 to 1,000 m, a tool only) is the longest side of a field it lets a household work. No rule

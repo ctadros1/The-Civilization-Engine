@@ -19,3 +19,5 @@ group = 15
 
 [answers]
 spoilage = []
+# The hours dealing takes. (slice B06)
+activities = ["core:activity/trade"]

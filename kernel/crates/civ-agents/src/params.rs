@@ -823,6 +823,52 @@ pub struct RecipeDef {
     pub kwh_per_unit: f64,
 }
 
+/// A harm that comes on a household (slice B06).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hazard {
+    Fire,
+    Flood,
+    Illness,
+    Hunger,
+}
+
+impl Hazard {
+    /// Every hazard, in the order content lists them.
+    pub const ALL: [Hazard; 4] = [Hazard::Fire, Hazard::Flood, Hazard::Illness, Hazard::Hunger];
+
+    /// Its name in content.
+    pub fn name(self) -> &'static str {
+        match self {
+            Hazard::Fire => "fire",
+            Hazard::Flood => "flood",
+            Hazard::Illness => "illness",
+            Hazard::Hunger => "hunger",
+        }
+    }
+}
+
+/// The troubles trying toward a technique might ease, beside food spoiling: what someone who has
+/// one of them would be busy with when they came upon it. It says what the trouble is, never what
+/// they would find: nobody who tries knows that.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Answers {
+    /// Works that eat a household's hours, by index in the activities.
+    pub activities: Vec<usize>,
+    /// Goods a household needs and goes without, by index in the goods.
+    pub goods: Vec<usize>,
+    /// Harms that come on it.
+    pub hazards: Vec<Hazard>,
+    // The wants it leaves unmet belong here once goods serve them (slice B05): its reckoning of
+    // wants met and unmet is the share, read by `Population::trouble_of`.
+}
+
+impl Answers {
+    /// Whether it eases none.
+    pub fn is_empty(&self) -> bool {
+        self.activities.is_empty() && self.goods.is_empty() && self.hazards.is_empty()
+    }
+}
+
 /// A technique: a practical capability people know, learn and can lose (ADR-0008 §1). What it
 /// gates is named by the work: recipes, activities and building programs name the technique
 /// they need.
@@ -854,6 +900,8 @@ pub struct TechniqueDef {
     /// The household problem it answers, which draws people to try toward it (ADR-0008 §3):
     /// goods lost to spoilage, by index in the goods.
     pub answers_spoilage: Vec<usize>,
+    /// The other troubles trying toward it might ease (slice B06).
+    pub answers: Answers,
     /// The share of each complication's deaths in childbirth an attendant who knows it prevents
     /// (M10c slice EA; content API 179), by [`Complication`]; all nought for most.
     pub birth: [f64; COMPLICATIONS],
@@ -2528,6 +2576,49 @@ impl MiddenParams {
     }
 }
 
+/// What turns people to trying and how often (slice B06; `docs/briefs/breadth-first.md` §3).
+/// Tuning values: no research says what share of a trouble moves anyone to look for a way out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TryingParams {
+    /// The least share of a household's life a trouble must take for anyone to try at it: one
+    /// nobody has gets no attention.
+    pub least_share: f64,
+    /// The same for the hours one kind of work takes, as a share of all the household's work.
+    /// Work is what people do anyway, and a chore of an hour a day is felt long before it is a
+    /// twentieth of all they do.
+    pub least_work_share: f64,
+    /// The share at which a trouble is as pressing as any can be.
+    pub hard_share: f64,
+    /// Least days between one person's sessions at a trouble as pressing as any; `try_gap_days` at
+    /// one just felt, and between by its share.
+    pub hard_gap_days: f64,
+    /// Utility points of a session at a trouble just felt; `w_try` at one as pressing as any.
+    pub w_least: f64,
+    /// What going without a good it needs all season is, as a share of a household's life.
+    pub lack_share: f64,
+    /// The share of sessions given to nothing but curiosity: to anything that might be found at the
+    /// work the household did last season, by the hours it gave each.
+    pub curious_share: f64,
+    /// The share of the rest aimed at what cannot be found yet, for want of something known or had:
+    /// nothing comes of them.
+    pub blind_share: f64,
+}
+
+impl Default for TryingParams {
+    fn default() -> TryingParams {
+        TryingParams {
+            least_share: 0.05,
+            least_work_share: 0.02,
+            hard_share: 0.5,
+            hard_gap_days: 2.0,
+            w_least: 1.4,
+            lack_share: 0.3,
+            curious_share: 0.25,
+            blind_share: 0.2,
+        }
+    }
+}
+
 /// What founders know and how people learn from one another (ADR-0008).
 #[derive(Clone, Debug, PartialEq)]
 pub struct KnowledgeParams {
@@ -2545,12 +2636,14 @@ pub struct KnowledgeParams {
     /// How many times its hours a session spent trying counts for someone already aware of the
     /// technique: reconstruction is easier than invention (research 07-02 §1.7).
     pub aware_try_factor: f64,
-    /// Utility points for trying toward a technique, times the share of the household's food
-    /// that the problem it answers would cost.
+    /// Utility points for a session of trying at a trouble as pressing as any
+    /// ([`TryingParams::hard_share`]).
     pub w_try: f64,
-    /// Least days between one person's sessions of trying: what keeps trying to a small share of
-    /// their time (research 07-01 §2.3; 07-11 §2.2).
+    /// Least days between one person's sessions of trying at a trouble just felt: what keeps
+    /// trying to a small share of their time (research 07-01 §2.3; 07-11 §2.2).
     pub try_gap_days: f64,
+    /// What turns people to trying, and how much oftener the harder it presses.
+    pub trying: TryingParams,
     /// How far, metres, someone at another settlement's hearth or a seller's door there sees its
     /// people at work well enough to know of a technique the work needs (M5b slice AR; 0: never).
     pub watch_m: f64,
@@ -2561,6 +2654,9 @@ pub struct KnowledgeParams {
     /// `(skill index, [from, to])`, a level drawn for each grown founder who brings a technique
     /// of that skill. Empty unless the world was created with a start that names one.
     pub start_skills: Vec<(usize, [f64; 2])>,
+    /// How many times over every hour of trying counts toward a find (slice B06): divides every
+    /// technique's `e50_h`, in one place, so that the hours authored stay as research gives them.
+    pub find_scale: f64,
 }
 
 /// [`interpolate`] in a table of `len` rows read through `row`, nothing gathered: the same

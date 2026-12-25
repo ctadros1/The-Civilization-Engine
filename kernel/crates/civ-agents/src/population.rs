@@ -849,6 +849,10 @@ pub struct Population {
     /// activity since ([`Population::take_up`]), each at most once. Some have drawn since or done
     /// something else; each read keeps those still on their way. Derived, never saved.
     water_trips: std::sync::Mutex<WaterTrips>,
+    /// Whether any of the ground a settlement's people have walked over bears each raw good asked
+    /// about, with how many blocks of it there were when it was looked through
+    /// ([`Population::could_fetch`]). Derived, never saved.
+    ground_borne: std::sync::Mutex<FastMap<(PermanentId, u16), (usize, bool)>>,
     /// The day's asks for help with mending (research 11-04 §1.6): worked out once a day, saved.
     mend_asks: MendAsks,
     /// Per household helping another with a first home (help with mending's asks), the day and
@@ -869,6 +873,8 @@ pub struct Population {
     /// The settlements household-resolved (M9a slice DF, ADR-0032 §1): a run setting, never
     /// saved; their people are parked ([`Self::reconcile_resolutions`]).
     resolved: BTreeSet<PermanentId>,
+    /// How quickly people find what they do not know (slice B06): a setting of the world's.
+    pub finding_pace: crate::knowledge::Pace,
     /// Of those, the ones held Detailed for now (ADR-0032 §1): a fire burns there, or a band is
     /// called from it, out from it, or come to it. Derived from saved state at each reconcile.
     held: BTreeSet<PermanentId>,
@@ -881,6 +887,9 @@ pub struct Population {
     /// counted back from the end, not from midnight, and no further back than the beginning, so
     /// a repetition its part's end cuts short burns no lamp for minutes the day did not give it.
     enact_span: Option<(SimTime, SimTime)>,
+    /// How many works of the one whose household-resolved day is being lived came before this one:
+    /// what tells their draws apart, as all of them are dated from one midnight (slice B06).
+    enacted_works: Option<u32>,
     /// Sessions at a works' machine that wants a crew, lived in a household-resolved day (M10a
     /// slice DT; ADR-0032 §2, crews met in aggregate): held while the settlement's day is lived,
     /// then the machine runs for their summed minutes over its crew if as many hands as it
@@ -8418,6 +8427,7 @@ impl Population {
         }
         let now = ctx.now;
         let params = ctx.params;
+        let began = self.began_with(ctx, h);
         let Some(p) = self.people.get_mut(h) else {
             return;
         };
@@ -9023,6 +9033,16 @@ impl Population {
         if let (Some(Step::Work { minutes }), Some(t)) = (step, technique) {
             self.practise(ctx, who, t, act_def, act_target, f64::from(minutes) / 60.0);
         }
+        // Its hours are its household's, that season's (slice B06): in either kind of day, as both
+        // end their work here.
+        if let Some(Step::Work { minutes }) = step
+            && let Some(x) = self
+                .hh_index
+                .get(&household)
+                .and_then(|&hd| self.households.get_mut(hd))
+        {
+            x.tally_work(ctx.catalog, now.day_index(), act_def, minutes);
+        }
         // The work may have found something new (ADR-0008 §3).
         if let Some(Step::Work { minutes }) = step {
             if def.as_ref().is_some_and(|d| d.behavior == Behavior::Try)
@@ -9031,7 +9051,13 @@ impl Population {
                 p.tried = Some(now);
             }
             let hours = f64::from(minutes) / 60.0;
-            self.discover(ctx, who, (act_def, act_target), hours, started);
+            // Every work of a household-resolved day is dated back from the one midnight, so two of
+            // the same length would share a start, and with it a draw: there its place in the day
+            // tells it apart from the others.
+            let session = self
+                .enacted_works
+                .map_or(started, |n| now.plus_minutes(i64::from(n)));
+            self.discover(ctx, who, (act_def, act_target), hours, session, began);
         }
         // Work wears the tools it needs (a recipe's are worn where it is worked).
         if let (Some(Step::Work { minutes }), Some(d)) = (step, def.as_ref())
@@ -11002,6 +11028,8 @@ impl Population {
         self.switched.clear();
         self.index_fields(ctx.land);
         laps::lap("index_fields");
+        self.look_at_households(ctx);
+        laps::lap("look_at_households");
         // Those out for hire on a field, found afresh, letting go of those no longer.
         self.hired_hands = None;
         self.index_hired(ctx);

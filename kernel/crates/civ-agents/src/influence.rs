@@ -51,11 +51,15 @@ pub enum InfluenceKind {
     /// What was left in a deposit taken out of the ground (ADR-0010 §1, amended 2026-12-03): the
     /// target is the deposit, the subject the kilograms removed, rounded.
     DepositRemoved = 13,
+    /// How fast things are found out changed (slice B06): the target is the world's first
+    /// settlement, the subject the pace set, in thousandths. One record holds them all: a further
+    /// change refreshes it, and each change is told in the chronicle.
+    Pace = 14,
 }
 
 impl InfluenceKind {
     /// Every kind, in code order.
-    pub const ALL: [InfluenceKind; 14] = [
+    pub const ALL: [InfluenceKind; 15] = [
         InfluenceKind::Whisper,
         InfluenceKind::Ideology,
         InfluenceKind::Agitator,
@@ -70,6 +74,7 @@ impl InfluenceKind {
         InfluenceKind::Earthquake,
         InfluenceKind::Climate,
         InfluenceKind::DepositRemoved,
+        InfluenceKind::Pace,
     ];
 
     /// Its number in saves.

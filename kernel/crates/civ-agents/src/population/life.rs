@@ -2004,6 +2004,7 @@ impl Population {
             gave_way: Vec::new(),
             batches: Vec::new(),
             mill_seen: None,
+            tallies: Default::default(),
         });
         for who in [woman, man] {
             let Some(from) = self.person(who).map(|p| p.household) else {

@@ -14,3 +14,5 @@ upbringing = true
 
 [answers]
 spoilage = []
+# A home lost to fire. (slice B06)
+hazards = ["fire"]

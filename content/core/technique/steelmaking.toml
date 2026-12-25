@@ -15,3 +15,5 @@ upbringing = true
 
 [answers]
 spoilage = []
+# The hours of stirring at the finery. (slice B06)
+activities = ["core:activity/fine_pig_iron"]

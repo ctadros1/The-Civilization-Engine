@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use civ_core::{PermanentId, Rng64, SimTime};
+use civ_core::{Handle, PermanentId, Rng64, SimTime};
 
 use super::{Ctx, Population};
 use crate::history::{
@@ -389,9 +389,10 @@ impl Population {
     /// was aimed at, the more for someone already aware of it; routine work counts the share of
     /// its hours given to experiment toward each technique its practice can find. Each is a
     /// draw, keyed by person, technique (by its content id, so content added beside it moves no
-    /// draw) and session, against the chance those hours find it,
-    /// for a technique they could find: not known, a route of what it needs known, its goods at
-    /// home. The finder knows it at once, and the chronicle says what kind of find it was.
+    /// draw) and session (its start, `started`, which no two of a person's sessions may share),
+    /// against the chance those hours find it, for a technique they could find: not known, a route
+    /// of what it needs known, its goods at home as the work ended or before it used them
+    /// (`began`). The finder knows it at once, and the chronicle says what kind of find it was.
     pub(crate) fn discover(
         &mut self,
         ctx: &mut Ctx,
@@ -399,6 +400,7 @@ impl Population {
         (def, target): (u16, Target),
         hours: f64,
         started: SimTime,
+        began: Option<Vec<f64>>,
     ) {
         let (now, catalog, k) = (ctx.now, ctx.catalog, &ctx.params.knowledge);
         let trying = catalog
@@ -416,6 +418,7 @@ impl Population {
         // A blessing or a curse moves their own chance of finding (M4c slice AJ).
         let luck = self.influences.luck(who, now.day_index());
         let mut turned: Vec<usize> = Vec::new();
+        let ease = self.find_ease(k);
         for (t, d) in catalog.techniques.iter().enumerate() {
             let share = if trying {
                 if target != Target::Technique(t as u16) {
@@ -435,15 +438,30 @@ impl Population {
                 continue;
             }
             let stores = stores.get_or_insert_with(|| {
-                self.household(p.household).map_or_else(Vec::new, |x| {
+                let mut at_hand = self.household(p.household).map_or_else(Vec::new, |x| {
                     super::stores_now(x, now, ctx.params, &catalog.goods)
-                })
+                });
+                for (have, &had) in at_hand.iter_mut().zip(began.iter().flatten()) {
+                    *have = have.max(had);
+                }
+                at_hand
             });
-            if !self.could_find_now(catalog, ctx.land, p, t, stores) {
+            let could = if trying {
+                self.could_try(ctx.ground(), catalog, p, t, stores)
+            } else {
+                self.could_find_now(catalog, ctx.land, p, t, stores)
+            };
+            if !could {
                 continue;
             }
             toward.push(t as u16);
-            let chance = find_chance(hours * share, d.e50_h);
+            // What the household has to help it (the effect `know`) helps a session.
+            let helped = if trying {
+                catalog.effects.know(stores, d.domain)
+            } else {
+                1.0
+            };
+            let chance = find_chance(hours * share * helped, d.e50_h, ease);
             let key = [
                 ctx.seed,
                 crate::found::PURPOSE_FIND,
@@ -492,6 +510,32 @@ impl Population {
         }
     }
 
+    /// What the household of the person at `h` has at home before the step of work they are ending
+    /// takes from it, for a work that could find them something that needs goods at home: a potter
+    /// who has used all their clay had it in their hands while they worked. `None` where nothing
+    /// could be found so.
+    pub(super) fn began_with(&self, ctx: &Ctx, h: Handle<Person>) -> Option<Vec<f64>> {
+        let p = self.people.get(h)?;
+        let work = matches!(
+            p.act.steps.get(usize::from(p.act.step)),
+            Some(Step::Work { .. })
+        );
+        let def = usize::from(p.act.def);
+        let finds = |(t, d): (usize, &crate::params::TechniqueDef)| {
+            !d.needs.is_empty() && d.tried_in.contains(&def) && !p.knows(t)
+        };
+        if !work || !ctx.catalog.techniques.iter().enumerate().any(finds) {
+            return None;
+        }
+        let x = self.household(p.household)?;
+        Some(super::stores_now(
+            x,
+            ctx.now,
+            ctx.params,
+            &ctx.catalog.goods,
+        ))
+    }
+
     /// Whether person `p`, their household's `stores` at hand, could find technique `t` today
     /// (ADR-0008 §3): they do not know it, a route to it is known to them, its goods are at home,
     /// and what it needs found in the ground their settlement knows a deposit of, with some left
@@ -508,15 +552,30 @@ impl Population {
             return false;
         }
         let settlement = self.household(p.household).and_then(|x| x.settlement);
-        catalog.techniques[t].needs_known.iter().all(|&g| {
-            settlement.is_some_and(|s| {
-                land.deposits.iter().any(|x| {
-                    usize::from(x.body.good) == g
-                        && x.left_kg() > 0.0
-                        && self.knows_deposit(s, x.id)
-                })
+        catalog.techniques[t]
+            .needs_known
+            .iter()
+            .all(|&g| self.knows_a_body_of(land, settlement, g))
+    }
+
+    /// Whether settlement `settlement` knows a deposit of good `g` with some left in it.
+    pub(super) fn knows_a_body_of(
+        &self,
+        land: &civ_land::Land,
+        settlement: Option<PermanentId>,
+        g: usize,
+    ) -> bool {
+        settlement.is_some_and(|s| {
+            land.deposits.iter().any(|x| {
+                usize::from(x.body.good) == g && x.left_kg() > 0.0 && self.knows_deposit(s, x.id)
             })
         })
+    }
+
+    /// How many times over an hour spent toward a find counts in this world
+    /// ([`crate::knowledge::find_ease`]): the content's scale and the pace it is set to.
+    pub fn find_ease(&self, k: &crate::params::KnowledgeParams) -> f64 {
+        crate::knowledge::find_ease(k.find_scale, self.finding_pace)
     }
 
     /// What kind of find of technique `t` a find in settlement `s` would be: the first anyone
@@ -1060,7 +1119,7 @@ impl Population {
         hours: f64,
         started: SimTime,
     ) {
-        self.discover(ctx, who, (def as u16, Target::Home), hours, started);
+        self.discover(ctx, who, (def as u16, Target::Home), hours, started, None);
     }
 
     /// [`Population::see_made_with`], for tests of a purchase between settlements.

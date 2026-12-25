@@ -1291,6 +1291,12 @@ fn a_smith_who_finds_the_telegraph_opens_an_office_once_another_settlement_knows
 #[test]
 fn a_household_short_of_charcoal_for_its_instruments_iron_gathers_wood_and_burns_it() {
     let mut sim = world();
+    // Nobody tries at anything (slice B06): the hours it takes are a life's, not this chain of
+    // work's, and which day they fall on moves the smelting. In four worlds, this one first, the
+    // household had 1.5, 5.4, 8.0 and 7.5 kg of bar within the 60 days while it tried, and 7.4 to
+    // 7.7 while nobody did; it burned as much charcoal either way.
+    let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
+    (k.w_try, k.trying.w_least) = (0.0, 0.0);
     let [(a, _, _), (b, _, _)] = pair(&sim);
     let [instrument, copper, timber, iron, ore, charcoal] = [
         "core:good/telegraph_instrument",

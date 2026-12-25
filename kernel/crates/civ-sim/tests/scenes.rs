@@ -101,6 +101,7 @@ mod telegraph;
 mod tips;
 mod trade_law;
 mod transit;
+mod trying;
 mod upkeep;
 mod values;
 mod wages;

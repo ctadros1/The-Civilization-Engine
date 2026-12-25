@@ -60,7 +60,8 @@ Paths are under `kernel/crates/civ-agents/src/` unless given.
    B18's figures.* Loose ore is never renewed: within a gathering walk of five default sites lay 0.7
    to 2.6 t of bog iron and 0.1 to 1.3 t of copper ore. By the bloomery a kilogram of bar takes 10 kg
    of ore, by the blast furnace 2.7; by that cheaper way a gas engine and its retort take 3.2 t of
-   iron ore (12 by the bloomery), a locomotive 8.1 and a rolling mill 13.5. A dynamo takes 0.54 t of iron ore and 2.4 of
+   iron ore (12 by the bloomery), a locomotive 14.0 (it was 8.1 until it was made of what it weighs)
+   and a rolling mill 13.5. A dynamo takes 0.54 t of iron ore and 2.4 of
    copper ore. B18 put bodies of iron ore within a digging walk of all five sites (1,666 t and more
    each). Copper ore had bodies near two of the five. B28 adds a second kind: with it 8 of 12 sites
    have a dynamo's copper in a body that shows, where 4 had, and all six worlds of three
@@ -360,7 +361,7 @@ them, in whole or in part.
 - **"Iron ends the arc before the first dynamo": not the first.** Sedgehollow held 408 kg of iron
   and 3,997 kg of ore at year 8 of the last rerun (`PROJECT_PLAN.md:18778`), against 200 kg for a
   dynamo. What it lacked was copper. The iron body (B18, built) was still needed for engines and
-  works: 8.1 t of ore for a locomotive against 0.7 to 2.6 t loose about a site. B18's report bears out
+  works: 14.0 t of ore for a locomotive against 0.7 to 2.6 t loose about a site. B18's report bears out
   the copper: three of five default sites had no body of its ore within a digging walk and 128 to
   1,290 kg loose, against 2,400 for a dynamo. B28 answers it, and the go or no-go must read copper as
   well as iron.

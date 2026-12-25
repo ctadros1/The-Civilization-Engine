@@ -13,7 +13,9 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use civ_agents::params::{Catalog, GoodDef, GoodUse, PowerSource, RecipeDef, interpolate};
+use civ_agents::params::{
+    Catalog, GoodDef, GoodUse, PowerSource, RecipeDef, VehicleMode, interpolate,
+};
 use civ_agents::value::{Power, WayAt, grown_costs, way_h};
 use civ_content::{ContentRegistry, load};
 use civ_land::carting::{G, Wheels};
@@ -1120,7 +1122,7 @@ fn haul_h_kg(costs: &Costs, v: usize) -> f64 {
 // ---- Physics and mass ------------------------------------------------------------------------
 
 /// Kilograms of iron, steel and copper an engine takes for each kilowatt: the core's own engines
-/// lie between the atmospheric engine's 113 and the road engine's 667. One far outside is a slip
+/// lie between the atmospheric engine's 113 and the locomotive's 693. One far outside is a slip
 /// of the pen, or a later age's engine, for which this range is widened openly with its source.
 const ENGINE_METAL_KG_KW: (f64, f64) = (100.0, 700.0);
 /// The same for a machine that only turns work into current: the core's dynamo is 32.
@@ -1143,12 +1145,17 @@ const TAKES_UP: &[(&str, &str)] = &[
         "kept going from arm to arm",
     ),
 ];
-/// Vehicles that weigh more than what they are made of: the content names one material a vehicle.
-const HEAVIER_THAN_MADE: &[&str] = &[
-    "core:vehicle/locomotive",
-    "core:vehicle/road_engine",
-    "core:vehicle/wagon",
+/// The least and the most of what goes into a vehicle that is still in it when it is made, by what
+/// it is made of: the rest is hewn, sawn and bored away, or goes as scale, borings and trimmings.
+/// Authoring priors, as no report read gives either; each vehicle's file states its own waste, and
+/// one made of anything else states its share here.
+const STAYS_IN: &[(&str, (f64, f64))] = &[
+    ("core:good/timber", (0.60, 0.90)),
+    ("core:good/iron", (0.90, 0.98)),
 ];
+/// The most an engine's wheels hold before they slip, as a share of its weight (the priors of
+/// `docs/briefs/m10-rail-gas.md` §1.2).
+const WHEELS_HOLD: f64 = 0.2;
 
 /// Every recipe that gives out more than it takes in: in all, of what is not fuel, or of heat.
 fn mass_problems(c: &Catalog) -> Vec<String> {
@@ -1186,6 +1193,32 @@ fn mass_problems(c: &Catalog) -> Vec<String> {
             {
                 out.push(format!("{} leaves more scrap than it took", c.goods[g].id));
             }
+        }
+    }
+    out
+}
+
+/// Every vehicle whose weight does not agree with what goes into it, and every engine that pulls
+/// more than its own weight lets its wheels hold. A boat names no weight: the loader refuses it one.
+fn weight_problems(c: &Catalog) -> Vec<String> {
+    let mut out = Vec::new();
+    for v in c.vehicles.iter().filter(|v| v.mode != VehicleMode::Boat) {
+        let of = &c.goods[v.good].id;
+        let stays = v.tare_kg / v.material_kg;
+        match STAYS_IN.iter().find(|x| x.0 == of.as_str()) {
+            Some((_, (least, most))) if (*least..=*most).contains(&stays) => {}
+            Some(_) => out.push(format!(
+                "{} weighs {} kg of {} kg of {of}",
+                v.id, v.tare_kg, v.material_kg
+            )),
+            None => out.push(format!("{}: no share is held for {of}", v.id)),
+        }
+        let holds = WHEELS_HOLD * v.tare_kg * G;
+        if v.engine.is_some() && v.pull_n > holds + 1e-6 {
+            out.push(format!(
+                "{} pulls {} N where its wheels hold {holds:.0}",
+                v.id, v.pull_n
+            ));
         }
     }
     out
@@ -1309,9 +1342,36 @@ fn no_recipe_gives_out_more_than_goes_in() {
             assert!(kg * holds >= 1.0, "a kilogram of {metal} of {kg} kg of ore");
         }
     }
-    let heavy = c.vehicles.iter().filter(|v| v.tare_kg > v.material_kg);
-    let heavy: Vec<&str> = heavy.map(|v| v.id.as_str()).collect();
-    assert_eq!(heavy, HEAVIER_THAN_MADE);
+}
+
+#[test]
+fn a_vehicle_weighs_what_it_is_made_of_less_its_waste() {
+    let c = &registry().catalog;
+    let found = weight_problems(c);
+    assert!(found.is_empty(), "{found:#?}");
+    // As the three were once written, kilograms of material and of vehicle, each is caught; and so
+    // is the handcart with nothing cut away, or with most of it.
+    for (id, material_kg, tare_kg) in [
+        ("core:vehicle/wagon", 300.0, 500.0),
+        ("core:vehicle/locomotive", 3_000.0, 5_000.0),
+        ("core:vehicle/road_engine", 4_000.0, 6_000.0),
+        ("core:vehicle/handcart", 60.0, 60.0),
+        ("core:vehicle/handcart", 60.0, 20.0),
+    ] {
+        let mut c = c.clone();
+        let v = c.vehicle_index(id).expect("a vehicle");
+        c.vehicles[v].material_kg = material_kg;
+        c.vehicles[v].tare_kg = tare_kg;
+        let found = weight_problems(&c);
+        assert_eq!(found.len(), 1, "{id}: {found:#?}");
+        assert_eq!(about(&found[0]), id, "{found:#?}");
+    }
+    // The road engine's old pull is more than it now weighs enough for.
+    let mut c = c.clone();
+    let v = c.vehicle_index("core:vehicle/road_engine");
+    c.vehicles[v.expect("a road engine")].pull_n = 9_000.0;
+    let found = weight_problems(&c);
+    assert_eq!(found.len(), 1, "{found:#?}");
 }
 
 #[test]
@@ -1397,9 +1457,9 @@ const HELD: &[(&str, [f64; 6])] = &[
     ("core:good/water_wheel",          [  300.0,  1_400.0,    373.0,     374.0, 40_000.0,     3.0]),
     ("core:vehicle/dugout",            [  200.0,  1_300.0,    315.0,     322.0,     12.0,   400.0]),
     ("core:vehicle/handcart",          [   40.0,     60.0,     45.9,      46.8,      8.0,   150.0]),
-    ("core:vehicle/locomotive",        [3_000.0,  3_000.0, 31_100.0, 107_000.0,     20.0,   500.0]),
+    ("core:vehicle/locomotive",        [3_000.0,  5_200.0, 51_600.0, 183_000.0,     20.0,   500.0]),
     ("core:vehicle/road_engine",       [2_500.0,  4_000.0, 39_900.0, 141_000.0,     20.0, 4_000.0]),
-    ("core:vehicle/wagon",             [  120.0,    300.0,    148.0,     151.0,     15.0, 2_000.0]),
+    ("core:vehicle/wagon",             [  120.0,    600.0,    174.0,     177.0,     15.0, 2_000.0]),
 ];
 const FIGURES: [&str; 6] = [
     "hours of its own work",

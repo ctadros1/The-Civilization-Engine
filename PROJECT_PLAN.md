@@ -14043,15 +14043,16 @@ sum for a way of making (`value::way_h`).
 
 **Slice LAWS1, everyone may come to what sits at the hearth (2026-12-24;
 [wave-g-prep.md](docs/briefs/wave-g-prep.md), ADR-0032 amended).** No save, wire or content change.
-Only days lived by household on which something sits are lived differently.
+Only days lived by household on which something sits are lived differently, and, in any place, word of
+an election in which more than 50 stand.
 
 - **The fault:** a household-resolved day weighs its evening an hour after sunset, the minute a
   gathering ends, so nobody there could come to a gathering, a poll, a petition or a forum's sitting.
 - **The mend:** that day's planning asks those four at sunset, when the evening it weighs begins.
   Those who come join the evening's company at the hearth and meet the others, as an arrival does in
   a Detailed day. No quorum is lowered, and proposing costs what it did.
-- **Scenes** (`resolution::`, ten new, and one of `word::`, each seen to fail with its own part switched off), and the
-  share of those who had heard that came: a called gathering (15 of 19; the quorum met, the law
+- **Scenes** (`resolution::`, ten new, and one of `word::`, each seen to fail with its own part switched
+  off), and the share of those who had heard that came: a called gathering (15 of 19; the quorum met, the law
   decided, all with something at stake there, the four with nothing at home, nobody who had not
   heard); one that only the elders decide (5 of 7); a contested poll (13 of 19); a petition (19 of
   19); a forum's sitting (8 of the 8 drawn). Those who came met someone and end the day in better
@@ -14059,22 +14060,23 @@ Only days lived by household on which something sits are lived differently.
   coming. The two clocks are held through the day's own planning: the scene fails with the evening
   weighed at 45 or 75 minutes, or a gathering that sits 90.
 - **The reading** (`bench_village --turnout`, new; the same worlds before and after; times are wall
-  times on a loaded machine, good to about a factor of two):
+  times on a loaded machine, good to about a factor of two; the villages and the town of 2,000 were read
+  again on the final code, and the last figure of each three-way row; the other two are the review's own runs):
 
 | | Two villages of 150, two years | A town of 2,000, 180 days | A town of 10,000, 21 days |
 |---|---|---|---|
 | Body at the first gathering | 89 and 95 | 1,181 | 5,899 |
 | Had heard by the midnight before | 89 and 95 | 698 | 5,284 |
 | Came, before → after | 0 → 89 and 95 | 0 → 1,060 | 0 → 5,862 |
-| Laws decided a year | 47 and 48 → 9 and 24 | 35 → 28 | too short to say |
-| Of them without a quorum | 181 of 190 → 0 of 65 | 17 of 17 → 0 of 14 | 1 of 1 → 0 of 2 |
-| Passed | 8 → 46 | 0 → 6 | 0 → 2 |
-| Polity section, KB | 317 → 470 | 11 → 490 | 230 → 1,078 |
+| Laws decided a year | 47 and 48 → 12 and 21 | 35 → 30 | too short to say |
+| Of them without a quorum | 181 of 190 → 3 of 65 | 17 of 17 → 2 of 15 | 1 of 1 → 0 of 2 |
+| Passed | 8 → 43 | 0 → 3 | 0 → 2 |
+| Polity section, KB | 317 → 457 | 11 → 490 | 230 → 1,078 |
 | Word section after 17 days, MB: before → after, unbounded → with 50 in mind | not read | not read | under 1.0 → 315.1 → 24.5 |
 | Whole save after 17 days, MB, compressed: the same three | not read | not read | 32.7 → 88.8 → 36.9 |
 | Peak memory over 17 days, MB: the same three | not read | not read | 837 → 2,503 → 880 |
 | Days 16 and 17, s: the same three | not read | not read | 22 and 21 → 62 and 74 → 21 and 25 |
-| Weekly review after the first gathering, ms | no rise seen | 25 → 313 (752 in another run) | 131 → 8,320 |
+| Weekly review after the first gathering, ms | no rise seen | 25 → 568 (313 and 752 in other runs) | 131 → 8,320 (3.2 to 16.9 s in other runs) |
 
 - **What it shows.** (1) *In a town the review after a town-wide gathering is dear:* everyone who
   came weighs what to propose, about 0.3 to 0.7 ms each at 2,000 people and 1.4 ms at 10,000. It is
@@ -14098,8 +14100,9 @@ Only days lived by household on which something sits are lived differently.
   In the town of 10,000 the poll was held and passed within 27 days, at most 966 MB and 32 s a day.
 - **One company an evening:** whoever comes to a gathering, a poll or a petition and sits by the hearth
   besides keeps one company for all of it. Kept as two they drew by the same key, so the sitting met
-  people of the gathering over again; in a scene each of the 15 who came now meets 15 others. (Two blocks of plain
-  sitting still draw alike, as before the slice: mending that changes days on which nothing sits.)
+  people of the gathering over again; in a scene each of the 15 who came now meets 15 others. (Two
+  blocks of plain sitting still draw alike, as before the slice: mending that changes days on which
+  nothing sits.)
 - **Not both:** a gathering and a petition of one evening sit to the same end, so nobody comes to both;
   the less wanted gives way. A poll takes its half hour and leaves time for either.
 - **Shown only once it opens:** the government page is told nobody has come to a gathering, a petition
@@ -14118,7 +14121,12 @@ Only days lived by household on which something sits are lived differently.
   one who comes alone can be the quorum. A figure for 10,000 people beyond three weeks:
   `cargo run --release -p civ-sim --example bench_village -- --seed 2 --people 10000 --size 2048
   --household 1 --days 180 --window 30 --known --max --turnout`, one to two hours on this machine.
-- **Checks:** being run again on the final code.
+- **Checks**, all on the final code (`simcheck` for tests): fmt; clippy `-D warnings` (workspace, all
+  targets); lib tests of civ-agents (379) and civ-sim (41); every scene of `resolution::` (37), `word::`
+  (5) and `council::` (11); the four digests above.
+  **Left to the homelab chain:** every other scene module, `polity::`, `faction::` and `forum::` among
+  them, civ-host's tests, Gate C, the dashboards and the browser's (web and saves untouched). **Not
+  merged with the batch**, which has moved since (B17).
 
 ---
 

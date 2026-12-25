@@ -349,6 +349,8 @@ COMMON RULES. Older saves load. No world is given a craft by rule; it may still 
 
 ## B29. Grain to a neighbour's mill, and what a mill is worth
 
+**The survey is read and says go (2026-12-25; PROJECT_PLAN.md §9, "A mill is worth building in about one settlement in four").** It changes BUILD step 3: weigh each site at low flow, not at mean flow; price the race by the engine's own digging through the real ground, trying short races as well as the strongest; read a lake's surface and not its bed; and count the neighbours, without whom a mill repays its owner in 7 % of settlements against saddle querns and in none against rotary ones. Expect no mill in most settlements: that is right, not a fault.
+
 - **Branch:** `claude/what-a-mill-is-worth`. **Size:** M. **Waits for:** B17 for the trip; B17, B06 and the reading below for the worth.
 - **Saves and wire:** none expected.
 - **What changes in lived worlds:** In settlements lived by household days, families carry grain to a neighbour's mill as they do in detailed ones, and a mill is weighed for the flour its neighbours want too.

@@ -13591,8 +13591,9 @@ and M6a gives rivers a daily flow.
     was seen (1.60 s against 1.83, and 3.07 against 4.07, on a machine whose load differed).
     **Checks** (`simcheck` where built for tests): fmt; clippy `-D warnings` (workspace, all targets), which
     found the C interface's test without the new field; the lib tests of `civ-agents` (384), `civ-content`
-    (14), `civ-land` (163), `civ-schema` (3) and `civ-sim` (41); `civ-content`'s content tests (98); `civ-ffi`'s `api` (5). `civ-host`'s own tests: running as this is written. The scenes trying 8, inventions 3,
-    discovery 9, progress 5, roundtrip 115, old_saves 2, going_on_alike 9 (three year-long ones ignored as
+    (14), `civ-land` (163), `civ-schema` (3) and `civ-sim` (41); `civ-content`'s content tests (98);
+    `civ-ffi`'s `api` (5); `civ-host`'s own (131 and 2), its `arc` (3) and `ws` (8).
+    The scenes trying 8, inventions 3, discovery 9, progress 5, roundtrip 115, old_saves 2, going_on_alike 9 (three year-long ones ignored as
     before), coal 14, knowledge 13 (one ignored), deposits 7, start 5, culture 6 and telegraph 21. **Failed at
     first, and why:** the way to the wheel, which chance kept from it; a session kept by a save, whose last
     line held that nobody else had tried; the sack written out by hand, which had not followed its file; and

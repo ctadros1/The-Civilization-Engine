@@ -298,6 +298,32 @@ struct RunAhead {
     until: SimTime,
     cancel: Arc<AtomicBool>,
     skip: Option<Skip>,
+    /// Paused or not, and the speed, chosen for the clock while it ran ahead part way through a
+    /// minute or a day: they take effect where it ends, at the next rest.
+    then: Option<(bool, f32)>,
+}
+
+impl RunAhead {
+    /// What is said of it when it ends short of its time, and when it gets there.
+    fn words(&self) -> (&'static str, &'static str) {
+        if self.skip.is_some() {
+            ("Stopped skipping", "Skipped")
+        } else {
+            ("Stopped running ahead", "Ran ahead")
+        }
+    }
+}
+
+/// How a run ahead or a skip ends.
+enum End {
+    /// At its time.
+    Arrived,
+    /// Short of it, as the observer asked.
+    Stopped,
+    /// At a chronicle entry the observer marked: its words.
+    Marked(String),
+    /// The clock cannot go on.
+    Failed(SimError),
 }
 
 /// A skip under way: what it put aside, the chronicle's head when it began, and the kinds of entry
@@ -1126,8 +1152,30 @@ impl Engine {
     }
 
     fn set_clock(&mut self, paused: bool, speed: f32) -> Reply {
-        if self.run_ahead.is_some() {
-            self.finish_run_ahead("Stopped running ahead");
+        if !Sim::takes_speed(speed) {
+            return Reply::Error(
+                wire::ErrorCode::BadRequest,
+                SimError::InvalidSpeed(speed).to_string(),
+            );
+        }
+        let Some(world) = self.world.as_mut() else {
+            return no_world();
+        };
+        if let Some(run) = self.run_ahead.as_mut() {
+            // It ends where the world can rest: part way through a minute or an Accelerated day
+            // the slices after this answer go on to its end, and no further.
+            if !world.at_rest() && !world.sim.stuck() {
+                run.then = Some((paused, speed));
+                let by_day = world.sim.mode() == Mode::Accelerated;
+                return ack(match (paused, by_day) {
+                    (true, true) => "Pausing at midnight",
+                    (false, true) => "Stopping at midnight",
+                    (true, false) => "Pausing",
+                    (false, false) => "Stopping",
+                });
+            }
+            let (stopped, _) = run.words();
+            self.finish_run_ahead(stopped);
         }
         let Some(world) = self.world.as_mut() else {
             return no_world();
@@ -2039,6 +2087,7 @@ impl Engine {
             until,
             cancel,
             skip,
+            then: None,
         });
         ack(if skipping {
             "Skipping ahead"
@@ -2047,87 +2096,101 @@ impl Engine {
         })
     }
 
-    /// Lives the world on in whole hours for most of a tick, then shows how far it got.
+    /// Lives the world on towards the time asked for, for one slice at most ([`LIVING_SHARE`]),
+    /// then shows how far it got. Whatever ends it, and an autosave due on the way, waits for the
+    /// world to be at rest: the end of a minute begun, or of an Accelerated day.
     fn tick_run_ahead(&mut self) {
         let budget = self.config.tick.mul_f64(LIVING_SHARE);
+        let interval = self.config.autosave_interval;
         let started = Instant::now();
+        let mut stop = || started.elapsed() >= budget;
         let (Some(run), Some(world)) = (self.run_ahead.as_ref(), self.world.as_mut()) else {
             self.run_ahead = None;
             return;
         };
-        let (until, cancelled) = (run.until, run.cancel.load(Ordering::Relaxed));
-        let (task, from) = (run.task, run.from);
-        let stop = run.skip.as_ref().map(|s| (s.from_seq, s.stop_on));
-        let (stopped, ran) = if stop.is_some() {
-            ("Stopped skipping", "Skipped")
-        } else {
-            ("Stopped running ahead", "Ran ahead")
-        };
-        if cancelled {
-            self.finish_run_ahead(stopped);
-            return;
-        }
-        let mut failed = None;
-        let mut marked = None;
-        while world.sim.now() < until && started.elapsed() < budget {
-            // A skip goes a day at a time, to each midnight, and looks for the entries that stop
-            // it after each.
-            let now = world.sim.now().minutes();
-            let day = civ_core::time::MINUTES_PER_DAY;
-            let step = if stop.is_some() {
-                day - now.rem_euclid(day)
+        let (task, from, until) = (run.task, run.from, run.until);
+        let (stopped, ran) = run.words();
+        let ending = run.then.is_some() || run.cancel.load(Ordering::Relaxed);
+        let mark = run.skip.as_ref().map(|s| (s.from_seq, s.stop_on));
+        let mut lived = false;
+        let end = loop {
+            let by_day = world.sim.mode() == Mode::Accelerated;
+            let save_due = world.sim.is_dirty() && world.last_autosave.elapsed() >= interval;
+            if world.at_rest() {
+                // A skip looks for the entries that stop it at each midnight.
+                if let Some((from_seq, stop_on)) = mark
+                    && world.sim.rests_at_midnight()
+                    && let Some(e) = world.sim.skip_stop(from_seq, stop_on)
+                {
+                    break Some(End::Marked(world.sim.chronicle_words(e)));
+                }
+                if ending {
+                    break Some(End::Stopped);
+                }
+                // At rest: a first of the month has had its month's work, and its year's.
+                if world.sim.now() >= until {
+                    break Some(End::Arrived);
+                }
+                // By the day, a world is shown only at its midnights: one is shown when it is time.
+                let show = by_day && self.last_publish.elapsed() >= SNAPSHOT_INTERVAL;
+                if save_due || (lived && show) {
+                    break None;
+                }
+            }
+            if lived && stop() {
+                break None;
+            }
+            // A skip and an Accelerated clock go to each midnight, a Detailed one an hour at a
+            // time; with something waiting for a rest, to the end of the minute begun.
+            let minutes = if !by_day && (ending || save_due) {
+                world.sim.minutes_to_rest()
+            } else if by_day || mark.is_some() {
+                world.sim.minutes_to_midnight()
             } else {
-                60
+                (until.minutes() - world.sim.now().minutes()).min(60)
             };
-            match world.sim.advance_minutes((until.minutes() - now).min(step)) {
-                Ok(advance) => {
-                    if advance.minutes > 0 {
-                        self.changed = true;
-                    }
+            match world.sim.advance_minutes_or_stop(minutes, &mut stop) {
+                Ok(_) => {
+                    lived = true;
+                    self.changed = true;
                 }
-                Err(e) => {
-                    failed = Some(e.to_string());
-                    break;
+                Err(e) => break Some(End::Failed(e)),
+            }
+        };
+        match end {
+            Some(End::Arrived) => self.finish_run_ahead(ran),
+            Some(End::Stopped) => self.finish_run_ahead(stopped),
+            Some(End::Marked(words)) => {
+                self.finish_run_ahead(stopped);
+                self.event(
+                    wire::EventKind::Info,
+                    format!("The skip stopped at: {words}"),
+                );
+            }
+            Some(End::Failed(e)) => {
+                self.finish_run_ahead(stopped);
+                self.clock_stopped(&e);
+            }
+            None => {
+                let now = world.sim.now();
+                let due = world.at_rest()
+                    && world.sim.is_dirty()
+                    && world.last_autosave.elapsed() >= interval;
+                if let Some(t) = self.task.as_mut().filter(|t| t.id == task) {
+                    let span = (until.minutes() - from.minutes()).max(1) as f32;
+                    t.view.fraction = (now.minutes() - from.minutes()) as f32 / span;
+                    t.view.stage = now.to_string();
+                }
+                if due {
+                    self.autosave("Autosave");
                 }
             }
-            if let Some((from_seq, stop_on)) = stop
-                && let Some(e) = world.sim.skip_stop(from_seq, stop_on)
-            {
-                marked = Some(world.sim.chronicle_words(e));
-                break;
-            }
-        }
-        let now = world.sim.now();
-        let autosave_due =
-            world.last_autosave.elapsed() >= self.config.autosave_interval && world.sim.is_dirty();
-        if let Some(e) = failed {
-            self.finish_run_ahead(stopped);
-            self.fail(format!("The clock stopped: {e}"));
-            return;
-        }
-        if let Some(words) = marked {
-            self.finish_run_ahead(stopped);
-            self.event(
-                wire::EventKind::Info,
-                format!("The skip stopped at: {words}"),
-            );
-            return;
-        }
-        if now >= until {
-            self.finish_run_ahead(ran);
-            return;
-        }
-        if let Some(t) = self.task.as_mut().filter(|t| t.id == task) {
-            let span = (until.minutes() - from.minutes()).max(1) as f32;
-            t.view.fraction = (now.minutes() - from.minutes()) as f32 / span;
-            t.view.stage = now.to_string();
-        }
-        if autosave_due {
-            self.autosave("Autosave");
         }
     }
 
-    /// Ends running ahead: the clock is paused where it got to, and the world is saved.
+    /// Ends running ahead, where the world is at rest or its clock cannot go on: the clock is
+    /// paused where it got to, and the world is saved. What was chosen for the clock meanwhile
+    /// then takes effect.
     fn finish_run_ahead(&mut self, what: &str) {
         let Some(run) = self.run_ahead.take() else {
             return;
@@ -2143,12 +2206,21 @@ impl Engine {
             world.sim.end_skip(skip.restore);
         }
         world.sim.set_paused(true);
+        world.pause_at_midnight = false;
+        world.sync_pace();
         let date = world.sim.now();
         let dirty = world.sim.is_dirty();
+        let stuck = world.sim.stuck();
         self.urgent = true;
         self.event(wire::EventKind::Info, format!("{what} to {date}"));
         if dirty {
             self.autosave("Autosave");
+        }
+        if let Some((paused, speed)) = run.then
+            && !stuck
+        {
+            // Told of when it was chosen.
+            let _ = self.set_clock(paused, speed);
         }
     }
 
@@ -2596,7 +2668,8 @@ mod tests {
         ));
         h.engine.tick(h.engine.config.tick);
         assert!(matches!(h.ask(Request::CancelTask), Reply::Response(_)));
-        h.engine.tick(h.engine.config.tick);
+        // The slice may have ended part way through a minute, which is finished first.
+        h.tick_until(|e| e.run_ahead.is_none());
         assert!(h.engine.run_ahead.is_none() && h.engine.task.is_none());
         let world = h.engine.world.as_ref().expect("a world");
         assert!(world.sim.now() > start && world.sim.now() < target);
@@ -2707,6 +2780,117 @@ mod tests {
         assert!(h.sim().part_way() && h.sim().is_dirty());
         h.tick_until(|e| e.world.as_ref().is_some_and(|w| !w.sim.is_dirty()));
         assert_eq!(h.sim().now(), first, "saved at that midnight");
+    }
+
+    #[test]
+    fn a_run_or_a_skip_that_ends_on_the_first_of_a_month_does_its_months_work() {
+        let mut h = Harness::new(None, None);
+        h.create("New Year");
+        let day = civ_core::time::MINUTES_PER_DAY;
+        let content = Arc::clone(&h.engine.config.content);
+        for month in [1, 2] {
+            let first = SimTime::from_date(2, month, 1, 0, 0).expect("a date");
+            // By household, the quickest way to the day before.
+            let all: Vec<_> = h.sim().land().settlements.iter().map(|x| x.id).collect();
+            h.sim_mut().set_household_resolved(all);
+            let minutes = first.minutes() - day - h.minute();
+            h.sim_mut().advance_minutes(minutes).expect("advances");
+            let reply = h.ask(Request::SaveWorld {
+                label: "The day before".to_owned(),
+            });
+            assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
+            let eve = h.engine.marker.last_good.clone().expect("a save");
+            for skip in [false, true] {
+                h.load(&eve);
+                h.one_piece_a_slice();
+                let reply = h.ask(Request::RunUntil {
+                    minute: first.minutes(),
+                    skip,
+                    stop_on: 0,
+                });
+                assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
+                // Stopped after the day's step of that midnight, the time asked for already read
+                // on the clock and the month's work still due: it has not arrived.
+                h.tick_until(|e| e.world.as_ref().is_some_and(|w| w.sim.now() == first));
+                assert!(h.sim().part_way() && h.engine.run_ahead.is_some());
+                h.tick_until(|e| e.run_ahead.is_none());
+                assert_eq!(h.sim().now(), first, "skip {skip}: not a minute further");
+                assert!(h.sim().rests_at_midnight() && h.sim().paused());
+                assert!(!h.sim().is_dirty(), "saved there");
+
+                let mut whole = persist::load(&h.dir.path().join(&eve), &content).expect("loads");
+                let restore = skip.then(|| whole.begin_skip());
+                whole.advance_minutes(day).expect("advances");
+                if let Some(restore) = restore {
+                    whole.end_skip(restore);
+                }
+                let differ: Vec<String> = persist::encode_sections(&whole)
+                    .iter()
+                    .zip(&persist::encode_sections(h.sim()))
+                    .filter(|(a, b)| a.tag != persist::SECTION_META && a.bytes != b.bytes)
+                    .map(|(a, _)| format!("{} {}", a.tag, a.index))
+                    .collect();
+                assert!(
+                    differ.is_empty(),
+                    "skip {skip}: sections differ: {differ:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn running_ahead_at_max_is_saved_and_ended_only_at_its_midnights() {
+        let mut h = Harness::new(None, None);
+        h.create("Midnights");
+        h.sim_mut().advance_to_midnight().expect("advances");
+        h.set_clock(true, civ_sim::SPEED_MAX);
+        assert_eq!(h.sim().mode(), Mode::Accelerated);
+        h.one_piece_a_slice();
+        let run = |h: &mut Harness| {
+            let minute = h.minute() + 30 * civ_core::time::MINUTES_PER_DAY;
+            let reply = h.ask(Request::RunUntil {
+                minute,
+                skip: false,
+                stop_on: 0,
+            });
+            assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
+        };
+        run(&mut h);
+        h.tick_into_a_minute();
+        // An autosave due during the day is made at its midnight, and the run goes on.
+        let midnight = h.minute() + h.sim().minutes_to_midnight();
+        h.engine.config.autosave_interval = Duration::ZERO;
+        h.tick_until(|e| e.world.as_ref().is_some_and(|w| !w.sim.is_dirty()));
+        assert_eq!(h.minute(), midnight);
+        assert!(h.engine.run_ahead.is_some());
+        h.engine.config.autosave_interval = Duration::from_secs(3600);
+
+        // A speed the clock does not take changes nothing.
+        h.tick_into_a_minute();
+        let refused = h.ask(Request::SetClock {
+            paused: false,
+            speed: -1.0,
+        });
+        assert_eq!(error_code(&refused), Some(wire::ErrorCode::BadRequest));
+        // One it takes is answered at once, and takes effect at the day's midnight.
+        let (at, midnight) = (h.minute(), h.minute() + h.sim().minutes_to_midnight());
+        h.set_clock(false, civ_sim::SPEED_1X);
+        assert!(h.engine.run_ahead.is_some() && h.minute() == at);
+        h.tick_until(|e| e.run_ahead.is_none());
+        assert_eq!(h.minute(), midnight);
+        assert!(!h.sim().paused() && !h.sim().is_dirty());
+        assert_eq!(h.sim().speed(), civ_sim::SPEED_1X);
+        assert_eq!(h.sim().mode(), Mode::Detailed);
+
+        // So does a cancel.
+        h.set_clock(true, civ_sim::SPEED_MAX);
+        run(&mut h);
+        h.tick_into_a_minute();
+        let midnight = h.minute() + h.sim().minutes_to_midnight();
+        assert!(matches!(h.ask(Request::CancelTask), Reply::Response(_)));
+        h.tick_until(|e| e.run_ahead.is_none());
+        assert_eq!(h.minute(), midnight);
+        assert!(h.sim().paused() && h.sim().rests_at_midnight());
     }
 
     #[test]

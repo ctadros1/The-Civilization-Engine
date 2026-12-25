@@ -1024,8 +1024,9 @@ fn a_rubble_wall_shaken_down_makes_its_settlement_build_rubble_walls_thicker() {
     );
 }
 
-/// The reach whose banks hold the most over its flow today, and a flow a quarter over its banks:
-/// one that seldom floods but when raised.
+/// The first reach within its banks today, and a flow a quarter over them. Every reach's banks hold
+/// the same multiple of its mean flow, so by itself it floods only when the whole river does, in a
+/// year's few wettest days.
 fn quiet_reach(sim: &Sim) -> (usize, f32) {
     let flows = sim
         .land()
@@ -1037,11 +1038,7 @@ fn quiet_reach(sim: &Sim) -> (usize, f32) {
         .iter()
         .enumerate()
         .map(|(r, x)| (r, x.bankfull_discharge_m3s))
-        .filter(|&(r, banks)| banks > f64::from(flows[r]))
-        .min_by(|a, b| {
-            let full = |&(r, banks): &(usize, f64)| f64::from(flows[r]) / banks;
-            full(a).total_cmp(&full(b))
-        })
+        .find(|&(r, banks)| banks > f64::from(flows[r]))
         .expect("a reach within its banks");
     (reach, (1.25 * banks) as f32)
 }

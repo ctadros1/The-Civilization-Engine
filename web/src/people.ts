@@ -1,6 +1,6 @@
 // Where people are between snapshots (ADR-0003 §2): a walker's position is interpolated along the
-// route and timings of their trip; the simulation minute is estimated from the last clock and its
-// speed. Pure functions, so they can be tested without a renderer.
+// route and timings of their trip; the simulation minute is estimated from the last clock and the
+// speed the world is really lived at. Pure functions, so they can be tested without a renderer.
 
 import type { ActivityInfo, Clock, PersonBrief, TripInfo } from "./net/messages.js";
 
@@ -27,15 +27,43 @@ export function positionOnTrip(trip: TripInfo, t: number): [number, number] {
 
 /**
  * The simulation minute now, estimated from the latest clock: its minute plus the real time since
- * it arrived at its speed, never more than a real second's worth ahead (the next snapshot
- * corrects it). An Accelerated clock stands at midnight until the next day's frame, so it is not
- * carried on.
+ * it arrived ({@link minuteArrivedAt}) at the speed the world is really lived at, where the host
+ * tells it, else at the one chosen; never more than a real second's worth ahead, or a minute if
+ * that is longer (the next snapshot corrects it). An Accelerated clock stands at midnight until the
+ * next day's frame, so it is not carried on.
  */
-export function estimateMinute(clock: Clock, receivedAtMs: number, nowMs: number): number {
+export function estimateMinute(
+  clock: Clock,
+  receivedAtMs: number,
+  nowMs: number,
+  achievedSpeed: number | null = null,
+): number {
   if (clock.paused || clock.mode === "accelerated") return clock.minute;
-  const perSecond = clock.speed / 60;
+  const perSecond = (achievedSpeed ?? clock.speed) / 60;
   const ahead = ((nowMs - receivedAtMs) / 1000) * perSecond;
   return clock.minute + Math.min(Math.max(0, ahead), Math.max(1, perSecond));
+}
+
+/**
+ * When the clock's minute arrived: `nowMs`, unless the clock before it, `before`, was already
+ * running through that minute at that speed. A slow host sends several snapshots within one long
+ * minute, and people must walk on through it, not start it again at each.
+ */
+export function minuteArrivedAt(
+  before: Clock | null,
+  beforeAtMs: number,
+  clock: Clock | null,
+  nowMs: number,
+): number {
+  const same =
+    before !== null &&
+    clock !== null &&
+    before.minute === clock.minute &&
+    before.speed === clock.speed &&
+    before.mode === clock.mode &&
+    !before.paused &&
+    !clock.paused;
+  return same ? beforeAtMs : nowMs;
 }
 
 /** Where to draw a person at minute `t`: along their trip when it is known, else where the

@@ -8,6 +8,7 @@ import {
   formatSimMinute,
   formatSpeed,
   litHomesText,
+  paceText,
   saveLineText,
   simDate,
 } from "../src/format.js";
@@ -47,6 +48,19 @@ describe("calendar", () => {
       minute: 59,
     });
     expect(simDate(365 * 1440)).toEqual({ year: 2, month: 1, day: 1, hour: 0, minute: 0 });
+  });
+
+  it("says how the world keeps up with the speed chosen (wire 1.126)", () => {
+    const pace = (words: string, achievedSpeed: number | null, owedSeconds: number) =>
+      paceText({ words, achievedSpeed, owedSeconds }, 96);
+    // Nothing told: paused, an Accelerated speed, Max or an older host.
+    expect(paceText(null, 96)).toBe("");
+    expect(pace("keeping pace", 96, 0.4)).toBe("keeping pace");
+    expect(pace("behind", 38.4, 12.4)).toBe("behind · 0.4× · 12 s owed");
+    expect(pace("behind", 4.8, 30)).toBe("behind · 0.05× · 30 s owed");
+    expect(pace("catching up", 120, 3)).toBe("catching up · 1.3× · 3 s owed");
+    // The speed is not known yet.
+    expect(pace("behind", null, 15)).toBe("behind · 15 s owed");
   });
 
   it("formats speeds, distances and sizes", () => {

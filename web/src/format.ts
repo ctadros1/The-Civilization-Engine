@@ -1,6 +1,8 @@
 // Plain-words formatting for the panels. The calendar mirrors civ-core's: 365-day years numbered
 // from 1, no leap years, one tick per minute.
 
+import type { WorldPace } from "./net/messages.js";
+
 const MINUTES_PER_DAY = 24 * 60;
 const MINUTES_PER_YEAR = 365 * MINUTES_PER_DAY;
 const MONTH_STARTS = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365];
@@ -54,6 +56,23 @@ export function formatSpeed(speed: number, speed1x: number): string {
   const multiple = speed / speed1x;
   const text = Number.isInteger(multiple) ? String(multiple) : multiple.toFixed(1);
   return `${text}×`;
+}
+
+/**
+ * How the world keeps up with the speed chosen (wire 1.126): "keeping pace", or with what it is
+ * really lived at and the real time it is owed, "behind · 0.4× · 12 s owed". Nothing where the host
+ * tells nothing.
+ */
+export function paceText(pace: WorldPace | null, speed1x: number): string {
+  if (!pace) return "";
+  if (pace.words === "keeping pace") return pace.words;
+  const parts = [pace.words];
+  if (pace.achievedSpeed !== null) {
+    const multiple = pace.achievedSpeed / speed1x;
+    parts.push(`${multiple.toFixed(multiple < 0.1 ? 2 : 1)}×`);
+  }
+  parts.push(`${Math.round(pace.owedSeconds)} s owed`);
+  return parts.join(" · ");
 }
 
 export function formatDistance(metres: number): string {

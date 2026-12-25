@@ -113,6 +113,7 @@ import {
 import {
   activityColour,
   estimateMinute,
+  minuteArrivedAt,
   missingTrips,
   personPosition,
   pruneTrips,
@@ -372,6 +373,8 @@ export class MapView {
   private settlementsKey = "";
   private clock: Clock | null = null;
   private clockAt = 0;
+  /** The speed the world is really lived at, where the host tells it. */
+  private achievedSpeed: number | null = null;
   private trips = new Map<number, TripInfo>();
   private tripsInFlight = false;
   private colours: number[] = [];
@@ -501,18 +504,20 @@ export class MapView {
     this.colours = activities.map((a) => activityColour(a));
   }
 
-  /** The people, settlements and clock of the latest snapshot. */
+  /** The people, settlements and clock of the latest snapshot, and the speed really achieved. */
   setPeople(
     people: PersonBrief[],
     settlements: SettlementBrief[],
     clock: Clock | null,
     bands: BandBrief[] = [],
+    achievedSpeed: number | null = null,
   ): void {
     this.people = people;
     this.places = null;
     this.bands = bands;
+    this.clockAt = minuteArrivedAt(this.clock, this.clockAt, clock, performance.now());
     this.clock = clock;
-    this.clockAt = performance.now();
+    this.achievedSpeed = achievedSpeed;
     pruneTrips(people, this.trips);
     void this.fetchTrips();
     const key = JSON.stringify(settlements.map((s) => [s.id, s.name, s.population]));
@@ -1049,7 +1054,9 @@ export class MapView {
 
   /** The simulation minute being drawn. */
   private minuteNow(): number {
-    return this.clock ? estimateMinute(this.clock, this.clockAt, performance.now()) : 0;
+    return this.clock
+      ? estimateMinute(this.clock, this.clockAt, performance.now(), this.achievedSpeed)
+      : 0;
   }
 
   private drawSettlements(): void {

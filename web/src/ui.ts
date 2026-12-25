@@ -18,6 +18,7 @@ import {
   formatTools,
   litHomesText,
   formatWhen,
+  paceText,
   saveLineText,
 } from "./format.js";
 import {
@@ -1012,6 +1013,10 @@ export function bindUi(store: Store, actions: Actions): void {
     } else if (!state.mapAvailable) {
       title = "This browser cannot draw the map";
       text = state.map.message;
+    } else if (!state.snapshot) {
+      // The host answers a newcomer between two pieces of work; a large world's midnight is long.
+      title = "Connected, waiting for the world";
+      text = "The host shows it as soon as it has finished what it is doing.";
     } else if (!world && task) {
       title = task.name;
       text = task.stage;
@@ -4442,7 +4447,8 @@ export function bindUi(store: Store, actions: Actions): void {
     const world = state.snapshot?.world ?? null;
     const clock = state.snapshot?.clock ?? null;
     const task = state.snapshot?.task ?? null;
-    setText($("world-title"), world ? world.name : "No world");
+    const waiting = open && !state.snapshot;
+    setText($("world-title"), world ? world.name : waiting ? "Waiting for the world" : "No world");
     setText(
       $("clock"),
       clock
@@ -4457,13 +4463,22 @@ export function bindUi(store: Store, actions: Actions): void {
           }${litHomesText(clock.litHomes)}`
         : "",
     );
+    const pace = open ? (state.snapshot?.pace ?? null) : null;
+    const keeping = state.welcome ? paceText(pace, state.welcome.speed1x) : "";
+    const paceLine = $("pace");
+    setText(paceLine, keeping);
+    paceLine.dataset.words = pace?.words ?? "";
+    paceLine.title = keeping
+      ? "How the world keeps up with the speed chosen: the speed it is really lived at, and the real time it is owed (at most 30 s; the rest is dropped)"
+      : "";
     const run = $<HTMLButtonElement>("btn-run");
     run.disabled = !open || !world || !!task;
     setText(run, clock && !clock.paused ? "Pause" : "Run");
     run.setAttribute("aria-pressed", String(!!clock && !clock.paused));
     if (clock && state.welcome) {
       const daily = clock.mode === "accelerated" ? ", a day at a time" : "";
-      run.title = `Speed ${formatSpeed(clock.speed, state.welcome.speed1x)}${daily} (Space toggles)`;
+      const told = keeping ? `, ${keeping}` : "";
+      run.title = `Speed ${formatSpeed(clock.speed, state.welcome.speed1x)}${daily}${told} (Space toggles)`;
     }
     $<HTMLButtonElement>("btn-new").disabled = !open || !!task || !state.welcome;
     $<HTMLButtonElement>("btn-save").disabled = !open || !world;

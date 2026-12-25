@@ -5,6 +5,7 @@ import * as M from "../src/net/messages.js";
 import {
   activityColour,
   estimateMinute,
+  minuteArrivedAt,
   missingTrips,
   optionActivityName,
   personPosition,
@@ -119,6 +120,24 @@ describe("the clock estimate", () => {
   it("never runs more than a real second ahead", () => {
     expect(estimateMinute(clock, 0, 60_000)).toBe(1016);
     expect(estimateMinute({ ...clock, speed: 96 }, 0, 60_000)).toBe(1001.6);
+  });
+  it("runs at the speed the world is really lived at, where the host tells it", () => {
+    // A quarter of the 1x chosen: 24 simulated seconds a second, a minute in 2.5 s.
+    const slow = { ...clock, speed: 96 };
+    expect(estimateMinute(slow, 0, 1250, 24)).toBeCloseTo(1000.5);
+    expect(estimateMinute(slow, 0, 2500, 24)).toBeCloseTo(1001);
+    expect(estimateMinute(slow, 0, 60_000, 24)).toBe(1001);
+    // Not told, or from an older host: the speed chosen.
+    expect(estimateMinute(slow, 0, 500, null)).toBeCloseTo(1000.8);
+    expect(estimateMinute({ ...slow, paused: true }, 0, 500, 24)).toBe(1000);
+  });
+  it("counts from when a minute began to be shown, however many snapshots come in it", () => {
+    expect(minuteArrivedAt(null, 0, clock, 100)).toBe(100);
+    expect(minuteArrivedAt(clock, 100, { ...clock }, 900)).toBe(100);
+    expect(minuteArrivedAt(clock, 100, { ...clock, minute: 1001 }, 900)).toBe(900);
+    expect(minuteArrivedAt({ ...clock, paused: true }, 100, clock, 900)).toBe(900);
+    expect(minuteArrivedAt(clock, 100, { ...clock, speed: 96 }, 900)).toBe(900);
+    expect(minuteArrivedAt(clock, 100, null, 900)).toBe(900);
   });
 });
 

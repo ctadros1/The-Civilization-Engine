@@ -426,6 +426,7 @@ describe("decoders", () => {
     expect(snapshot).toEqual({
       world: null,
       clock: null,
+      pace: null,
       task: null,
       recovery: null,
       lastError: null,
@@ -451,6 +452,27 @@ describe("decoders", () => {
       waterRev: 0,
       incidentsRev: 0,
       bands: [],
+    });
+  });
+
+  it("decodes how the world keeps up, and a speed not known yet (wire 1.126)", () => {
+    const told = (achieved: number, owed: number, words: string) => {
+      const b = new flatbuffers.Builder(64);
+      const text = b.createString(words);
+      const pace = W.Pace.createPace(b, achieved, owed, text);
+      W.Snapshot.startSnapshot(b);
+      W.Snapshot.addPace(b, pace);
+      return M.decodeSnapshot(finish(b, W.Snapshot.endSnapshot(b))).pace;
+    };
+    expect(told(38.5, 12.5, "behind")).toEqual({
+      achievedSpeed: 38.5,
+      owedSeconds: 12.5,
+      words: "behind",
+    });
+    expect(told(0, 0, "keeping pace")).toEqual({
+      achievedSpeed: null,
+      owedSeconds: 0,
+      words: "keeping pace",
     });
   });
 

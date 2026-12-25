@@ -127,6 +127,21 @@ select {
   min-width: 15em;
 }
 
+/* How the world keeps up with the speed chosen. */
+.pace {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.pace:empty {
+  display: none;
+}
+
+.pace[data-words="behind"] {
+  color: var(--warn);
+}
+
 .time-controls,
 .speeds,
 .actions {

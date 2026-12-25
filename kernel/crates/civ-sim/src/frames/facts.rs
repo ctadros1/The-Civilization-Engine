@@ -145,13 +145,19 @@ fn trying_row(sim: &Sim, of: Option<&[PermanentId]>) -> Row {
     }
 }
 
-/// The activities by which a person of `age` years could come upon technique `d`: trying, where
-/// it answers a problem trying is given to, and the everyday work it is tried in.
+/// The activities by which a person of household `h`, `age` years old, could come upon technique
+/// `d`: trying, where it answers a trouble or the household has lately done the work it is tried
+/// in, which is what curiosity turns to; and that everyday work itself.
 fn ways_to_find<'s>(
     sim: &'s Sim,
+    h: &'s Household,
     d: &'s TechniqueDef,
     age: f64,
 ) -> impl Iterator<Item = &'s ActivityDef> + 's {
+    let day = sim.now().day_index();
+    let worked = |&a: &usize| h.tallies.hours_at(day, a as u16) > 0.0;
+    let tried =
+        !d.answers_spoilage.is_empty() || !d.answers.is_empty() || d.tried_in.iter().any(worked);
     sim.rules
         .catalog
         .activities
@@ -159,7 +165,7 @@ fn ways_to_find<'s>(
         .enumerate()
         .filter(move |(a, def)| {
             let way = if def.behavior == Behavior::Try {
-                !d.answers_spoilage.is_empty() || !d.answers.is_empty()
+                tried
             } else {
                 d.tried_in.contains(a)
             };
@@ -197,7 +203,7 @@ fn could_find_rows(sim: &Sim, h: &Household) -> Vec<Row> {
             let by_trying = sim.people.could_try(ground, catalog, p, t, &stores);
             let at_work = sim.people.could_find_now(catalog, &sim.land, p, t, &stores);
             let mut any = false;
-            for def in ways_to_find(sim, d, p.age_years(now)) {
+            for def in ways_to_find(sim, h, d, p.age_years(now)) {
                 if !(if def.behavior == Behavior::Try {
                     by_trying
                 } else {

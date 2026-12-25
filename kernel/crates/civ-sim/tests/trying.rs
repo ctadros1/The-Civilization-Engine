@@ -7,6 +7,10 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use civ_agents::knowledge::Pace;
+use civ_agents::make::{ToolAge, tool_ages};
+use civ_agents::params::{Answers, GoodUse, Hazard};
+use civ_agents::person::{FireLoss, FloodLoss, Household};
+use civ_agents::tallies::{Look, Tallies};
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_core::time::MINUTES_PER_DAY;
@@ -159,7 +163,7 @@ fn a_household_s_season_is_tallied_in_either_kind_of_day_and_kept_by_a_save() {
         // The start of the year is mid-winter: into the middle of its first season.
         sim.advance_minutes(20 * MINUTES_PER_DAY).expect("advances");
         let day = sim.now().day_index();
-        let of = |sim: &Sim| -> Vec<(PermanentId, civ_agents::tallies::Tallies)> {
+        let of = |sim: &Sim| -> Vec<(PermanentId, Tallies)> {
             let homes = &sim.people().households;
             homes
                 .iter()
@@ -280,6 +284,394 @@ fn grinding_every_day_is_trouble_enough_to_try_at_and_nothing_is_no_trouble() {
     }
     assert!(held[0] > 20.0, "{held:?}");
     assert_eq!(held[1], 0.0);
+}
+
+/// The core's content where only the techniques of `answers` answer anything, each what it is given
+/// here, and may be tried by anyone with nothing at hand; where nothing is ever found, and only
+/// sessions of trying count toward a find.
+fn answered_only(answers: Vec<(&str, Answers)>) -> ContentRegistry {
+    let mut variant = content().clone();
+    for d in &mut variant.catalog.techniques {
+        d.answers_spoilage = Vec::new();
+        d.answers = Answers::default();
+        d.tried_in = Vec::new();
+        d.e50_h = 1e15;
+    }
+    for (id, given) in answers {
+        let t = variant.catalog.technique_index(id).expect(id);
+        let d = &mut variant.catalog.techniques[t];
+        d.answers = given;
+        (d.requires, d.needs, d.needs_known) = (Vec::new(), Vec::new(), Vec::new());
+    }
+    variant
+}
+
+/// No session is for curiosity, or at what cannot come off.
+fn at_what_presses(sim: &mut Sim) {
+    let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
+    (k.trying.curious_share, k.trying.blind_share) = (0.0, 0.0);
+}
+
+fn lacks(goods: Vec<usize>) -> Answers {
+    Answers {
+        goods,
+        ..Answers::default()
+    }
+}
+
+fn eases(hazard: Hazard) -> Answers {
+    Answers {
+        hazards: vec![hazard],
+        ..Answers::default()
+    }
+}
+
+/// `sim` lives `days` days, each household as `at_night` leaves it a minute before each midnight,
+/// when the looks are taken.
+fn live_with(sim: &mut Sim, days: i64, at_night: &dyn Fn(&mut Household)) {
+    for _ in 0..days {
+        sim.advance_minutes(MINUTES_PER_DAY - 1).expect("advances");
+        let homes = &mut sim.people_mut_for_tests().households;
+        homes.iter_mut().for_each(|(_, h)| at_night(h));
+        sim.advance_minutes(1).expect("advances");
+    }
+}
+
+/// What `of` reads of each household's tallies today.
+fn tallied(sim: &Sim, of: impl Fn(&Tallies, i64) -> f64) -> Vec<f64> {
+    let day = sim.now().day_index();
+    let homes = sim.people().households.iter();
+    homes.map(|(_, h)| of(&h.tallies, day)).collect()
+}
+
+/// Every household's looks say what `look` does, so many that the weeks to come change little.
+fn have_been(sim: &mut Sim, look: &Look) {
+    let day = sim.now().day_index();
+    for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
+        h.tallies = Tallies::default();
+        (0..1_000).for_each(|_| h.tallies.looked(day, look));
+    }
+}
+
+#[test]
+fn a_fed_village_is_tallied_as_fed_and_a_starved_one_as_hungry_in_either_kind_of_day() {
+    let variant = answered_only(vec![("core:technique/drying", eases(Hazard::Hunger))]);
+    for household in [false, true] {
+        for starved in [false, true] {
+            let mut sim = world(&variant, 5, 60);
+            at_what_presses(&mut sim);
+            if household {
+                by_household(&mut sim);
+            } else {
+                sim.advance_to_midnight().expect("advances");
+            }
+            let food: Vec<bool> = {
+                let goods = &sim.rules().catalog.goods;
+                goods.iter().map(|g| g.purpose == GoodUse::Food).collect()
+            };
+            live_with(&mut sim, 35, &|h| {
+                if starved {
+                    let food = h.stores.iter_mut().zip(&food).filter(|(_, f)| **f);
+                    food.for_each(|(kg, _)| *kg = 0.0);
+                }
+            });
+            let hungry = tallied(&sim, Tallies::hungry);
+            let tried = toward(&sim, technique(&sim, "core:technique/drying"));
+            println!("by household {household}, starved {starved}: {hungry:.2?}, {tried} h");
+            if starved {
+                let least = sim.rules().people.knowledge.trying.least_share;
+                let felt = hungry.iter().filter(|&&h| h >= least).count();
+                assert!(2 * felt > hungry.len(), "{hungry:?}");
+                assert!(tried > 0.0);
+            } else {
+                assert!(hungry.iter().all(|&h| h == 0.0), "{hungry:?}");
+                assert_eq!(tried, 0.0);
+                // Nor is anyone found to go without a machine nobody has a use for.
+                let catalog = &sim.rules().catalog;
+                for (_, h) in sim.people().households.iter() {
+                    let knows = |t: usize| {
+                        let members = h.members.iter().filter_map(|&m| sim.people().person(m));
+                        members.into_iter().any(|p| p.knows(t))
+                    };
+                    let ages = tool_ages(catalog, &knows);
+                    for &(g, _) in &h.tallies.now.lacked {
+                        let d = &catalog.goods[usize::from(g)];
+                        let used = matches!(ages[usize::from(g)], ToolAge::From(_));
+                        assert!(used || d.purpose == GoodUse::Fuel, "{} is missed", d.id);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_empty_wood_pile_is_the_want_of_wood_that_burning_coal_answers() {
+    // What the core's own content says burning coal answers, but for the hours of gathering.
+    let coal = "core:technique/coal_burning";
+    let wanted = {
+        let c = &content().catalog;
+        let t = c.technique_index(coal).expect(coal);
+        c.techniques[t].answers.goods.clone()
+    };
+    let variant = answered_only(vec![(coal, lacks(wanted))]);
+    for household in [false, true] {
+        for bare in [true, false] {
+            let mut sim = world(&variant, 5, 40);
+            at_what_presses(&mut sim);
+            if household {
+                by_household(&mut sim);
+            } else {
+                sim.advance_to_midnight().expect("advances");
+            }
+            let (wood, black) = (
+                good(&sim, "core:good/firewood"),
+                good(&sim, "core:good/coal"),
+            );
+            live_with(&mut sim, 28, &|h| {
+                h.stores[wood] = if bare { 0.0 } else { 500.0 };
+            });
+            let wanting = tallied(&sim, |t, day| t.lacked(day, wood as u16));
+            let tried = toward(&sim, technique(&sim, coal));
+            println!("by household {household}, bare {bare}: {wanting:.2?}, {tried} h");
+            if bare {
+                assert!(wanting.iter().all(|&w| w > 0.5), "{wanting:?}");
+                assert!(tried > 5.0, "{tried} hours");
+            } else {
+                assert!(wanting.iter().all(|&w| w == 0.0), "{wanting:?}");
+                assert_eq!(tried, 0.0);
+            }
+            // Nobody misses a fuel they do not know how to burn.
+            let unknown = tallied(&sim, |t, day| t.lacked(day, black as u16));
+            assert!(unknown.iter().all(|&w| w == 0.0), "{unknown:?}");
+        }
+    }
+}
+
+#[test]
+fn a_household_without_an_axe_tries_at_what_answers_the_want_of_one() {
+    let forging = "core:technique/forging";
+    let axe = {
+        let goods = &content().catalog.goods;
+        goods.iter().position(|g| g.id == "core:good/axe")
+    }
+    .expect("an axe");
+    let variant = answered_only(vec![(forging, lacks(vec![axe]))]);
+    let tried = [0.0, 5.0].map(|axes| {
+        let mut sim = world(&variant, 5, 40);
+        at_what_presses(&mut sim);
+        // From before the first look, which the first midnight takes.
+        let homes = &mut sim.people_mut_for_tests().households;
+        homes.iter_mut().for_each(|(_, h)| h.stores[axe] = axes);
+        by_household(&mut sim);
+        live_with(&mut sim, 28, &|h| h.stores[axe] = axes);
+        toward(&sim, technique(&sim, forging))
+    });
+    println!("hours at forging without an axe and with five: {tried:?}");
+    assert!(tried[0] > 5.0, "{tried:?}");
+    assert_eq!(tried[1], 0.0);
+}
+
+#[test]
+fn a_long_illness_is_tallied_at_its_own_home_and_turns_that_home_to_trying() {
+    let settling = "core:technique/settling";
+    let variant = answered_only(vec![(settling, eases(Hazard::Illness))]);
+    let mut sim = world(&variant, 5, 40);
+    at_what_presses(&mut sim);
+    let cholera = "core:disease/cholera";
+    let rules = sim.rules_mut_for_tests().expect("rules");
+    let i = rules.catalog.disease_index(cholera).expect(cholera);
+    // One long illness that nobody dies of or takes from them.
+    let d = &mut rules.catalog.diseases[i];
+    (d.household_hazard, d.severe_death_per_day) = (0.0, 0.0);
+    (d.symptomatic, d.ill.mean, d.ill.sd) = (1.0, 60.0, 0.0);
+    by_household(&mut sim);
+    let (home, ill) = {
+        let homes = sim.people().households.iter().map(|(_, h)| h);
+        let most = homes.max_by_key(|h| (h.members.len(), h.id));
+        let h = most.expect("a household");
+        (h.id, h.members[0])
+    };
+    sim.plague(ill, cholera).expect("brought");
+    sim.advance_minutes(35 * MINUTES_PER_DAY).expect("advances");
+    let day = sim.now().day_index();
+    let (people, t) = (sim.people(), technique(&sim, settling));
+    for (_, h) in people.households.iter() {
+        let share = h.tallies.ill(day);
+        let tried = h.members.iter().flat_map(|&m| people.trying.of(m));
+        let tried: f64 = tried.filter(|x| usize::from(x.0) == t).map(|x| x.1).sum();
+        if h.id == home {
+            println!("{share:.2} of its life ill, {tried} h tried");
+            assert!(share > 0.05 && tried > 0.0, "{share}, {tried}");
+        } else if share == 0.0 {
+            assert_eq!(tried, 0.0);
+        }
+    }
+}
+
+#[test]
+fn each_harm_turns_people_to_what_answers_it_and_to_nothing_else() {
+    let answers = [
+        ("core:technique/settling", Hazard::Illness),
+        ("core:technique/drying", Hazard::Hunger),
+        ("core:technique/firing", Hazard::Fire),
+        ("core:technique/storeyed_frame", Hazard::Flood),
+    ];
+    let variant = answered_only(answers.iter().map(|&(t, z)| (t, eases(z))).collect());
+    for (id, hazard) in answers {
+        let mut sim = world(&variant, 5, 40);
+        at_what_presses(&mut sim);
+        by_household(&mut sim);
+        let day = sim.now().day_index();
+        have_been(
+            &mut sim,
+            &Look {
+                lacked: Vec::new(),
+                ill: if hazard == Hazard::Illness { 0.4 } else { 0.0 },
+                hungry: if hazard == Hazard::Hunger { 0.4 } else { 0.0 },
+            },
+        );
+        for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
+            match hazard {
+                Hazard::Fire => h.fire_losses.push(FireLoss {
+                    day,
+                    building: h.id,
+                    own: true,
+                    burnable: true,
+                    hours: 2_000.0,
+                }),
+                Hazard::Flood => h.flood_losses.push(FloodLoss {
+                    day,
+                    cell: 0,
+                    depth_cm: 40,
+                    kcal: 0.0,
+                    hours: 2_000.0,
+                }),
+                Hazard::Illness | Hazard::Hunger => {}
+            }
+        }
+        sim.advance_minutes(14 * MINUTES_PER_DAY).expect("advances");
+        let tried = answers.map(|(t, _)| toward(&sim, technique(&sim, t)));
+        println!("{hazard:?}: {tried:?} h");
+        for ((other, _), h) in answers.iter().zip(tried) {
+            assert_eq!(h > 0.0, *other == id, "{hazard:?}: {h} h at {other}");
+        }
+    }
+}
+
+#[test]
+fn the_harder_a_trouble_presses_the_sooner_people_try_again() {
+    let settling = "core:technique/settling";
+    let variant = answered_only(vec![(settling, eases(Hazard::Illness))]);
+    // Days between one person's sessions, all of them, where so much of life is illness.
+    let gaps = [0.06, 0.6].map(|ill| {
+        let mut sim = world(&variant, 5, 40);
+        at_what_presses(&mut sim);
+        // Whoever may try does.
+        let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
+        (k.w_try, k.trying.w_least) = (20.0, 20.0);
+        by_household(&mut sim);
+        have_been(
+            &mut sim,
+            &Look {
+                ill,
+                ..Look::default()
+            },
+        );
+        let mut last = std::collections::BTreeMap::new();
+        let mut gaps = Vec::new();
+        for _ in 0..30 {
+            sim.advance_minutes(MINUTES_PER_DAY).expect("advances");
+            for (_, p) in sim.people().people.iter() {
+                let Some(at) = p.tried else { continue };
+                match last.insert(p.id, at) {
+                    Some(before) if before != at => {
+                        gaps.push((at.minutes() - before.minutes()) as f64 / MINUTES_PER_DAY as f64)
+                    }
+                    _ => {}
+                }
+            }
+        }
+        gaps.sort_by(f64::total_cmp);
+        assert!(gaps.len() > 20, "{} sessions followed another", gaps.len());
+        (gaps[0], gaps[gaps.len() / 2])
+    });
+    println!("days between sessions, the least and the middle one: {gaps:.2?}");
+    let [just_felt, hardest] = gaps;
+    assert!(just_felt.0 >= 6.8 && just_felt.1 < 9.0, "{just_felt:?}");
+    assert!(hardest.0 >= 2.0 && hardest.1 < 3.5, "{hardest:?}");
+}
+
+#[test]
+fn troubles_that_press_alike_are_each_tried_at_whichever_comes_first_in_content() {
+    let index = |id: &str| {
+        let goods = &content().catalog.goods;
+        goods.iter().position(|g| g.id == id).expect(id)
+    };
+    let (axe, sickle) = (index("core:good/axe"), index("core:good/sickle"));
+    let (a, b) = ("core:technique/drying", "core:technique/settling");
+    let variant = answered_only(vec![(a, lacks(vec![axe])), (b, lacks(vec![sickle]))]);
+    let mut sim = world(&variant, 5, 40);
+    at_what_presses(&mut sim);
+    // Each as pressing as any trouble can be.
+    let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
+    k.trying.lack_share = 1.0;
+    by_household(&mut sim);
+    let mut lacked = vec![axe as u16, sickle as u16];
+    lacked.sort_unstable();
+    have_been(
+        &mut sim,
+        &Look {
+            lacked,
+            ..Look::default()
+        },
+    );
+    sim.advance_minutes(28 * MINUTES_PER_DAY).expect("advances");
+    let tried = [a, b].map(|t| toward(&sim, technique(&sim, t)));
+    println!("hours at the answer to each: {tried:?}");
+    let total: f64 = tried.iter().sum();
+    assert!(total > 40.0, "{tried:?}");
+    assert!(tried.iter().all(|h| *h > 0.3 * total), "{tried:?}");
+}
+
+#[test]
+fn a_share_of_sessions_goes_to_what_cannot_come_off_and_comes_to_nothing() {
+    let (open, shut) = ("core:technique/settling", "core:technique/variolation");
+    let mut variant = answered_only(vec![
+        (open, eases(Hazard::Illness)),
+        (shut, eases(Hazard::Illness)),
+    ]);
+    // It needs what is nobody's to fetch.
+    let made = {
+        let goods = &variant.catalog.goods;
+        goods.iter().position(|g| g.id == "core:good/dynamo")
+    }
+    .expect("a dynamo");
+    let t = variant.catalog.technique_index(shut).expect(shut);
+    variant.catalog.techniques[t].needs = vec![made];
+    let lived = [0.0, 1.0].map(|share| {
+        let mut sim = world(&variant, 5, 40);
+        at_what_presses(&mut sim);
+        let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
+        k.trying.blind_share = share;
+        by_household(&mut sim);
+        have_been(
+            &mut sim,
+            &Look {
+                ill: 0.4,
+                ..Look::default()
+            },
+        );
+        sim.advance_minutes(14 * MINUTES_PER_DAY).expect("advances");
+        let people = &sim.people().people;
+        let tried = people.iter().filter(|(_, p)| p.tried.is_some()).count();
+        let toward = [open, shut].map(|t| toward(&sim, technique(&sim, t)));
+        (tried, toward)
+    });
+    println!("people who tried, and hours toward the open and the shut: {lived:?}");
+    let [seeing, blind] = lived;
+    assert!(seeing.0 > 10 && seeing.1[0] > 10.0 && seeing.1[1] == 0.0);
+    assert!(blind.0 > 10 && blind.1 == [0.0, 0.0]);
 }
 
 #[test]

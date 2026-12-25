@@ -4,7 +4,7 @@
 use civ_core::time::{DAYS_PER_YEAR, MINUTES_PER_DAY};
 use civ_core::{Handle, Rng64, SimTime};
 
-use super::{Ctx, LEAN_FUEL_DAYS, Population, energy_now, fuel_kg, fuel_per_day, stores_now};
+use super::{Ctx, LEAN_FUEL_DAYS, Population, fuel_kg, fuel_per_day, may_eat_reserve, stores_now};
 use crate::history::Reason;
 use crate::knowledge::{at_home, by_pressing, has_route, pressing};
 use crate::params::{Catalog, GoodDef, GoodUse, Hazard};
@@ -47,9 +47,11 @@ impl Population {
         }
     }
 
-    /// What a look at household `x` finds today: each tool its work needs of which it has not one
-    /// in working order, fuel when it has less than a day's, and the shares of its members ill and
-    /// short of a day's food in their bodies.
+    /// What a look at household `x` finds today: each tool the work it knows needs of which it has
+    /// not one in working order; every fuel it knows how to burn, when all it holds is less than a
+    /// day's; and the shares of its members ill and going hungry, by the measure the rest of the
+    /// kernel has for that ([`may_eat_reserve`]). A body short of the day's meals is no measure:
+    /// at midnight a day lived by household still owes them.
     fn look_at(&self, ctx: &Ctx, x: &Household) -> Look {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let day = now.day_index();
@@ -59,24 +61,29 @@ impl Population {
         let knows = |t: usize| members().any(|p| p.knows(t));
         let wants = make::tool_wants_for(ctx.catalog, &ages, params.family.independent_age, &knows);
         let held = |g: usize| stores.get(g).copied().unwrap_or(0.0);
-        let mut lacked: Vec<u16> = (0..goods.len())
-            .filter(|&g| wants[g] > 0.0 && make::tools_for(goods, g, &held) < 1.0)
+        // A tool no work needs (an engine, a dynamo) is not gone without: nobody misses it.
+        let used = make::tool_ages(ctx.catalog, &knows);
+        let no_tool = |g: usize| {
+            wants[g] > 0.0
+                && matches!(used[g], make::ToolAge::From(_))
+                && make::tools_for(goods, g, &held) < 1.0
+        };
+        let fuel_day = fuel_per_day(params, x.members.len(), day);
+        let no_fire = fuel_kg(&stores, goods) < LEAN_FUEL_DAYS * fuel_day;
+        let burnt = |g: &GoodDef| {
+            g.purpose == GoodUse::Fuel && g.fuel.and_then(|f| f.technique).is_none_or(knows)
+        };
+        let lacked: Vec<u16> = (0..goods.len())
+            .filter(|&g| no_tool(g) || (no_fire && burnt(&goods[g])))
             .map(|g| g as u16)
             .collect();
-        let fuel_day = fuel_per_day(params, x.members.len(), day);
-        if fuel_kg(&stores, goods) < LEAN_FUEL_DAYS * fuel_day
-            && let Some(g) = goods.iter().position(|g| g.purpose == GoodUse::Fuel)
-        {
-            lacked.push(g as u16);
-        }
         let share = |n: usize| n as f32 / x.members.len().max(1) as f32;
-        let short = -params.household.daily_kcal_per_person;
         Look {
             lacked,
             ill: share(members().filter(|p| self.sickness.ill(p.id, day)).count()),
             hungry: share(
                 members()
-                    .filter(|p| energy_now(p, now, params) <= short)
+                    .filter(|p| may_eat_reserve(p, now, params))
                     .count(),
             ),
         }
@@ -125,14 +132,16 @@ impl Population {
             .iter()
             .filter_map(|&(t, can)| Some((t, can, troubles.eased_by(ctx, t)?)))
             .collect();
-        // The trouble that presses most of those answered by what they could find (`can`) or not,
-        // how hard, and its answers.
+        // How hard the trouble presses that presses most, of those answered by what they could find
+        // (`can`) or not, and its answers. Of several that press as hard all the answers are here,
+        // so that the draw chooses between them and not the order content is in.
         let worst = |can: bool| {
             let among = || felt.iter().filter(|f| f.1 == can);
-            let most = among()
-                .map(|f| f.2)
-                .reduce(|a, b| if b.1 > a.1 { b } else { a })?;
-            let answers: Vec<usize> = among().filter(|f| f.2 == most).map(|f| f.0).collect();
+            let most = among().map(|f| f.2.1).reduce(f64::max)?;
+            let answers: Vec<(usize, Trouble)> = among()
+                .filter(|f| f.2.1 == most)
+                .map(|f| (f.0, f.2.0))
+                .collect();
             Some((most, answers))
         };
         let at_trouble = || {
@@ -150,13 +159,14 @@ impl Population {
                 (t, presses, Reason::Curiosity)
             })
             .or_else(|| {
-                let ((trouble, pressing), answers) = at_trouble()?;
+                let (pressing, answers) = at_trouble()?;
                 let at = (pick * answers.len() as f64) as usize;
+                let (technique, trouble) = answers[at.min(answers.len() - 1)];
                 let why = match trouble {
                     Trouble::Spoiling => Reason::Problem,
                     _ => Reason::Trouble,
                 };
-                Some((answers[at.min(answers.len() - 1)], pressing, why))
+                Some((technique, pressing, why))
             })
             .ok_or(Reason::NoProblem)?;
         if !rested(by_pressing(k.try_gap_days, t.hard_gap_days, pressing)) {

@@ -848,11 +848,11 @@ pub fn conflagration_response(sim: &Sim, id: u32) -> Option<Vec<u8>> {
     Some(response(fbb, wire::ResponseBody::ConflagrationInfo, body))
 }
 
-/// How building `b` stands to its latest fire (wire 1.68): 0 none (or its covering since mended),
-/// 1 its covering alight, 2 fully involved, 3 burnt out; that fire's number; and in words.
-pub fn building_fire(sim: &Sim, b: &Building) -> (u8, u32, String) {
-    let fires = &sim.people.fires;
-    let Some(f) = fires.list.iter().rev().find(|f| f.building == b.id) else {
+/// How building `b` stands to its `latest` fire, if it had one (wire 1.68): 0 none (or its
+/// covering since mended), 1 its covering alight, 2 fully involved, 3 burnt out; that fire's
+/// number; and in words.
+pub fn building_fire(sim: &Sim, b: &Building, latest: Option<&Fire>) -> (u8, u32, String) {
+    let Some(f) = latest else {
         return (0, 0, String::new());
     };
     if f.burning() {

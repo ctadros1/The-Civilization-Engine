@@ -8,6 +8,9 @@ use std::f64::consts::TAU;
 
 use civ_agents::build::{self, HomeWork};
 use civ_agents::condition;
+use civ_agents::fire::Fire;
+use civ_agents::knowledge::Record;
+use civ_agents::letting::Let;
 use civ_agents::params::BuildingDef;
 use civ_agents::person::Keeping;
 use civ_agents::population;
@@ -21,6 +24,9 @@ use civ_schema::wire;
 
 use super::response;
 use crate::{Sim, look};
+use gather::Gather;
+
+mod gather;
 
 /// A number that changes whenever ground is claimed for a building, work on one moves on, a
 /// workshop changes firm or a building's condition changes (0 = no buildings): per building, when
@@ -319,17 +325,28 @@ pub fn status(sim: &Sim, b: &Building) -> String {
     let work = def
         .and_then(|d| build::stage_needs(&b.spec, d))
         .map(|stages| HomeWork::of(b, stages));
+    let lets = &sim.people.letting.lets;
+    let lets: Vec<&Let> = lets.iter().filter(|l| l.building == b.id).collect();
+    status_of(sim, b, def, work.as_ref(), &lets)
+}
+
+/// [`status`] of building `b` of program `def`, its work (its design's stages) and the lets in it
+/// already at hand.
+fn status_of(
+    sim: &Sim,
+    b: &Building,
+    def: Option<&BuildingDef>,
+    work: Option<&HomeWork>,
+    lets: &[&Let],
+) -> String {
+    let catalog = &sim.rules.catalog;
     let Some(stage) = b.stage() else {
         if !b.standing() {
             return "a ruin".to_owned();
         }
         // Floor let in it (ADR-0040 §6): "finished; lets 9 m² to Bo's household".
-        let lets: Vec<String> = sim
-            .people
-            .letting
-            .lets
+        let lets: Vec<String> = lets
             .iter()
-            .filter(|l| l.building == b.id)
             .map(|l| {
                 format!(
                     "lets {:.0} m² to {}",
@@ -347,7 +364,7 @@ pub fn status(sim: &Sim, b: &Building) -> String {
     let (Some(def), Some(work)) = (def, work) else {
         return format!("unfinished: the {}", stage.name());
     };
-    let done = progress(b, Some(&work));
+    let done = progress(b, Some(work));
     let mut text = match stage {
         Stage::Foundation if b.work_h <= 0.0 => "ground marked out".to_owned(),
         Stage::Foundation => format!("postholes being dug, {} done", percent(done)),
@@ -400,11 +417,11 @@ pub fn status(sim: &Sim, b: &Building) -> String {
 /// ([`civ_grammar::storage`]) and the kilograms of each good in each kind of room.
 type Kept = HashMap<PermanentId, ([f64; 3], [Vec<f64>; 3])>;
 
-fn kept_by_household(sim: &Sim) -> Kept {
+/// Reckoned from the room each building gives, `rooms`, in the order of the land's buildings.
+fn kept_by_household(sim: &Sim, rooms: &[[f64; 3]]) -> Kept {
     let catalog = &sim.rules.catalog;
     let mut room: HashMap<PermanentId, [f64; 3]> = HashMap::new();
-    for b in &sim.land.buildings {
-        let r = population::room_of(b, catalog);
+    for (b, r) in sim.land.buildings.iter().zip(rooms) {
         let e = room.entry(b.household).or_insert([0.0; 3]);
         for (e, r) in e.iter_mut().zip(r) {
             *e += r;
@@ -434,13 +451,13 @@ fn mass(kg: f64) -> String {
     }
 }
 
-/// What building `b` holds of its household's goods, kilograms by kind of room, and in words:
+/// What building `b`, whose room is `mine`, holds of its household's goods, kilograms by kind of
+/// room, and in words:
 /// "loft over 1 bay: 1.2 t of 1.9 t, mostly grain; floor: 2.1 t of 3.8 t, mostly provisions".
 /// Each kind of room's goods are shared among the household's buildings by the room each gives.
-fn stored(sim: &Sim, b: &Building, kept: &Kept) -> ([f64; 3], String) {
+fn stored(sim: &Sim, b: &Building, mine: [f64; 3], kept: &Kept) -> ([f64; 3], String) {
     use civ_grammar::storage;
     let catalog = &sim.rules.catalog;
-    let mine = population::room_of(b, catalog);
     let Some((room, fill)) = kept.get(&b.household) else {
         return ([0.0; 3], String::new());
     };
@@ -483,15 +500,29 @@ fn vec2((x, y): (i32, i32)) -> wire::Vec2 {
 
 /// A `Response` with every building, oldest first.
 pub fn buildings_response(sim: &Sim) -> Vec<u8> {
+    answer(sim, &Gather::of(sim))
+}
+
+/// [`buildings_response`] with everything each building is looked up in read whole for it, as it
+/// was before live-scale slice L09a: the bytes a test holds the answer to.
+#[doc(hidden)]
+pub fn buildings_response_by_reading_for_tests(sim: &Sim) -> Vec<u8> {
+    answer(sim, &Gather::by_reading(sim))
+}
+
+/// The answer, each building looked up in `found`. Each design is expanded once here and, for
+/// the room its household keeps its goods in, once as `found` was gathered.
+fn answer(sim: &Sim, found: &Gather) -> Vec<u8> {
     let mut fbb = FlatBufferBuilder::new();
     let catalog = &sim.rules.catalog;
-    let kept = kept_by_household(sim);
+    let kept = kept_by_household(sim, &found.room);
     let machines = look::machines_by_building(sim);
     let list: Vec<_> = sim
         .land
         .buildings
         .iter()
-        .map(|b| {
+        .zip(&found.room)
+        .map(|(b, &room)| {
             let def = catalog
                 .building_index(&b.spec.program)
                 .map(|i| &catalog.buildings[i]);
@@ -522,7 +553,8 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
             };
             let program = fbb.create_string(def.map_or("Building", |d| d.name.as_str()));
             let stage_name = fbb.create_string(b.stage().map_or("finished", Stage::name));
-            let text = fbb.create_string(&status(sim, b));
+            let text = status_of(sim, b, def, work.as_ref(), found.lets(b.id));
+            let text = fbb.create_string(&text);
             let outline: Vec<wire::Vec2> = expansion
                 .as_ref()
                 .map(|e| e.outline.iter().map(|&p| vec2(p)).collect())
@@ -563,20 +595,23 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
                 .map(|e| e.storage_kg.iter().map(|&kg| kg as f32).collect())
                 .unwrap_or_default();
             let storage_kg = fbb.create_vector(&storage_kg);
-            let (stored_kg, stored_words) = stored(sim, b, &kept);
+            let (stored_kg, stored_words) = stored(sim, b, room, &kept);
             let stored_kg = fbb.create_vector(&stored_kg.map(|kg| kg as f32));
             let stored_words = fbb.create_string(&stored_words);
             let firm_name = b
                 .firm
-                .map(|f| super::people::firm_name(sim, f))
+                .map(|f| super::people::firm_words(sim, found.firm(f)))
                 .unwrap_or_default();
             let firm_name = fbb.create_string(&firm_name);
             let upkeep_words = fbb.create_string(&upkeep(b, expansion.as_ref()));
             let style = fbb.create_string(&style_words(sim, b, def));
+            // Every fire it had, oldest first: its char is the sum over all of them, how it stands
+            // the last one's.
+            let burnt: Vec<Fire> = found.fires(b.id).iter().copied().cloned().collect();
             // Char told apart from rot: what the building's fires took since each part was renewed.
             let charred = match (def, expansion.as_ref()) {
                 (Some(d), Some(e)) => civ_agents::fire::charred_groups(
-                    &sim.people.fires.list,
+                    &burnt,
                     &catalog.goods,
                     d,
                     b,
@@ -617,7 +652,7 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
                 .household(b.household)
                 .and_then(|h| h.settlement)
                 .map_or(0, |s| s.get());
-            let (fire, fire_id, fire_words) = super::incidents::building_fire(sim, b);
+            let (fire, fire_id, fire_words) = super::incidents::building_fire(sim, b, burnt.last());
             let fire_words = fbb.create_string(&fire_words);
             let site = ground
                 .map(|p| {
@@ -641,10 +676,10 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
                 })
                 .unwrap_or_default();
             let site = fbb.create_string(&site);
-            let gas = fbb.create_string(&gas_words(sim, b));
-            let records = fbb.create_string(&records_words(sim, b));
-            let current = fbb.create_string(&wire_words(sim, b));
-            let road = fbb.create_string(&road_words(sim, b));
+            let gas = fbb.create_string(&gas_words(sim, b, found));
+            let records = fbb.create_string(&records_in(sim, found.records(b.id)));
+            let current = fbb.create_string(&wire_words(sim, b, found));
+            let road = fbb.create_string(&road_words(sim, b, found));
             let parts: Vec<_> = expansion
                 .as_ref()
                 .map(|e| {
@@ -767,12 +802,17 @@ pub fn buildings_response(sim: &Sim) -> Vec<u8> {
 /// The records kept in building `b`, each with its writer (wire 1.106, M10c slice EC): "Records:
 /// laying out by cord and stake, by Nell"; empty for none.
 pub fn records_words(sim: &Sim, b: &Building) -> String {
+    let writings = sim.people().writings.iter();
+    let kept: Vec<&Record> = writings.filter(|r| r.building == Some(b.id)).collect();
+    records_in(sim, &kept)
+}
+
+/// [`records_words`] of a building the records `kept` are kept in.
+fn records_in(sim: &Sim, kept: &[&Record]) -> String {
     let people = sim.people();
     let techniques = &sim.rules().catalog.techniques;
-    let kept: Vec<String> = people
-        .writings
+    let kept: Vec<String> = kept
         .iter()
-        .filter(|r| r.building == Some(b.id))
         .map(|r| {
             let what = techniques
                 .get(usize::from(r.technique))
@@ -787,18 +827,18 @@ pub fn records_words(sim: &Sim, b: &Building) -> String {
     }
 }
 
-pub(crate) fn gas_words(sim: &Sim, b: &Building) -> String {
+fn gas_words(sim: &Sim, b: &Building, found: &Gather) -> String {
     use civ_land::gas::Cause;
     let gas = &sim.land.gas;
     let now = sim.now().minutes();
     let mut said = Vec::new();
-    if let Some(c) = gas.connections.iter().find(|c| c.building == b.id) {
+    if let Some(c) = found.connection(b.id) {
         let burners = if c.burners == 1 {
             "1 burner".to_owned()
         } else {
             format!("{} burners", c.burners)
         };
-        let main = gas.mains.iter().find(|m| m.id == c.main);
+        let main = found.main(c.main);
         let works = main.map_or_else(
             || "a gasworks".to_owned(),
             |m| super::ways::keeper(sim, civ_land::ways::Keeper::Household(m.works)),
@@ -828,12 +868,7 @@ pub(crate) fn gas_words(sim: &Sim, b: &Building) -> String {
         };
         said.push(format!("Gas: {burners} on {works}'s main; {state}"));
     }
-    let is_first = sim
-        .land
-        .buildings
-        .iter()
-        .find(|o| o.household == b.household)
-        .is_some_and(|o| o.id == b.id);
+    let is_first = found.is_first(b);
     let catalog = &sim.rules.catalog;
     if is_first && let Some(x) = sim.people.household(b.household) {
         let held = |g: usize| x.stores.get(g).copied().unwrap_or(0.0);
@@ -901,22 +936,18 @@ pub(crate) fn gas_words(sim: &Sim, b: &Building) -> String {
 /// 210 kcal; 4 rides since day 120". Empty where it keeps none. And the refuse rounds it works
 /// (M11f, third part; ADR-0038 §4), as the polity's page tells them: "Ada's refuse round calls at
 /// 12 homes every 7 days and carries to the tip north of the hearth; 3.1 t carried this year".
-pub(crate) fn road_words(sim: &Sim, b: &Building) -> String {
-    let first = sim
-        .land
-        .buildings
+fn road_words(sim: &Sim, b: &Building, found: &Gather) -> String {
+    if !found.is_first(b) {
+        return String::new();
+    }
+    let rounds: Vec<String> = found
+        .rounds(b.household)
         .iter()
-        .find(|o| o.household == b.household)
-        .is_some_and(|o| o.id == b.id);
-    let rounds: Vec<String> = sim
-        .people
-        .polities
-        .iter()
-        .flat_map(|p| p.rounds.iter().map(move |r| (p, r)))
-        .filter(|(_, r)| first && r.operator == b.household)
         .map(|(p, r)| super::government::round_words(sim, p, r))
         .collect();
-    let road = line_words(sim, b, first);
+    let road = found
+        .road(b.household)
+        .map_or_else(String::new, |l| line_words(sim, l));
     std::iter::once(road)
         .chain(rounds)
         .filter(|w| !w.is_empty())
@@ -924,18 +955,8 @@ pub(crate) fn road_words(sim: &Sim, b: &Building) -> String {
         .join(". ")
 }
 
-/// The road line building `b`'s household keeps, in words, where `b` is its first building.
-fn line_words(sim: &Sim, b: &Building, first: bool) -> String {
-    let Some(l) = sim
-        .land
-        .runs
-        .roads
-        .iter()
-        .find(|l| l.operator == b.household)
-        .filter(|_| first)
-    else {
-        return String::new();
-    };
+/// Road line `l` in words.
+fn line_words(sim: &Sim, l: &civ_land::trains::RoadLine) -> String {
     let place = super::people::place_name(sim, Some(l.market));
     let runs = l.runs_a_day.max(1);
     let out = civ_agents::population::road_departures(l, false);
@@ -957,13 +978,13 @@ fn line_words(sim: &Sim, b: &Building, first: bool) -> String {
     )
 }
 
-pub(crate) fn wire_words(sim: &Sim, b: &Building) -> String {
+fn wire_words(sim: &Sim, b: &Building, found: &Gather) -> String {
     use civ_land::wire::Cause;
     let wires = &sim.land.wires;
     let now = sim.now().minutes();
     let mut said = Vec::new();
-    if let Some(k) = wires.hookups.iter().find(|k| k.building == b.id) {
-        let line = wires.lines.iter().find(|l| l.id == k.line);
+    if let Some(k) = found.hookup(b.id) {
+        let line = found.line(k.line);
         let station = line.map_or_else(
             || "a station".to_owned(),
             |l| {
@@ -1008,12 +1029,7 @@ pub(crate) fn wire_words(sim: &Sim, b: &Building) -> String {
             k.ask_kw
         ));
     }
-    let is_first = sim
-        .land
-        .buildings
-        .iter()
-        .find(|o| o.household == b.household)
-        .is_some_and(|o| o.id == b.id);
+    let is_first = found.is_first(b);
     let catalog = &sim.rules.catalog;
     // A telegraph office (M11c): its operator, its wires and the telegrams in its queue.
     if is_first

@@ -52,6 +52,7 @@ mod inventions;
 mod iron;
 mod knowledge;
 mod lamps;
+mod learning;
 mod letting;
 mod levees;
 mod made_of;

@@ -1,0 +1,583 @@
+//! Crafts pass between families (slice B19): whom a household asks to teach a craft it cannot do,
+//! who agrees and for what, who refuses and why, who is sent, and how news of a craft goes about
+//! without anyone knowing it the sooner.
+
+use std::path::Path;
+use std::sync::OnceLock;
+
+use civ_agents::ChronicleKind;
+use civ_agents::crime::{Belief, Incident, KnownAmount, Outcome, Source};
+use civ_agents::firm::Firm;
+use civ_agents::knowledge::Enrolment;
+use civ_agents::ledger::{Channel, Trade};
+use civ_agents::person::KnowSource;
+use civ_agents::ties::Act;
+use civ_content::ContentRegistry;
+use civ_core::PermanentId;
+use civ_sim::frames::people::teaching_words;
+use civ_sim::persist;
+use civ_sim::{NewWorld, Sim};
+use commons_persist::{SaveDir, SaveKind};
+
+/// The core content, with pottery learnt in three hours.
+fn content() -> &'static ContentRegistry {
+    static CONTENT: OnceLock<ContentRegistry> = OnceLock::new();
+    CONTENT.get_or_init(|| {
+        let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content/ is above the crate");
+        let mut registry = civ_content::load(&root)
+            .registry
+            .expect("the core content loads");
+        let pottery = registry
+            .catalog
+            .technique_index("core:technique/pottery")
+            .expect("pottery");
+        registry.catalog.techniques[pottery].learn_h = 3.0;
+        registry
+    })
+}
+
+/// A settlement where one person alone can make pots, and a household that has twice bought pots
+/// of a pedlar who cannot make them either.
+struct Scene {
+    sim: Sim,
+    settlement: PermanentId,
+    pottery: usize,
+    pot: u16,
+    /// The household that would learn, and its people: the grown first, its children last.
+    home: PermanentId,
+    members: Vec<PermanentId>,
+    /// The potter and their household.
+    potter: PermanentId,
+    makers: PermanentId,
+    /// The household that sold the pots.
+    pedlar: PermanentId,
+}
+
+const YEAR_MIN: i64 = 365 * 24 * 60;
+
+/// The scene, two days in, with the last `children` of the learning household twelve years old,
+/// eleven and so on, and the rest thirty; lived household by household where `resolved`.
+fn scene(children: usize, resolved: bool) -> Scene {
+    let mut sim = Sim::create_for_tests(
+        &NewWorld {
+            name: "Learning".to_owned(),
+            seed: 3,
+            preset_id: "core:worldgen/river_valley".to_owned(),
+            size_cells: 512,
+            band_size: 0,
+            neighbours: Vec::new(),
+            neighbours_known: false,
+            start_id: String::new(),
+            cultures: Vec::new(),
+            regime_id: String::new(),
+        },
+        content(),
+        [7; 16],
+    )
+    .expect("generates");
+    sim.advance_to_midnight().expect("advances");
+    if resolved {
+        let all: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();
+        sim.set_household_resolved(all);
+        sim.advance_minutes(1).expect("advances");
+    }
+    sim.advance_to_midnight().expect("advances");
+    assert_eq!(!sim.household_resolved().is_empty(), resolved);
+    let catalog = &sim.rules().catalog;
+    let pottery = catalog
+        .technique_index("core:technique/pottery")
+        .expect("pottery");
+    let pot = good(&sim, "core:good/pot");
+    let settlement = sim.land().settlements[0].id;
+    let now = sim.now();
+    let mut homes: Vec<(PermanentId, Vec<PermanentId>)> = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(settlement) && !x.members.is_empty())
+        .map(|(_, x)| (x.id, x.members.clone()))
+        .collect();
+    let at = homes
+        .iter()
+        .position(|(_, m)| m.len() > children.max(1))
+        .expect("a household large enough");
+    let (home, members) = homes.remove(at);
+    let grown = |who: &PermanentId| {
+        sim.people()
+            .person(*who)
+            .is_some_and(|p| (20.0..60.0).contains(&p.age_years(now)))
+    };
+    let at = homes
+        .iter()
+        .position(|(_, m)| m.iter().any(grown))
+        .expect("a household with someone grown");
+    let (makers, theirs) = homes.remove(at);
+    let potter = *theirs.iter().find(|m| grown(m)).expect("someone grown");
+    let pedlar = homes.first().expect("a third household").0;
+    let pop = sim.people_mut_for_tests();
+    for (_, p) in pop.people.iter_mut() {
+        if p.id == potter {
+            p.come_to_know(pottery, KnowSource::Founder, now);
+        } else {
+            p.knows.retain(|k| usize::from(k.technique) != pottery);
+        }
+        if let Some(i) = members.iter().position(|&m| m == p.id) {
+            let child = (i + children).checked_sub(members.len());
+            let years = child.map_or(30, |n| 12 - n as i64);
+            p.born = now.plus_minutes(-years * YEAR_MIN);
+            if let Some(r) = pop.records.get_mut(&p.id) {
+                r.born = p.born;
+            }
+        }
+    }
+    // The two days lived say nothing of how busy they are.
+    for (_, x) in pop.households.iter_mut() {
+        if x.id == home {
+            x.tallies = Default::default();
+        }
+    }
+    let mut scene = Scene {
+        sim,
+        settlement,
+        pottery,
+        pot,
+        home,
+        members,
+        potter,
+        makers,
+        pedlar,
+    };
+    scene.sold(pedlar, home, pot, 2);
+    scene
+}
+
+fn good(sim: &Sim, id: &str) -> u16 {
+    sim.rules()
+        .catalog
+        .goods
+        .iter()
+        .position(|g| g.id == id)
+        .expect("the good") as u16
+}
+
+impl Scene {
+    /// The market remembers `times` sales of `good` by `seller` to `buyer`.
+    fn sold(&mut self, seller: PermanentId, buyer: PermanentId, good: u16, times: usize) {
+        let (at, settlement) = (self.sim.now(), self.settlement);
+        let market = self
+            .sim
+            .people_mut_for_tests()
+            .markets
+            .iter_mut()
+            .find(|m| m.settlement == settlement)
+            .expect("a market");
+        for _ in 0..times {
+            market.recent.push_back(Trade {
+                at,
+                seller,
+                buyer,
+                good,
+                units: 1.0,
+                payment: 0,
+                paid: 1.0,
+                channel: Channel::Barter,
+                from: None,
+            });
+        }
+    }
+
+    /// The potter and the first of the learning household are good friends.
+    fn befriend(&mut self) {
+        let (a, b) = (self.potter, self.members[0]);
+        self.sim.with_ctx_for_tests(|pop, ctx| {
+            for _ in 0..4 {
+                pop.note_tie_for_tests(ctx, a, b, Act::Traded, 1.0);
+                pop.note_tie_for_tests(ctx, b, a, Act::Traded, 1.0);
+            }
+        });
+    }
+
+    fn review(&mut self) {
+        let home = self.home;
+        self.sim
+            .with_ctx_for_tests(|pop, ctx| pop.review_enrolment_for_tests(ctx, home));
+    }
+
+    fn enrolments(&self) -> &[Enrolment] {
+        &self.sim.people().enrolments
+    }
+
+    /// The learning household holds `days` of food in grain and nothing else.
+    fn feed(&mut self, days: f64) {
+        let grain = good(&self.sim, "core:good/grain");
+        let rules = self.sim.rules();
+        let day = rules.people.household.daily_kcal_per_person * self.members.len() as f64;
+        let kg = days * day / rules.catalog.goods[usize::from(grain)].kcal_per_kg;
+        let home = self.home;
+        for (_, x) in self.sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == home {
+                x.stores.fill(0.0);
+                x.stores[usize::from(grain)] = kg;
+            }
+        }
+    }
+
+    /// Lives on until `who` knows pottery, ten days at most, and says how they came to.
+    fn learns(&mut self, who: PermanentId) -> Option<KnowSource> {
+        for _ in 0..10 {
+            self.sim.advance_minutes(24 * 60).expect("advances");
+            let p = self.sim.people().person(who).expect("alive");
+            if let Some(k) = p.know(self.pottery).filter(|k| k.known) {
+                return Some(k.source);
+            }
+        }
+        None
+    }
+
+    /// Whether the chronicle tells that `who` learnt a craft from the potter.
+    fn told(&self, who: PermanentId) -> bool {
+        self.sim
+            .people()
+            .chronicle
+            .iter()
+            .any(|e| e.kind == ChronicleKind::TechniqueLearned && e.people == [who, self.potter])
+    }
+
+    /// Nobody was enrolled, and the page of `who` says that the potter would not teach it and
+    /// `why`. A refusal is no want of a fee, so no school is asked for.
+    fn refused(&self, who: PermanentId, why: &str) {
+        assert!(self.enrolments().is_empty(), "{:?}", self.enrolments());
+        assert!(self.sim.people().untaught.is_empty());
+        let words = teaching_words(&self.sim, who);
+        let name = self.sim.people().name_of(self.potter);
+        assert!(
+            words.starts_with("Would learn ") && words.ends_with(&format!(": {name} {why}")),
+            "{words}"
+        );
+    }
+}
+
+/// A child is sent to a friend of the household who knows the craft, though the friend sold it
+/// nothing, and learns it for a fee less than a stranger's; in both resolutions.
+#[test]
+fn a_neighbours_child_learns_a_craft_of_a_friend_of_the_household() {
+    for resolved in [false, true] {
+        let mut s = scene(1, resolved);
+        s.befriend();
+        s.review();
+        let child = *s.members.last().expect("a child");
+        let e = *s.enrolments().first().expect("enrolled");
+        assert_eq!(
+            (e.learner, e.teacher, e.payer, usize::from(e.technique)),
+            (child, s.potter, s.home, s.pottery),
+            "resolved {resolved}"
+        );
+        let daily = s.sim.rules().people.household.daily_kcal_per_person;
+        let whole = 0.5 * s.members.len() as f64 * daily;
+        let fee = f64::from(e.fee_kcal);
+        assert!(fee > 0.0 && fee < whole, "{fee} of {whole}");
+        assert_eq!(
+            s.learns(child),
+            Some(KnowSource::Taught(s.potter)),
+            "resolved {resolved}"
+        );
+        assert!(s.told(child), "resolved {resolved}: the chronicle tells it");
+        assert!(s.enrolments().is_empty(), "the lessons are over");
+        let goods = &s.sim.rules().catalog.goods;
+        let paid: f64 = (0..goods.len())
+            .map(|g| s.sim.people().transfers.get(Channel::Fee, g) * goods[g].kcal_per_kg)
+            .sum();
+        assert!(paid >= fee - 1.0, "resolved {resolved}: {paid} of {fee}");
+    }
+}
+
+/// A household with no child to send sends someone grown; in both resolutions.
+#[test]
+fn a_grown_friend_learns_a_craft() {
+    for resolved in [false, true] {
+        let mut s = scene(0, resolved);
+        s.befriend();
+        s.review();
+        let e = *s.enrolments().first().expect("enrolled");
+        assert_eq!((e.teacher, e.payer), (s.potter, s.home));
+        assert!(s.members.contains(&e.learner));
+        assert_eq!(
+            s.learns(e.learner),
+            Some(KnowSource::Taught(s.potter)),
+            "resolved {resolved}"
+        );
+        assert!(s.told(e.learner), "resolved {resolved}");
+    }
+}
+
+/// A friend who lives by selling pots will not teach a rival, and the page says why; their own
+/// kin they teach for nothing.
+#[test]
+fn a_household_that_lives_by_a_craft_refuses_a_rival_and_teaches_its_kin() {
+    let mut s = scene(1, false);
+    s.befriend();
+    let (makers, pedlar, pot) = (s.makers, s.pedlar, s.pot);
+    s.sold(makers, pedlar, pot, 40);
+    s.review();
+    let child = *s.members.last().expect("a child");
+    s.refused(child, "lives by selling what it makes");
+    // The same child, the potter's own.
+    let potter = s.potter;
+    let pop = s.sim.people_mut_for_tests();
+    pop.records.get_mut(&child).expect("a record").mother = Some(potter);
+    pop.forget_kin();
+    s.review();
+    let e = *s.enrolments().first().expect("enrolled");
+    assert_eq!((e.teacher, e.learner, e.fee_kcal), (potter, child, 0.0));
+}
+
+/// Whoever the potter's household believes took from it is not taught, friend or not.
+#[test]
+fn a_household_believed_to_have_taken_food_is_not_taught() {
+    let mut s = scene(1, false);
+    s.befriend();
+    let (now, day) = (s.sim.now(), s.sim.now().day_index());
+    let (actor, holder, target) = (s.members[0], s.potter, s.makers);
+    let order = &mut s.sim.people_mut_for_tests().order;
+    let id = order.incidents.last().map_or(1, |i| i.id + 1);
+    order.incidents.push(Incident {
+        id,
+        at: now,
+        actor,
+        actor_household: s.home,
+        target,
+        place: (0.0, 0.0),
+        outcome: Outcome::Taken,
+        goods: Vec::new(),
+        kcal: 5_000.0,
+        seen_by: Vec::new(),
+        noticed: true,
+        food_days: f32::NAN,
+        richer: f32::NAN,
+        across: None,
+    });
+    order.amounts.push(KnownAmount {
+        household: target,
+        incident: id,
+        kcal: 5_000.0,
+        lost: true,
+        day,
+    });
+    s.sim.with_ctx_for_tests(|pop, ctx| {
+        pop.come_to_believe_for_tests(
+            ctx,
+            Belief {
+                holder,
+                incident: id,
+                taker: Some(actor),
+                source: Source::Told,
+                from: None,
+                origin: None,
+                day,
+            },
+        );
+    });
+    s.review();
+    let child = *s.members.last().expect("a child");
+    s.refused(child, "believes one of them took what was not theirs");
+}
+
+/// Two days' neighbours who are neither kin, friends nor trade partners teach nobody.
+#[test]
+fn with_no_tie_there_is_no_lesson() {
+    let mut s = scene(1, false);
+    s.review();
+    assert!(s.enrolments().is_empty(), "{:?}", s.enrolments());
+    assert!(s.sim.people().untaught.is_empty());
+    let child = *s.members.last().expect("a child");
+    let words = teaching_words(&s.sim, child);
+    assert!(
+        words.is_empty() || words.ends_with("hardly knows them"),
+        "{words}"
+    );
+}
+
+/// What a workshop sells is its owners' trade: they are asked, and live by it. What a household
+/// buys at its own workshop asks for no lesson.
+#[test]
+fn a_workshops_sales_are_its_owners_and_ones_own_ask_for_nothing() {
+    for own in [false, true] {
+        let mut s = scene(1, false);
+        let id = s.sim.allocate_id_for_tests();
+        let owner = if own { s.home } else { s.makers };
+        let (settlement, now, pot, home) = (s.settlement, s.sim.now(), s.pot, s.home);
+        let goods = s.sim.rules().catalog.goods.len();
+        let pop = s.sim.people_mut_for_tests();
+        let founder = pop.household(owner).expect("it").members[0];
+        pop.firms.push(Firm::new(
+            id,
+            owner,
+            founder,
+            Some(settlement),
+            pot,
+            goods,
+            now,
+        ));
+        for m in &mut pop.markets {
+            m.recent.clear();
+        }
+        let pedlar = s.pedlar;
+        s.sold(id, home, pot, 2);
+        s.sold(id, pedlar, pot, 10);
+        s.review();
+        let child = *s.members.last().expect("a child");
+        if own {
+            assert!(s.enrolments().is_empty());
+            assert_eq!(teaching_words(&s.sim, child), "");
+        } else {
+            s.refused(child, "lives by selling what it makes");
+        }
+    }
+}
+
+/// A second child is sent for a second craft where there is food for both, and not where there is
+/// food for one.
+#[test]
+fn a_household_sends_a_second_learner_only_with_the_food_for_it() {
+    for (days, sent) in [(20.0, 1), (5_000.0, 2)] {
+        let mut s = scene(2, false);
+        s.befriend();
+        let knapping = s
+            .sim
+            .rules()
+            .catalog
+            .technique_index("core:technique/knapping")
+            .expect("knapping");
+        // The pedlar's household knaps, and sold the sickle it made; the learners' cannot.
+        let now = s.sim.now();
+        let knapper = s
+            .sim
+            .people()
+            .household(s.pedlar)
+            .expect("the pedlar's household")
+            .members[0];
+        for (_, p) in s.sim.people_mut_for_tests().people.iter_mut() {
+            if s.members.contains(&p.id) {
+                p.knows.retain(|k| usize::from(k.technique) != knapping);
+            } else if p.id == knapper {
+                p.born = now.plus_minutes(-30 * YEAR_MIN);
+                p.come_to_know(knapping, KnowSource::Founder, now);
+            }
+        }
+        let sickle = good(&s.sim, "core:good/sickle");
+        let (pedlar, home) = (s.pedlar, s.home);
+        s.sold(pedlar, home, sickle, 1);
+        s.feed(days);
+        s.review();
+        let crafts: Vec<usize> = s
+            .enrolments()
+            .iter()
+            .map(|e| usize::from(e.technique))
+            .collect();
+        assert_eq!(crafts.len(), sent, "with {days} days of food: {crafts:?}");
+        let mut learners: Vec<PermanentId> = s.enrolments().iter().map(|e| e.learner).collect();
+        learners.sort_unstable();
+        learners.dedup();
+        assert_eq!(learners.len(), sent, "each a learner of their own");
+    }
+}
+
+/// A course waits while its fee cannot be spared, with nothing taught and nothing paid; one that
+/// has had no lesson for ninety days ends.
+#[test]
+fn a_course_waits_for_its_fee_and_lapses_when_nobody_keeps_it() {
+    for (ago, stays) in [(0, true), (95, false)] {
+        let mut s = scene(1, false);
+        let child = *s.members.last().expect("a child");
+        let day = s.sim.now().day_index();
+        // Two days of food: less than it tries to keep.
+        s.feed(2.0);
+        let (teacher, payer, technique) = (s.potter, s.home, s.pottery as u16);
+        let pop = s.sim.people_mut_for_tests();
+        pop.enrolments.push(Enrolment {
+            teacher,
+            learner: child,
+            technique,
+            fee_kcal: 1_000.0,
+            payer,
+            since: day - ago,
+            paid: -1,
+        });
+        s.sim.advance_minutes(24 * 60).expect("advances");
+        assert_eq!(!s.enrolments().is_empty(), stays, "begun {ago} days ago");
+        assert!(s.enrolments().iter().all(|e| e.paid == -1), "no lesson had");
+        let p = s.sim.people().person(child).expect("alive");
+        assert!(
+            p.know(s.pottery).is_none_or(|k| k.hours == 0.0),
+            "nothing was taught"
+        );
+    }
+}
+
+/// Told of a craft in talk, someone knows there is such a thing and who told them, and nothing of
+/// how it is done; told again, nothing changes; and children are not told.
+#[test]
+fn talk_carries_news_of_a_craft_and_no_skill_in_it() {
+    let mut s = scene(1, false);
+    s.sim
+        .rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .word
+        .share_routine = 1.0;
+    let (potter, grown, child) = (s.potter, s.members[0], *s.members.last().expect("a child"));
+    s.sim.with_ctx_for_tests(|pop, ctx| {
+        pop.share_crafts_for_tests(ctx, potter, grown);
+        pop.share_crafts_for_tests(ctx, potter, child);
+    });
+    let knows = |s: &Scene, who| {
+        let p = s.sim.people().person(who).expect("alive");
+        p.know(s.pottery).copied()
+    };
+    let heard = knows(&s, grown).expect("heard of it");
+    assert!(!heard.known && heard.hours == 0.0, "{heard:?}");
+    assert_eq!(heard.source, KnowSource::Taught(potter));
+    assert!(knows(&s, child).is_none(), "a child is not told");
+    s.sim
+        .with_ctx_for_tests(|pop, ctx| pop.share_crafts_for_tests(ctx, grown, potter));
+    assert_eq!(knows(&s, grown), Some(heard));
+}
+
+/// A world saved in the middle of a course and loaded goes on as the one it was saved from.
+#[test]
+fn a_world_loaded_in_the_middle_of_a_course_goes_on_alike() {
+    use std::hash::{Hash, Hasher};
+    let digest = |sim: &Sim| -> Vec<(String, u64)> {
+        persist::encode_sections(sim)
+            .iter()
+            .map(|x| {
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                x.bytes.hash(&mut h);
+                (format!("{}#{}", x.tag, x.index), h.finish())
+            })
+            .collect()
+    };
+    let mut s = scene(1, false);
+    s.befriend();
+    s.review();
+    assert_eq!(s.enrolments().len(), 1);
+    // To the middle of the first day of lessons.
+    s.sim.advance_minutes(13 * 60).expect("advances");
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let saves = SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
+    let saved = persist::save(&mut s.sim, &saves, SaveKind::Manual, "course").expect("saves");
+    let mut loaded = persist::load(&saved.path, content()).expect("loads");
+    assert_eq!(loaded.people().enrolments, s.sim.people().enrolments);
+    for _ in 0..3 {
+        s.sim.advance_minutes(24 * 60).expect("advances");
+        loaded.advance_minutes(24 * 60).expect("advances");
+        let differ: Vec<String> = digest(&loaded)
+            .into_iter()
+            .zip(digest(&s.sim))
+            .filter(|(a, b)| a != b)
+            .map(|(a, _)| a.0)
+            .collect();
+        assert!(differ.is_empty(), "{differ:?} differ");
+    }
+}

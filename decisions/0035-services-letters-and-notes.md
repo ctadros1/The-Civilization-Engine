@@ -96,6 +96,10 @@ Amended by slice B19 (crafts pass between families):
 - **Who learns.** Whoever has begun, or else the oldest child, or else a grown member where there are
   hands to spare. More than one may be sent in a review, for different crafts, where the household
   has the hands and food for it and its harvest is not at hand.
+- **News of a craft** goes about without teaching it: buying at another household's door, at home as
+  elsewhere, a good only one craft makes shows that the craft exists, and those who keep company at
+  the hearth tell each other, by the chance of routine talk, of the craft lately come to them. Both
+  give awareness (ADR-0008 §2) and no hours.
 - **What a craft requires** is not asked of its learner, on purpose (ADR-0008 §6): who has learnt it
   beside its knower can do it.
 

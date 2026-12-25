@@ -117,6 +117,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
 
       - name: Attach local Rust build directories
         if: runner.environment == 'self-hosted'
@@ -128,11 +129,24 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          # Diagnostic (scratch, never merged): L05a's send-back rule (PROJECT_PLAN.md section 9, "Landmarks
+          # on the fastest ground"). The same years lived before (e3c1c39c, counters only) and after
+          # (d90405f6), one at a time on one node, in turn, so that neither side is always first.
+          mkdir -p "$RUNNER_TEMP/arc" "$RUNNER_TEMP/pair"; nproc; free -g | sed -n 2p; uptime
+          here=$(git rev-parse HEAD)
+          for side in before:e3c1c39c after:d90405f6; do
+            git checkout -q --force "${side#*:}"
+            cargo build --locked --release -p civ-sim --example bench_village
+            cp target/release/examples/bench_village "$RUNNER_TEMP/pair/${side%%:*}"
+          done
+          git checkout -q --force "$here"
+          sha256sum "$RUNNER_TEMP"/pair/*
+          one() { { echo "load $(cut -d' ' -f1-3 /proc/loadavg)"; timeout 5400 "$RUNNER_TEMP/pair/$1" --seed "$2" --people 150 --size 1024 --days "$3" --window 30 --digest 2>&1 || echo "NOT FINISHED: $?"; } > "$RUNNER_TEMP/arc/seed$2-$1.txt"; }
+          one before 3 365; one after 3 365
+          one after 4 365; one before 4 365
+          one before 5 365; one after 5 365
+          one after 6 730; one before 6 730
+          for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -142,6 +156,9 @@ jobs:
             ${{ runner.temp }}/consistency.json
             ${{ runner.temp }}/notables.json
             ${{ runner.temp }}/dashboard.json
+            ${{ runner.temp }}/saves
+            ${{ runner.temp }}/arc
+            ${{ runner.temp }}/year.txt
           if-no-files-found: ignore
           retention-days: 14
   # A milestone demo's long run (M10 slice EL; M11d), dispatched by the owner: the example's record is

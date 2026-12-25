@@ -416,7 +416,9 @@ fn resolve_all(sim: &mut Sim) {
 
 /// The digest of the world a household run of `stream` stands in at its second midnight, that
 /// day already lived (see [`run`]): two streams with the same one live the same year from there,
-/// for nothing that is left differs between them but a stream that orders nothing.
+/// for nothing that is left differs between them but a stream that orders nothing. That holds while
+/// every settlement stays household-resolved; were one founded or held Detailed later in the year,
+/// a second life might have parted from the first there, and is passed over for another stream's.
 fn dawn(
     content: &ContentRegistry,
     save: &Path,
@@ -428,11 +430,23 @@ fn dawn(
     resolve_all(&mut sim);
     sim.advance_to_midnight().map_err(|e| e.to_string())?;
     // All a save would hold, but for what the stream itself leaves there: its state and the order
-    // it gave events now void (the clock and the queue), and what each weighed when deciding on
-    // the first day, which is shown and all but never lived by. The next identity, which the
-    // clock's section holds too, is told on its own: a child's draws are keyed by theirs.
+    // it gave events (the clock and the queue: the parked people's steps are void, and the day's
+    // other events, a gate's or a fire's, come when the rest of the world has them), and what each
+    // weighed when deciding on the first day, which is shown and all but never lived by. The next
+    // identity, which the clock's section holds too, is told on its own: a child's draws are keyed
+    // by theirs.
     let mut h = DefaultHasher::new();
     sim.ids().peek_next().hash(&mut h);
+    // Someone not parked, their settlement held Detailed for now (ADR-0032 §1), still lives by
+    // steps the stream orders: that world is no other stream's, and its year is lived.
+    if sim
+        .people()
+        .people
+        .iter()
+        .any(|(_, p)| !p.act.steps.is_empty())
+    {
+        stream.hash(&mut h);
+    }
     for s in persist::encode_sections(&sim) {
         if ![
             persist::SECTION_CLOCK,

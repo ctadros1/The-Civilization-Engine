@@ -913,6 +913,9 @@ pub struct TechniqueDef {
     /// content API 182; research 07-09 §1.10: codifiability); 0: it cannot be learnt from the
     /// page, only heard of there.
     pub codified: f64,
+    /// The share of its chances of a child a couple who know it escape while they are wholly minded
+    /// to wait (slice B13a; content API 252); 0 for what has nothing to do with it.
+    pub spares_births: f64,
 }
 
 /// The authored activities, goods and crops.
@@ -2110,6 +2113,28 @@ pub struct FertilityParams {
     pub boys_per_100_girls: f64,
     /// Extra energy a pregnancy costs its mother in each trimester, kcal a day.
     pub pregnancy_kcal_day: [f64; 3],
+    /// What minds a couple to wait before another child (slice B13a).
+    pub plans: BirthPlans,
+}
+
+/// How far a couple who know how to put off a child are minded to (slice B13a; content API 252): by
+/// their living children, and then by a part of its own for each of what they weigh. Nothing here is
+/// a number of children anyone wants or may have: each more minds them more, and none ends it. All
+/// nought, the default, is a couple who never wait.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BirthPlans {
+    /// Living children at which their minding is half of what it could come to with many.
+    pub children_half: f64,
+    /// The part of it that is theirs whatever their food and her age.
+    pub w_always: f64,
+    /// The part that grows as their food falls short of lasting until the next harvest.
+    pub w_food: f64,
+    /// The part that grows with her age, from none at `age_from` to the whole of it at `age_until`.
+    pub w_age: f64,
+    /// Her age, years, from which it counts.
+    pub age_from: f64,
+    /// Her age, years, at which it counts whole.
+    pub age_until: f64,
 }
 
 /// Where a new couple lives (research 06-01 §1.3).

@@ -51,6 +51,10 @@ pub(crate) struct TechniqueFile {
     /// alone takes; 0 by default, heard of from the page but not learnt there.
     #[serde(default)]
     pub codified: f64,
+    /// Content API 252 (slice B13a): the share of its chances of a child a couple who know it
+    /// escape while wholly minded to wait; 0 by default.
+    #[serde(default)]
+    pub spares_births: f64,
 }
 
 fn default_group() -> u16 {
@@ -166,6 +170,7 @@ impl TechniqueFile {
                 .map_or([0.0; 3], |b| [b.bleeding, b.infection, b.obstructed]),
             group: self.group,
             codified: self.codified,
+            spares_births: self.spares_births,
         })
     }
 
@@ -208,6 +213,12 @@ impl TechniqueFile {
             p.push(format!(
                 "`codified` must be 0 or between 1 and 100 (got {})",
                 self.codified
+            ));
+        }
+        if !(self.spares_births.is_finite() && (0.0..=1.0).contains(&self.spares_births)) {
+            p.push(format!(
+                "`spares_births` must be between 0 and 1 (got {})",
+                self.spares_births
             ));
         }
         if let Some(b) = &self.birth {

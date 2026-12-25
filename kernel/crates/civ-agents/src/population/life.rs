@@ -15,9 +15,9 @@
 
 use super::*;
 use crate::demography::{
-    DAYS_PER_MONTH, Draw, conception_chance_scaled, couple_score, daily_from_monthly, death_today,
-    fecundity, inherit_traits, life_rng, minutes_of_days, pick_name, pick_softmax,
-    pregnancy_course, recovery_days, too_close,
+    ChildPlans, DAYS_PER_MONTH, Draw, conception_chance, conception_chance_scaled, couple_score,
+    daily_from_monthly, death_today, fecundity, inherit_traits, life_rng, minded_to_wait,
+    minutes_of_days, pick_name, pick_softmax, pregnancy_course, recovery_days, too_close,
 };
 use crate::history::{Cause, Moved, Origin, ResidenceWhy, Stay, Union};
 use crate::ledger::{Channel, Leg};
@@ -1476,6 +1476,96 @@ impl Population {
         }
     }
 
+    /// The share of her chances of a child `woman` and her partner could escape by what either of
+    /// them knows ([`crate::params::TechniqueDef::spares_births`]); 0 where neither knows how.
+    fn births_spared(&self, catalog: &Catalog, woman: PermanentId) -> f64 {
+        let Some(w) = self.person(woman) else {
+            return 0.0;
+        };
+        let man = w.partner.and_then(|q| self.person(q));
+        let known = |t: usize| w.knows(t) || man.is_some_and(|m| m.knows(t));
+        catalog
+            .techniques
+            .iter()
+            .enumerate()
+            .filter(|&(t, d)| d.spares_births > 0.0 && known(t))
+            .map(|(_, d)| d.spares_births)
+            .fold(0.0, f64::max)
+    }
+
+    /// Living children of `a` or of `b`: by the index of everyone's children where it is up to date
+    /// ([`Self::refresh_kin`]), else from the records it is made of.
+    fn children_living(&self, a: PermanentId, b: PermanentId) -> usize {
+        let theirs = |r: &PersonRecord| {
+            let mut parents = [r.mother, r.father].into_iter().flatten();
+            parents.any(|q| q == a || q == b)
+        };
+        let alive = |c: &PermanentId| self.person(*c).is_some();
+        let scan = || {
+            let all = self.records.values().filter(|r| theirs(r));
+            all.filter(|r| alive(&r.id)).count()
+        };
+        if self.children_indexed != self.records.len() {
+            return scan();
+        }
+        let mut all: Vec<PermanentId> = [a, b]
+            .iter()
+            .filter_map(|q| self.children.get(q))
+            .flatten()
+            .copied()
+            .collect();
+        all.sort_unstable();
+        all.dedup();
+        let living = all.iter().filter(|c| alive(c)).count();
+        debug_assert_eq!(living, scan(), "the index of children is stale");
+        living
+    }
+
+    /// What `woman` and the partner she lives with weigh before another child, and what it leaves of
+    /// the chance of one (slice B13a): their living children, her age, and whether their household's
+    /// food lasts until its next harvest. `None` where neither knows how to put one off, or there is
+    /// no couple. Read off what they are and have whenever it is asked, and never kept: the same
+    /// people in the same state wait alike, in a world loaded as in one lived on.
+    pub fn child_plans(
+        &self,
+        land: &Land,
+        catalog: &Catalog,
+        params: &PeopleParams,
+        now: SimTime,
+        woman: PermanentId,
+    ) -> Option<ChildPlans> {
+        let spares = self.births_spared(catalog, woman);
+        if spares <= 0.0 {
+            return None;
+        }
+        let w = self.person(woman)?;
+        let man = self.person(w.partner?)?;
+        if man.household != w.household {
+            return None;
+        }
+        let x = self.household(w.household)?;
+        let eaten = x.members.len().max(1) as f64 * params.household.daily_kcal_per_person;
+        let held = stock_kcal(&stores_now(x, now, params, &catalog.goods), &catalog.goods);
+        let food_days = held / eaten.max(1.0);
+        // Where nothing is grown, food is wanted for the year round.
+        let wait_days = catalog
+            .crops
+            .get(params.farm.crop)
+            .map_or(DAYS_PER_YEAR as f64, |c| {
+                farm::days_to_harvest(c, self.fields_of(land, x.id), now.day_index())
+            })
+            .max(1.0);
+        let (living, age) = (self.children_living(w.id, man.id), w.age_years(now));
+        let plans = &params.fertility.plans;
+        Some(ChildPlans {
+            living,
+            age,
+            food_days,
+            wait_days,
+            left: 1.0 - spares * minded_to_wait(plans, living, age, food_days / wait_days),
+        })
+    }
+
     fn conceptions(&mut self, ctx: &mut Ctx, day: i64) {
         let (now, params) = (ctx.now, ctx.params);
         let f = &params.fertility;
@@ -1502,14 +1592,25 @@ impl Population {
                 continue;
             }
             let age = p.age_years(now);
-            // What the couple's own doing leaves of the chance: all of it, as nobody can put a
-            // child off.
-            let left = 1.0;
-            let worn = depleted(p, now, params);
-            let chance = conception_chance_scaled(f, age, f64::from(p.fecundity), worn, left);
-            if chance <= 0.0 || life_rng(ctx.seed, id, day, Draw::Conception).next_f64() >= chance {
+            let (own, worn) = (f64::from(p.fecundity), depleted(p, now, params));
+            let u = life_rng(ctx.seed, id, day, Draw::Conception).next_f64();
+            if u >= conception_chance(f, age, own, worn) {
                 continue;
             }
+            // What the couple's own doing leaves of that chance (slice B13a), on the same draw: it
+            // only ever takes from it, so it is asked of nobody who would not conceive today anyway.
+            if self.births_spared(ctx.catalog, id) > 0.0 {
+                self.refresh_kin();
+            }
+            let left = self
+                .child_plans(ctx.land, ctx.catalog, params, now, id)
+                .map_or(1.0, |plans| plans.left);
+            if u >= conception_chance_scaled(f, age, own, worn, left) {
+                continue;
+            }
+            let Some(p) = self.person_mut(id) else {
+                continue;
+            };
             let mut rng = life_rng(ctx.seed, id, day, Draw::Pregnancy);
             let (due, loss) = pregnancy_course(f, age, now, &mut rng);
             p.repro = Repro::Pregnant {

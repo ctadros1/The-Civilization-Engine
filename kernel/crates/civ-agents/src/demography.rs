@@ -12,7 +12,7 @@ use civ_core::time::DAYS_PER_YEAR;
 use civ_core::{PermanentId, Rng64, SimTime};
 
 use crate::history::{Cause, PersonRecord};
-use crate::params::{FamilyParams, FertilityParams, MortalityParams, step_at};
+use crate::params::{BirthPlans, FamilyParams, FertilityParams, MortalityParams, step_at};
 use crate::person::Traits;
 
 /// Purpose tag for life draws (ADR-0003 keyed randomness).
@@ -121,6 +121,38 @@ pub fn conception_chance_scaled(
             * hunger
             * left.clamp(0.0, 1.0),
     )
+}
+
+/// How far a couple who know how are minded to wait before another child, 0 to 1 (slice B13a): by
+/// how many of theirs live, and with them by what a year's life sets a family's mind on: whether
+/// their food lasts (`covers`, the share of the days to the next harvest it would feed them) and
+/// her age. Smooth in all three, and nought with no child living: a couple without children never
+/// wait. It is their own lot they weigh, never their neighbours' nor how many people there are.
+pub fn minded_to_wait(plans: &BirthPlans, living: usize, age: f64, covers: f64) -> f64 {
+    if living == 0 {
+        return 0.0;
+    }
+    let many = 1.0 - 0.5f64.powf(living as f64 / plans.children_half.max(1e-6));
+    let short = 1.0 - covers.clamp(0.0, 1.0);
+    let years = (plans.age_until - plans.age_from).max(1e-6);
+    let late = ((age - plans.age_from) / years).clamp(0.0, 1.0);
+    (many * (plans.w_always + plans.w_food * short + plans.w_age * late)).clamp(0.0, 1.0)
+}
+
+/// What a couple who know how to put off a child weigh tonight, and what it leaves of the chance of
+/// one. Worked out when asked from what they are and have, never kept.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ChildPlans {
+    /// Children of either of them alive and living in this world.
+    pub living: usize,
+    /// Her age, years.
+    pub age: f64,
+    /// Days their household's food would feed it.
+    pub food_days: f64,
+    /// Days until its next harvest.
+    pub wait_days: f64,
+    /// The share of her chance to conceive that is left: 1 where they do not wait.
+    pub left: f64,
 }
 
 /// How a pregnancy conceived at `conceived` by a mother of `age` will go: when it ends and
@@ -373,6 +405,14 @@ pub(crate) mod tests {
             weaned_recovery_months: 2.0,
             boys_per_100_girls: 105.0,
             pregnancy_kcal_day: [85.0, 285.0, 475.0],
+            plans: BirthPlans {
+                children_half: 2.0,
+                w_always: 0.2,
+                w_food: 0.5,
+                w_age: 0.3,
+                age_from: 25.0,
+                age_until: 40.0,
+            },
         }
     }
 
@@ -504,6 +544,30 @@ pub(crate) mod tests {
         };
         assert!((month(0.4) - 0.4 * month(1.0)).abs() < 1e-9);
         assert_eq!(month(0.0), 0.0);
+    }
+
+    #[test]
+    fn a_couple_wait_the_more_the_more_children_the_less_food_and_the_older_she_is() {
+        let p = fertility().plans;
+        let minded = |living, age, covers| minded_to_wait(&p, living, age, covers);
+        // Without a child, never, however hungry or late.
+        assert_eq!(minded(0, 39.0, 0.0), 0.0);
+        // Every child more minds them more, and no number of them settles it.
+        let by_children: Vec<f64> = (0..12).map(|n| minded(n, 30.0, 0.5)).collect();
+        assert!(by_children.windows(2).all(|w| w[0] < w[1]));
+        let steps: Vec<f64> = by_children.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(steps.windows(2).all(|w| w[1] < w[0]), "{steps:?}");
+        assert!(by_children[11] < 1.0);
+        // Less food and more years, each by itself.
+        assert!(minded(3, 30.0, 0.1) > minded(3, 30.0, 0.9));
+        assert!(minded(3, 38.0, 0.5) > minded(3, 28.0, 0.5));
+        // More food than lasts to the harvest, and years before it counts, are no reason either way.
+        assert_eq!(minded(3, 22.0, 5.0), minded(3, 18.0, 1.0));
+        // By hand: three children are 0.646 of many; half the food and a third of the way from 25 to
+        // 40 come to 0.2 + 0.25 + 0.1.
+        assert!((minded(3, 30.0, 0.5) - 0.646_447 * 0.55).abs() < 1e-6);
+        // Weights left out are a couple who never wait.
+        assert_eq!(minded_to_wait(&BirthPlans::default(), 9, 39.0, 0.0), 0.0);
     }
 
     #[test]

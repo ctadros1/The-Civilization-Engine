@@ -63,7 +63,7 @@ pub use start::StartDef;
 /// Version of the authoring format this build understands.
 pub const CONTENT_SCHEMA: u32 = 1;
 /// Version of the kernel's content API (which kinds and meanings exist).
-pub const KERNEL_CONTENT_API: u32 = 250;
+pub const KERNEL_CONTENT_API: u32 = 252;
 /// The base pack. It names no other pack's ids (E2007), and the rules for what a pack adds (E3009
 /// to E3011) are only reported for it ([`reach::Reach`]).
 pub const CORE_PACK: &str = "core";
@@ -97,7 +97,7 @@ pub enum Severity {
 /// | E3002 | The `kind` is unknown, or missing |
 /// | E3003 | Not exactly one world-generation preset is marked `default = true` |
 /// | E3004 | Not exactly one people profile, or not exactly one land profile |
-/// | E3005 | A technique gates no work: no recipe, activity, building program, bridge, vehicle or well system names it, nor any disease as a treatment, nor any law as what its sponsor must know, nor does it prevent deaths in childbirth, nor does a technique that does need it |
+/// | E3005 | A technique gates no work: no recipe, activity, building program, bridge, vehicle or well system names it, nor any disease as a treatment, nor any law as what its sponsor must know, nor does it prevent deaths in childbirth or let a couple put off a birth, nor does a technique that does need it |
 /// | E3006 | Techniques' prerequisites form a cycle |
 /// | E3007 | A recipe can never be worked: an input or tool comes only from recipes that need it |
 /// | E3008 | A technique is neither a founders' craft nor findable from them by work people do ([`reach`]) |
@@ -2283,6 +2283,8 @@ fn knowledge_problems(
             // Or the deaths in childbirth it prevents at a birth its knower attends (M10c slice
             // EA).
             || def.birth.iter().any(|&e| e > 0.0)
+            // Or the births a couple who know it can put off (slice B13a).
+            || def.spares_births > 0.0
         })
         .collect();
     // Or a technique that gates work needs it first (M10c slice EC: reckoning before reading).
@@ -2309,7 +2311,7 @@ fn knowledge_problems(
                 &rel_of(&def.id),
                 None,
                 format!(
-                    "technique `{}` gates no work: no recipe, activity, building program, bridge, vehicle or well system names it, nor any disease as a treatment, nor any law as what its sponsor must know, nor does it prevent deaths in childbirth, nor does a technique that does need it",
+                    "technique `{}` gates no work: no recipe, activity, building program, bridge, vehicle or well system names it, nor any disease as a treatment, nor any law as what its sponsor must know, nor does it prevent deaths in childbirth or let a couple put off a birth, nor does a technique that does need it",
                     def.id
                 ),
             );

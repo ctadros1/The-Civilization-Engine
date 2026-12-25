@@ -2,7 +2,7 @@
 //! Every field is required: an omitted number is an error, never a silent engine default.
 
 use civ_agents::params::{
-    BandParams, BuildParams, DecisionParams, EnergyParams, FamilyParams, FarmParams,
+    BandParams, BirthPlans, BuildParams, DecisionParams, EnergyParams, FamilyParams, FarmParams,
     FertilityParams, FirmParams, HouseholdParams, KnowledgeParams, MarketParams, MortalityParams,
     NameParams, PeopleParams, Residence, Siler, SleepParams, SocialParams,
 };
@@ -2538,6 +2538,34 @@ pub(crate) struct Fertility {
     pub weaned_recovery_months: f64,
     pub boys_per_100_girls: f64,
     pub pregnancy_kcal_day: [f64; 3],
+    /// Content API 252 (slice B13a): what minds a couple who know how to put off a child to wait;
+    /// left out, nobody ever does.
+    #[serde(default)]
+    pub plans: Option<Plans>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Plans {
+    pub children_half: f64,
+    pub w_always: f64,
+    pub w_food: f64,
+    pub w_age: f64,
+    pub age_from: f64,
+    pub age_until: f64,
+}
+
+impl Plans {
+    fn params(&self) -> BirthPlans {
+        BirthPlans {
+            children_half: self.children_half,
+            w_always: self.w_always,
+            w_food: self.w_food,
+            w_age: self.w_age,
+            age_from: self.age_from,
+            age_until: self.age_until,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -2832,6 +2860,7 @@ impl PeopleFile {
                     weaned_recovery_months: f.weaned_recovery_months,
                     boys_per_100_girls: f.boys_per_100_girls,
                     pregnancy_kcal_day: f.pregnancy_kcal_day,
+                    plans: f.plans.as_ref().map(Plans::params).unwrap_or_default(),
                 }
             },
             family: {
@@ -4019,6 +4048,17 @@ impl PeopleFile {
         non_negative("fertility.boys_per_100_girls", f.boys_per_100_girls, &mut p);
         for v in f.pregnancy_kcal_day {
             non_negative("fertility.pregnancy_kcal_day", v, &mut p);
+        }
+        if let Some(w) = &f.plans {
+            positive("fertility.plans.children_half", w.children_half, &mut p);
+            unit("fertility.plans.w_always", w.w_always, &mut p);
+            unit("fertility.plans.w_food", w.w_food, &mut p);
+            unit("fertility.plans.w_age", w.w_age, &mut p);
+            ascending(
+                "fertility.plans' ages",
+                [w.age_from, w.age_until].into_iter(),
+                &mut p,
+            );
         }
         let y = &self.family;
         for (name, lo, hi) in [

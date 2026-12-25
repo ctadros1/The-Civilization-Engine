@@ -50,7 +50,7 @@ pub(super) struct Gather<'a> {
 
 /// `list` by the id `key` reads from each, the first kept where several share one, as a search
 /// from the list's start finds it.
-fn firsts<'a, T>(list: &'a [T], key: impl Fn(&T) -> PermanentId) -> FastMap<PermanentId, &'a T> {
+fn firsts<T>(list: &[T], key: impl Fn(&T) -> PermanentId) -> FastMap<PermanentId, &T> {
     let mut by = FastMap::default();
     for x in list {
         by.entry(key(x)).or_insert(x);

@@ -56,6 +56,19 @@ pub struct FieldHire {
     pub good: usize,
 }
 
+impl ReapOffer {
+    /// The offer as the observer is shown it.
+    fn shown(self) -> FieldHire {
+        FieldHire {
+            task: self.task,
+            field: self.field,
+            hours: self.hours,
+            kg_per_hour: self.kg_per_hour,
+            good: self.good,
+        }
+    }
+}
+
 /// The field person `p` is out for hire on, if they are: work for hire (`Behavior::Hire`) on a
 /// field ([`Population::hired_set_out`]).
 fn hired_on_field(ctx: &Ctx, p: &Person) -> Option<PermanentId> {
@@ -152,13 +165,30 @@ impl Population {
     /// What household `employer` would hire of field work now, if anything: the offer someone
     /// weighing work for hire would weigh ([`Self::reap_offer`]), read only, for the observer.
     pub fn field_hire(&self, ctx: &Ctx, employer: PermanentId) -> Option<FieldHire> {
-        self.reap_offer(ctx, employer).map(|o| FieldHire {
-            task: o.task,
-            field: o.field,
-            hours: o.hours,
-            kg_per_hour: o.kg_per_hour,
-            good: o.good,
-        })
+        self.reap_offer(ctx, employer).map(ReapOffer::shown)
+    }
+
+    /// [`Self::field_hire`] of each of `households` that would hire any, in the order given. The
+    /// hands already out for hire are gathered once for them all, when first wanted, as one who
+    /// weighs many employers at a moment gathers them (live-scale slice L09a): one by one, each
+    /// household read everyone out for hire again.
+    pub fn field_hires(
+        &self,
+        ctx: &Ctx,
+        households: &[PermanentId],
+    ) -> Vec<(PermanentId, FieldHire)> {
+        let hired = std::cell::OnceCell::new();
+        let set_out = |ids: &[PermanentId]| {
+            Self::hours_on(hired.get_or_init(|| self.hired_set_out(ctx)), ids)
+        };
+        households
+            .iter()
+            .filter_map(|&h| {
+                let fields = self.field_indices(ctx.land, h);
+                let offer = self.reap_offer_with(ctx, h, &fields, &set_out)?;
+                Some((h, offer.shown()))
+            })
+            .collect()
     }
 
     /// Person `person` works `minutes` for hire on `field`, as a session out for hire ends:

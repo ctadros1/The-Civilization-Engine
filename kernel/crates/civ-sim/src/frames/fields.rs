@@ -198,10 +198,12 @@ pub fn fields_response(sim: &mut Sim) -> Vec<u8> {
                 .or(f.holder.settlement())
                 .map_or(0, |s| s.get());
             let r = f.rect;
+            // One offer a household at most, by household, oldest id first.
             let hire = hires
-                .iter()
-                .find(|(h, o)| *h == f.household && o.field == f.id)
-                .map(|(_, o)| o);
+                .binary_search_by_key(&f.household, |(h, _)| *h)
+                .ok()
+                .map(|i| &hires[i].1)
+                .filter(|o| o.field == f.id);
             wire::FieldInfo::create(
                 &mut fbb,
                 &wire::FieldInfoArgs {

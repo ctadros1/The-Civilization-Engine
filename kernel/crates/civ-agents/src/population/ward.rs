@@ -114,6 +114,7 @@ classed! {
         reach_cells: own!(Derived),
         water_draws: own!(Count),
         hearths_lit: own!(Count),
+        mill_trips: own!(Count),
         ovens: own!(Count),
         vehicles_left: own!(Count),
         handled_probe: own!(Count),

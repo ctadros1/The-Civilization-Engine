@@ -120,6 +120,7 @@ pub use crime::TakeProbe;
 pub use destructor::{REFUSE, engine_evening_kg};
 pub use fire::softening;
 pub use founding::FoundParts;
+pub use mills::MillTrips;
 pub use payments::Burden;
 pub use picking::PickPlace;
 pub use polity::{SitPools, Sitters, periodic_turn};
@@ -1022,6 +1023,9 @@ pub struct Population {
     pub water_draws: WaterDraws,
     /// Meals by a fire lit for them (counters, not saved; ADR-0033 §1, amended 2026-12-16).
     pub hearths_lit: HearthsLit,
+    /// Trips with grain to neighbours' mills, on days lived by the clock and by household
+    /// (counters, not saved; slice B29).
+    pub mill_trips: [MillTrips; 2],
     /// Households' waits for an oven and the keep holding back its fuel (counters, not saved;
     /// `docs/briefs/cooking-fuel.md` §3.6 (a)'s count).
     pub ovens: OvenCount,

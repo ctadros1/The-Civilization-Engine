@@ -58,6 +58,24 @@ struct Mill {
     at: (f32, f32),
 }
 
+/// Trips with grain to neighbours' mills, for the record (slice B29; counters, not saved, read by
+/// no decision).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MillTrips {
+    /// Sessions sat at a neighbour's mill, and those of them that ground something.
+    pub trips: u64,
+    pub ground: u64,
+    /// The grain ground, the flour it gave and the owner's toll out of that, kilograms.
+    pub grain_kg: f64,
+    pub flour_kg: f64,
+    pub toll_kg: f64,
+    /// Hours sat there, without the walk.
+    pub sat_h: f64,
+    /// Hours the flour brought home would have cost its household by its own best way, less what
+    /// the grain cost it, the toll paid: what the sitting and the walk are to be set against.
+    pub spared_h: f64,
+}
+
 /// A mill a household would set: its intake and wheel on a reach, the headrace between them, and
 /// what it would bring the household a year and over its years, hours of its work.
 struct MillPlan {
@@ -304,7 +322,7 @@ impl Population {
             let Some(owner) = self.household(m.owner) else {
                 continue;
             };
-            if owner.members.is_empty() || owner.settlement != x.settlement {
+            if !Self::grinds_for(owner, x) {
                 continue;
             }
             let Some(way) = Self::miller_way(ways, owner, m.id == m.owner) else {
@@ -324,6 +342,26 @@ impl Population {
             }
         }
         best
+    }
+
+    /// Whether `owner` grinds at its mill for household `x`: another of its settlement with someone
+    /// living in it.
+    fn grinds_for(owner: &Household, x: &Household) -> bool {
+        owner.id != x.id && !owner.members.is_empty() && owner.settlement == x.settlement
+    }
+
+    /// Hours each unit of `r` ground at a neighbour's mill spares a household its goods cost
+    /// `costs`, `labour_h` of them its own at the stones: what the flour it keeps of it costs it
+    /// now, less the grain and that labour.
+    fn spared_h(costs: &[Option<f64>], r: &crate::params::RecipeDef, labour_h: f64) -> Option<f64> {
+        let &(flour, per) = r.outputs.first()?;
+        let now_h = costs.get(flour).copied().flatten()?;
+        let mut by_mill = labour_h;
+        for &(g, amount) in &r.inputs {
+            by_mill += costs.get(g).copied().flatten()? * amount;
+        }
+        // A unit gives its flour less the toll: what each kilogram brought home spares.
+        Some(now_h * (per * (1.0 - TOLL_SHARE)) - by_mill)
     }
 
     /// What turns a mill for the owner's neighbours: at a wheel, the water at `site` alone, whatever
@@ -387,15 +425,7 @@ impl Population {
         if units < 1.0 {
             return None;
         }
-        let costs = self.own_costs_of(ctx, x);
-        let now_h = costs.get(flour).copied().flatten()?;
-        let mut by_mill = r.unit_h;
-        for &(g, amount) in &r.inputs {
-            by_mill += costs.get(g).copied().flatten()? * amount;
-        }
-        // A unit gives its flour less the toll: what each kilogram brought home spares.
-        let kept = per * (1.0 - TOLL_SHARE);
-        let saved = now_h * kept - by_mill;
+        let saved = Self::spared_h(&self.own_costs_of(ctx, x), r, r.unit_h)?;
         if saved <= 0.0 {
             return None;
         }
@@ -407,6 +437,36 @@ impl Population {
             left_h: units * unit_hours,
             saves_per_hour: saved / unit_hours,
         })
+    }
+
+    /// Minutes of grinding left for person `h` on trip `cand` to a neighbour's mill, as a member who
+    /// weighed it now would find: none once their household wants no more flour or the wheel's day
+    /// is spent (slice B29; ADR-0032 §2). `None` if `cand` is no trip to a mill.
+    pub(super) fn mill_minutes(
+        &mut self,
+        ctx: &Ctx,
+        h: Handle<Person>,
+        cand: &decide::Candidate,
+    ) -> Option<u32> {
+        let Target::Mill(mill) = cand.scored.target else {
+            return None;
+        };
+        let p = self.people.get(h)?;
+        let rate = ctx
+            .catalog
+            .activities
+            .get(usize::from(cand.scored.def))
+            .map_or(1.0, |a| a.rate);
+        // The pace `decide.rs`'s `session_at_site` plans the session by.
+        let capacity = interpolate(&ctx.params.capacity_by_age, p.age_years(ctx.now));
+        let pace = (capacity * rate).max(0.05);
+        let x = self.household(p.household)?.clone();
+        let (field_key, _) = self.walking_field_of(ctx, (x.id, x.settlement, x.home));
+        let left = self
+            .mill_facts(ctx, &x, field_key, false)
+            .filter(|f| f.mill == mill)
+            .map_or(0.0, |f| (f.left_h * 60.0 / pace).round().max(1.0));
+        Some(left as u32)
     }
 
     /// The mill person `who`'s household would grind at, as their decision sees it: for tests.
@@ -457,12 +517,18 @@ impl Population {
             return;
         };
         let household = p.household;
-        if owner == household || !open {
-            return;
-        }
+        let hours = f64::from(minutes) / 60.0;
+        let lived = usize::from(self.resolving);
+        self.mill_trips[lived].trips += 1;
+        self.mill_trips[lived].sat_h += hours;
+        // It may have changed hands, been sold its wheel or lost its people since they set off.
         let ways = toll_ways(ctx.catalog);
-        let way = self.household(owner);
-        let Some(way) = way.and_then(|o| Self::miller_way(&ways, o, site.is_none())) else {
+        let way = self
+            .household(owner)
+            .zip(self.household(household))
+            .filter(|(o, x)| open && Self::grinds_for(o, x))
+            .and_then(|(o, _)| Self::miller_way(&ways, o, site.is_none()));
+        let Some(way) = way else {
             return;
         };
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
@@ -471,12 +537,12 @@ impl Population {
         else {
             return;
         };
-        let hours = f64::from(minutes) / 60.0;
         let wanted = make::units_in(r, f64::from(minutes), 1.0)
             .min(params.household.carry_kg / per_in.max(1e-9));
         self.settle_yards(ctx, owner, r);
         let water = Self::miller_water(site.map(|_| mill));
         let session = self.session_by(ctx, owner, r, (hours, wanted), water);
+        let costs = self.household(household).map(|x| self.own_costs_of(ctx, x));
         let mut units = session.units;
         let mut toll = 0.0;
         if let Some(x) = self
@@ -509,6 +575,13 @@ impl Population {
             amount: toll,
         }];
         self.transfer(now, params, goods, &legs, Channel::Toll);
+        let told = &mut self.mill_trips[lived];
+        told.ground += 1;
+        told.grain_kg += units * per_in;
+        told.flour_kg += units * per;
+        told.toll_kg += toll;
+        let spared = costs.and_then(|c| Self::spared_h(&c, r, 0.0));
+        told.spared_h += units * spared.unwrap_or(0.0);
         // The wheel turned for the hours the grinding took at its power, and what else turned the
         // stones wears by what it gave.
         self.settle_session(ctx, owner, r, &session, units);

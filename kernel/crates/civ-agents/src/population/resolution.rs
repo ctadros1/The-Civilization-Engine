@@ -107,7 +107,7 @@ fn work_place(c: &decide::Candidate, home: (f32, f32)) -> (f32, f32) {
 
 /// Behaviours a household-resolved day shares hours among (slice DG): the rest wait for slice DH
 /// or are not taken while household-resolved (ADR-0032 §2).
-const SHARED: [Behavior; 36] = [
+const SHARED: [Behavior; 37] = [
     Behavior::Gather,
     Behavior::Farm,
     Behavior::Build,
@@ -145,13 +145,16 @@ const SHARED: [Behavior; 36] = [
     Behavior::Attend,
     Behavior::Poll,
     Behavior::Petition,
+    // Slice B29: grain to a neighbour's mill, a walk within the settlement. Not in [`ONCE`], so
+    // that a part of a trip is a shorter session; [`Population::mill_minutes`] ends it.
+    Behavior::Mill,
 ];
 
 /// Behaviours never taken while household-resolved (ADR-0032 §2): journeys to another place
-/// (a visit, a fetch, carrying dues, a band, grain to a mill) and the fire behaviours, as no fire
+/// (a visit, a fetch, carrying dues, a band) and the fire behaviours, as no fire
 /// starts there and a burning settlement is held Detailed. Sleep, meals and water are lived apart
 /// from the shares.
-pub const NOT_TAKEN: [Behavior; 10] = [
+pub const NOT_TAKEN: [Behavior; 9] = [
     Behavior::Visit,
     Behavior::Fetch,
     Behavior::Carry,
@@ -160,7 +163,6 @@ pub const NOT_TAKEN: [Behavior; 10] = [
     Behavior::Strip,
     Behavior::Salvage,
     Behavior::Pull,
-    Behavior::Mill,
     Behavior::Move,
 ];
 
@@ -869,15 +871,21 @@ impl Population {
                             let mut doing = cand.clone();
                             let mut runs: Vec<(u32, (f32, f32))> =
                                 vec![(0, work_place(cand, hh.home))];
+                            // The block's minutes from repetition `k` on, and minutes a trip to a
+                            // mill was shorter than its repetition.
+                            let rest = |k: u32| {
+                                if k < planned {
+                                    each * f64::from(planned - k) + cut_lasts
+                                } else {
+                                    cut_lasts
+                                }
+                            };
+                            let mut unlived = 0u32;
                             for k in 0..reps_of {
                                 if task_done(ctx, &doing) {
                                     let when = midnight.plus_minutes(at(k));
                                     let Some(next) = self.next_field(ctx, h, &doing, when) else {
-                                        spare += if k < planned {
-                                            each * f64::from(planned - k) + cut_lasts
-                                        } else {
-                                            cut_lasts
-                                        };
+                                        spare += rest(k);
                                         break;
                                     };
                                     let place = work_place(&next, hh.home);
@@ -886,6 +894,14 @@ impl Population {
                                         _ => runs.push((k, place)),
                                     }
                                     doing = next;
+                                }
+                                // Grain goes to a neighbour's mill only while its household still
+                                // wants flour and the wheel's day still holds some, and for no
+                                // longer than that (slice B29).
+                                let grinding = self.mill_minutes(ctx, h, &doing);
+                                if grinding == Some(0) {
+                                    spare += rest(k);
+                                    break;
                                 }
                                 // Work done at home is walked home to first from wherever the
                                 // last repetition left them, as a Detailed day's next activity
@@ -904,6 +920,11 @@ impl Population {
                                 } else {
                                     cut.map(|m| m.min(work_minutes(&doing)))
                                 };
+                                let work = grinding.map_or(work, |left| {
+                                    let full = work.unwrap_or_else(|| work_minutes(&doing));
+                                    unlived += full.saturating_sub(left);
+                                    Some(full.min(left))
+                                });
                                 self.enact(ctx, h, &doing, part.site, &hh, work, true);
                                 reps += 1;
                                 worked += work.unwrap_or_else(|| work_minutes(&doing));
@@ -918,7 +939,8 @@ impl Population {
                                 whole + cut_lasts
                             } else {
                                 each * f64::from(reps)
-                            };
+                            } - f64::from(unlived);
+                            spare += f64::from(unlived);
                             let end = (t + lasts.round() as i64).min(to);
                             if end > t {
                                 // A block for each field its repetitions were lived on.

@@ -14064,8 +14064,9 @@ sum for a way of making (`value::way_h`).
   without a home would build.
 - **When an index is stale:** a building put up since it was made is read from the end of the land's
   list; one taken out or given makes the whole list be read until the index is next brought up to
-  date, as a place's day begins or a home is planned; after a load it starts empty. Households by settlement keep their own stale mark. Each reading is held to
-  the old scan by a debug assertion, which the scenes and lib tests run.
+  date, as a place's day begins or a home is planned; after a load it starts empty. Households by settlement keep their own stale mark. Each reading,
+  the pits near a home among them, is held to the old scan by a debug assertion, which the scenes and
+  lib tests run.
 - **Measured** (four cores shared, load 11 to 14; base with the laps against the final code, turn
   about, two runs each, two days from the same saves; CPU seconds):
 
@@ -14077,21 +14078,30 @@ sum for a way of making (`value::way_h`).
   | 10,056, second day | the midnight | 14.0, 13.4 | 12.1, 13.2 |
   | | household days | 12.2, 11.5 | 12.0, 12.9 |
   | 20,002 in ten places, first day | the midnight | 24.7, 27.4 | 26.9, 24.3 |
+  | | `factions_day` | 0.07, 0.13 | under 0.004 |
   | 20,005, second day, a review day | the midnight | 27.8, 26.7 | 21.9, 22.0 |
   | | `polity_day: review` | 15.3, 11.8 | 8.8, 7.7 |
+  | | `factions_day` | 0.12, 0.12 | under 0.005 |
   | | household days | 12.1, 14.5 | 12.8, 13.9 |
 
   **What this shows and does not.** `factions_day` is gone in the town and the review is down by a third
-  or more. **The household days are no shorter in these worlds on an ordinary day, within a spread of
+  or more. The town is the world's only settlement, so nothing can have been bought elsewhere there:
+  its 1.5 to 1.7 s is saved by asking that first and stopping, not by the lean sum. That sum could run only in the ten
+  places, where the step took 0.07 to 0.13 s before and now falls below the bench's shortest rows; whether anything had been bought elsewhere there was
+  not recorded. **The household days are no shorter in these worlds on an ordinary day, within a spread of
   a fifth.** Their scans were small beside route searches at this size; what the indexes buy is that
-  these scans no longer grow with the rest of the world, which the counting tests hold and no bench
-  has timed; those over every workshop still do. Earlier runs an hour apart seemed to halve the household day: that was the machine's
+  these scans no longer grow with the rest of the world, which the counting tests hold (for a
+  household's buildings, who hears of a place found, finding by id and one household's costs) and no
+  bench has timed; those over every workshop still do. Earlier runs an hour apart seemed to halve the household day: that was the machine's
   load. The midnight still holds the thread 12 to 26 CPU seconds; only the spread (L06) cures it.
 - **Tests that count work:** one member's stake works out one household's costs, and no more with
   the town doubled; a household day looks at three buildings at most, on average, each time a
-  household's own are asked for, also with four times the world's buildings; a field or building is found in 17 looks among
+  household's own are asked for, also with four times the world's buildings, and to tell of a place
+  found at fewer households than the two places hold, also with four times the world's
+  households; a field or building is found in 17 looks among
   10,000. Beside them: the lean stake is the whole forecast's to the bit, for a seller, a buyer, one
-  with no part, a recognized organization's members, and one of a place taken in.
+  with no part, a recognized organization's members, and one of a place taken in; and a home is
+  sited clear of a pit or a spoil heap where it would have stood.
 - **Not done:** firms by owner (`works_fuel_keep`, `find_deal`, `best_job`: B08's time);
   `workshop_plans` and `begin_home`, which still read every building, for the few who come to them;
   the `prospect` and `take_target` tidying, which has no shown benefit; the step list, the split and

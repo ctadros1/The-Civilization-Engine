@@ -93,6 +93,7 @@ Nothing passes between settlements today.
   Children then learn it at home. Within a settlement there is a fourth (M10c slice EB; slice B19):
   - someone is sent for lessons to a household theirs has a tie with, kin, friend or regular trade
     partner, that agrees to teach them (ADR-0035 §5).
+  Friends of two homes may besides find together what neither could alone (slice B19; ADR-0008 §3).
 - **Seeing gives awareness only.** A visitor who sees work done that needs a technique they lack, or a household that acquires a good made with one, gets an awareness entry with source `Seen` and the settlement. Awareness already raises the rate of trying toward a technique (ADR-0008 §3's reconstruction route), and that is all it does. Which work counts as seen is a tuning value: work at places within sight of the visitor's way.
 - **Adoption stays economic.** A household works by the cheapest recipe its members know (ADR-0008, consequences), so a technique arriving with a spouse is used or not by the same comparison. No new score is needed.
 - **Provenance.** A `Known` event caused by an arrival names the settlement the knower came from. It is saved because it cannot be derived once they die.

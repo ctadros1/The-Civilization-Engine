@@ -357,6 +357,46 @@ COMMON RULES. Both day modes. No plot. Never weaken a test. A world that still d
 
 ## B19. Crafts pass between families
 
+**Written, not yet run** (2026-12-25), on `claude/learn-from-others`, on top of B06 and B30; no new save, wire or content
+API number. **Nothing of it has been compiled, run or measured yet**: the scenes, the reading below and the paired
+dashboard are all still to come. The rules are in `population/learning.rs`; ADR-0035 §5 and ADR-0008 §3 are amended.
+Where it departs from this spec, and why:
+
+- *What a household asks to learn,* in turn: what it bought and could not make, what it holds or goes without and cannot
+  make, what it would make in far fewer hours, then the crafts that might ease its hardest felt trouble by B06's own
+  score, and last one craft it has only heard of, when one of its people is curious (`curious_share`, one draw a
+  review). Only curiosity asks that the craft be heard of; the others bring a want to those a household may ask, and come to
+  nothing where none of them knows the craft. *Pay* prompts nothing by itself but the letters a paid office asks for, as
+  before.
+- *Agreement* is worked out when it is asked for and never saved, so there is no table for it: kin always and for
+  nothing, friends and regular trade partners for a fee lessened by regard, and not those who live by selling the craft's
+  goods (reason 172). A fee is owed only for a day a lesson was had.
+- *Trying together* needs no meeting and no agreement kept. Whoever tries may have for company the grown and well people
+  of homes of the settlement they themselves have a tie with and think well of, the best regarded first, three homes at
+  most (`MOST_COMPANY`, NUDGE), who would teach what they show by the same rule as for lessons. It is one session with
+  one draw. The find is the finder's, who then knows it as any finder does; the chronicle names who showed the rest.
+  What the other home knows already is not found with it: that is asked after as lessons. Nobody is paid, and the
+  other's hour is not counted against their day.
+- *How far a craft can be written* is in the content's 41 technique files, authored priors. The number is the hours of
+  reading for an hour beside a teacher, so high means hard, not easy as this spec had it. In a default world nobody
+  reads or writes at first, so it does nothing there until someone does.
+- *Who taught whom* is told on person and household pages in rows, from what the living remember of how they came to
+  know: a pupil who has died is no longer told of. No new wire field.
+
+Reckon with, when it is read: tries that were shut to a household alone are open now, so scenes that count tries or finds
+may move; each decision to try looks at the ties of whoever decides; a household page works out the same for its members.
+
+The scenes are in `kernel/crates/civ-sim/tests/learning.rs`, among them this spec's five. **How many households know a
+craft one, three and five years on** is a reading of its own, `examples/crafts_spread.rs`: five crafts nobody knows are
+given after a first year, each to one home in every settlement, nobody else can find them, and each seed is lived twice,
+with learning from another household and with it taken out, and told by settlement. From `kernel/`:
+
+`cargo run --release -p civ-sim --example crafts_spread -- 3 60 3 5 1`
+
+Three seeds, three bands of 60, a first year and five after, lived by household: 36 world years. Nobody has timed it;
+the guess is one to three hours on one core of the homelab, and `-- 1 60 2 1` is a first try of a few minutes. No
+suite of the homelab workflow runs it: it needs a scratch branch of its own, as the other readings had.
+
 - **Branch:** `claude/learn-from-others`. **Size:** M. **Waits for:** B06.
 - **Saves and wire:** none expected, or one additive table for agreements to teach
 - **What changes in lived worlds:** Grown people and children learn crafts from kin, friends and trade partners, and some are refused.

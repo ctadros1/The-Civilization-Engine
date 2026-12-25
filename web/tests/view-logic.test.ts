@@ -8,7 +8,7 @@ import {
   formatSimMinute,
   formatSpeed,
   litHomesText,
-  paceText,
+  keepingUpText,
   saveLineText,
   simDate,
 } from "../src/format.js";
@@ -52,9 +52,9 @@ describe("calendar", () => {
 
   it("says how the world keeps up with the speed chosen (wire 1.126)", () => {
     const pace = (words: string, achievedSpeed: number | null, owedSeconds: number) =>
-      paceText({ words, achievedSpeed, owedSeconds }, 96);
+      keepingUpText({ words, achievedSpeed, owedSeconds }, 96);
     // Nothing told: paused, an Accelerated speed, Max or an older host.
-    expect(paceText(null, 96)).toBe("");
+    expect(keepingUpText(null, 96)).toBe("");
     expect(pace("keeping pace", 96, 0.4)).toBe("keeping pace");
     expect(pace("behind", 38.4, 12.4)).toBe("behind · 0.4× · 12 s owed");
     expect(pace("behind", 4.8, 30)).toBe("behind · 0.05× · 30 s owed");

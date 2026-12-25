@@ -18,7 +18,7 @@ import {
   formatTools,
   litHomesText,
   formatWhen,
-  paceText,
+  keepingUpText,
   saveLineText,
 } from "./format.js";
 import {
@@ -4484,7 +4484,7 @@ export function bindUi(store: Store, actions: Actions): void {
         : "",
     );
     const pace = open ? (state.snapshot?.pace ?? null) : null;
-    const keeping = state.welcome ? paceText(pace, state.welcome.speed1x) : "";
+    const keeping = state.welcome ? keepingUpText(pace, state.welcome.speed1x) : "";
     const paceLine = $("pace");
     setText(paceLine, keeping);
     paceLine.dataset.words = pace?.words ?? "";

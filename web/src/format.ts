@@ -63,7 +63,7 @@ export function formatSpeed(speed: number, speed1x: number): string {
  * really lived at and the real time it is owed, "behind · 0.4× · 12 s owed". Nothing where the host
  * tells nothing.
  */
-export function paceText(pace: WorldPace | null, speed1x: number): string {
+export function keepingUpText(pace: WorldPace | null, speed1x: number): string {
   if (!pace) return "";
   if (pace.words === "keeping pace") return pace.words;
   const parts = [pace.words];

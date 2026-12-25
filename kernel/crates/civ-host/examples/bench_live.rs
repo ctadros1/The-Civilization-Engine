@@ -34,15 +34,19 @@
 //!   which adds a made-up pack holding every good and recipe again.
 //! - `ground`: one band of 150 on `--size` cells, one day: the bytes a cell. Run it at 768, 2,048
 //!   and 4,096.
+//! - `shares`: what a household day's processor time goes to, day by day and unpaced (live-scale
+//!   slice L13's first reading, `bench_live/shares.rs`): 4 places of 1,500 to 4,500 on 2,048 cells,
+//!   all by household, 82 days.
 //!
 //! **Options**, over the workload's own: `--people N` a place, `--groups N`, `--size N`, `--seed N`,
+//! `--places N,N,...` (people of each place, instead of `--people` and `--groups`),
 //! `--scale F` (people a place, times F), `--load FILE`, `--speeds 1,3,10`, `--days N` (at each
 //! speed, one after another), `--detailed one|all|none`, `--settle N` (days lived first, unpaced),
 //! `--month-end yes|no`, `--pace wall|cpu` (what the virtual clock runs on; `cpu` where other work
 //! shares the machine), `--double-content`, `--fresh-snapshots` (nothing kept from one snapshot to
-//! the next), `--save-to DIR` (keeps the world made ready, before the
-//! measured days), `--timers off`, `--digest` (of every section a save would hold, at the end: the
-//! same with the timers on and off).
+//! the next), `--save-to DIR` (keeps the world made ready, before the measured days),
+//! `--timers off`, `--minutes F` (`shares` begins no day that would end later), `--digest` (of
+//! every section a save would hold, at the end: the same with the timers on and off).
 
 use std::collections::BTreeMap;
 use std::fmt::{Debug, Write as _};
@@ -59,6 +63,9 @@ use civ_schema::flatbuffers::FlatBufferBuilder;
 use civ_sim::frames::{self, kept::Kept};
 use civ_sim::{Mode, NewWorld, Sim, persist};
 use commons_persist::{Limits, SaveDir, SaveKind, SnapshotInfo, SnapshotReader, SnapshotWriter};
+
+#[path = "bench_live/shares.rs"]
+mod shares;
 
 /// The host's tick, seconds ([`civ_host::engine::EngineConfig`]'s default).
 const TICK_S: f64 = 0.05;
@@ -839,6 +846,8 @@ struct Options {
     workload: String,
     people: u32,
     groups: u32,
+    /// People of each place, where they are not alike; else empty.
+    places: Vec<u32>,
     size: u32,
     seed: u64,
     scale: f64,
@@ -853,6 +862,8 @@ struct Options {
     double_content: bool,
     fresh_snapshots: bool,
     timers: bool,
+    /// Most minutes the measured days may take; 0 for no end.
+    minutes: f64,
     digest: bool,
 }
 
@@ -863,6 +874,7 @@ fn workload(name: &str) -> Option<Options> {
         workload: name.to_owned(),
         people,
         groups,
+        places: Vec::new(),
         size,
         seed: 2,
         scale: 1.0,
@@ -877,6 +889,7 @@ fn workload(name: &str) -> Option<Options> {
         double_content: false,
         fresh_snapshots: false,
         timers: true,
+        minutes: 0.0,
         digest: false,
     };
     let each = [1.0, 3.0, 10.0];
@@ -887,14 +900,21 @@ fn workload(name: &str) -> Option<Options> {
         "aged" => of(0, 0, 0, &[1.0], 10, false, Detailed::All),
         "vocabulary" => of(1000, 3, 1024, &[1.0], 2, false, Detailed::One),
         "ground" => of(150, 1, 768, &[1.0], 1, false, Detailed::All),
+        // From 12 March to 2 June: the day after each of three path surveys, and twelve weeks.
+        "shares" => Options {
+            places: vec![1500, 2500, 3500, 4500],
+            settle: 10,
+            ..of(0, 0, 2048, &[1.0], 82, false, Detailed::None)
+        },
         _ => return None,
     })
 }
 
-const USAGE: &str = "--workload places|towns|hamlets|aged|vocabulary|ground [--people N] [--groups \
-N] [--size N] [--seed N] [--scale F] [--load FILE] [--save-to DIR] [--speeds 1,3,10] [--days N] \
-[--settle N] [--month-end yes|no] [--detailed one|all|none] [--pace wall|cpu] [--double-content] \
-[--fresh-snapshots] [--timers on|off] [--digest]";
+const USAGE: &str = "--workload places|towns|hamlets|aged|vocabulary|ground|shares [--people N] \
+[--groups N] [--places N,N,...] [--size N] [--seed N] [--scale F] [--load FILE] [--save-to DIR] \
+[--speeds 1,3,10] [--days N] [--minutes F] [--settle N] [--month-end yes|no] \
+[--detailed one|all|none] [--pace wall|cpu] [--double-content] [--fresh-snapshots] \
+[--timers on|off] [--digest]";
 
 fn parse<T: std::str::FromStr>(flag: &str, v: &str) -> Result<T, String> {
     v.parse().map_err(|_| format!("{flag} cannot be {v}"))
@@ -920,6 +940,13 @@ fn options() -> Result<Options, String> {
                     "--workload" => {}
                     "--people" => o.people = parse(flag, v)?,
                     "--groups" => o.groups = parse(flag, v)?,
+                    "--places" => {
+                        o.places = v
+                            .split(',')
+                            .map(|x| parse(flag, x))
+                            .collect::<Result<_, _>>()?;
+                    }
+                    "--minutes" => o.minutes = parse(flag, v)?,
                     "--size" => o.size = parse(flag, v)?,
                     "--seed" => o.seed = parse(flag, v)?,
                     "--scale" => o.scale = parse(flag, v)?,
@@ -953,6 +980,9 @@ fn options() -> Result<Options, String> {
         return Err("aged needs --load FILE, a save of year 3 or later".to_owned());
     }
     o.people = (f64::from(o.people) * o.scale).round() as u32;
+    for n in &mut o.places {
+        *n = (f64::from(*n) * o.scale).round() as u32;
+    }
     Ok(o)
 }
 
@@ -1035,17 +1065,24 @@ fn world(o: &Options, content: &mut ContentRegistry) -> Sim {
     if let Some(file) = &o.load {
         return persist::load(file, content).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
     }
+    let sizes = if o.places.is_empty() {
+        vec![o.people; o.groups.max(1) as usize]
+    } else {
+        o.places.clone()
+    };
     let band = &mut content.people.params.band;
-    band.max_size = band.max_size.max(o.people);
-    band.min_size = band.min_size.min(o.people);
+    for &n in &sizes {
+        band.max_size = band.max_size.max(n);
+        band.min_size = band.min_size.min(n);
+    }
     let request = NewWorld {
         name: "Bench".to_owned(),
         seed: o.seed,
         preset_id: content.default_preset().id.clone(),
         size_cells: o.size,
-        band_size: o.people,
-        neighbours: vec![o.people; o.groups.saturating_sub(1) as usize],
-        neighbours_known: o.groups > 1,
+        band_size: sizes[0],
+        neighbours: sizes[1..].to_vec(),
+        neighbours_known: sizes.len() > 1,
         start_id: String::new(),
         cultures: Vec::new(),
         regime_id: String::new(),
@@ -1148,6 +1185,16 @@ fn main() {
         let saved = persist::save(&mut sim, &saves, SaveKind::Manual, "bench").expect("saves");
         println!("saved {}", saved.path.display());
     }
+    if o.workload == "shares" {
+        let sound = shares::run(&mut sim, &o);
+        if o.digest {
+            digest_report(&sim);
+        }
+        if !sound {
+            std::process::exit(1);
+        }
+        return;
+    }
     if o.timers {
         if let Ok(mut h) = HEARD.lock() {
             *h = Some(Heard::default());
@@ -1155,6 +1202,9 @@ fn main() {
         laps::listen(laps::Listener {
             lap: on_lap,
             event: on_event,
+            // Ways found are told by their counts, and stay in the step that asked for them.
+            begins: || {},
+            ends: |_| {},
         });
     }
     let mut kept = Kept::default();

@@ -21,7 +21,7 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use civ_core::FastMap;
+use civ_core::{FastMap, laps};
 
 use crate::grid::{D8, D8_DIST};
 use crate::{WATER_LAKE, WATER_OCEAN, WATER_RIVER, WorldMap};
@@ -87,6 +87,9 @@ pub struct NavGrid {
     /// A digest of the fastest ground ([`NavGrid::fastest_revision`]).
     fastest_revision: u64,
 }
+
+/// What a bench is told a route search is ([`laps::within`]).
+const SEARCHING: &str = "ways: searches";
 
 /// What finding ways on this thread has taken since it began, counted (never saved, and read by no
 /// decision): what a benchmark or a test reads before and after ([`RouteWork::since`]).
@@ -1166,6 +1169,7 @@ impl NavGrid {
     /// ends in turn until the fills meet or one runs out of ground, so it costs about twice the
     /// smaller side; a side that ran out is kept ([`Parts`]) and answers for its cells at once.
     pub fn joined(&self, elevation: &[f32], from: usize, to: usize) -> bool {
+        let _asking = laps::within("ways: whether ends join");
         self.ask_joined(elevation, (from, to), true).unwrap_or(true)
     }
 
@@ -1447,6 +1451,7 @@ impl NavGrid {
         budget: usize,
         landmarks: Option<&Landmarks>,
     ) -> RouteResult {
+        let _searching = laps::within(SEARCHING);
         let search = (elevation, (from, to), trail_max, budget, landmarks);
         self.route_steps(search, trail, &mut [])
     }
@@ -1465,6 +1470,7 @@ impl NavGrid {
         landmarks: Option<&Landmarks>,
         kept: &mut StepSeconds,
     ) -> RouteResult {
+        let _searching = laps::within(SEARCHING);
         let search = (elevation, (from, to), trail_max, budget, landmarks);
         self.route_steps(search, trail, self.kept_steps(kept, elevation))
     }
@@ -1783,6 +1789,7 @@ impl NavGrid {
         elevation: &[f32],
         trail: &dyn Fn(usize) -> f32,
     ) -> Vec<u64> {
+        let _comparing = laps::within("ways: ground compared");
         let tile = tile.max(1);
         let (tx, ty) = (self.width.div_ceil(tile), self.height.div_ceil(tile));
         let mut out = vec![0xcbf2_9ce4_8422_2325u64; tx * ty];
@@ -2030,6 +2037,7 @@ impl NavGrid {
         max_seconds: f32,
         trail: &dyn Fn(usize) -> f32,
     ) -> TravelField {
+        let _filling = laps::within("ways: walking fields");
         self.travel_field_untrimmed(elevation, from, max_seconds, trail)
             .trimmed()
     }
@@ -2215,6 +2223,7 @@ impl NavGrid {
         route: &Route,
         trail: &dyn Fn(usize) -> f32,
     ) -> (Vec<(f32, f32)>, Vec<f32>) {
+        let _drawing = laps::within("ways: drawn straight");
         let c = self.cell_m as f32;
         let w = self.width;
         let centre = |i: u32| {

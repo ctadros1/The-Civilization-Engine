@@ -1023,3 +1023,153 @@ fn a_rubble_wall_shaken_down_makes_its_settlement_build_rubble_walls_thicker() {
         wall_cm(1.0)
     );
 }
+
+/// The reach whose banks hold the most over its flow today, and a flow a quarter over its banks:
+/// one that seldom floods but when raised.
+fn quiet_reach(sim: &Sim) -> (usize, f32) {
+    let flows = sim
+        .land()
+        .river_flows(sim.map(), &sim.rules().land, sim.now().day_index());
+    let (reach, banks) = sim
+        .land()
+        .floodplain
+        .reaches
+        .iter()
+        .enumerate()
+        .map(|(r, x)| (r, x.bankfull_discharge_m3s))
+        .filter(|&(r, banks)| banks > f64::from(flows[r]))
+        .min_by(|a, b| {
+            let full = |&(r, banks): &(usize, f64)| f64::from(flows[r]) / banks;
+            full(a).total_cmp(&full(b))
+        })
+        .expect("a reach within its banks");
+    (reach, (1.25 * banks) as f32)
+}
+
+/// The high waters kept as open are those a look through every one finds; how many are open.
+/// Read from a copy, as they stand: reaching for the people to change them forgets what is
+/// derived.
+#[track_caller]
+fn open_as_scanned(sim: &Sim) -> usize {
+    let mut floods = sim.people().floods.clone();
+    let scan: Vec<usize> = floods
+        .high_waters
+        .iter()
+        .enumerate()
+        .filter(|(_, h)| h.ended.is_none())
+        .map(|(i, _)| i)
+        .collect();
+    assert!(floods.open_is_right());
+    assert_eq!(floods.open_waters(), scan);
+    for reach in 0..sim.map().reaches.len() as u16 {
+        let first = floods
+            .high_waters
+            .iter()
+            .position(|h| h.reach == reach && h.ended.is_none());
+        assert_eq!(floods.open_on(reach), first, "reach {reach}");
+    }
+    scan.len()
+}
+
+/// Finding the open high waters looks only at those kept as open. They are the ones a look
+/// through every high water finds, each day of a year with several floods, after one that rose
+/// and fell on one day, and in a world loaded while one was open, which lives on alike.
+#[test]
+fn the_open_high_waters_kept_are_those_a_look_through_all_of_them_finds() {
+    let mut sim = world();
+    let (reach, over) = quiet_reach(&sim);
+    let on = |sim: &Sim| -> Vec<civ_agents::floods::HighWater> {
+        let all = &sim.people().floods.high_waters;
+        all.iter()
+            .filter(|h| usize::from(h.reach) == reach)
+            .cloned()
+            .collect()
+    };
+    // Up and down on one day: the second order asks for less than flows by itself.
+    sim.raise_river(reach, over, 2).expect("raise");
+    assert!(open_as_scanned(&sim) > 0);
+    assert!(on(&sim).last().expect("a high water").ended.is_none());
+    sim.raise_river(reach, 0.001, 1).expect("let fall");
+    let fell = on(&sim).pop().expect("a high water");
+    assert_eq!(fell.ended, Some(fell.began), "it rose and fell on one day");
+    open_as_scanned(&sim);
+    // And up again on that day: another high water, the reach's only open one.
+    sim.raise_river(reach, over, 2).expect("raise");
+    assert_eq!(on(&sim).len(), 2);
+    open_as_scanned(&sim);
+    for round in 0..6 {
+        if round > 0 {
+            sim.raise_river(reach, over, 3).expect("raise");
+        }
+        assert!(open_as_scanned(&sim) > 0, "round {round}");
+        if round == 2 {
+            let mut loaded = paired(&mut sim);
+            assert_eq!(open_as_scanned(&loaded), open_as_scanned(&sim));
+            for _ in 0..5 {
+                sim.advance_minutes(DAY).expect("advance");
+                loaded.advance_minutes(DAY).expect("advance");
+                assert_eq!(open_as_scanned(&loaded), open_as_scanned(&sim));
+            }
+            same(&sim, &loaded);
+        }
+        for _ in 0..61 {
+            sim.advance_minutes(DAY).expect("advance");
+            open_as_scanned(&sim);
+        }
+    }
+    let ended = on(&sim).iter().filter(|h| h.ended.is_some()).count();
+    assert!(ended >= 4, "several floods came and went: {ended}");
+}
+
+/// A world with thousands of floods behind it looks at no more high waters in a day than its twin
+/// without them, and the same high waters rise and fall in both.
+#[test]
+fn floods_long_past_cost_a_day_nothing() {
+    const PAST: u32 = 5_000;
+    let mut sim = world();
+    let mut old = paired(&mut sim);
+    let now = old.now();
+    let past = &mut old.people_mut_for_tests().floods.high_waters;
+    let before = past.len();
+    for _ in 0..PAST {
+        past.push(civ_agents::floods::HighWater {
+            origin: Default::default(),
+            id: past.len() as u32 + 1,
+            reach: 0,
+            settlement: None,
+            at: (0.0, 0.0),
+            began: now,
+            ended: Some(now),
+            peak_discharge: 1.0,
+            peak_stage: 0.0,
+            episode: None,
+            buildings_flooded: 0,
+            fields_flooded: 0,
+            spoiled_kg: 0.0,
+            scoured_crossings: 0,
+        });
+    }
+    let (reach, over) = quiet_reach(&sim);
+    let mut looked = Vec::new();
+    for s in [&mut sim, &mut old] {
+        s.raise_river(reach, over, 4).expect("raise");
+        // The first look reads the whole list once.
+        s.advance_minutes(DAY).expect("advance");
+        assert!(open_as_scanned(s) > 0);
+        let start = s.people().floods.waters_looked_at();
+        for _ in 0..6 {
+            s.advance_minutes(DAY).expect("advance");
+        }
+        looked.push(s.people().floods.waters_looked_at() - start);
+    }
+    assert!(looked[0] > 0, "a high water was open");
+    assert_eq!(looked[0], looked[1]);
+    let came = |s: &Sim, skip: usize| -> Vec<_> {
+        let all = &s.people().floods.high_waters;
+        all[skip..]
+            .iter()
+            .map(|h| (h.reach, h.began, h.ended, h.peak_discharge.to_bits()))
+            .collect()
+    };
+    assert_eq!(came(&sim, before), came(&old, before + PAST as usize));
+}

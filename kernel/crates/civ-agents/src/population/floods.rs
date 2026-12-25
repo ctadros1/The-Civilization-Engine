@@ -24,11 +24,7 @@ impl Population {
                 .get(r)
                 .is_some_and(|rh| rh.excess_volume_m3(f64::from(q)) > 0.0);
 
-            let active_idx = self
-                .floods
-                .high_waters
-                .iter()
-                .position(|hw| hw.reach == r as u16 && hw.ended.is_none());
+            let active_idx = self.floods.open_on(r as u16);
 
             let origin = crate::floods::Origin::recorded(sources.clone());
             if is_high {
@@ -117,8 +113,8 @@ impl Population {
             } else if let Some(idx) = active_idx {
                 // High water receded
                 receded = true;
-                let hw = &mut self.floods.high_waters[idx];
-                hw.ended = Some(now);
+                self.floods.recede(idx, now);
+                let hw = &self.floods.high_waters[idx];
                 let at = hw.at;
                 let settlement = hw.settlement;
                 let ep_id = hw.episode;
@@ -135,29 +131,34 @@ impl Population {
 
                 // If all high waters for this episode ended, close episode
                 if let Some(ep_id) = ep_id
+                    && !self.floods.open_in_episode(ep_id)
                     && let Some(ep) = self
                         .floods
                         .flood_episodes
                         .iter_mut()
+                        .rev()
                         .find(|e| e.id == ep_id)
                 {
-                    let any_open = ep.high_waters.iter().any(|&h_id| {
-                        self.floods
-                            .high_waters
-                            .iter()
-                            .any(|h| h.id == h_id && h.ended.is_none())
-                    });
-                    if !any_open {
-                        ep.ended = Some(now);
-                    }
+                    ep.ended = Some(now);
                 }
             }
         }
 
-        for hw in &self.floods.high_waters {
-            if hw.ended.is_none()
-                && let Some(id) = hw.episode
-                && let Some(ep) = self.floods.flood_episodes.iter_mut().find(|ep| ep.id == id)
+        let open = self.floods.open_waters();
+        debug_assert!(
+            self.floods.open_is_right(),
+            "the high waters kept as open are not those of the list"
+        );
+        for &i in &open {
+            let hw = &self.floods.high_waters[i];
+            // The episode of an open high water is among the last.
+            if let Some(id) = hw.episode
+                && let Some(ep) = self
+                    .floods
+                    .flood_episodes
+                    .iter_mut()
+                    .rev()
+                    .find(|ep| ep.id == id)
             {
                 ep.origin.join(&hw.origin);
             }
@@ -173,21 +174,20 @@ impl Population {
                 .peak_depth_m
                 .max(ctx.land.deepest_flood_over_works(ctx.map));
         }
-        for hw in self
-            .floods
-            .high_waters
-            .iter_mut()
-            .filter(|h| h.ended.is_none())
-        {
+        if !open.is_empty() {
+            // Counted once: they are the same for every reach.
             let flooded_bld = ctx.land.buildings.iter().filter(|b| b.days_wet > 0).count() as u32;
-            hw.buildings_flooded = hw.buildings_flooded.max(flooded_bld);
             let fld_flooded = ctx
                 .land
                 .fields
                 .iter()
                 .filter(|f| f.submerged_days > 0)
                 .count() as u32;
-            hw.fields_flooded = hw.fields_flooded.max(fld_flooded);
+            for &i in &open {
+                let hw = &mut self.floods.high_waters[i];
+                hw.buildings_flooded = hw.buildings_flooded.max(flooded_bld);
+                hw.fields_flooded = hw.fields_flooded.max(fld_flooded);
+            }
         }
 
         // 2. Household flood memory. What a flood cost a household is remembered for its

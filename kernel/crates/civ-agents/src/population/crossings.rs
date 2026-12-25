@@ -175,14 +175,8 @@ impl Population {
                     .unwrap_or(0.0);
                 if q_bf > 0.0 && f64::from(q) / q_bf > def.margin {
                     self.crossing_gives_way(ctx, i, Collapse::Scour, None);
-                    if let Some(hw) = self
-                        .floods
-                        .high_waters
-                        .iter_mut()
-                        .rev()
-                        .find(|h| h.reach == r as u16 && h.ended.is_none())
-                    {
-                        hw.scoured_crossings += 1;
+                    if let Some(at) = self.floods.open_on(r as u16) {
+                        self.floods.high_waters[at].scoured_crossings += 1;
                     }
                     continue;
                 }

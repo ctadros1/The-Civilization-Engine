@@ -128,11 +128,20 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          # Diagnostic (scratch, never merged): from pots to a forged tool at the greatest pace, and with each
+          # part of B30 taken out; the everyday scenes first. One scene failing does not hide the others.
+          A="$RUNNER_TEMP/arc"; mkdir -p "$A"; nproc; free -g | sed -n 2p; uptime
+          T="cargo test --locked --profile simcheck"
+          $T -p civ-sim --test scenes --no-run
+          go() { local n=$1 t=$2; shift 2; { time timeout "$t" "$@"; echo "EXIT $?"; } > "$RUNNER_TEMP/$n.txt" 2>&1 || true; grep -v "Compiling" "$RUNNER_TEMP/$n.txt" | tail -300 > "$A/$n.txt"; }
+          go a-knowledge 20m $T -p civ-agents --lib knowledge::
+          go a-content 20m $T -p civ-content
+          go b-doors 60m $T -p civ-sim --test scenes -- doors:: --nocapture --test-threads 4
+          go c-open 150m $T -p civ-sim --test scenes -- --ignored --exact doors::at_the_greatest_pace_a_settlement_comes_from_pots_to_a_forged_tool --nocapture &
+          go d-no-handful 200m $T -p civ-sim --test scenes -- --ignored --exact doors::at_the_greatest_pace_no_tool_is_forged_where_a_handful_will_not_do --nocapture &
+          go e-old-works 200m $T -p civ-sim --test scenes -- --ignored --exact doors::at_the_greatest_pace_no_tool_is_forged_by_trying_at_the_old_works --nocapture &
+          wait
+          for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -142,6 +151,9 @@ jobs:
             ${{ runner.temp }}/consistency.json
             ${{ runner.temp }}/notables.json
             ${{ runner.temp }}/dashboard.json
+            ${{ runner.temp }}/saves
+            ${{ runner.temp }}/arc
+            ${{ runner.temp }}/year.txt
           if-no-files-found: ignore
           retention-days: 14
   # A milestone demo's long run (M10 slice EL; M11d), dispatched by the owner: the example's record is

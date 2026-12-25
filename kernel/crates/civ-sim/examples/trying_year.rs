@@ -1,8 +1,10 @@
 //! What an ordinary default village tries at (slice B06): a founding of the default size on a
 //! default map lives some years in detail, nothing given or changed, and every session of trying
-//! chosen is counted by what it was aimed at and by the trouble that turned people to it.
+//! chosen is counted by what it was aimed at and by the trouble that turned people to it. With a
+//! fourth argument of 1 its days are lived by household instead, which keep no such choices: there
+//! only the hours toward each technique are told. Both tell how much of life was hunger.
 //!
-//! `cargo run --release -p civ-sim --example trying_year -- [years] [seed] [people]`
+//! `cargo run --release -p civ-sim --example trying_year -- [years] [seed] [people] [0 or 1]`
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -24,6 +26,7 @@ fn main() {
     let years = args.next().unwrap_or(1);
     let seed = args.next().unwrap_or(1);
     let people = args.next().unwrap_or(0) as u32;
+    let by_household = args.next() == Some(1);
     let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
         .expect("content/ is above the crate");
     let content = civ_content::load(&root)
@@ -47,7 +50,14 @@ fn main() {
     )
     .expect("generates");
     let begun = sim.people().people.len();
-    println!("seed {seed}: {begun} people founded, lived in detail");
+    let how = if by_household {
+        let all: Vec<_> = sim.land().settlements.iter().map(|s| s.id).collect();
+        sim.set_household_resolved(all);
+        "by household"
+    } else {
+        "in detail"
+    };
+    println!("seed {seed}: {begun} people founded, lived {how}");
     for year in 1..=years {
         live_a_year(&mut sim, year);
     }
@@ -59,6 +69,7 @@ fn live_a_year(sim: &mut Sim, year: u64) {
     let mut held = 0;
     let techniques = sim.rules().catalog.techniques.len();
     let hours_before = hours(sim);
+    let toward_before: Vec<f64> = (0..techniques).map(|t| toward(sim, t)).collect();
     let (records, known) = (
         sim.people().records.len(),
         (0..techniques).map(|t| finders(sim, t)).collect::<Vec<_>>(),
@@ -112,6 +123,27 @@ fn live_a_year(sim: &mut Sim, year: u64) {
     for ((name, why), n) in rows {
         println!("{n:>6}  {name:<34}{why}");
     }
+    let day = sim.now().day_index();
+    let homes = sim.people().households.iter();
+    let hungry: Vec<f64> = homes.map(|(_, h)| h.tallies.hungry(day)).collect();
+    let least = sim.rules().people.knowledge.trying.least_share;
+    println!(
+        "hunger: {:.1} % of the last looks, felt by {} of {} households",
+        100.0 * hungry.iter().sum::<f64>() / hungry.len().max(1) as f64,
+        hungry.iter().filter(|&&h| h >= least).count(),
+        hungry.len()
+    );
+    let mut most: Vec<(f64, &str)> = (0..techniques)
+        .map(|t| {
+            (
+                toward(sim, t) - toward_before[t],
+                &*sim.rules().catalog.techniques[t].name,
+            )
+        })
+        .filter(|x| x.0 >= 1.0)
+        .collect();
+    most.sort_by(|a, b| b.0.total_cmp(&a.0));
+    println!("hours toward each: {most:.0?}");
     for (t, before) in known.into_iter().enumerate() {
         let after = finders(sim, t);
         if after > before {
@@ -124,6 +156,12 @@ fn live_a_year(sim: &mut Sim, year: u64) {
 /// Hours that have counted toward a find.
 fn hours(sim: &Sim) -> f64 {
     sim.people().trying.all().map(|x| x.1).sum()
+}
+
+/// Of them, those toward technique `t`.
+fn toward(sim: &Sim, t: usize) -> f64 {
+    let all = sim.people().trying.all();
+    all.filter(|x| usize::from(x.0) == t).map(|x| x.1).sum()
 }
 
 /// Those alive who found technique `t` themselves.

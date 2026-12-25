@@ -148,7 +148,8 @@ fn food_days(sim: &Sim) -> i64 {
 }
 
 /// The trouble of those technique `t` might ease that takes most of household `h`'s life, by its
-/// own tallies. A receipt says only that there was one.
+/// own tallies. A receipt says only that there was one, and it is drawn by how hard each presses:
+/// where `t` eases several, a lesser one may have been the one they tried at.
 fn trouble(sim: &Sim, h: &Household, t: usize) -> String {
     let (catalog, day) = (&sim.rules().catalog, sim.now().day_index());
     let (answers, tallies) = (&catalog.techniques[t].answers, &h.tallies);

@@ -4143,17 +4143,20 @@ impl Population {
         }
         // A household of it could not hold the fee to send a child to learn what someone grown of
         // it knows (M10c slice EB, third part).
-        if self.school_technique(ctx, &households, &adults).is_some() {
+        let school_wanted = self.school_technique(ctx, &households, &adults);
+        if school_wanted.is_some() {
             issues.push(IssueKind::Untaught);
         }
         // One of its households lost someone to a paid carer who knew no treatment, and someone
         // grown of it knows one (M10c slice EC, third part).
-        if !self.unknowing_cures(ctx, &households, &adults).is_empty() {
+        let cures = self.unknowing_cures(ctx, &households, &adults);
+        if !cures.is_empty() {
             issues.push(IssueKind::UnknowingCare);
         }
         // One of its households lost someone to a sickness passing at home or in company within
         // the year (M10c slice EE, first part).
-        if !self.contagion_deaths(ctx, &households).is_empty() {
+        let caught_it = !self.contagion_deaths(ctx, &households).is_empty();
+        if caught_it {
             issues.push(IssueKind::Contagion);
         }
         // What it saw of its ground within memory (M8c slice CT, second part): a household that
@@ -5461,15 +5464,13 @@ impl Population {
                     // Keeping the sick apart (M10c slice EE, first part): where one of theirs died
                     // of a sickness passing at home or in company within the year.
                     PolicyKind::KeepApart => {
-                        if !self.contagion_deaths(ctx, &households).is_empty() {
+                        if caught_it {
                             moves.push(blank);
                         }
                     }
                     PolicyKind::Licence => {
                         let asks = def.licence.as_ref().map(|l| l.technique);
-                        if asks.is_some_and(|t| {
-                            self.unknowing_cures(ctx, &households, &adults).contains(&t)
-                        }) {
+                        if asks.is_some_and(|t| cures.contains(&t)) {
                             moves.push(blank);
                         }
                     }
@@ -5504,12 +5505,12 @@ impl Population {
                     // technique most wanted, the one they regard most, themselves at full regard.
                     PolicyKind::KeepSchool => {
                         let barred = self.term_barred(pi, k, def);
-                        let wanted = self.school_technique(ctx, &households, &adults);
                         let pick = adults
                             .iter()
                             .filter(|&&(c, _)| Some(c) != barred)
                             .filter(|&&(c, _)| {
-                                wanted.is_some_and(|t| self.person(c).is_some_and(|p| p.knows(t)))
+                                school_wanted
+                                    .is_some_and(|t| self.person(c).is_some_and(|p| p.knows(t)))
                             })
                             .map(|&(c, _)| {
                                 let r = if c == d {

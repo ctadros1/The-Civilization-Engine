@@ -15,7 +15,7 @@
 
 use super::*;
 use crate::demography::{
-    DAYS_PER_MONTH, Draw, conception_chance, couple_score, daily_from_monthly, death_today,
+    DAYS_PER_MONTH, Draw, conception_chance_scaled, couple_score, daily_from_monthly, death_today,
     fecundity, inherit_traits, life_rng, minutes_of_days, pick_name, pick_softmax,
     pregnancy_course, recovery_days, too_close,
 };
@@ -1502,8 +1502,11 @@ impl Population {
                 continue;
             }
             let age = p.age_years(now);
-            let chance =
-                conception_chance(f, age, f64::from(p.fecundity), depleted(p, now, params));
+            // What the couple's own doing leaves of the chance: all of it, as nobody can put a
+            // child off.
+            let left = 1.0;
+            let worn = depleted(p, now, params);
+            let chance = conception_chance_scaled(f, age, f64::from(p.fecundity), worn, left);
             if chance <= 0.0 || life_rng(ctx.seed, id, day, Draw::Conception).next_f64() >= chance {
                 continue;
             }

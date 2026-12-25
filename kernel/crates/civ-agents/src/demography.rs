@@ -100,9 +100,26 @@ pub fn death_today_scaled(
 /// A woman's chance to conceive today: her age, her lasting fecundability and the share of her
 /// body's reserve she has drawn (research 05-02 §4.3: smooth, without a threshold).
 pub fn conception_chance(f: &FertilityParams, age: f64, fecundity: f64, depleted: f64) -> f64 {
+    conception_chance_scaled(f, age, fecundity, depleted, 1.0)
+}
+
+/// [`conception_chance`] times what a couple's own doing leaves of it, `left` (research 05-01 §1.4:
+/// fertility control as a factor of its own beside age and fecundability). At 1 the chance is the
+/// plain one, to the bit: it is the last thing multiplied in.
+pub fn conception_chance_scaled(
+    f: &FertilityParams,
+    age: f64,
+    fecundity: f64,
+    depleted: f64,
+    left: f64,
+) -> f64 {
     let hunger = 0.5f64.powf(depleted.max(0.0) / f.hunger_halving.max(1e-6));
     daily_from_monthly(
-        f.conception_per_month * step_at(&f.age_factor, age) * fecundity.max(0.0) * hunger,
+        f.conception_per_month
+            * step_at(&f.age_factor, age)
+            * fecundity.max(0.0)
+            * hunger
+            * left.clamp(0.0, 1.0),
     )
 }
 
@@ -457,6 +474,36 @@ pub(crate) mod tests {
             .sum::<f64>()
             / 20_000.0;
         assert!((mean - 1.0).abs() < 0.03, "{mean}");
+    }
+
+    #[test]
+    fn a_conception_nobody_puts_off_has_the_chance_it_had_to_the_bit() {
+        let f = fertility();
+        // The chance as it was before a couple's own doing had a place in it.
+        let before = |age: f64, fecundity: f64, depleted: f64| {
+            let hunger = 0.5f64.powf(depleted.max(0.0) / f.hunger_halving.max(1e-6));
+            daily_from_monthly(
+                f.conception_per_month * step_at(&f.age_factor, age) * fecundity.max(0.0) * hunger,
+            )
+        };
+        for age in 10..55 {
+            for k in 0..40 {
+                let (age, fecundity) = (f64::from(age) + 0.37, 0.07 * f64::from(k));
+                for depleted in [0.0, 0.013, 0.33, 0.71, 1.0] {
+                    let was = before(age, fecundity, depleted).to_bits();
+                    let plain = conception_chance(&f, age, fecundity, depleted);
+                    let one = conception_chance_scaled(&f, age, fecundity, depleted, 1.0);
+                    assert_eq!((plain.to_bits(), one.to_bits()), (was, was));
+                }
+            }
+        }
+        // Less of it is less, in proportion within a month, and none is none.
+        let month = |left: f64| {
+            let day = conception_chance_scaled(&f, 25.0, 1.0, 0.0, left);
+            1.0 - (1.0 - day).powf(DAYS_PER_MONTH)
+        };
+        assert!((month(0.4) - 0.4 * month(1.0)).abs() < 1e-9);
+        assert_eq!(month(0.0), 0.0);
     }
 
     #[test]

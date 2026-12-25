@@ -241,7 +241,7 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | D | **B25** Steam, current and motors | M | B08, B17, B18, B19, B30 | **The first working path to current and motors**, away from rivers too; the car moves to B23 |
 | D | **B09** Food for those who do not farm | M | B08, B17, B20a, L10 | Farms that grow to sell, and families that live by pay without giving up |
 | D | **B12** Goods and word in skipped time | L | B08, L06 | Long runs and far towns keep trade and news, by the trips people already weigh |
-| E | **B11** Works that hire, and gain | L | B08, B09 | Factories, if people want them |
+| E | **B11** Works that hire, and gain (B11a, one shift one machine, and the readings built 2026-12-25; B11b to B11d not) | L | B08, B09 | Factories, if people want them |
 | E | **B13** Births chosen; soap and health | M | B05, B06, B20d | Smaller families, and fewer deaths by a thing people make |
 | E | **B22** Arms and protection by content | S | B25 | No spears in a motor age |
 | E | **B23** Vehicles chosen by worth; ships and flight | L | B12, B25 | Motor fuel, lorries, cars and aircraft get made, fuelled and used |
@@ -351,6 +351,11 @@ To deepen later, roughly in order:
   and its wood, for every recipe: at a middling pace lime is costed at 14 hours a tonne of work (40
   before F01) where a full kiln takes 27, and at none of its wood, and brick at 14 (8 before)
   where a full kiln takes 16.
+- What a machine's shift still leaves rough (seen with B11a, none built): a kiln or an oven that wants
+  one hand is still shared by any number at once; a crew's pace and quality are those of the hand whose
+  session ends, not the crew's; a wheel's or an engine's rating is held to by the day, not by the moment;
+  a household-resolved day cannot tell hands who follow each other from hands who are there together;
+  the wage a works can pay leaves out a session's setting up, its fuel and its machine's wear.
 
 ## 10. Challenged and kept
 

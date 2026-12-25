@@ -6150,7 +6150,8 @@ and M6a gives rivers a daily flow.
         person, that many were at the same work for the same works (or, at home, the same
         household's) when the session began and are still: a hand who came later, or left
         before the end, does not count, so two hands working one shift run the machine once,
-        not twice. A household does not take up such a recipe at home (`Reason::NoCrew`), nor
+        not twice (changed 2026-12-25, slice B11a: a hand counts from when they came, and the
+        machine's minutes are counted once). A household does not take up such a recipe at home (`Reason::NoCrew`), nor
         weigh a mill of its own for one; only a works, whose bell brings its hands together,
         works one. A works holding a machine
         that wants a crew hires for the way that uses it, and rings a bell at sunrise: its wage
@@ -6179,7 +6180,8 @@ and M6a gives rivers a daily flow.
         wanting a crew are held while the settlement's day is lived; then, for each works and
         way, if as many different hands as the machine wants worked it that day, it runs once
         for their summed minutes over its crew, at the first hand's speed, as one shift of them
-        together would, and else it stood idle (ADR-0032 §2's crews met in aggregate; held
+        together would, and else it stood idle (changed 2026-12-25, slice B11a: for the minutes it had
+        its crew, by the rule of the day by the minute) (ADR-0032 §2's crews met in aggregate; held
         sessions are never saved, as the day is lived between midnights). Hands are paid for
         their hours either way. **Proved:** the three bench worlds of DO (two of them
         Detailed, none with a works) differ from the first part in `meta` only. Gate C is not rerun: no world of Gate B's
@@ -14110,6 +14112,74 @@ sum for a way of making (`value::way_h`).
   these 7). The bench digests, scenes and web checks do not apply, as nothing outside a test and the
   documents changed. **Left to the homelab chain:** the rest of the kernel.
 
+**Breadth first, slice B11a, one shift, one machine (2026-12-25;
+[breadth-first-slices.md](docs/briefs/breadth-first-slices.md) B11).** Built on
+`claude/one-shift-one-machine` from `f4cd1f99` (§9, the entry of the same name). No content, save, wire
+or API change. B11b to B11d are not built.
+
+- **What was wrong.** Each hand's ending session ran a machine that wants a crew over again. One blast
+  furnace of four for one shift of ten hours, on the base and now (kilograms of pig; the furnace's wear in
+  hours; hours of work on the books):
+
+  | hands | by the minute, base | by household, base | both, now |
+  |---|---|---|---|
+  | 3 | 0; 10; 30 | 0; 0; 0 | 0; 0; 30 |
+  | 4 | 16.7; 10; 40 | 16.7; 10; 10 | 16.7; 10; 40 |
+  | 5 | 33.3; 10; 50 | 20.8; 12.5; 12.5 | 16.7; 10; 50 |
+  | 8 | 83.3; 10; 80 | 33.3; 20; 20 | 16.7; 10; 80 |
+
+  The wear by the minute stopped at one shift's by another fault: a machine worn at all is out of use, so
+  the later hands' hours wore nothing. By household only the first hand's work was booked or practised.
+- **One rule** (`make::machine_minutes`): as a hand's stint ends it answers for the minutes the machines
+  have run of all at them now, less what they have run of the others, who answer as they end. Each
+  machine runs from the minute its last hand came; hands beyond the crews of all the machines run
+  nothing. The stints together are every minute a machine had its crew, once. A day by the minute asks it
+  as each session ends (`machine_ran`); a household-resolved day lays its held sessions out from the bell,
+  each hand's own one after another, and asks the same (`run_held_crews`). Those at the same works but at
+  another machine do not count.
+- **What follows the machine and what follows the hand:** goods, power and wear go by the minutes it ran; the
+  books' hours, practice and pay by each hand's own. An idle session no longer wears the machine. A
+  machine worn below whole works on for those at it, and so wears.
+- **How far the two modes agree:** to the rounding of a sum (1e-9 kg asked) where all begin at the bell, however
+  they leave. Sessions are whole minutes in both. Where hands come at different times they do not agree: a
+  household-resolved day has no hours, so hands who would have followed each other through the day are at
+  the machine together, and make less than by the minute; latecomers count from the bell, and make more.
+- **The whole crew in the books:** `make::hands_h`, a recipe's hours times its crew, is what a wage, a backlog
+  and a household's own cost of a unit are reckoned from, and a drive's worth. For the two-hand hammer
+  the most a works can pay an hour halves and the hours it wants double. The tool's wear stays the
+  machine's hours. An asking price at a works follows, as it is set from its owners' own cost.
+- **Tests:** scenes `no_crowd_gets_more_out_of_a_machine_than_the_hours_it_stands_ready` (3, 4, 5 and 8 hands at one
+  furnace, 7, 8 and 12 at two, and five who leave one by one, in both modes; ore, charcoal, slag, work,
+  wear and the wheel's kilowatt-hours balance) and
+  `a_works_wage_and_backlog_count_every_hand_of_a_machine_s_crew`, both seen to fail on the base; lib
+  tests of the rule against a count of every minute for 2,000 made-up crowds, and of the cost of a unit
+  made by a crew of four, wear counted once. **Changed openly:** `a_two_hand_machine_idles_without_its_second_hand` recorded
+  that a hand who came half an hour late left the first hand's session idle and made a whole one of his own. It
+  now asks for the hour and a half both were there. The amended text is M10a slice DT's, "a hand who came
+  later does not count".
+- **Readings, for B11b to B11d** (their own commit). `civ-host arc` prints the open workshops by line, the most hands at one
+  at once in the last 60 days, and the hours its wage offers have open and taken since each was last
+  reviewed. Hours offered and taken in all the years between two rows are not kept, so they print `-`.
+  `cargo test -p civ-content --test later -- --nocapture how_many_families` prints how many families' years keep one hand
+  and ten busy at each line, by hand tools and by every machine: a hand of a hand-tool
+  workshop at its 21 hours a week, a hand of a crew at a ten-hour shift every day. One baker needs 4 families
+  and ten need 41; flour 4 and 43 by quern, 53 and 532 by a water mill; bar 257 and 2,566 by hand; pig
+  iron by coke, four at the furnace, 1,572 and 15,722; bar fined under the hammer 2,547 and 25,470. Only what the
+  content gives a yearly figure for is asked: bread, farm tools, tallow and lamps, and what they are made
+  of. Houses, pots and clothes are not, worn iron is not welded up again, and goods nobody's year asks for
+  are named with `-`.
+- **Not done, and known:** nothing sets a machine in a lived works (B11b), so no lived world shows this. A machine worn at all is
+  out of use to whoever would next be hired, and nothing mends one in a works' stores: after its first
+  shift a works with one furnace hires nobody for it. The hired hours are still at most 21 a week, less than
+  one furnace shift (B11c).
+- **Checks** (`simcheck`, this machine): fmt; clippy `-D warnings`, workspace and all
+  targets; lib tests of civ-agents (383); civ-content whole (14, 101 and 8); civ-host's five tests of the arc
+  report and its `tests/arc.rs` (3); the scenes `works` (10), `firms` (9), `mills` (5), `drives` (14) and
+  `steel` (22). `bench_village --digest` against the base, every section but `meta` equal: 500 people for 60
+  days, and ten settlements of 60 on seed 1 for 40 days, all by the minute and with one of them by household. **Left to the
+  homelab chain, and not to be taken as passed:** every other scene, civ-sim's lib tests, the replay and save suites, the web, Gates
+  B and C and the dashboard.
+
 **Live scale, slice L01, a live bench, and snapshots without repeated work (2026-12-24;
 [live-scale-slices.md](docs/briefs/live-scale-slices.md)).** No life, save, wire or content change
 (§9, "Snapshots without repeated work, and a live bench").
@@ -19430,7 +19500,8 @@ One line each. Don't re-litigate without a reason written next to the entry.
   takes two at it (one at the bloom, one at the hearth); a works' bell rings at sunrise and its
   shift is ten hours, cut at sunset (07-12 §4.2 gives long shifts and the bell, not a number); a
   hand goes no sooner than an hour before it; a crew counts those at the same work since the
-  session began and still there. The hammer forges bar in an hour and a half and 5 kg of
+  session began and still there (changed 2026-12-25: from the minute each came, slice B11a). The
+  hammer forges bar in an hour and a half and 5 kg of
   charcoal a kilogram, at 1 kWh, lasting 20,000 hours (07-05 §2.3 and 07-06 §4.1 give the hand
   figures and the mechanism, not the hammer's). Revisited with the works' block and when the
   M10 demo shows whether any works rings a bell.
@@ -20644,3 +20715,11 @@ One line each. Don't re-litigate without a reason written next to the entry.
   3. **The mending will be one rule for everybody, not one for large bands**, and leaves `days_to_harvest` and the borrowing rule as the owner left them (2026-12-23).
   4. **Before B06, twenty years find almost nothing.** Four worlds of four bands by household (run 51607031991): two or three finds at most (jointed framing, burning coal, drying), no metal found anywhere, and none at all in the world that began with kilns and copper. Each stopped after 20 to 30 of its 50 years at the job's time limit, at 430 to 840 seconds a year. This is what B06 and B30 are to be read against.
   5. **B30 is to count as lacked only a good somebody has seen or knows of.** *Reason:* households without metal are counted short of a dynamo, a gas engine and a telegraph instrument in every season (run 51648712566, on B06's branch). It reaches only the share of tries made blind, so it is no fault to stop B06 for.
+- **One shift, one machine (2026-12-25; breadth-first slice B11a; §7 "slice B11a"; ADR-0033 §8 unchanged):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/one-shift-one-machine` from `f4cd1f99`. **Decisions, each with its reason:**
+  1. **A machine runs while its crew is at it, minute by minute, not session by session.** *Reason:* the old test, whether enough were there when a session began, is what let every hand's session run the machine again; and a rule for who counts for whom has no other answer when hands come and go. It changes DT's prior: a hand who comes late now makes a crew from that minute, and the first hand's wait is all that is lost.
+  2. **The minutes are found from who is at work as each session ends; nothing is kept, so saves do not change.** *Reason:* the sum over the endings is exact without a tally. **What it costs:** a session broken off before its end answers for nothing, as before.
+  3. **In a household-resolved day everybody begins at the bell.** *Reason:* that day has no clock (ADR-0032 §2), and a works that wants a crew hires for one shift from its bell. NUDGE, revisited if a works ever runs two shifts.
+  4. **Everyone's hours are booked and practised in both modes, those of hands the machine had no room for too.** *Reason:* they gave them and are paid for them; the household mode booked a fourth of them, to one hand. Not hiring them is B11c's.
+  5. **A machine worn below whole still wears, and runs, for those at it.** *Reason:* the wear of a shift's first minute would otherwise end its wear, and with two furnaces half its iron. It counts as standing until a tenth is gone, as an engine does; there is always the one its hands are at. NUDGE.
+  6. **`unit_h` stays the machine's time by the clock, and the crew is multiplied in by one function.** *Reason:* `way_h`, the content's comments and the drives already read it so; the three that did not were the fault.
+  - **Left for B11b:** a machine worn at all is out of use to a works' next hire and nothing mends it (read, not run); and an own cost never asks whether the household holds the machine.

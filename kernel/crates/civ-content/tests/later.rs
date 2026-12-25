@@ -2081,7 +2081,7 @@ fn how_many_families_keep_a_workshop_busy() {
         let of = |name: &str| book.iter().find(|o| o.good == core(name));
         let bread = of("bread").expect("bread is asked for");
         let bar = of("iron").expect("bar is asked for");
-        // Bread keeps a hand on a family or two, and iron on hundreds.
+        // Bread keeps a hand on a few families, and iron on hundreds.
         assert!(bread.one < 5.0, "{} families to a baker", bread.one);
         assert!(bar.one > 50.0, "{} families to a smith", bar.one);
     }

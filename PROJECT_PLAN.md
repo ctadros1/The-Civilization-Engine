@@ -13602,6 +13602,33 @@ and M6a gives rivers a daily flow.
     nobody tries there now: **trying can put off a long chain of work by weeks**, a thing for the dashboard to
     watch. Each was run again alone, not with its whole module. The web's build, its unit tests (328) and the
     browser tests of the two pages touched (founding and progress, 5).
+    **What a review found, put right (2026-12-25).** *Fed households were tallied as hungry when their days
+    were lived by household*: the look is taken at midnight, when such a day still owes its meals, and counted
+    a body a day's food short. In one of seed 1's years 22 % of looks said hunger, which sent people to drying
+    while nobody drew on their body's reserve. A look now counts as hungry those the rest of the kernel does
+    (`may_eat_reserve`: a quarter of the reserve drawn, some two weeks without food). *Going without fuel was
+    kept against coal*, the first fuel by name, so the want of wood that burning coal answers was never felt;
+    it is kept against every fuel the household knows how to burn. *Engines and dynamos were counted as
+    missed* by early farmers, since no work needs them; a tool is missed now only if work the household knows
+    needs it. *Of troubles pressing alike the first in content won*; the session's draw chooses now, among all
+    their answers. *A household's page* names trying also where curiosity would turn to it. The same probe
+    since, one year of 40 founders (`trying_year -- 1 <seed> 40 1`, a mode it has now): by household, seeds 1
+    and 2 held 2,639 and 2,955 sessions, hunger in none of the last looks, plaiting (1,251 and 1,267 hours)
+    and framing (467 and 633) most tried at, and ended with 44 and 43 people and 263 and 270 days of food; in
+    detail seed 1 gave the table above again, session for session, with no hunger either. **The two kinds of
+    day now try at much the same things.** Sessions at what cannot come off are chosen and count toward nothing:
+    the 105 at coal and the 10 at metal above were such. Against the slice before the review `bench_village
+    --digest` differs in 30 of 66 sections and 32 of 114, all among those listed above; the first run still
+    has 505 people and 252 fields on day 90, with farming at 2.360 hours a person a day (2.349 before) and
+    trying at 0.092 (0.090).
+    Nine scenes hold what had no test: hunger in both kinds of day, fed and starved; the empty wood pile, in
+    both; an axe gone without; each of the four harms; a real illness at one home; the gap, 2.0 days at a hard
+    trouble and 7.0 at one just felt; troubles that press alike; sessions that come to nothing; and the page.
+    **Checks of it:** fmt, clippy (workspace, all targets); the lib tests of `civ-agents` (384), `civ-content`
+    (14) and `civ-sim` (41); `civ-content`'s content tests (98); the scenes trying and progress (22 together,
+    whole modules), and coal 14, discovery 9, inventions 3, telegraph 21, roundtrip 115 and old_saves 2, whole
+    modules too, so nothing mended above rests any longer on a run of its own. Saves, the wire and the web did
+    not change, and the web's tests were not run again.
     **Left to the homelab chain:** every other scene module (iron, metal, homes, copper, determinism and
     the rest, none run with trying as it is now), the rest of `civ-ffi`, the smoke worlds and the other
     browser tests.
@@ -20265,4 +20292,5 @@ One line each. Don't re-litigate without a reason written next to the entry.
   12. **Each work of a day lived by household draws on its place in the day.** *Reason:* two works of one length shared a draw, so finds were rarer there than their hours said.
   13. **`know` adds up to twice the hours.** *Reason:* a ceiling, so that no pile of books makes a find sure; no good has the effect yet.
   14. **Tests changed openly.** The discovery and progress scenes, about food spoiling, make it the one trouble there; the scene that an invention nobody knows moves nobody has nobody trying, since one more thing to come on changes what is drawn; and a session kept by a save now holds that everyone is as they were, not that nobody else had tried; the telegraph scene of a household making its own iron has nobody trying, as the hours fell on its days of smelting; the reach test of what waits on a good nobody wants names forging and no longer copper smelting, whose ore can be fetched. *Reason:* each recorded that spoilage alone was tried at, or that a try needed the goods at home.
-  15. **What the way to metal still needs is a slice of its own, B30 "Doors to metal", and is not built here.** *Reason:* the reading of an ordinary village (§7) shows the quern and the frame tried at and nothing past pots; this slice had grown past its size, and the first batch waits for B05 in any case.
+  15. **Hunger is counted as the rest of the kernel counts it, by the body's reserve drawn, and not by a meal owed; a want of fuel is of every fuel the household can burn; a tool is missed only where work it knows needs it; between troubles that press alike the draw chooses.** *Reason:* a review found fed households trying for a hunger they had not in days lived by household only, a want of wood no one could feel, and content's order choosing between troubles (2026-12-25; §7).
+  16. **What the way to metal still needs is a slice of its own, B30 "Doors to metal", and is not built here.** *Reason:* the reading of an ordinary village (§7) shows the quern and the frame tried at and nothing past pots; this slice had grown past its size, and the first batch waits for B05 in any case.

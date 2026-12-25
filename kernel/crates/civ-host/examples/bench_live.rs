@@ -1,8 +1,10 @@
 //! How a live world keeps up (live-scale slice L01): lives a world minute by minute as the host's
-//! engine thread does (`Engine::tick`: 50 ms ticks, steps of at most 250 ms of real time, a
-//! snapshot at most every 100 ms, an autosave every five minutes and at each month's end), waiting
-//! in virtual time, so a day at 1x takes the time its work takes and not 900 s. `bench_village`
-//! tells how fast a world can be lived; this tells what the person watching one would feel.
+//! engine thread does (`Engine::run` and `Engine::tick`: slices of at most 40 ms, stopped between
+//! any two pieces of work, one after another while there is living to do and else every 50 ms; the
+//! host's own account of what the world is owed; a snapshot at most every 100 ms, an autosave every
+//! five minutes and at each month's end), waiting in virtual time, so a day at 1x takes the time
+//! its work takes and not 900 s. `bench_village` tells how fast a world can be lived; this tells
+//! what the person watching one would feel.
 //!
 //! ```sh
 //! cargo run --release -p civ-host --example bench_live -- --workload places --scale 0.1
@@ -11,7 +13,7 @@
 //! For each day it tells: the engine thread's processor seconds beside wall seconds, of living, of
 //! publishing and of autosaves; every stretch in which the thread answers nothing (a *hold*), how
 //! long a request waits, and what the longest holds were spent on; the time the clock lost, which
-//! is what each hold took over 250 ms, the day's own midnight included; and the midnight by system,
+//! is what the account dropped, and the time still owed at the day's end; and the midnight by system,
 //! `polity_day`, `band_day` and the household days in their parts (beginning a place, settling and
 //! the night, weighing, living, the household's water, closing a place), with work outside
 //! household days as its own row. At the end: a publish by its parts, its bytes, a save split into
@@ -52,16 +54,17 @@ use std::collections::BTreeMap;
 use std::fmt::{Debug, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use civ_content::ContentRegistry;
 use civ_core::laps;
 use civ_core::time::MINUTES_PER_DAY;
-use civ_host::engine::{ACCELERATED_CHUNK_MINUTES, EngineConfig, MAX_STEP, SNAPSHOT_INTERVAL};
+use civ_host::engine::{EngineConfig, LIVING_SHARE, MAX_STEP, SNAPSHOT_INTERVAL};
+use civ_host::pace::Pace as Account;
 use civ_host::protocol::{SnapshotParts, snapshot_payload};
 use civ_schema::flatbuffers::FlatBufferBuilder;
 use civ_sim::frames::{self, kept::Kept};
-use civ_sim::{Mode, NewWorld, Sim, persist};
+use civ_sim::{Advance, Mode, NewWorld, Sim, persist};
 use commons_persist::{Limits, SaveDir, SaveKind, SnapshotInfo, SnapshotReader, SnapshotWriter};
 
 #[path = "bench_live/shares.rs"]
@@ -279,9 +282,8 @@ fn percentile(values: &[f64], share: f64) -> f64 {
 }
 
 /// How long a request waits that comes at a moment drawn from the whole time, at `share`: holds of
-/// `busy` seconds, each in a tick of at least [`TICK_S`].
-fn wait(busy: &[f64], share: f64) -> f64 {
-    let whole: f64 = busy.iter().map(|b| b.max(TICK_S)).sum();
+/// `busy` seconds in `whole` seconds.
+fn wait(busy: &[f64], whole: f64, share: f64) -> f64 {
     let longer = |x: f64| busy.iter().map(|b| (b - x).max(0.0)).sum::<f64>() / whole.max(1e-9);
     let (mut lo, mut hi) = (0.0, busy.iter().copied().fold(0.0, f64::max));
     for _ in 0..50 {
@@ -302,8 +304,15 @@ struct Pace {
     /// Since the tick before began.
     elapsed: f64,
     published: f64,
-    /// When the last autosave began.
+    /// When the last autosave began, and whether a month has ended since.
     saved: f64,
+    month_ended: bool,
+    /// What the world is owed, as the host keeps it, and the time already told to it as spent
+    /// living.
+    account: Account,
+    told: f64,
+    /// Simulated seconds paid past the end of the day before.
+    over: f64,
     autosave_interval: f64,
     keep_autosaves: usize,
     saves: SaveDir,
@@ -311,7 +320,74 @@ struct Pace {
     _dir: tempfile::TempDir,
 }
 
+/// Whether the world stands where the host may save it and end an Accelerated day.
+fn at_rest(sim: &Sim) -> bool {
+    !sim.part_way() && (sim.mode() != Mode::Accelerated || sim.rests_at_midnight())
+}
+
+/// Lives one slice as `Engine::tick` does, but begins no more once minute `end` is reached, and says
+/// what was lived. `gone` tells the seconds spent in it so far.
+fn slice(sim: &mut Sim, pace: &mut Pace, end: i64, gone: impl Fn() -> f64) -> Advance {
+    let mut stop = || gone() >= TICK_S * LIVING_SHARE;
+    let elapsed = Duration::from_secs_f64(pace.elapsed);
+    let told = Duration::from_secs_f64(std::mem::take(&mut pace.told));
+    let mut step = elapsed.min(MAX_STEP);
+    let mut told_to = 0.0;
+    let mut sum = Advance::default();
+    pace.account.set_paused(sim.paused());
+    let sync = |sim: &Sim, account: &mut Account| {
+        account.set_speed((!sim.lives_by_day()).then(|| sim.speed()));
+    };
+    sync(sim, &mut pace.account);
+    pace.account.pass(elapsed.saturating_sub(told));
+    loop {
+        if at_rest(sim) && (sim.now().minutes() >= end || pace.save_due(sim, gone())) {
+            break;
+        }
+        sync(sim, &mut pace.account);
+        let by_day = sim.lives_by_day();
+        let lived = if by_day {
+            sim.advance_by_day_or_stop(std::mem::take(&mut step).as_secs_f64(), &mut stop)
+        } else {
+            // What is paid past the day's end is given to the next day, so that a run ends on the
+            // same minute on any machine and its digest can be compared.
+            let paid = pace.over + pace.account.pay(sim.unlived());
+            let room = (end - sim.now().minutes()).max(0) as f64 * 60.0;
+            pace.over = (paid - room).max(0.0);
+            sim.advance_paid_or_stop(paid.min(room), &mut stop)
+        }
+        .expect("the clock goes on");
+        let spent = (gone() - told_to).max(0.0);
+        told_to += spent;
+        pace.told += spent;
+        pace.account.pass_living(Duration::from_secs_f64(spent));
+        if lived == Advance::default() {
+            break;
+        }
+        pace.account.lived(lived.minutes);
+        pace.month_ended |= lived.months > 0;
+        sum = Advance {
+            minutes: sum.minutes + lived.minutes,
+            days: sum.days + lived.days,
+            months: sum.months + lived.months,
+            years: sum.years + lived.years,
+            stopped: lived.stopped,
+        };
+        let show = pace.clock + gone() - pace.published >= SNAPSHOT_INTERVAL.as_secs_f64();
+        if lived.stopped || stop() || (by_day && show && at_rest(sim)) {
+            break;
+        }
+    }
+    sum
+}
+
 impl Pace {
+    /// Whether an autosave is due `gone` seconds into a slice.
+    fn save_due(&self, sim: &Sim, gone: f64) -> bool {
+        sim.is_dirty()
+            && (self.month_ended || self.clock + gone - self.saved >= self.autosave_interval)
+    }
+
     /// As the host is when it has just been given a world.
     fn new(content: ContentRegistry) -> Pace {
         let dir = tempfile::tempdir().expect("a temporary directory");
@@ -323,6 +399,10 @@ impl Pace {
             elapsed: TICK_S,
             published: f64::NEG_INFINITY,
             saved: 0.0,
+            month_ended: false,
+            account: Account::default(),
+            told: 0.0,
+            over: 0.0,
             autosave_interval: host.autosave_interval.as_secs_f64(),
             keep_autosaves: host.keep_autosaves,
             saves,
@@ -353,7 +433,8 @@ fn paced_day(
     let mut publishes: Vec<f64> = Vec::new();
     let mut autosaves: Vec<f64> = Vec::new();
     let (mut live, mut publish, mut save) = (Spent::default(), Spent::default(), Spent::default());
-    let (mut lost, mut bytes, mut changed) = (0.0, 0usize, false);
+    let (mut late_days, mut bytes, mut changed) = (0.0, 0usize, false);
+    let dropped = pace.account.dropped();
     let mut midnight: BTreeMap<&'static str, Tally> = BTreeMap::new();
     let mut events: BTreeMap<String, Tally> = BTreeMap::new();
     let before = load();
@@ -363,28 +444,34 @@ fn paced_day(
         a.all += b.all;
     };
     let paced = |s: Spent| if o.pace_cpu { s.cpu } else { s.wall };
-    while sim.now().minutes() < end {
-        let step = pace.elapsed.min(MAX_STEP.as_secs_f64());
+    // The day ends where its last minute is over, never part way through the next.
+    while sim.now().minutes() < end || !at_rest(sim) {
         begin();
         let at = sim.now().minutes();
+        let by_day = sim.lives_by_day();
+        let from = Stamp::now();
         let (advance, mut hold) = timed(|| {
-            sim.advance_real_in_chunks(step, ACCELERATED_CHUNK_MINUTES)
-                .expect("the clock goes on")
+            slice(sim, pace, end, || {
+                if o.pace_cpu {
+                    processor(true) - from.cpu
+                } else {
+                    from.wall.elapsed().as_secs_f64()
+                }
+            })
         });
         let told = heard();
-        if advance.minutes > 0 {
+        let lived_some = advance != Advance::default();
+        if lived_some {
             changed = true;
             more(&mut live, hold);
         }
-        // Accelerated days are published and saved only at a midnight (ADR-0011 §2).
-        let at_rest = sim.mode() != Mode::Accelerated || sim.now().minute_of_day() == 0;
-        let now = pace.clock + paced(hold);
+        // Accelerated days are published and saved only at a midnight (ADR-0011 §2), and no world
+        // is saved part way through a minute.
+        let rests = at_rest(sim);
         let mut saved = None;
-        if (advance.months > 0 || now - pace.saved >= pace.autosave_interval)
-            && at_rest
-            && sim.is_dirty()
-        {
-            pace.saved = now;
+        if rests && pace.save_due(sim, paced(hold)) {
+            pace.saved = pace.clock + paced(hold);
+            pace.month_ended = false;
             let ((), took) = timed(|| {
                 persist::save(sim, &pace.saves, SaveKind::Autosave, "Autosave").expect("saves");
                 pace.saves
@@ -399,7 +486,7 @@ fn paced_day(
         // An autosave is told of at once.
         let now = pace.clock + paced(hold);
         let mut published_cpu = 0.0;
-        if at_rest
+        if (rests || sim.mode() != Mode::Accelerated)
             && (saved.is_some()
                 || (changed && now - pace.published >= SNAPSHOT_INTERVAL.as_secs_f64()))
         {
@@ -421,12 +508,18 @@ fn paced_day(
         }
         let took = paced(hold);
         busy.push(took);
-        pace.elapsed = took.max(TICK_S);
+        // The host goes on at once while there is living to do.
+        pace.elapsed = if sim.unlived() {
+            took
+        } else {
+            took.max(TICK_S)
+        };
         pace.clock += pace.elapsed;
-        // What the next step will not make up. Counted here, so that the midnight, the last hold
-        // of its day and often the longest, is in its own day's figure.
-        lost += (pace.elapsed - MAX_STEP.as_secs_f64()).max(0.0);
-        if advance.minutes == 0 && saved.is_none() {
+        // By the day no account is kept: what the next step will not count is lost there.
+        if by_day {
+            late_days += (pace.elapsed - MAX_STEP.as_secs_f64()).max(0.0);
+        }
+        if !lived_some && saved.is_none() {
             continue;
         }
         let mut causes: Vec<(String, Tally)> = told
@@ -461,6 +554,10 @@ fn paced_day(
             longest_event: told.longest,
         });
     }
+    // The last hold, often the midnight's and the longest, is not yet told to the account: it is
+    // owed or lost in the next day's figure, and shown here as owed.
+    let lost = (pace.account.dropped() - dropped).as_secs_f64() + late_days;
+    let owed = pace.account.owed().as_secs_f64() + (pace.elapsed - pace.told).max(0.0);
     let people = sim.people().living();
     let budget = 900.0 / f64::from(speed);
     let date = sim.date();
@@ -468,7 +565,7 @@ fn paced_day(
         "\nDAY to year {} month {} day {} at {speed}x{note}: {people} people. Living {:.2} CPU s \
          ({:.2} wall, {:.2} on every thread); {} publishes {:.2} CPU s ({:.2} wall); {} autosaves \
          {:.2} CPU s ({:.2} wall); {:.0} s of virtual time against {budget:.0}; the clock lost \
-         {lost:.1} s; load {before} -> {}",
+         {lost:.1} s and owes {owed:.1}; load {before} -> {}",
         date.year,
         date.month,
         date.day,
@@ -495,7 +592,7 @@ fn paced_day(
         percentile(&held, 1.0) * 1e3,
         over(50.0),
         over(250.0),
-        wait(&busy, 0.99) * 1e3,
+        wait(&busy, pace.clock - began, 0.99) * 1e3,
         percentile(&busy, 1.0) * 1e3,
     );
     holds.sort_by(|a, b| b.spent.cpu.total_cmp(&a.spent.cpu));

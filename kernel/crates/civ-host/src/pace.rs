@@ -11,28 +11,29 @@
 //!   while time passes, but only to one minute's worth, or a quarter of a second's at speeds where
 //!   that is more: so a world that lives a minute slowly may begin the next at once, and a long
 //!   hold is not followed by a leap.
-//!   **The price:** time spent on one slow minute earns the right to one minute only. A world whose
-//!   every second or tenth minute is slow falls behind for good and sits idle between, though it
-//!   could keep the pace on average. Slow minutes that come together or seldom (a waking, a
-//!   midnight, one an hour) are made up for.
+//! - **Minutes take uneven time**, and a world whose every second or tenth minute is slow must not
+//!   sit idle after each. So time spent living earns beyond that, up to [`EARNED_OVER`]'s worth,
+//!   but it is paid only to complete one minute at a time: the quick minutes after a slow one are
+//!   lived one after another, as fast as the world can, until what is owed is repaid. A slow
+//!   minute among many quick ones is made up for if the quick ones leave room for it: roughly, if
+//!   it takes no longer than [`EARNED_OVER`] and the world keeps the pace on average.
 //! - Nothing is paid while a minute already paid for is unlived: a slow world owes, and does not
 //!   gather minutes it has begun.
 //! - A pause or a new speed clears what is owed.
 //!
-//! **Detailed speeds only** (1x to 10x). At the paced Accelerated speeds the kernel lives a day in
-//! chunks, one a tick, once the day's time has come, and throws away what is paid meanwhile, so at
-//! 600x even an empty world would be called behind and always owe the most there is; at Max the
-//! speed is infinite, so neither a debt nor a share of it means anything. There, tell [`Pace`]
-//! that no Detailed speed is chosen: it then keeps no account, pays nothing, and has no word.
+//! **Detailed speeds only** (1x to 10x). At the paced Accelerated speeds the kernel lives a whole
+//! day once the day's time has come, and owes nothing beyond the one day; at Max the speed is
+//! infinite, so neither a debt nor a share of it means anything. There, tell [`Pace`] that no
+//! Detailed speed is chosen: it then keeps no account, pays nothing, and has no word.
 //!
 //! Pure: it reads no clock and does no work; whoever uses it says how much real time has passed.
-//! **Nothing uses it yet**: the engine still credits at most 250 ms a tick and drops the rest
-//! unsaid (`docs/briefs/live-scale-slices.md`, L02).
+//! The engine uses it (`docs/briefs/live-scale-slices.md`, L02); what it says is not on the wire
+//! yet.
 //!
 //! In use, each time round: [`Pace::pass`] the real time since the last call; [`Pace::pay`], and
-//! live for a while; [`Pace::pass`] again and [`Pace::lived`] with the whole minutes lived. While
-//! minutes paid for are unlived, go round again at once: waiting out a tick would slow a slow
-//! world further.
+//! live for a while; [`Pace::pass_living`] the time that took and [`Pace::lived`] with the whole
+//! minutes lived. While minutes paid for are unlived, go round again at once: waiting out a tick
+//! would slow a slow world further.
 
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -56,6 +57,10 @@ pub const FALLING_FOR: Duration = Duration::from_secs(2);
 
 /// Real time the right to be paid adds up over at least, whatever the speed.
 const BURST: Duration = Duration::from_millis(250);
+/// Real time spent living whose right to be paid is kept beyond [`BURST`]: a choice, the debt a
+/// world may have and still keep pace ([`KEEPING_PACE`]), so that one slow minute that is no fault
+/// of the world's pace is always made up for, and a long hold still is not followed by a leap.
+pub const EARNED_OVER: Duration = Duration::from_secs(2);
 /// The least a debt must have fallen by to be called falling: a debt that stays level goes up and
 /// down by nothing but rounding from one minute's pay to the next.
 const FALLEN: Duration = Duration::from_millis(50);
@@ -121,6 +126,9 @@ pub struct Pace {
     highest: VecDeque<Debt>,
     /// Simulated seconds that may be paid now without going over [`MAX_REPAY`].
     allowed: f64,
+    /// Simulated seconds earned beyond that by time spent living ([`EARNED_OVER`]), paid only to
+    /// complete a minute.
+    earned: f64,
     /// Real time dropped since this account was made.
     dropped: Duration,
     /// When time was last dropped, in `passed`.
@@ -172,13 +180,28 @@ impl Pace {
 
     /// Real time went by since the last call: it is owed to the world, up to [`MAX_OWED`].
     pub fn pass(&mut self, real: Duration) {
+        self.went_by(real, false);
+    }
+
+    /// As [`Pace::pass`], of time spent living the world: it earns the right to more minutes
+    /// ([`EARNED_OVER`]).
+    pub fn pass_living(&mut self, real: Duration) {
+        self.went_by(real, true);
+    }
+
+    fn went_by(&mut self, real: Duration, living: bool) {
         let Some(speed) = self.running() else {
             return;
         };
         self.passed += real;
         let seconds = real.as_secs_f64();
         let most_allowed = (BURST.as_secs_f64() * MAX_REPAY * speed).max(MINUTE);
-        self.allowed = (self.allowed + seconds * MAX_REPAY * speed).min(most_allowed);
+        let allowed = self.allowed + seconds * MAX_REPAY * speed;
+        self.allowed = allowed.min(most_allowed);
+        if living {
+            let most_earned = EARNED_OVER.as_secs_f64() * MAX_REPAY * speed;
+            self.earned = (self.earned + allowed - self.allowed).min(most_earned);
+        }
         self.owed += seconds * speed;
         let most_owed = MAX_OWED.as_secs_f64() * speed;
         if self.owed > most_owed {
@@ -209,9 +232,13 @@ impl Pace {
         if unlived || self.running().is_none() {
             return 0.0;
         }
-        let paid = self.owed.min(self.allowed);
+        // What was earned while living completes one minute and no more.
+        let to_a_minute = (MINUTE - self.allowed).max(0.0).min(self.earned);
+        let paid = self.owed.min(self.allowed + to_a_minute);
+        let from_earned = (paid - self.allowed).max(0.0);
         self.owed -= paid;
-        self.allowed -= paid;
+        self.earned -= from_earned;
+        self.allowed = (self.allowed - paid + from_earned).max(0.0);
         self.late &= self.owed() > PACE_AGAIN;
         paid
     }
@@ -357,8 +384,12 @@ mod tests {
         }
 
         fn pass(&mut self, real: Duration) {
-            self.now += real;
             self.pace.pass(real);
+            self.passed(real);
+        }
+
+        fn passed(&mut self, real: Duration) {
+            self.now += real;
             self.most_owed = self.most_owed.max(self.pace.owed());
             assert!(self.pace.owed() <= MAX_OWED);
         }
@@ -384,7 +415,8 @@ mod tests {
                 let step = slice.min(self.left);
                 slice -= step;
                 self.left -= step;
-                self.pass(step);
+                self.pace.pass_living(step);
+                self.passed(step);
                 if self.left.is_zero() {
                     self.unlived -= 1;
                     self.lived += 1;
@@ -574,6 +606,59 @@ mod tests {
         for (word, expected) in words.iter().zip(each.iter().cycle()) {
             assert_eq!(word, expected, "{words:?}");
         }
+    }
+
+    #[test]
+    fn uneven_minutes_that_fit_the_pace_together_keep_it() {
+        // Every second or every tenth minute is slower than the pace, by as much as eight times;
+        // together they take from a fifth of the time there is to nearly all of it.
+        let every = |n: usize, slow: f64, quick: f64| {
+            let mut costs = vec![seconds(quick); n];
+            costs[0] = seconds(slow);
+            costs
+        };
+        for (speed, costs) in [
+            (96.0, every(2, 0.9, 0.05)),
+            (96.0, every(10, 1.5, 0.1)),
+            (288.0, every(2, 0.31, 0.02)),
+            (288.0, every(10, 1.2, 0.02)),
+            (960.0, every(2, 0.09, 0.006)),
+            (960.0, every(10, 0.5, 0.01)),
+        ] {
+            let what = format!("{speed}: {costs:?}");
+            let mut host = Host::uneven(speed, costs);
+            let words = host.words(seconds(1200.0));
+            assert!(
+                matches!(words[..], [(Keeping::Pace, _)]),
+                "{what} {words:?}"
+            );
+            assert!(host.most_owed <= KEEPING_PACE, "{what}");
+            assert_eq!(host.pace.dropped(), Duration::ZERO, "{what}");
+            let share = host.lived as f64 * MINUTE / host.now.as_secs_f64() / host.speed;
+            assert!((share - 1.0).abs() < 0.005, "{what}: {share}");
+            // Never further ahead than one burst and what living may earn.
+            let earned = EARNED_OVER.as_secs_f64() * MAX_REPAY * host.speed;
+            assert!(host.ahead <= host.burst() + earned + 1e-6, "{what}");
+        }
+    }
+
+    #[test]
+    fn time_spent_living_earns_minutes_one_at_a_time() {
+        let mut pace = Pace::new(Some(96.0));
+        pace.pass_living(seconds(5.0));
+        // A minute allowed, and two seconds' worth at 1.25 earned: four minutes.
+        for _ in 0..5 {
+            assert_eq!(pace.pay(false), MINUTE);
+        }
+        assert_eq!(pace.pay(false), 0.0);
+        // Waiting earns nothing beyond a minute, and a pause forgets what was earned.
+        pace.pass(seconds(5.0));
+        assert_eq!((pace.pay(false), pace.pay(false)), (MINUTE, 0.0));
+        pace.pass_living(seconds(5.0));
+        pace.set_paused(true);
+        pace.set_paused(false);
+        pace.pass(seconds(5.0));
+        assert_eq!((pace.pay(false), pace.pay(false)), (MINUTE, 0.0));
     }
 
     #[test]

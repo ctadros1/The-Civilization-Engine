@@ -366,6 +366,31 @@ impl Request {
                 | Request::GetQuake { .. }
         )
     }
+
+    /// Whether it changes what the people live in, by the observer's hand: done between two
+    /// minutes, never part way through one. The clock, its speed and the resolutions are not of
+    /// these: the kernel holds their change for a midnight itself.
+    pub fn changes_the_world(&self) -> bool {
+        matches!(
+            self,
+            Request::SpawnFamily { .. }
+                | Request::IntroduceTechnique { .. }
+                | Request::PlaceDeposit { .. }
+                | Request::RemoveDeposit { .. }
+                | Request::Whisper { .. }
+                | Request::TellOfIdeology { .. }
+                | Request::SendAgitator { .. }
+                | Request::SendWave { .. }
+                | Request::Bless { .. }
+                | Request::Plague { .. }
+                | Request::Drought { .. }
+                | Request::ForceClimate { .. }
+                | Request::SetFire { .. }
+                | Request::RaiseRiver { .. }
+                | Request::SendStorm { .. }
+                | Request::Shake { .. }
+        )
+    }
 }
 
 /// A long-running operation, as the snapshot shows it.

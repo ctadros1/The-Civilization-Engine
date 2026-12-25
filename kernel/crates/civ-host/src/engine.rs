@@ -1,8 +1,13 @@
 //! The engine thread: owns the current world and applies requests to it one at a time (the kernel
 //! owns truth, plan §1).
 //!
-//! - While unpaused, the clock follows real time at the chosen speed. Each step is capped, so a
-//!   stalled host falls behind instead of jumping ahead.
+//! - While unpaused, the clock follows real time at the chosen speed. At a Detailed speed the
+//!   account of [`crate::pace`] says how much the world is owed and may live now, so a stalled host
+//!   makes up for it gently or drops it and counts it, and never leaps.
+//! - The world is lived in slices of at most four fifths of a tick, stopped between any two pieces
+//!   of work, and every message waiting is answered between two slices. The world may stand part
+//!   way through a minute there: it is read and shown so, but saved, replaced and changed by the
+//!   observer only once that minute is over (at an Accelerated speed, the day).
 //! - World generation and loading run on worker threads and report back, so the engine stays
 //!   responsive and generation can be cancelled.
 //! - Autosave (plan §3.5): every in-game month or 5 real minutes, whichever comes first, while
@@ -26,15 +31,17 @@ use civ_core::SimTime;
 use civ_content::ContentRegistry;
 use civ_schema::{SAVE_EXTENSION, wire};
 use civ_sim::frames::kept::Kept;
-use civ_sim::{Mode, NewWorld, Sim, SimError, frames, persist};
+use civ_sim::{Advance, Mode, NewWorld, Sim, SimError, frames, persist};
 use civ_world::GenError;
 use commons_persist::{SaveDir, SaveKind};
 use tokio::sync::{broadcast, oneshot, watch};
 
+use crate::pace::Pace;
 use crate::protocol::{self, EventRecord, RecoveryOffer, Request, SnapshotParts, TaskView};
 use crate::session::{self, PathError, SessionMarker};
 
-/// Longest stretch of real time one clock step may cover.
+/// Longest stretch of real time counted at once towards the next day at an Accelerated speed. At
+/// the Detailed speeds [`Pace`] keeps account.
 pub const MAX_STEP: Duration = Duration::from_millis(250);
 /// Least time between snapshots while only the clock is changing.
 pub const SNAPSHOT_INTERVAL: Duration = Duration::from_millis(100);
@@ -42,13 +49,9 @@ pub const SNAPSHOT_INTERVAL: Duration = Duration::from_millis(100);
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 /// Events kept for observers that connect later.
 const HISTORY: usize = 200;
-/// Share of each tick spent living the world on while running ahead; the rest keeps the observer
-/// answered.
-const RUN_AHEAD_SHARE: f64 = 0.8;
-/// Simulated minutes an Accelerated day is lived in at a call, so commands are answered within
-/// a tick however long a day takes (ADR-0028 §5; an engineering choice: about half a second a
-/// chunk at ten thousand people on the container).
-pub const ACCELERATED_CHUNK_MINUTES: i64 = 30;
+/// Share of a tick the world is lived for before the messages waiting are answered: 40 ms of the
+/// 50. A single piece of work is not cut, so a midnight's day of a large world takes longer.
+pub const LIVING_SHARE: f64 = 0.8;
 /// Longest run ahead asked for at once, simulated minutes (a hundred years).
 const MAX_RUN_AHEAD_MINUTES: i64 = 100 * civ_core::time::MINUTES_PER_YEAR;
 
@@ -211,21 +214,73 @@ struct World {
     /// A pause asked for during an Accelerated day, which stops the clock at its midnight
     /// (ADR-0011 §2).
     pause_at_midnight: bool,
+    /// What the world is owed at a Detailed speed.
+    pace: Pace,
+    /// Real time already told to `pace` as spent living, of the time the next tick will tell.
+    told: Duration,
+    /// A month ended since the last autosave, which is due for it at the next rest.
+    month_ended: bool,
 }
 
 impl World {
-    /// Whether the world stands where Accelerated mode may stop, publish and save: anywhere in
-    /// Detailed mode, at a midnight in Accelerated (ADR-0011 §2).
+    /// Whether the world stands where it may be saved and its mode stop: between two minutes in
+    /// Detailed mode, at a midnight in Accelerated (ADR-0011 §2), and nowhere part way.
     fn at_rest(&self) -> bool {
-        self.sim.mode() != Mode::Accelerated || self.sim.now().minute_of_day() == 0
+        !self.sim.part_way()
+            && (self.sim.mode() != Mode::Accelerated || self.sim.rests_at_midnight())
     }
 
-    /// Lives an Accelerated day begun to its midnight, where it may be saved.
-    fn finish_day(&mut self) -> Result<(), SimError> {
-        if !self.at_rest() {
-            self.sim.advance_to_midnight()?;
+    /// Whether it may be shown as it stands: anywhere in Detailed mode, at its midnights in
+    /// Accelerated, and where its clock stopped for good.
+    fn may_show(&self) -> bool {
+        self.sim.mode() != Mode::Accelerated || self.at_rest() || self.sim.stuck()
+    }
+
+    /// Whether an autosave is due: the world changed, and a month ended or `interval` went by since
+    /// the last.
+    fn save_due(&self, interval: Duration) -> bool {
+        self.sim.is_dirty() && (self.month_ended || self.last_autosave.elapsed() >= interval)
+    }
+
+    /// Lives on to where the world may be saved: the end of a minute begun, or of an Accelerated
+    /// day. A minute the clock is stuck in has no end; there it is saved as it stands.
+    fn ready_to_save(&mut self) -> Result<(), SimError> {
+        if self.at_rest() || self.sim.stuck() {
+            return Ok(());
         }
+        let lived = if self.sim.mode() == Mode::Accelerated {
+            self.sim.advance_to_midnight()?
+        } else {
+            self.sim.settle()?
+        };
+        self.lived(&lived);
         Ok(())
+    }
+
+    /// Tells the account the speed chosen and whether the clock runs. It has none while the world
+    /// lives by the day.
+    fn sync_pace(&mut self) {
+        let paced = !self.sim.lives_by_day();
+        self.pace.set_speed(paced.then(|| self.sim.speed()));
+        self.pace.set_paused(self.sim.paused());
+    }
+
+    /// Real time went by since it was last told here, of which some was told as spent living.
+    fn pass(&mut self, real: Duration) {
+        let told = std::mem::take(&mut self.told);
+        self.pace.pass(real.saturating_sub(told));
+    }
+
+    /// Real time was spent living.
+    fn worked(&mut self, spent: Duration) {
+        self.told += spent;
+        self.pace.pass_living(spent);
+    }
+
+    /// The world lived this much.
+    fn lived(&mut self, lived: &Advance) {
+        self.month_ended |= lived.months > 0;
+        self.pace.lived(lived.minutes);
     }
 }
 
@@ -336,6 +391,15 @@ fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
         .unwrap_or_else(|| "unknown panic".to_owned())
 }
 
+/// What is said of a save made of a world whose clock stopped part way through a minute.
+fn part_way_note(sim: &Sim) -> &'static str {
+    if sim.stuck() {
+        " It holds the world part way through the minute its clock stopped in."
+    } else {
+        ""
+    }
+}
+
 fn ack(message: &str) -> Reply {
     Reply::Response(protocol::ack_response(message))
 }
@@ -427,15 +491,28 @@ impl Engine {
     /// Runs until [`Msg::Shutdown`].
     pub fn run(mut self, rx: mpsc::Receiver<Msg>) {
         let mut last_tick = Instant::now();
-        loop {
-            let wait = self.config.tick.saturating_sub(last_tick.elapsed());
-            match rx.recv_timeout(wait) {
-                Ok(Msg::Shutdown) | Err(RecvTimeoutError::Disconnected) => break,
-                Ok(msg) => self.guarded(|e| e.handle(msg)),
-                Err(RecvTimeoutError::Timeout) => {}
+        'running: loop {
+            // While there is living to do, one slice follows another; the messages that came
+            // meanwhile are all answered between them.
+            let wait = if self.has_work() {
+                Duration::ZERO
+            } else {
+                self.config.tick.saturating_sub(last_tick.elapsed())
+            };
+            let first = match rx.recv_timeout(wait) {
+                Ok(msg) => Some(msg),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            };
+            let waiting: Vec<Msg> = first.into_iter().chain(rx.try_iter()).collect();
+            for msg in waiting {
+                if matches!(msg, Msg::Shutdown) {
+                    break 'running;
+                }
+                self.guarded(|e| e.handle(msg));
             }
             let elapsed = last_tick.elapsed();
-            if elapsed >= self.config.tick {
+            if elapsed >= self.config.tick || self.has_work() {
                 last_tick = Instant::now();
                 self.guarded(|e| e.tick(elapsed));
             }
@@ -443,6 +520,11 @@ impl Engine {
         }
         self.guarded(Engine::shutdown);
         self.publish();
+    }
+
+    /// Whether the world has time to live now, without waiting for the next tick.
+    fn has_work(&self) -> bool {
+        self.run_ahead.is_some() || self.world.as_ref().is_some_and(|w| w.sim.unlived())
     }
 
     /// Runs `f`, containing any panic (plan §3.5).
@@ -469,7 +551,47 @@ impl Engine {
         }
     }
 
+    /// Finishes a minute begun before the observer changes the world, so that what they do falls
+    /// between two minutes, as ever. The refusal, when that minute has no end.
+    fn finish_minute(&mut self) -> Option<Reply> {
+        let world = self.world.as_mut().filter(|w| w.sim.part_way())?;
+        if !world.sim.stuck() {
+            match world.sim.settle() {
+                Ok(lived) => {
+                    world.lived(&lived);
+                    self.changed = true;
+                    return None;
+                }
+                Err(e) => self.clock_stopped(&e),
+            }
+        }
+        Some(Reply::Error(
+            wire::ErrorCode::BadRequest,
+            "the clock stopped part way through a minute, so the world cannot be changed; it can \
+             still be saved"
+                .to_owned(),
+        ))
+    }
+
+    /// The clock cannot go on: it is paused, and the observer told what they can still do.
+    fn clock_stopped(&mut self, why: &SimError) {
+        if let Some(world) = self.world.as_mut() {
+            world.sim.set_paused(true);
+            world.pause_at_midnight = false;
+            world.sync_pace();
+        }
+        self.fail(format!(
+            "The clock stopped: {why}. The world can still be saved, as it stands part way through \
+             that minute."
+        ));
+    }
+
     fn request(&mut self, request: Request) -> Reply {
+        if request.changes_the_world()
+            && let Some(refused) = self.finish_minute()
+        {
+            return refused;
+        }
         match request {
             Request::NewWorld(new_world) => self.start_new_world(new_world),
             Request::SaveWorld { label } => self.save_manual(&label),
@@ -943,11 +1065,10 @@ impl Engine {
         let Some(world) = self.world.as_mut() else {
             return no_world();
         };
-        if let Err(e) = world.finish_day() {
-            let text = format!("Saving failed: {e}");
-            self.fail(text.clone());
-            return Reply::Error(wire::ErrorCode::Internal, text);
+        if let Err(e) = world.ready_to_save() {
+            self.clock_stopped(&e);
         }
+        self.changed = true;
         let Some(world) = self.world.as_mut() else {
             return no_world();
         };
@@ -955,9 +1076,10 @@ impl Engine {
             Ok(published) => {
                 let file = session::relative(&self.config.saves_root, &published.path);
                 let text = format!(
-                    "Saved “{}” as “{label}” (generation {}).",
+                    "Saved “{}” as “{label}” (generation {}).{}",
                     world.sim.meta().name,
-                    world.sim.generation()
+                    world.sim.generation(),
+                    part_way_note(&world.sim)
                 );
                 self.marker.last_good.clone_from(&file);
                 self.write_marker();
@@ -1014,13 +1136,16 @@ impl Engine {
             return Reply::Error(wire::ErrorCode::BadRequest, e.to_string());
         }
         self.urgent = true;
-        // An Accelerated day begun is lived to its midnight, where the clock stops.
-        if paused && !world.sim.paused() && !world.at_rest() {
-            world.pause_at_midnight = true;
+        // An Accelerated day begun is lived to its midnight, where the clock stops; a minute begun
+        // is finished in the slices after this answer.
+        let day_begun = world.sim.mode() == Mode::Accelerated && !world.at_rest();
+        world.pause_at_midnight = paused && !world.sim.paused() && day_begun;
+        if world.pause_at_midnight {
+            world.sync_pace();
             return ack("Pausing at midnight");
         }
-        world.pause_at_midnight = false;
         world.sim.set_paused(paused);
+        world.sync_pace();
         ack(if paused { "Paused" } else { "Running" })
     }
 
@@ -1166,6 +1291,9 @@ impl Engine {
             last_autosave: Instant::now(),
             last_autosave_unix_ms: 0,
             pause_at_midnight: false,
+            pace: Pace::default(),
+            told: Duration::ZERO,
+            month_ended: false,
         });
         self.epoch = self.epoch.wrapping_add(1);
         self.recovery = None;
@@ -1243,13 +1371,14 @@ impl Engine {
             return;
         };
         world.last_autosave = Instant::now();
-        if let Err(e) = world.finish_day() {
-            self.fail(format!("Autosave failed: {e}"));
-            return;
+        // A world whose clock stops on the way is saved as it stands, and said to be.
+        if let Err(e) = world.ready_to_save() {
+            self.clock_stopped(&e);
         }
         let Some(world) = self.world.as_mut() else {
             return;
         };
+        world.month_ended = false;
         match persist::save(&mut world.sim, &world.dir, SaveKind::Autosave, label) {
             Ok(published) => {
                 world.last_autosave_unix_ms = commons_persist::now_unix_ms();
@@ -1257,10 +1386,11 @@ impl Engine {
                     .dir
                     .prune(SaveKind::Autosave, self.config.keep_autosaves);
                 let text = format!(
-                    "Autosaved “{}” at {} (generation {}).",
+                    "Autosaved “{}” at {} (generation {}).{}",
                     world.sim.meta().name,
                     world.sim.date(),
-                    world.sim.generation()
+                    world.sim.generation(),
+                    part_way_note(&world.sim)
                 );
                 if let Err(e) = pruned {
                     tracing::warn!("old autosaves could not be removed: {e}");
@@ -1274,57 +1404,72 @@ impl Engine {
         self.urgent = true;
     }
 
-    /// Advances the clock by real time and autosaves when due. At Max the world lives day after
-    /// day for most of the tick (at least one), stopping at a midnight; at other Accelerated
-    /// speeds a day at a time when its time has come (ADR-0011 §2).
+    /// Lives the world on for `real` of real time, for one slice at most ([`LIVING_SHARE`]), and
+    /// autosaves when due. At a Detailed speed, what its account pays; at Max, day after day; at
+    /// other Accelerated speeds a day when its time has come (ADR-0011 §2). A slice may end part
+    /// way through a minute or an Accelerated day: the next goes on from there, and what waits for
+    /// a rest (a pause, a save) waits for it.
     pub fn tick(&mut self, real: Duration) {
         if self.run_ahead.is_some() {
             self.tick_run_ahead();
             return;
         }
-        let budget = self.config.tick.mul_f64(RUN_AHEAD_SHARE);
+        let budget = self.config.tick.mul_f64(LIVING_SHARE);
+        let interval = self.config.autosave_interval;
         let started = Instant::now();
+        let mut stop = || started.elapsed() >= budget;
         let Some(world) = self.world.as_mut() else {
             return;
         };
-        let step = real.min(MAX_STEP).as_secs_f64();
-        let mut advance = civ_sim::Advance::default();
-        loop {
-            match world
-                .sim
-                .advance_real_in_chunks(step, ACCELERATED_CHUNK_MINUTES)
-            {
-                Ok(a) => {
-                    advance.minutes += a.minutes;
-                    advance.days += a.days;
-                    advance.months += a.months;
-                    advance.years += a.years;
-                }
-                Err(e) => {
-                    world.sim.set_paused(true);
-                    self.fail(format!("The clock stopped: {e}"));
-                    return;
-                }
+        world.sync_pace();
+        world.pass(real);
+        let mut step = real.min(MAX_STEP);
+        let mut told_to = started;
+        let stopped = loop {
+            if world.at_rest() && (world.pause_at_midnight || world.save_due(interval)) {
+                break None;
             }
-            let max = world.sim.speed() == civ_sim::SPEED_MAX && !world.sim.paused();
-            if !max || started.elapsed() >= budget {
-                break;
+            // The mode may have changed at a midnight just lived to.
+            world.sync_pace();
+            let by_day = world.sim.lives_by_day();
+            let lived = if by_day {
+                let step = std::mem::take(&mut step).as_secs_f64();
+                world.sim.advance_by_day_or_stop(step, &mut stop)
+            } else {
+                let paid = world.pace.pay(world.sim.unlived());
+                world.sim.advance_paid_or_stop(paid, &mut stop)
+            };
+            let now = Instant::now();
+            world.worked(now - told_to);
+            told_to = now;
+            let lived = match lived {
+                Ok(lived) => lived,
+                Err(e) => break Some(e),
+            };
+            if lived == Advance::default() {
+                break None;
             }
+            world.lived(&lived);
+            self.changed = true;
+            // By the day, a world is shown only at its midnights: one is shown when it is time.
+            let show = self.urgent || self.last_publish.elapsed() >= SNAPSHOT_INTERVAL;
+            if lived.stopped || stop() || (by_day && show && world.at_rest()) {
+                break None;
+            }
+        };
+        if let Some(e) = stopped {
+            self.changed = true;
+            self.clock_stopped(&e);
+            return;
         }
-        // Accelerated mode publishes and saves only at a midnight (ADR-0011 §2); a pause asked
-        // for during the day takes effect there.
-        let at_rest = world.at_rest();
-        if at_rest && world.pause_at_midnight {
+        // A pause asked for during an Accelerated day takes effect at its midnight.
+        if world.pause_at_midnight && world.at_rest() {
             world.pause_at_midnight = false;
             world.sim.set_paused(true);
+            world.sync_pace();
             self.urgent = true;
         }
-        if advance.minutes > 0 && at_rest {
-            self.changed = true;
-        }
-        let due =
-            advance.months > 0 || world.last_autosave.elapsed() >= self.config.autosave_interval;
-        if due && at_rest && world.sim.is_dirty() {
+        if world.save_due(interval) && (world.at_rest() || world.sim.stuck()) {
             self.autosave("Autosave");
         }
     }
@@ -1904,7 +2049,7 @@ impl Engine {
 
     /// Lives the world on in whole hours for most of a tick, then shows how far it got.
     fn tick_run_ahead(&mut self) {
-        let budget = self.config.tick.mul_f64(RUN_AHEAD_SHARE);
+        let budget = self.config.tick.mul_f64(LIVING_SHARE);
         let started = Instant::now();
         let (Some(run), Some(world)) = (self.run_ahead.as_ref(), self.world.as_mut()) else {
             self.run_ahead = None;
@@ -2096,7 +2241,7 @@ impl Engine {
     fn publish_if_due(&mut self) {
         // Accelerated mode publishes only at a midnight (ADR-0011 §2): what changed or is urgent
         // partway through a day waits for its midnight, the day lived on to it.
-        if self.world.as_ref().is_some_and(|w| !w.at_rest()) {
+        if self.world.as_ref().is_some_and(|w| !w.may_show()) {
             return;
         }
         if self.urgent || (self.changed && self.last_publish.elapsed() >= SNAPSHOT_INTERVAL) {
@@ -2134,6 +2279,8 @@ mod tests {
     use std::path::Path;
 
     const PRESET: &str = "core:worldgen/river_valley";
+    /// Simulated minutes these tests live into an Accelerated day, to stand part way through it.
+    const ACCELERATED_CHUNK_MINUTES: i64 = 30;
 
     fn content() -> Arc<ContentRegistry> {
         let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
@@ -2454,6 +2601,163 @@ mod tests {
         let world = h.engine.world.as_ref().expect("a world");
         assert!(world.sim.now() > start && world.sim.now() < target);
         assert!(world.sim.paused());
+    }
+
+    impl Harness {
+        fn sim(&self) -> &Sim {
+            &self.engine.world.as_ref().expect("a world").sim
+        }
+
+        fn sim_mut(&mut self) -> &mut Sim {
+            &mut self.engine.world.as_mut().expect("a world").sim
+        }
+
+        fn set_clock(&mut self, paused: bool, speed: f32) {
+            let reply = self.ask(Request::SetClock { paused, speed });
+            assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
+        }
+
+        /// From now on a slice is one piece of work, as if each took the whole of it: the most
+        /// crowded minutes there could be. Nothing is autosaved for the time gone by.
+        fn one_piece_a_slice(&mut self) {
+            self.engine.config.tick = Duration::ZERO;
+            self.engine.config.autosave_interval = Duration::from_secs(3600);
+        }
+
+        /// Ticks, 100 ms of real time each, until `there` says so.
+        fn tick_until(&mut self, there: impl Fn(&Engine) -> bool) {
+            for _ in 0..1_000_000 {
+                if there(&self.engine) {
+                    return;
+                }
+                self.engine.tick(Duration::from_millis(100));
+            }
+            panic!("it never came to that: {:?}", self.engine);
+        }
+
+        /// Lives until the clock stands among the events of a minute.
+        fn tick_into_a_minute(&mut self) {
+            self.tick_until(|e| {
+                e.world
+                    .as_ref()
+                    .is_some_and(|w| w.sim.minutes_to_rest() == 1)
+            });
+        }
+    }
+
+    #[test]
+    fn a_pause_in_a_crowded_minute_is_answered_at_once_and_the_minute_finished() {
+        let mut h = Harness::new(None, None);
+        h.create("Crowded");
+        h.one_piece_a_slice();
+        h.set_clock(false, civ_sim::SPEED_1X);
+        h.tick_into_a_minute();
+        let at = h.minute();
+        // It is shown as it stands.
+        h.engine.urgent = true;
+        h.engine.publish_if_due();
+        assert_eq!(h.engine.snapshot_rx.borrow().sim_time, at);
+        // Answered before anything more is lived, and paused from then on.
+        h.set_clock(true, civ_sim::SPEED_1X);
+        assert_eq!(h.minute(), at);
+        assert!(h.sim().paused() && h.sim().part_way());
+        assert!(h.engine.has_work(), "the minute is finished all the same");
+        h.tick_until(|e| !e.has_work());
+        assert_eq!(h.minute(), at + 1, "and no other is begun");
+        assert!(!h.sim().part_way() && h.sim().paused());
+        h.engine.tick(Duration::from_millis(100));
+        assert_eq!(h.minute(), at + 1);
+    }
+
+    #[test]
+    fn a_save_or_a_change_asked_for_part_way_through_a_minute_waits_for_its_end() {
+        let mut h = Harness::new(None, None);
+        h.create("Part way");
+        h.one_piece_a_slice();
+        h.set_clock(false, civ_sim::SPEED_1X);
+        h.tick_into_a_minute();
+        let at = h.minute();
+        let reply = h.ask(Request::SaveWorld {
+            label: "Crowded".to_owned(),
+        });
+        assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
+        assert_eq!((h.minute(), h.sim().part_way()), (at + 1, false));
+        assert!(!h.sim().is_dirty());
+        h.tick_into_a_minute();
+        let at = h.minute();
+        let reply = h.ask(Request::Drought {
+            months: 3,
+            depth: 1.0,
+        });
+        assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
+        assert_eq!((h.minute(), h.sim().part_way()), (at + 1, false));
+    }
+
+    #[test]
+    fn a_months_autosave_is_made_at_the_first_rest_after_the_month_ends() {
+        let mut h = Harness::new(None, None);
+        h.create("Month");
+        let first = SimTime::from_date(1, 4, 1, 0, 0).expect("a date");
+        let minutes = first.minutes() - 1 - h.minute();
+        h.sim_mut().advance_minutes(minutes).expect("advances");
+        h.one_piece_a_slice();
+        h.set_clock(false, civ_sim::MAX_DETAILED_SPEED);
+        // The day's step of 1 April, its month still to come: nothing may be saved yet.
+        h.tick_until(|e| e.world.as_ref().is_some_and(|w| w.sim.now() == first));
+        assert!(h.sim().part_way() && h.sim().is_dirty());
+        h.tick_until(|e| e.world.as_ref().is_some_and(|w| !w.sim.is_dirty()));
+        assert_eq!(h.sim().now(), first, "saved at that midnight");
+    }
+
+    #[test]
+    fn a_world_whose_minute_never_ends_is_paused_told_of_and_saved_as_it_stands() {
+        let mut h = Harness::new(None, None);
+        h.create("Endless");
+        h.one_piece_a_slice();
+        let stop_it = |h: &mut Harness| {
+            // Two things in one minute are taken for a minute without end.
+            h.sim_mut().set_event_limit_for_tests(1);
+            h.set_clock(false, civ_sim::MAX_DETAILED_SPEED);
+            h.tick_until(|e| e.world.as_ref().is_some_and(|w| w.sim.stuck()));
+            assert!(h.sim().paused());
+            assert!(!h.engine.has_work(), "it is not tried again unasked");
+        };
+        stop_it(&mut h);
+        let said = h.engine.last_error.clone().unwrap_or_default();
+        assert!(
+            said.contains("The clock stopped") && said.contains("can still be saved"),
+            "{said}"
+        );
+        // It is not changed there, but it is saved by hand, and the save says what it holds.
+        let refused = h.ask(Request::Drought {
+            months: 3,
+            depth: 1.0,
+        });
+        assert_eq!(error_code(&refused), Some(wire::ErrorCode::BadRequest));
+        let at = h.minute();
+        let reply = h.ask(Request::SaveWorld {
+            label: "Stuck".to_owned(),
+        });
+        assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
+        let told = h.engine.history.lock().expect("history");
+        assert!(
+            told.iter()
+                .any(|e| e.text.starts_with("Saved") && e.text.contains("part way"))
+        );
+        drop(told);
+        // That save loads and lives on.
+        let saved = h.files()[0].clone();
+        h.load(&saved);
+        assert_eq!(h.minute(), at);
+        h.sim_mut().advance_minutes(60).expect("lives on");
+        // It is saved too when it is left for another world, and when the host ends.
+        stop_it(&mut h);
+        let before = h.files().len();
+        h.load(&saved);
+        assert_eq!(h.files().len(), before + 1, "saved before the switch");
+        stop_it(&mut h);
+        h.engine.shutdown();
+        assert!(!h.sim().is_dirty(), "saved on the way out");
     }
 
     /// The number the snapshot now published gives the knowledge page.
@@ -4425,6 +4729,8 @@ mod tests {
         let mut h = Harness::new(None, None);
         h.engine.config.autosave_interval = Duration::ZERO;
         h.engine.config.keep_autosaves = 2;
+        // A tick long enough on any machine to live what it is paid and come to rest.
+        h.engine.config.tick = Duration::from_secs(60);
         h.create("Busy Valley");
         assert!(matches!(
             h.ask(Request::SetClock {
@@ -4447,6 +4753,8 @@ mod tests {
         /// Runs the clock at full Detailed speed for `ticks` ticks, each autosaving.
         fn live(&mut self, ticks: usize) {
             self.engine.config.autosave_interval = Duration::ZERO;
+            // A tick long enough on any machine to live what it is paid and come to rest.
+            self.engine.config.tick = Duration::from_secs(60);
             assert!(matches!(
                 self.ask(Request::SetClock {
                     paused: false,

@@ -11,10 +11,17 @@
 //! [`HOUSEHOLD_RUNS`] household-resolved runs a fixture with the same Detailed runs, by their
 //! mean, as Gate B compares its Accelerated runs.
 //!
+//! Two streams may live one year: a tie-break stream orders only the events of one minute, and a
+//! household-resolved world has none that matter (see `run`). A year lived twice is one sample, so
+//! runs whose years are alike ([`Run::digest`]) are counted once, in the means as in what is
+//! reckoned from the spreads, and Gate C lives more streams until enough of its lives are
+//! distinct (`Streams`).
+//!
 //! The tolerances were set once, from Detailed calibration runs (`--calibrate`) and before
 //! Accelerated mode was evaluated, and are recorded in PROJECT_PLAN §9. Widening one needs its own
 //! entry there. Nothing here steers a world.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -52,8 +59,12 @@ pub const RUNS: usize = 20;
 /// aggregate is not decided by one event in one run, an infant who dies or lives. Each lives the
 /// fixture's first day Accelerated under its own tie-break stream (see `run`), since a
 /// household-resolved world draws nothing a stream orders; their mean is held to the Detailed
-/// mean by the same tolerances.
+/// mean by the same tolerances. Distinct ones since 2026-12-25: streams 2 and 3 had lived one year
+/// figure for figure, so three runs were two samples (PROJECT_PLAN §9, 2026-12-23).
 pub const HOUSEHOLD_RUNS: usize = 3;
+/// Most streams tried on a fixture for each distinct household life wanted: where the first day
+/// has too few ways to go, the gate stops here and is red rather than reads twins as samples.
+pub const HOUSEHOLD_TRIES: usize = 5;
 /// Detailed runs from each fixture when calibrating.
 pub const CALIBRATION_RUNS: usize = 8;
 /// Standard errors of the difference of two means of [`RUNS`] runs each, at the Detailed spread,
@@ -129,6 +140,11 @@ pub const AGGREGATES: [Aggregate; 10] = [
     },
 ];
 
+/// The aggregates counted over the whole run by the hour, its first day's hours with the rest: two
+/// household lives alike from their second midnight on may differ in these by minutes, so a year's
+/// digest leaves them out ([`year_digest`]).
+const HOURS: [&str; 4] = ["work", "leisure", "sleep", "walking"];
+
 /// What to run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ConsistencyOptions {
@@ -140,6 +156,9 @@ pub struct ConsistencyOptions {
     /// Gate C (ADR-0032 §5): the Accelerated runs live every settlement household-resolved, and
     /// are held to the same Detailed runs and tolerances.
     pub household: bool,
+    /// Distinct household lives Gate C wants of each fixture: [`HOUSEHOLD_RUNS`] for the gate
+    /// itself; more to read its spread better.
+    pub household_runs: usize,
 }
 
 /// One run of a year from a fixture.
@@ -160,6 +179,27 @@ pub struct Run {
     /// Attempts to take and takings in the year (M4b slice AA): reported, not graded. They are
     /// rare events in a fixture's third year, too few for a mean's relative tolerance.
     pub takings: (usize, usize),
+    /// The digest of the year's figures (`year_digest`); empty when the run did not end.
+    pub digest: String,
+    /// The lowest stream of the same fixture and mode that lived this same year, if one below this
+    /// did: the year is that run's sample, and this run is counted nowhere.
+    pub twin_of: Option<u64>,
+}
+
+/// How a fixture's household lives were found (Gate C).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct HouseholdSample {
+    /// The fixture's index in [`FIXTURES`].
+    pub fixture: usize,
+    /// Distinct lives wanted.
+    pub wanted: usize,
+    /// Distinct lives lived.
+    pub distinct: usize,
+    /// Streams tried.
+    pub tried: u64,
+    /// Streams that ended their first day in a world an earlier one had, each with that one:
+    /// their years would be that one's, and were not lived.
+    pub same_dawn: Vec<(u64, u64)>,
 }
 
 /// One aggregate of one fixture, compared.
@@ -209,6 +249,8 @@ pub struct Report {
     pub fixture_people: Vec<usize>,
     /// Every run.
     pub runs: Vec<Run>,
+    /// How each fixture's household lives were found (none for Gate B and when calibrating).
+    pub household_samples: Vec<HouseholdSample>,
     /// Every aggregate of every fixture.
     pub comparisons: Vec<Comparison>,
     /// Seconds in all.
@@ -216,9 +258,60 @@ pub struct Report {
 }
 
 impl Report {
-    /// Whether every run passed its checks and every aggregate is within its tolerance.
+    /// Whether every run passed its checks, every aggregate is within its tolerance and every
+    /// fixture gave the distinct household lives wanted.
     pub fn passed(&self) -> bool {
-        self.runs.iter().all(|r| r.failures.is_empty()) && self.comparisons.iter().all(|c| c.pass)
+        self.runs.iter().all(|r| r.failures.is_empty())
+            && self.comparisons.iter().all(|c| c.pass)
+            && self
+                .household_samples
+                .iter()
+                .all(|s| s.distinct >= s.wanted)
+    }
+
+    /// What a fixture's runs are samples of, in words: how its household lives were found, and
+    /// every run counted once with another. Nothing where every run was its own and none was
+    /// looked for.
+    pub fn sample_words(&self, fixture: usize) -> Vec<String> {
+        let mut words = Vec::new();
+        for s in self
+            .household_samples
+            .iter()
+            .filter(|s| s.fixture == fixture)
+        {
+            words.push(format!(
+                "distinct household lives: {} of {} wanted, {} streams tried{}",
+                s.distinct,
+                s.wanted,
+                s.tried,
+                if s.distinct < s.wanted {
+                    "  TOO FEW DISTINCT LIVES"
+                } else {
+                    ""
+                }
+            ));
+            for (stream, like) in &s.same_dawn {
+                words.push(format!(
+                    "household stream {stream} ended its first day in stream {like}'s world: not \
+                     lived"
+                ));
+            }
+        }
+        for r in self.runs.iter().filter(|r| r.fixture == fixture) {
+            if let Some(like) = r.twin_of {
+                words.push(format!(
+                    "{} run {} lived run {like}'s year (digest {}): counted once",
+                    match (r.accelerated, self.household) {
+                        (false, _) => "Detailed",
+                        (true, false) => "Accelerated",
+                        (true, true) => "Household",
+                    },
+                    r.stream,
+                    r.digest
+                ));
+            }
+        }
+        words
     }
 
     /// The comparisons graded by both modes' spreads in words, beside the tolerances' verdict:
@@ -291,6 +384,178 @@ fn fixture(
     Ok((saved.path, sim.people().living()))
 }
 
+/// The world of `save` ready to live its year: in Accelerated mode with `approximations` if any,
+/// else in Detailed mode, with tie-break stream `stream`.
+fn set_off(
+    content: &ContentRegistry,
+    save: &Path,
+    approximations: Option<Approximations>,
+    stream: u64,
+) -> Result<Sim, String> {
+    let mut sim =
+        persist::load(save, content).map_err(|e| format!("the fixture did not load: {e}"))?;
+    sim.redraw_tiebreak_for_tests(stream);
+    sim.set_approximations(approximations.unwrap_or(Approximations::NONE));
+    let (speed, mode) = if approximations.is_some() {
+        (SPEED_MAX, Mode::Accelerated)
+    } else {
+        (SPEED_1X, Mode::Detailed)
+    };
+    sim.set_speed(speed).map_err(|e| e.to_string())?;
+    if sim.mode() != mode {
+        return Err(format!("the run began in {:?} mode", sim.mode()));
+    }
+    Ok(sim)
+}
+
+/// Has every settlement of `sim` live household-resolved from the next midnight.
+fn resolve_all(sim: &mut Sim) {
+    let all: Vec<_> = sim.land().settlements.iter().map(|s| s.id).collect();
+    sim.set_household_resolved(all);
+}
+
+/// The digest of the world a household run of `stream` stands in at its second midnight, that
+/// day already lived (see [`run`]): two streams with the same one live the same year from there,
+/// for nothing that is left differs between them but a stream that orders nothing.
+fn dawn(
+    content: &ContentRegistry,
+    save: &Path,
+    approximations: Approximations,
+    stream: u64,
+) -> Result<u64, String> {
+    let mut sim = set_off(content, save, Some(approximations), stream)?;
+    sim.advance_minutes(1).map_err(|e| e.to_string())?;
+    resolve_all(&mut sim);
+    sim.advance_to_midnight().map_err(|e| e.to_string())?;
+    // All a save would hold, but for what the stream itself leaves there: its state and the order
+    // it gave events now void (the clock and the queue), and what each weighed when deciding on
+    // the first day, which is shown and all but never lived by. The next identity, which the
+    // clock's section holds too, is told on its own: a child's draws are keyed by theirs.
+    let mut h = DefaultHasher::new();
+    sim.ids().peek_next().hash(&mut h);
+    for s in persist::encode_sections(&sim) {
+        if ![
+            persist::SECTION_CLOCK,
+            persist::agents::SECTION_EVENTS,
+            persist::agents::SECTION_RECEIPTS,
+        ]
+        .contains(&s.tag)
+        {
+            s.bytes.hash(&mut h);
+        }
+    }
+    Ok(h.finish())
+}
+
+/// The digest of a year's figures (`values`, in [`AGGREGATES`] order), by which twins are told:
+/// each to ten digits, for goods added in another order may differ in the last bit, and without
+/// the [`HOURS`].
+fn year_digest(values: &[f64]) -> String {
+    let mut h = DefaultHasher::new();
+    for (agg, v) in AGGREGATES.iter().zip(values) {
+        if !HOURS.contains(&agg.name) {
+            format!("{v:.9e}").hash(&mut h);
+        }
+    }
+    format!("{:016x}", h.finish())
+}
+
+/// The household streams of one fixture: which were tried, and what each came to.
+///
+/// More streams, rather than a longer Accelerated beginning or one lived Detailed: the lives stay
+/// what they were, one day of the year in another mode, so they are held to the Detailed runs as
+/// before, and neither of the others would promise distinct lives without the same count. A
+/// stream's first day costs a second or two and its year a minute or two, so twins are looked for
+/// at the second midnight first, and by the year's figures after.
+#[derive(Debug, Default)]
+struct Streams {
+    /// Streams tried: 1 to this.
+    tried: u64,
+    /// Each world a first day ended in, with the stream that came to it first.
+    dawns: Vec<(u64, u64)>,
+    /// See [`HouseholdSample::same_dawn`].
+    same_dawn: Vec<(u64, u64)>,
+    /// The digest of each distinct year lived.
+    years: Vec<String>,
+}
+
+impl Streams {
+    /// The next stream whose first day ends in a world none before it came to, of the first
+    /// `tries`; none once they are all tried.
+    fn draw(&mut self, tries: u64, dawn: impl Fn(u64) -> Result<u64, String>) -> Option<u64> {
+        while self.tried < tries {
+            self.tried += 1;
+            let stream = self.tried;
+            // A first day that cannot be lived is left to the run, which tells why.
+            let Ok(world) = dawn(stream) else {
+                return Some(stream);
+            };
+            let like = self.dawns.iter().find(|d| d.0 == world).map(|d| d.1);
+            let Some(like) = like else {
+                self.dawns.push((world, stream));
+                return Some(stream);
+            };
+            self.same_dawn.push((stream, like));
+        }
+        None
+    }
+
+    /// Whether the year of `digest` is a new one, kept from now on. A run that did not end has
+    /// no year and stands for itself: the gate is red by its failure already.
+    fn is_new(&mut self, digest: &str) -> bool {
+        if digest.is_empty() {
+            return true;
+        }
+        let new = self.years.iter().all(|y| y != digest);
+        if new {
+            self.years.push(digest.to_owned());
+        }
+        new
+    }
+}
+
+/// Lives streams of one fixture, handing each run to `keep`, until one is a life no other was, or
+/// `tries` streams are spent. Called once for each life wanted, by any number of threads: a stream
+/// is drawn for each life wanted and one for each twin found, so which are lived does not turn on
+/// which thread is first.
+fn distinct_life(
+    streams: &Mutex<Streams>,
+    tries: u64,
+    dawn: impl Fn(u64) -> Result<u64, String>,
+    live: impl Fn(u64) -> Run,
+    keep: impl Fn(Run),
+) {
+    loop {
+        let drawn = streams.lock().ok().and_then(|mut s| s.draw(tries, &dawn));
+        let Some(stream) = drawn else {
+            return;
+        };
+        let run = live(stream);
+        let new = streams.lock().is_ok_and(|mut s| s.is_new(&run.digest));
+        keep(run);
+        if new {
+            return;
+        }
+    }
+}
+
+/// Marks each run whose year a run before it of the same fixture and mode lived, `runs` being in
+/// the order of their streams.
+fn mark_twins(runs: &mut [Run]) {
+    for i in 0..runs.len() {
+        let (before, rest) = runs.split_at_mut(i);
+        let r = &mut rest[0];
+        r.twin_of = before
+            .iter()
+            .find(|b| {
+                !r.digest.is_empty()
+                    && (b.fixture, b.accelerated) == (r.fixture, r.accelerated)
+                    && b.digest == r.digest
+            })
+            .map(|b| b.stream);
+    }
+}
+
 /// Lives a year from `save`, in Accelerated mode with `approximations` if any, else in Detailed
 /// mode, with tie-break stream `stream`. A `household` Accelerated run (Gate C) lives the first day
 /// so and every later day household-resolved.
@@ -312,31 +577,16 @@ fn run(
         values: Vec::new(),
         failures: Vec::new(),
         takings: (0, 0),
+        digest: String::new(),
+        twin_of: None,
     };
-    let mut sim = match persist::load(save, content) {
+    let mut sim = match set_off(content, save, approximations, stream) {
         Ok(sim) => sim,
         Err(e) => {
-            out.failures.push(format!("the fixture did not load: {e}"));
+            out.failures.push(e);
             return out;
         }
     };
-    sim.redraw_tiebreak_for_tests(stream);
-    sim.set_approximations(approximations.unwrap_or(Approximations::NONE));
-    let speed = if accelerated { SPEED_MAX } else { SPEED_1X };
-    if let Err(e) = sim.set_speed(speed) {
-        out.failures.push(e.to_string());
-        return out;
-    }
-    let mode = if accelerated {
-        Mode::Accelerated
-    } else {
-        Mode::Detailed
-    };
-    if sim.mode() != mode {
-        out.failures
-            .push(format!("the run began in {:?} mode", sim.mode()));
-        return out;
-    }
     let mut long = LongRun::begin(&sim);
     // Gate C: every settlement lives household-resolved from the fixture's second midnight. The
     // first day is lived Accelerated, as Gate B's compared runs live it, in the order the run's
@@ -346,6 +596,15 @@ fn run(
     // figure for figure (homelab run 47410629990, and again on 2026-12-17). Keyed draws, a death's
     // among them, stay the world's, as the Detailed runs' do (PROJECT_PLAN §9, "Gate C's household
     // side lives three runs a fixture").
+    //
+    // So the first day alone parts the streams, and only where two people's steps end in the same
+    // minute and touch one thing: who came to the hearth first and who found them there, whose
+    // hand was first in a store. Each such pair falls one way or the other, and most leave
+    // nothing: at the second midnight everyone is parked at home, their activity dropped and the
+    // queue void. Two streams that fell alike where it mattered stand in one world there, and
+    // live one year; two that differ by a little in someone's need of company may still, for a
+    // household day counts its repetitions whole and the difference eases away. `dawn` finds the
+    // first kind, the year's digest both.
     if accelerated && household {
         // A resolution set after a midnight takes effect at the next one.
         let first = sim.now().minutes() + 1;
@@ -353,8 +612,7 @@ fn run(
             out.failures.push(format!("the clock stopped: {e}"));
             return out;
         }
-        let all: Vec<_> = sim.land().settlements.iter().map(|s| s.id).collect();
-        sim.set_household_resolved(all);
+        resolve_all(&mut sim);
     }
     let end = SimTime::from_date(RUN_YEAR + 1, 1, 1, 0, 0).map_or(0, |t| t.minutes());
     if let Err(e) = long.live_to(&mut sim, end) {
@@ -363,6 +621,7 @@ fn run(
     }
     out.failures = long.year_end(&sim, u32::try_from(RUN_YEAR).unwrap_or(3));
     out.values = aggregates(&sim);
+    out.digest = year_digest(&out.values);
     let start = SimTime::from_date(RUN_YEAR, 1, 1, 0, 0).map_or(0, |t| t.minutes());
     let year: Vec<_> = sim
         .people()
@@ -525,6 +784,26 @@ fn compare(
     }
 }
 
+/// Every aggregate of the first `fixtures` fixtures compared, from the runs that are samples of
+/// their own: a twin ([`Run::twin_of`]) adds nothing to a mean, a spread or a count.
+fn comparisons(runs: &[Run], fixtures: usize, calibrate: bool) -> Vec<Comparison> {
+    let mut comparisons = Vec::new();
+    for f in 0..fixtures {
+        for (a, agg) in AGGREGATES.iter().enumerate() {
+            let values = |accelerated: bool| -> Vec<f64> {
+                runs.iter()
+                    .filter(|r| r.fixture == f && r.accelerated == accelerated)
+                    .filter(|r| r.twin_of.is_none())
+                    .filter_map(|r| r.values.get(a).copied())
+                    .collect()
+            };
+            let accelerated = (!calibrate).then(|| values(true));
+            comparisons.push(compare(f, agg, &values(false), accelerated.as_deref()));
+        }
+    }
+    comparisons
+}
+
 /// Runs the gate (or its calibration) on `threads` threads, printing each run as it ends.
 pub fn run_gate(
     content: &ContentRegistry,
@@ -567,28 +846,68 @@ pub fn run_gate(
     } else {
         RUNS
     };
-    // Gate C lives [`HOUSEHOLD_RUNS`] household runs a fixture, each with its own stream and its
-    // first day Accelerated (see `run`), and their mean is compared as Gate B's is. It lived one
-    // from 2026-12-05 to 2026-12-17, when its runs, household-resolved from the fixture's
-    // midnight, were identical (plan §8 33, twelfth; homelab run 47410629990); one run decided a
-    // per-head row by one infant's life (PROJECT_PLAN §9, "Gate C's household side lives three
-    // runs a fixture"). Gate B's Accelerated runs differ by stream and keep all [`RUNS`].
-    let compared_each = if options.household {
-        HOUSEHOLD_RUNS.min(runs_each)
-    } else {
-        runs_each
+    // Gate C lives household runs until [`ConsistencyOptions::household_runs`] distinct ones of
+    // each fixture stand, each with its own stream and its first day Accelerated (see `run`), and
+    // their mean is compared as Gate B's is. It lived one from 2026-12-05 to 2026-12-17, when its
+    // runs, household-resolved from the fixture's midnight, were identical (plan §8 33, twelfth;
+    // homelab run 47410629990); one run decided a per-head row by one infant's life (PROJECT_PLAN
+    // §9, "Gate C's household side lives three runs a fixture"); then three, two of them one year
+    // lived twice. Gate B's Accelerated runs differ by stream and keep all [`RUNS`].
+    let compared_each = match (options.calibrate, options.household) {
+        (true, _) => 0,
+        (false, true) => options.household_runs,
+        (false, false) => runs_each,
     };
+    // A job is a fixture, whether it is Accelerated and its stream; a household life's stream is
+    // drawn when it is lived.
     let mut jobs = Vec::new();
     for f in 0..fixtures.len() {
-        for k in 0..runs_each {
-            jobs.push((f, false, k as u64 + 1));
-            if !options.calibrate && k < compared_each {
-                jobs.push((f, true, k as u64 + 1));
+        for k in 0..runs_each.max(compared_each) {
+            let stream = k as u64 + 1;
+            if k < runs_each {
+                jobs.push((f, false, Some(stream)));
+            }
+            if k < compared_each {
+                jobs.push((f, true, (!options.household).then_some(stream)));
             }
         }
     }
+    let streams: Vec<Mutex<Streams>> = fixtures.iter().map(|_| Mutex::default()).collect();
+    let tries = (HOUSEHOLD_TRIES * options.household_runs) as u64;
     let next = AtomicUsize::new(0);
     let done: Mutex<Vec<Run>> = Mutex::new(Vec::new());
+    let live = |f: usize, accelerated: bool, stream: u64| {
+        let r = run(
+            content,
+            &fixtures[f].0,
+            f,
+            accelerated.then_some(options.approximations),
+            stream,
+            options.household,
+        );
+        println!(
+            "  fixture {} {} run {}: {:.0} s{}",
+            f + 1,
+            if accelerated {
+                "Accelerated"
+            } else {
+                "Detailed"
+            },
+            stream,
+            r.seconds,
+            if r.failures.is_empty() {
+                String::new()
+            } else {
+                format!(", FAILED: {}", r.failures.join("; "))
+            }
+        );
+        r
+    };
+    let keep = |r: Run| {
+        if let Ok(mut d) = done.lock() {
+            d.push(r);
+        }
+    };
     std::thread::scope(|s| {
         for _ in 0..threads.max(1) {
             s.spawn(|| {
@@ -597,33 +916,15 @@ pub fn run_gate(
                     let Some(&(f, accelerated, stream)) = jobs.get(j) else {
                         return;
                     };
-                    let approximations = accelerated.then_some(options.approximations);
-                    let r = run(
-                        content,
-                        &fixtures[f].0,
-                        f,
-                        approximations,
-                        stream,
-                        options.household,
-                    );
-                    println!(
-                        "  fixture {} {} run {}: {:.0} s{}",
-                        f + 1,
-                        if accelerated {
-                            "Accelerated"
-                        } else {
-                            "Detailed"
-                        },
-                        stream,
-                        r.seconds,
-                        if r.failures.is_empty() {
-                            String::new()
-                        } else {
-                            format!(", FAILED: {}", r.failures.join("; "))
-                        }
-                    );
-                    if let Ok(mut d) = done.lock() {
-                        d.push(r);
+                    match stream {
+                        Some(stream) => keep(live(f, accelerated, stream)),
+                        None => distinct_life(
+                            &streams[f],
+                            tries,
+                            |stream| dawn(content, &fixtures[f].0, options.approximations, stream),
+                            |stream| live(f, accelerated, stream),
+                            keep,
+                        ),
                     }
                 }
             });
@@ -633,25 +934,29 @@ pub fn run_gate(
         .into_inner()
         .map_err(|_| "a run thread failed".to_owned())?;
     runs.sort_by_key(|r| (r.fixture, r.accelerated, r.stream));
-    // The comparisons.
-    let mut comparisons = Vec::new();
-    for f in 0..fixtures.len() {
-        for (a, agg) in AGGREGATES.iter().enumerate() {
-            let values = |accelerated: bool| -> Vec<f64> {
-                runs.iter()
-                    .filter(|r| r.fixture == f && r.accelerated == accelerated)
-                    .filter_map(|r| r.values.get(a).copied())
-                    .collect()
-            };
-            let accelerated = (!options.calibrate).then(|| values(true));
-            comparisons.push(compare(f, agg, &values(false), accelerated.as_deref()));
+    mark_twins(&mut runs);
+    let mut household_samples = Vec::new();
+    if options.household && !options.calibrate {
+        for (fixture, s) in streams.into_iter().enumerate() {
+            let s = s
+                .into_inner()
+                .map_err(|_| "a run thread failed".to_owned())?;
+            household_samples.push(HouseholdSample {
+                fixture,
+                wanted: options.household_runs,
+                distinct: s.years.len(),
+                tried: s.tried,
+                same_dawn: s.same_dawn,
+            });
         }
     }
+    let comparisons = comparisons(&runs, fixtures.len(), options.calibrate);
     Ok(Report {
         calibration: options.calibrate,
         household: options.household,
         fixture_people: fixtures.iter().map(|f| f.1).collect(),
         runs,
+        household_samples,
         comparisons,
         seconds: started.elapsed().as_secs_f64(),
     })
@@ -697,6 +1002,9 @@ pub fn print(report: &Report) {
             takings(false),
             takings(true)
         );
+        for words in report.sample_words(f) {
+            println!("  {words}");
+        }
         println!(
             "  {:<10} {:>18} {:>18} {:>10} {:>10} {:>10} {:>7} {:>9} {:>8}",
             "aggregate",
@@ -849,6 +1157,7 @@ mod tests {
             household: true,
             fixture_people: vec![45, 45],
             runs: Vec::new(),
+            household_samples: Vec::new(),
             comparisons,
             seconds: 0.0,
         };
@@ -881,6 +1190,186 @@ mod tests {
         assert!(report(vec![beyond, quiet], false).passed());
         // Calibrating: nothing to grade.
         assert_eq!(report(Vec::new(), true).spreads_words(), None);
+    }
+
+    /// A made-up run whose year left `food` days of food, worked `work` hours a person-day and is
+    /// otherwise as every other.
+    fn made_up(accelerated: bool, stream: u64, food: f64, work: f64) -> Run {
+        let values: Vec<f64> = AGGREGATES
+            .iter()
+            .map(|a| match a.name {
+                "food" => food,
+                "work" => work,
+                _ => 1.0,
+            })
+            .collect();
+        Run {
+            fixture: 0,
+            accelerated,
+            stream,
+            seconds: 1.0,
+            digest: year_digest(&values),
+            values,
+            failures: Vec::new(),
+            takings: (0, 0),
+            twin_of: None,
+        }
+    }
+
+    /// The food row of `household` runs' days of food, streams 1 on, against twenty Detailed ones
+    /// 300 ± 6, and the runs with their twins marked.
+    fn against_detailed(household: &[f64]) -> (Comparison, Vec<Run>) {
+        // Each Detailed life its own, as they are: no two hold food to the same ten digits.
+        let mut runs: Vec<Run> = (0..RUNS)
+            .map(|i| {
+                let food = if i % 2 == 0 { 294.0 } else { 306.0 };
+                made_up(false, i as u64 + 1, food + i as f64 * 1e-3, 3.0)
+            })
+            .collect();
+        for (i, &food) in household.iter().enumerate() {
+            runs.push(made_up(true, i as u64 + 1, food, 3.0));
+        }
+        mark_twins(&mut runs);
+        let food = comparisons(&runs, 1, false)
+            .into_iter()
+            .find(|c| c.aggregate == "food")
+            .expect("the food row");
+        (food, runs)
+    }
+
+    #[test]
+    fn a_year_lived_twice_is_one_sample() {
+        let (twice, runs) = against_detailed(&[300.0, 310.0, 310.0]);
+        let marked: Vec<_> = runs.iter().filter_map(|r| r.twin_of).collect();
+        assert_eq!(
+            marked,
+            [2],
+            "stream 3 lived stream 2's year; no Detailed run is a twin"
+        );
+        // The mean, the spread, t and what the runs detect are those of the two years there were.
+        let (once, _) = against_detailed(&[300.0, 310.0]);
+        assert_eq!(twice.accelerated, once.accelerated);
+        assert_eq!(twice.accelerated, Some(spread(&[300.0, 310.0])));
+        assert_eq!((twice.t, twice.detectable), (once.t, once.detectable));
+        // Read as three runs, they would seem to detect less than they do.
+        let detailed: Vec<f64> = runs[..RUNS].iter().map(|r| r.values[5]).collect();
+        let as_three = compare(0, &AGGREGATES[5], &detailed, Some(&[300.0, 310.0, 310.0]));
+        assert!(as_three.detectable < twice.detectable);
+        // Every year its own: every run counts.
+        let (all, runs) = against_detailed(&[300.0, 310.0, 305.0]);
+        assert!(runs.iter().all(|r| r.twin_of.is_none()));
+        assert_eq!(all.accelerated, Some(spread(&[300.0, 310.0, 305.0])));
+    }
+
+    #[test]
+    fn years_all_alike_are_one_sample_and_give_no_spread() {
+        let (c, runs) = against_detailed(&[303.0; 3]);
+        let marked: Vec<_> = runs.iter().filter_map(|r| r.twin_of).collect();
+        assert_eq!(marked, [1, 1]);
+        assert_eq!(c.accelerated, Some((303.0, 0.0)));
+        assert!(c.t.is_none() && c.detectable.is_none() && c.beyond_detectable.is_none());
+    }
+
+    #[test]
+    fn a_years_digest_tells_lives_apart_and_not_a_last_bit_or_the_first_days_minutes() {
+        let digest = |food, work| made_up(true, 1, food, work).digest;
+        let year = digest(327.501, 3.32);
+        assert_eq!(year, digest(327.501 * (1.0 + f64::EPSILON), 3.32));
+        assert_eq!(year, digest(327.501, 3.3201));
+        assert_ne!(year, digest(327.502, 3.32));
+        // A run that did not end has no year, and is nobody's twin.
+        let mut runs = vec![made_up(true, 1, 1.0, 1.0), made_up(true, 2, 1.0, 1.0)];
+        for r in &mut runs {
+            r.digest.clear();
+        }
+        mark_twins(&mut runs);
+        assert!(runs.iter().all(|r| r.twin_of.is_none()));
+    }
+
+    /// Lives `wanted` made-up household lives, `tries` streams at most, each stream's second
+    /// midnight and year told by `world` and `food`: the streams lived, and the report.
+    fn household_side(
+        wanted: usize,
+        tries: u64,
+        world: fn(u64) -> u64,
+        food: fn(u64) -> f64,
+    ) -> (Vec<u64>, Report) {
+        let streams = Mutex::new(Streams::default());
+        let done = Mutex::new(Vec::new());
+        for _ in 0..wanted {
+            distinct_life(
+                &streams,
+                tries,
+                |stream| Ok(world(stream)),
+                |stream| made_up(true, stream, food(stream), 3.0),
+                |r| done.lock().expect("the runs").push(r),
+            );
+        }
+        let mut runs = done.into_inner().expect("the runs");
+        mark_twins(&mut runs);
+        let s = streams.into_inner().expect("the streams");
+        let report = Report {
+            calibration: false,
+            household: true,
+            fixture_people: vec![45],
+            runs,
+            household_samples: vec![HouseholdSample {
+                fixture: 0,
+                wanted,
+                distinct: s.years.len(),
+                tried: s.tried,
+                same_dawn: s.same_dawn,
+            }],
+            comparisons: Vec::new(),
+            seconds: 0.0,
+        };
+        (report.runs.iter().map(|r| r.stream).collect(), report)
+    }
+
+    #[test]
+    fn household_streams_are_lived_until_enough_lives_are_distinct() {
+        // Stream 3 ends its first day where stream 2 did; stream 4 does not, and yet lives
+        // stream 1's year.
+        let (lived, report) = household_side(
+            3,
+            15,
+            |s| if s == 3 { 2 } else { s },
+            |s| if s == 4 { 1.0 } else { s as f64 },
+        );
+        assert_eq!(lived, [1, 2, 4, 5]);
+        assert!(report.passed());
+        let words = report.sample_words(0);
+        assert_eq!(
+            words[..2],
+            [
+                "distinct household lives: 3 of 3 wanted, 5 streams tried",
+                "household stream 3 ended its first day in stream 2's world: not lived",
+            ]
+        );
+        assert!(words[2].starts_with("Household run 4 lived run 1's year"));
+        assert_eq!(words.len(), 3);
+        // Every first day its own world and every year its own: three streams and no more.
+        let (lived, report) = household_side(3, 15, |s| s, |s| s as f64);
+        assert_eq!(lived, [1, 2, 3]);
+        assert!(report.passed());
+    }
+
+    #[test]
+    fn too_few_distinct_lives_are_a_red_that_says_so() {
+        // Every first day ends in one world: one year is lived, and the tries are spent.
+        let (lived, report) = household_side(3, 15, |_| 7, |s| s as f64);
+        assert_eq!(lived, [1]);
+        assert!(!report.passed());
+        assert_eq!(
+            report.sample_words(0)[0],
+            "distinct household lives: 1 of 3 wanted, 15 streams tried  TOO FEW DISTINCT LIVES"
+        );
+        assert_eq!(report.household_samples[0].same_dawn.len(), 14);
+        // Every first day its own, and every year the same.
+        let (lived, report) = household_side(3, 6, |s| s, |_| 1.0);
+        assert_eq!(lived, [1, 2, 3, 4, 5, 6]);
+        assert!(!report.passed());
+        assert_eq!(report.household_samples[0].distinct, 1);
     }
 
     /// The twenty-eighth coverage pass (plan §9, 2026-12-04): Gate B's inequality aggregate is

@@ -505,6 +505,9 @@ struct ConsistencyArgs {
     /// the same Detailed runs and tolerances.
     #[arg(long)]
     household: bool,
+    /// Distinct household lives Gate C lives of each fixture [default: three].
+    #[arg(long, requires = "household")]
+    household_runs: Option<usize>,
     /// Also write the report as JSON to this file.
     #[arg(long)]
     json: Option<PathBuf>,
@@ -1046,6 +1049,10 @@ fn run_consistency(args: ConsistencyArgs) -> anyhow::Result<ExitCode> {
     } else {
         consistency::RUNS
     };
+    let household_runs = args
+        .household_runs
+        .filter(|&r| r > 0)
+        .unwrap_or(consistency::HOUSEHOLD_RUNS);
     println!(
         "{} (ADR-0011 §5, ADR-0032 §5): {} fixture worlds at {}² cells, each lived by the minute to 1 \
          January of year {} and saved; from each, {runs} runs {} of that year, each with its own \
@@ -1058,8 +1065,8 @@ fn run_consistency(args: ConsistencyArgs) -> anyhow::Result<ExitCode> {
             "in Detailed mode only (calibration)".to_owned()
         } else if args.household {
             format!(
-                "in Detailed mode and {} household-resolved (the first day Accelerated)",
-                consistency::HOUSEHOLD_RUNS
+                "in Detailed mode and {household_runs} distinct household-resolved lives (the first \
+                 day Accelerated)"
             )
         } else {
             "in each mode".to_owned()
@@ -1076,6 +1083,7 @@ fn run_consistency(args: ConsistencyArgs) -> anyhow::Result<ExitCode> {
                 views_by_party: !args.without_views_by_party,
             },
             household: args.household,
+            household_runs,
         },
         dir.path(),
         threads,

@@ -261,6 +261,48 @@ COMMON RULES. Older saves load at pace 1. No dates, no guaranteed find.
 
 **Proof.** Statistical test of the chance at paces 1 and 10. Pace 1 with find_scale 1 and one-person trying gives the old chance. Mid-season save and load continue exactly. A changed pace is in the chronicle and survives a save. Paired dashboard, hunger and hours lost to trying read first. Arc runs at pace 1 and 10.
 
+## B30. Doors to metal
+
+**Written 2026-12-25** on `claude/doors-to-metal`, no new save, wire or content API number. **Nothing of it has been
+compiled, run or measured yet**, so the proof below, the reach report and the paired dashboard are all still to come.
+Where it departs from this spec, and why:
+
+- *The handful asks that a good be a material or a fuel,* and the first thing its recipe makes: nobody makes a handful of
+  an engine, nor smelts for the slag. Three makings are allowed, one after another (`HANDFUL_STEPS`, NUDGE).
+- *A trouble is one trouble however many techniques answer it,* and which of its answers people happen on is a draw of
+  its own, or the three answers to the want of an axe would make it three times the trouble.
+- *Forging's own work* is making axes, hoes and sickles of stone and wood, and copper work. *The dynamo* is also tried at
+  copper work and at minding a mill's wheel; *the gas engine* at digging and coking coal; *telegraphy* at smelting copper
+  and at writing. Lighting lamps was thought of for the gas engine and left: it is one paid round, not everyday work.
+- *The first engine's second place is the forge.* That alone would not have been enough: it also asked for coal at home.
+  It is tried with firewood now, as it burns any fuel. Bailing iron and clay pits would have been the truer place, but
+  only coal lets water into a pit here.
+- *No new content API number:* these are values of keys the content has, and content files alone never raised it.
+
+Reckon with, when it is read: one hour in a hundred of all wood gathered counts toward charcoal now, for whoever can
+fire and has wood at home, beside the sessions; and each gathering by someone who does not know charcoal reads the
+household's stores once more. Firing, not touched here, is still tried only at making pots, and is the first door.
+
+The scenes are in `kernel/crates/civ-sim/tests/doors.rs`. The long ones, three foundings of 120 people for up to ten
+years with everything in place and ten with a part taken out, are ignored and carry their command; how long they take is
+not known. The parts taken out are the handful and the new work. The third, whose turn it is, has no switch: the scene
+says which two files to put back to see it fail without. The spec's reasons are in `wave-h-prep.md`, which
+is on `claude/batch-1225a`.
+
+- **Branch:** `claude/doors-to-metal`. **Size:** S to M. **Waits for:** B06, and a reading of where a default year's hours go (`claude/season-hours-diag`).
+- **Saves and wire:** none; the content API number at landing.
+- **What changes in lived worlds:** A default world can come from its pots to charcoal, copper and iron by its own trying.
+
+**Why** (`wave-h-prep.md`, first part). B06 opens the quern and the water wheel and then stops. Firing is tried only at making pots; charcoal and copper only at kilns nobody lights before bricks are wanted; the bloomery only at burning charcoal, which nobody does before iron, or at smelting copper, which a family does about once in 30 years; forging only at smelting iron. A try also asks for each made good at home already, so a bloom has to be there before anyone could think of a bloom.
+
+1. **A handful will do.** In `could_try` a made good counts when someone at home knows its recipe, its raw things can be fetched and any fixed tool is held, at most three steps deep. The reach report uses the same rule. NUDGE.
+2. **Work people really do.** Content only: charcoal is also tried at making pots, firing tiles and gathering wood; copper at making pots and firing tiles; the bloomery at making pots, firing tiles and gathering bog ore, and it answers the lack of an axe, a hoe and a sickle, as forging does; forging gets everyday work of its own; the dynamo, the gas engine and telegraphy get work done by then; the first engine gets a second place to be tried, so that a place without coal is not shut out. A technique names a trouble people have or work they do, never the invention that should follow.
+3. **Whose turn it is.** Curiosity is drawn evenly among the open techniques whose work the household does, not by hours, as grinding and wood take nearly all of them. A session at a trouble is drawn among the felt troubles by how hard each presses, not always the single worst, or everything waits behind grinding. NUDGE.
+
+**Proof.** Lived, at pace 1: a household without copper that knows firing and charcoal holds sessions at the bloomery within a season, and does not once its new line is taken out; the hours tried at each step are printed. A household that knows the bloomery and charcoal and can fetch iron ore can try forging. At the greatest pace a settlement comes from pots to a forged tool over a few seeds, and does not with each of the three parts taken out in turn. The reach report alone proves nothing: it goes clean with the bloomery still shut. With trying switched off, lives are equal but for the content id. A paired dashboard for harm: hunger, field hours, hours spent trying.
+
+**Then B19 at once.** It edits the same files, so not beside this slice; before it, a find dies in one family and no arc reading can be judged.
+
 ## B17. Any drive, by the day
 
 - **Branch:** `claude/any-drive`. **Size:** L. **Waits for:** B03.

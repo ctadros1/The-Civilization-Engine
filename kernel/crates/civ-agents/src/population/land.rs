@@ -106,7 +106,9 @@ impl Population {
             else {
                 continue;
             };
-            let allow = ctx.land.allowance(ctx.land_params, f, crop);
+            let allow = ctx
+                .land
+                .allowance(ctx.land_params, f, crop, civ_land::CropAid::NONE);
             let (_, kg, _) = f.harvest_kg(crop, day, allow);
             let at = f.rect.centre_m();
             let p = ctx.land.patches.of_point(at.0, at.1);

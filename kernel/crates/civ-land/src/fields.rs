@@ -358,10 +358,30 @@ pub struct Field {
 /// What a field's season and soil allow its harvest (ADR-0012 §2-3).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Allowance {
-    /// The share of its yield its season's water allows: 1 in a season of average water.
+    /// The share of its yield its season allows: 1 in a season of average water, with nothing
+    /// held that helps it grow.
     pub water: f64,
     /// The grain its soil's nitrogen allows this year, kilograms per hectare.
     pub soil_kg_per_ha: f64,
+}
+
+/// What goods its household holds do for a crop as it grows (slice B05), as values: which goods
+/// they are, the land never asks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CropAid {
+    /// How many times what its season's water allows it grows.
+    pub season: f64,
+    /// Nitrogen brought to its ground this year, kilograms a hectare: it adds to what the soil
+    /// gives, and the crop takes up of it as of the rest, so that no grain grows of nothing.
+    pub soil_n_kg_ha: f64,
+}
+
+impl CropAid {
+    /// No help at all.
+    pub const NONE: CropAid = CropAid {
+        season: 1.0,
+        soil_n_kg_ha: 0.0,
+    };
 }
 
 impl Allowance {

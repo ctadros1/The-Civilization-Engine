@@ -1,14 +1,20 @@
 //! What a household wants, listed in one place (slice B05): its decision, what it keeps back from
-//! sale and the measures read of it all name the same goods, and as many of each.
+//! sale and the measures read of it all name the same goods, and as many of each. And what a good
+//! does beyond being wanted, each effect moving its own number and no other, in a day lived minute
+//! by minute and in one resolved by the household.
 
 use std::path::Path;
 use std::sync::OnceLock;
 
+use civ_agents::effects::{BASELINE_RISK, GoodEffect, Target, Verb};
 use civ_agents::make::SPARE_TOOL;
 use civ_agents::market::Market;
+use civ_agents::params::Behavior;
+use civ_agents::person::Step;
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_core::time::MINUTES_PER_DAY;
+use civ_land::{Field, FieldSoil, FieldStage, HarvestRecord, Party, RectCm};
 use civ_sim::{NewWorld, Sim};
 
 fn content() -> &'static ContentRegistry {
@@ -180,4 +186,295 @@ fn a_household_keeps_the_lamp_it_wants_and_every_caller_lists_the_same() {
     set(&mut sim, h, &[(lamp, 1.5)]);
     found_none(&mut sim, h, lamp, 5.0, 500.0);
     sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, grown[0]));
+}
+
+/// Tallow does `amount` of `verb` for whoever holds a kilogram of it, in this world alone.
+fn tallow_does(sim: &mut Sim, verb: Verb, target: Target, amount: f64) {
+    let good = good("core:good/tallow");
+    let rules = sim.rules_mut_for_tests().expect("rules of its own");
+    rules.catalog.effects.goods = vec![GoodEffect {
+        good,
+        verb,
+        target,
+        amount,
+        quality: 1.0,
+    }];
+}
+
+/// Every household holds a kilogram of tallow.
+fn hand_out_tallow(sim: &mut Sim) {
+    let tallow = good("core:good/tallow");
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        x.stores[tallow] = 1.0;
+    }
+}
+
+fn activity(id: &str) -> usize {
+    let list = &content().catalog.activities;
+    list.iter().position(|a| a.id == id).expect(id)
+}
+
+/// To the middle of the next morning.
+fn to_morning(sim: &mut Sim) {
+    let to = (9 * 60 - sim.now().minute_of_day()).rem_euclid(MINUTES_PER_DAY);
+    sim.advance_minutes(to).expect("advances");
+}
+
+#[test]
+fn a_good_that_speeds_making_speeds_it_alike_in_either_kind_of_day() {
+    let pots = activity("core:activity/make_pots");
+    let (pot, clay, wood) = (
+        good("core:good/pot"),
+        good("core:good/clay"),
+        good("core:good/firewood"),
+    );
+    let recipe = content().catalog.activities[pots].recipe.expect("a recipe");
+    // What a session of three hours made, none of it spent on setting up.
+    let worked = |on: usize, amount: f64, resolved: bool| {
+        let mut sim = world();
+        to_morning(&mut sim);
+        let (h, grown) = a_household(&sim);
+        tallow_does(&mut sim, Verb::Work, Target::Activity(on), amount);
+        let rules = sim.rules_mut_for_tests().expect("rules of its own");
+        rules.catalog.recipes[recipe].session_h = 0.0;
+        set(&mut sim, h, &[(clay, 200.0), (wood, 900.0), (pot, 0.0)]);
+        hand_out_tallow(&mut sim);
+        let now = sim.now();
+        sim.with_ctx_for_tests(|pop, ctx| {
+            if resolved {
+                // As a household-resolved day enacts a session, within a part of the day.
+                let part = (now, now.plus_minutes(6 * 60));
+                pop.make_work_within_for_tests(ctx, grown[0], pots, 180, part);
+            } else {
+                pop.make_work_for_tests(ctx, grown[0], pots, 180);
+            }
+        });
+        let made = sim.people().household(h).expect("the household").stores[pot];
+        assert!(made > 0.0);
+        made
+    };
+    for resolved in [false, true] {
+        let plain = worked(pots, 1e-12, resolved);
+        let faster = worked(pots, 0.5, resolved);
+        assert!(
+            (faster - 1.5 * plain).abs() < 1e-6 * plain,
+            "{faster} pots for {plain}"
+        );
+        // Help at something else is none here.
+        let other = worked(activity("core:activity/cut_reeds"), 0.5, resolved);
+        assert!((other - plain).abs() < 1e-6 * plain);
+    }
+}
+
+#[test]
+fn a_session_is_planned_by_the_same_pace_it_is_worked_at() {
+    let lamp = good("core:good/fat_lamp");
+    let making = activity("core:activity/make_fat_lamp");
+    let recipe = content().catalog.activities[making]
+        .recipe
+        .expect("a recipe");
+    // The minutes planned for one lamp, and how much of one they make.
+    let planned = |amount: f64| {
+        let mut sim = world();
+        to_morning(&mut sim);
+        let (h, grown) = a_household(&sim);
+        let who = grown[0];
+        let lamps = content()
+            .catalog
+            .technique_index("core:technique/lamps")
+            .expect("lamps");
+        teach(&mut sim, who, lamps);
+        tallow_does(&mut sim, Verb::Work, Target::Activity(making), amount);
+        let tallow = good("core:good/tallow");
+        let rules = sim.rules_mut_for_tests().expect("rules of its own");
+        for (i, r) in rules.catalog.recipes.iter_mut().enumerate() {
+            if i == recipe {
+                (r.unit_h, r.session_h, r.max_units) = (3.0, 0.0, 1.0);
+            }
+            if i == recipe || r.outputs.first().is_some_and(|o| o.0 == tallow) {
+                r.inputs.clear();
+            }
+        }
+        // Nothing else to do but rest.
+        for (i, a) in rules.catalog.activities.iter_mut().enumerate() {
+            if i != making && a.behavior != Behavior::Rest {
+                a.behavior = Behavior::Study;
+            }
+        }
+        set(&mut sim, h, &[(lamp, 0.0)]);
+        hand_out_tallow(&mut sim);
+        let minutes = (0..100)
+            .find_map(|_| {
+                sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, who));
+                let p = sim.people().person(who).expect("them");
+                (usize::from(p.act.def) == making).then(|| {
+                    p.act
+                        .steps
+                        .iter()
+                        .find_map(|s| match s {
+                            Step::Work { minutes } => Some(*minutes),
+                            _ => None,
+                        })
+                        .expect("a session")
+                })
+            })
+            .expect("they set about a lamp");
+        sim.with_ctx_for_tests(|pop, ctx| pop.make_work_for_tests(ctx, who, making, minutes));
+        let made = sim.people().household(h).expect("the household").stores[lamp];
+        (f64::from(minutes), made)
+    };
+    let (plain, one) = planned(1e-12);
+    let (faster, same) = planned(1.0);
+    assert!((faster - plain / 2.0).abs() <= 1.5, "{faster} for {plain}");
+    assert!(
+        (one - same).abs() < 0.02 * one,
+        "{same} of a lamp for {one}"
+    );
+}
+
+/// A small ripe field of household `h`'s beside its home, its ground holding `supply_n` kilograms
+/// of nitrogen a hectare for the crop.
+fn ripe_field(sim: &mut Sim, h: PermanentId, supply_n: f32) -> PermanentId {
+    let id = sim.allocate_id_for_tests();
+    let (now, day) = (sim.now(), sim.now().day_index());
+    let home = sim.people().household(h).expect("the household").home;
+    let index = sim.rules().people.farm.crop;
+    let crop = sim.rules().catalog.crops[index].clone();
+    let field = Field {
+        id,
+        household: h,
+        holder: Party::Household(h),
+        lease: None,
+        rect: RectCm {
+            x: (home.0 * 100.0) as i32 - 1_000,
+            y: (home.1 * 100.0) as i32 - 1_000,
+            w: 2_000,
+            h: 2_000,
+        },
+        crop: index as u16,
+        stage: FieldStage::Sown,
+        stage_since: now,
+        work_h: 0.0,
+        tended_h: (crop.tend_h_per_ha * 0.04) as f32,
+        ground: 1.0,
+        clear_h_per_ha: 0.0,
+        broken: true,
+        sown_day: day - i64::from(crop.grow_days),
+        sown_share: 1.0,
+        sheaves_kg: 0.0,
+        home_kg: 0.0,
+        harvests: 0,
+        water_mm: 0.0,
+        need_mm: 0.0,
+        got_mm: 0.0,
+        soil: FieldSoil {
+            fast_n: 50.0,
+            slow_n: 1_000.0,
+            supply_n,
+            record: Vec::new(),
+        },
+        last_flood_depth_cm: 0,
+        submerged_days: 0,
+        reserved: None,
+        left_by: None,
+    };
+    sim.land_mut_for_tests().fields.push(field);
+    sim.people_mut_for_tests().forget_views();
+    id
+}
+
+#[test]
+fn what_helps_a_season_and_what_feeds_the_ground_each_raise_the_harvest_it_holds_back() {
+    // What the field gave a hectare, and the nitrogen its fast pool gained by the harvest.
+    let harvest =
+        |supply_n: f32, verb: Verb, amount: f64, resolved: bool| -> (HarvestRecord, f64) {
+            let mut sim = world();
+            let index = sim.rules().people.farm.crop;
+            tallow_does(&mut sim, verb, Target::Crop(index), amount);
+            let rules = sim.rules_mut_for_tests().expect("rules of its own");
+            // It loses nothing standing, nor for the day it was sown on.
+            let crop = &mut rules.catalog.crops[index];
+            (crop.standing_loss_per_day, crop.late_sowing_loss_per_day) = (0.0, 0.0);
+            let (h, _) = a_household(&sim);
+            let field = ripe_field(&mut sim, h, supply_n);
+            if resolved {
+                let settlement = sim.land().settlements[0].id;
+                sim.set_household_resolved([settlement]);
+            }
+            for _ in 0..14 {
+                hand_out_tallow(&mut sim);
+                sim.advance_to_midnight().expect("advances");
+                let f = sim
+                    .land()
+                    .fields
+                    .iter()
+                    .find(|f| f.id == field)
+                    .expect("the field");
+                if let Some(&r) = f.soil.record.last() {
+                    return (r, f64::from(f.soil.fast_n) - 50.0);
+                }
+            }
+            panic!("the field was not reaped");
+        };
+    let crop = {
+        let c = content();
+        c.catalog.crops[c.people.farm.crop].clone()
+    };
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 0.02 * b, "{a} for {b}");
+    let none = 1e-12;
+    for resolved in [false, true] {
+        // On ground that holds nothing back, the season does.
+        let (plain, _) = harvest(10_000.0, Verb::Season, none, resolved);
+        let (helped, _) = harvest(10_000.0, Verb::Season, 0.5, resolved);
+        let (fed, _) = harvest(10_000.0, Verb::Soil, 20.0, resolved);
+        near(
+            f64::from(helped.kg_per_ha),
+            1.5 * f64::from(plain.kg_per_ha),
+        );
+        near(f64::from(fed.kg_per_ha), f64::from(plain.kg_per_ha));
+        // On poor ground the soil does, and what is added to its nitrogen grows grain as the
+        // rest of it does: three times what there was, three times the grain, no more.
+        let (poor, _) = harvest(5.0, Verb::Season, 0.5, resolved);
+        let (richer, gained) = harvest(5.0, Verb::Soil, 10.0, resolved);
+        assert_eq!(poor.limit, civ_land::Limit::Soil);
+        near(f64::from(richer.kg_per_ha), 3.0 * f64::from(poor.kg_per_ha));
+        // What the crop took up and nobody carried off goes back to the ground, as ever.
+        let grown = f64::from(richer.kg_per_ha);
+        let straw = crop.straw.map_or(0.0, |(_, kg)| kg);
+        let up = grown * crop.crop_n;
+        let off = (grown * (crop.grain_n + straw * crop.straw_n)).min(up);
+        assert!(up <= 15.0, "no more taken up than there was: {up} kg");
+        assert!(
+            (gained - (up - off)).abs() < 0.01 * up.max(1.0),
+            "{gained} kg went back for {}",
+            up - off
+        );
+    }
+}
+
+#[test]
+fn a_good_against_illness_and_accident_spares_its_holders_in_either_kind_of_day() {
+    // Who is left of the band after a day on which most would die.
+    let left = |risk: &str, resolved: bool| {
+        let mut sim = world();
+        if resolved {
+            let settlement = sim.land().settlements[0].id;
+            sim.set_household_resolved([settlement]);
+        }
+        sim.advance_to_midnight().expect("advances");
+        tallow_does(&mut sim, Verb::Health, Target::Risk(risk.to_owned()), 1e9);
+        let rules = sim.rules_mut_for_tests().expect("rules of its own");
+        let m = &mut rules.people.mortality;
+        (m.siler.c, m.hunger_ratio_at_half) = (400.0, 1.0);
+        hand_out_tallow(&mut sim);
+        let before = sim.people().people.iter().count();
+        sim.advance_to_midnight().expect("advances");
+        (before, sim.people().people.iter().count())
+    };
+    for resolved in [false, true] {
+        let (before, after) = left(BASELINE_RISK, resolved);
+        assert!(after >= before, "{after} of {before}: nobody died");
+        let (before, after) = left("some other risk", resolved);
+        assert!(after < before / 2, "{after} of {before} left");
+    }
 }

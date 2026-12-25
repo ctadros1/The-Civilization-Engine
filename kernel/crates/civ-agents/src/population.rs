@@ -6789,7 +6789,8 @@ impl Population {
                 .and_then(|k| catalog.skills.get(k))
                 .map_or(1.0, |k| interpolate(&k.speed, level))
                 * capacity
-                * a.rate;
+                * a.rate
+                * worth::work_factor(catalog, &stores, a);
             if speed <= 0.0 {
                 return Err((Reason::TooYoung, None));
             }
@@ -7206,6 +7207,12 @@ impl Population {
             best_make: &best_make,
             makes_tool: &makes_tool,
             knows: &|t| self.people.get(h).is_some_and(|p| p.knows(t)),
+            work: &|a: usize| {
+                catalog
+                    .activities
+                    .get(a)
+                    .map_or(1.0, |a| worth::work_factor(catalog, &stores, a))
+            },
         };
         let trying = || self.try_option(ctx, h, &hh, &stores, kcal_day);
         // Taking from another household's store (M4b slice AA, ADR-0015 §2): the person's moral
@@ -8631,9 +8638,10 @@ impl Population {
                     if let (Some(d), Target::Field(field)) = (def.as_ref(), p.act.target)
                         && let Some(task) = d.task
                     {
-                        let eff = interpolate(&params.capacity_by_age, p.age_years(now)) * d.rate;
-                        let hours = f64::from(minutes) / 60.0 * eff;
                         let (who, household) = (p.id, p.household);
+                        let eff = interpolate(&params.capacity_by_age, p.age_years(now)) * d.rate;
+                        let eff = eff * self.work_factor_of(ctx, household, d);
+                        let hours = f64::from(minutes) / 60.0 * eff;
                         self.field_work(ctx, who, household, field, task, hours);
                         // Where they shed while they work (ADR-0021 §4).
                         self.note_worked(ctx, who, field, f64::from(minutes) / 60.0);
@@ -9161,7 +9169,8 @@ impl Population {
         let level = skill.map_or(0.0, |(k, _)| p.skill(k));
         let speed = skill.map_or(1.0, |(_, s)| interpolate(&s.speed, level))
             * interpolate(&params.capacity_by_age, p.age_years(now))
-            * def.rate;
+            * def.rate
+            * self.work_factor_of(ctx, household, def);
         let quality = skill.map_or(1.0, |(_, s)| interpolate(&s.quality, level));
         let reserve_ok = may_eat_reserve(p, now, params);
         let protected = if reserve_ok {
@@ -10068,10 +10077,15 @@ impl Population {
             .unwrap_or(0.0)
             .max(0.0);
         // What its season's water and its soil allow, fixed once the crop is ripe (ADR-0012
-        // §2-3).
+        // §2-3), with what the goods its household holds do for it (slice B05).
+        let aid = worth::crop_aid(
+            ctx.catalog,
+            &x.stores,
+            usize::from(ctx.land.fields[fi].crop),
+        );
         let allow = ctx
             .land
-            .allowance(ctx.land_params, &ctx.land.fields[fi], crop);
+            .allowance(ctx.land_params, &ctx.land.fields[fi], crop, aid);
         let done = ctx.land.fields[fi].work(crop, task, hours, now.day_index(), allow, seed, now);
         let mut stubble = None;
         // What reaping left lies on the field for gleaning (research 08-22), as the stock of the

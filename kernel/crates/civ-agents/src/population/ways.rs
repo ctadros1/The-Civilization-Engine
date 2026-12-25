@@ -313,7 +313,8 @@ impl Ways<'_, '_> {
             .and_then(|k| Some(interpolate(&catalog.skills.get(k)?.speed, p.skill(k))))
             .unwrap_or(1.0)
             * hands.capacity
-            * a.rate;
+            * a.rate
+            * super::worth::work_factor(catalog, self.stores, a);
         let mut units =
             make::units_from_inputs(r, hands.have).min(make::units_in(r, longest, speed));
         if r.kwh_per_unit > 0.0 {

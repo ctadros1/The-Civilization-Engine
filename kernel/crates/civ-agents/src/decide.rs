@@ -1083,6 +1083,9 @@ pub struct Workshop<'a> {
     /// Whether the person knows a technique, by index (ADR-0008): a faster way they do not know
     /// does not rule out a slower one they do.
     pub knows: &'a dyn Fn(usize) -> bool,
+    /// How many times faster an activity goes with what the household holds, by index: 1 without a
+    /// good that helps at it (slice B05). Read for its field work; a recipe's option counts it.
+    pub work: &'a dyn Fn(usize) -> f64,
 }
 
 impl std::fmt::Debug for Workshop<'_> {
@@ -1642,7 +1645,7 @@ pub fn candidates(
                 }
                 // Work as long as daylight and the task allow, within the authored range. Work
                 // done by hand, without the tools the task's rates assume, goes slower.
-                let pace = f.capacity * def.rate;
+                let pace = f.capacity * def.rate * (shop.work)(i);
                 let needed = field.hours_left * 60.0 / pace.max(0.05);
                 let minutes = room
                     .min(f64::from(def.max_minutes))
@@ -3384,6 +3387,7 @@ mod tests {
             best_make: make,
             makes_tool,
             knows: &|_| true,
+            work: &|_| 1.0,
         };
         candidates(
             defs,
@@ -3417,6 +3421,7 @@ mod tests {
             best_make: &|_, _| Err((Reason::NoMaterials, None)),
             makes_tool: &|_| false,
             knows: &|_| true,
+            work: &|_| 1.0,
         };
         let target = FireTarget {
             building: PermanentId::from_raw(7).expect("id"),
@@ -3485,6 +3490,7 @@ mod tests {
             best_make: &|_, _| Err((Reason::NoMaterials, None)),
             makes_tool: &|_| false,
             knows: &|_| true,
+            work: &|_| 1.0,
         };
         let there = |walk_min: f64, points: f64| VisitOption {
             settlement: PermanentId::from_raw(9).expect("id"),
@@ -3601,6 +3607,7 @@ mod tests {
             best_make: &|_, _| Err((Reason::NoMaterials, None)),
             makes_tool: &|_| false,
             knows: &|_| true,
+            work: &|_| 1.0,
         };
         let pace = 0.7;
         let f = Facts {
@@ -3695,6 +3702,7 @@ mod tests {
             best_make: &|_, _| Err((Reason::NoMaterials, None)),
             makes_tool: &|_| false,
             knows: &|_| true,
+            work: &|_| 1.0,
         };
         let totals = |fuel_days: f64| {
             let f = Facts {
@@ -3779,6 +3787,7 @@ mod tests {
                 best_make: &nothing,
                 makes_tool: &none,
                 knows: &|_| true,
+                work: &|_| 1.0,
             };
             candidates(
                 &defs,
@@ -3843,6 +3852,7 @@ mod tests {
             best_make: &make,
             makes_tool: &none,
             knows: &|_| true,
+            work: &|_| 1.0,
         };
         let at = |lamp_min: f64| {
             let mut f = facts();
@@ -3927,6 +3937,7 @@ mod tests {
             best_make: &make,
             makes_tool: &none,
             knows: &|_| true,
+            work: &|_| 1.0,
         };
         let at = |clock: f64, j: JobOption| {
             let mut f = facts();
@@ -4077,6 +4088,7 @@ mod tests {
             best_make: &|_, _| Err((Reason::NoMaterials, None)),
             makes_tool: &|_| false,
             knows: &|_| true,
+            work: &|_| 1.0,
         };
         // The core content's weight on water.
         let w = DecisionParams {
@@ -4145,6 +4157,7 @@ mod tests {
             best_make: &cannot,
             makes_tool: &|_| false,
             knows: &|_| true,
+            work: &|_| 1.0,
         };
         // (eat, fetch water) totals for the hungriest of people.
         let totals = |daylight_left_min: f64, water_days: f64| {
@@ -4252,6 +4265,7 @@ mod tests {
             best_make: &cannot,
             makes_tool: &|_| false,
             knows: &|_| true,
+            work: &|_| 1.0,
         };
         let well = PermanentId::from_raw(9).expect("an id");
         let run = |f: &Facts, water: Option<WaterOption>| {
@@ -4352,6 +4366,7 @@ mod tests {
             best_make: &cannot,
             makes_tool: &|_| false,
             knows: &|_| true,
+            work: &|_| 1.0,
         };
         let run = |f: &Facts| {
             candidates(

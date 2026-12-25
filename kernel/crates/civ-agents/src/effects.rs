@@ -74,6 +74,15 @@ pub const LIVE: &[Verb] = &[Verb::Know];
 /// B06).
 pub const MOST_KNOW: f64 = 2.0;
 
+/// The risk every person runs each day, of illness or accident by their age: the first the verb
+/// `health` lowers (slice B05). A disease or a birth is a risk of its own, named by the slice that
+/// reads it.
+pub const BASELINE_RISK: &str = "any cause";
+
+/// The least of a good, of one, that still does what it does: a good with an effect wears by its
+/// half-life and not by use, so it serves until half of it is left (a tuning value, slice B05).
+pub const FIT: f64 = 0.5;
+
 /// What an effect is aimed at, resolved from its `target` in content by its verb.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -172,6 +181,56 @@ impl Effects {
             .map(|e| e.amount * e.quality)
             .sum();
         (1.0 + more).min(MOST_KNOW)
+    }
+
+    /// Whether any good has an effect of `verb`: what asks of a verb no good has stops here.
+    pub fn has(&self, verb: Verb) -> bool {
+        self.goods.iter().any(|e| e.verb == verb)
+    }
+
+    /// How much more of `verb` a household that holds `stores` has than one without any good that
+    /// gives it: each kind of good fit to use by its `amount` times its `quality`, where its
+    /// target is one of those `on`. A second of a kind adds nothing.
+    fn more(&self, verb: Verb, stores: &[f64], on: &dyn Fn(&Target) -> bool) -> f64 {
+        self.goods
+            .iter()
+            .filter(|e| {
+                e.verb == verb && stores.get(e.good).copied().unwrap_or(0.0) >= FIT && on(&e.target)
+            })
+            .fold(0.0, |sum, e| sum + e.amount * e.quality)
+    }
+
+    /// How many times faster the goods in `stores` let an activity be done, `is` saying whether
+    /// that is the activity with an index: 1 without any that helps.
+    pub fn work(&self, stores: &[f64], is: &dyn Fn(usize) -> bool) -> f64 {
+        1.0 + self.more(
+            Verb::Work,
+            stores,
+            &|t| matches!(t, Target::Activity(a) if is(*a)),
+        )
+    }
+
+    /// How many times what its season's water allows crop `crop` grows for one who holds
+    /// `stores`: 1 without any good that helps.
+    pub fn season(&self, stores: &[f64], crop: usize) -> f64 {
+        1.0 + self.more(Verb::Season, stores, &|t| *t == Target::Crop(crop))
+    }
+
+    /// The nitrogen the goods in `stores` add to what the ground under crop `crop` gives it,
+    /// kilograms a hectare: never a multiple of the harvest, so that no grain comes of nothing.
+    pub fn soil(&self, stores: &[f64], crop: usize) -> f64 {
+        self.more(Verb::Soil, stores, &|t| *t == Target::Crop(crop))
+    }
+
+    /// The share left of the risk named `risk` to those who hold `stores`: 1 without any good
+    /// that lowers it, less the more there is and never none.
+    pub fn health(&self, stores: &[f64], risk: &str) -> f64 {
+        1.0 / (1.0
+            + self.more(
+                Verb::Health,
+                stores,
+                &|t| matches!(t, Target::Risk(r) if r == risk),
+            ))
     }
 
     /// The want with content id `id`, by index.

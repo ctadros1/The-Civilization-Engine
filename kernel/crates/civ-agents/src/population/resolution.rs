@@ -64,6 +64,11 @@ const LIVING: &str = "household days: living";
 /// Most trips for water a household makes in a household-resolved day (a design bound).
 const MAX_WATER_TRIPS: usize = 8;
 
+/// Minutes after sunset a household-resolved day's evening is weighed at, in the dark (ADR-0032
+/// §2, amended 2026-10-21). What sits at the hearth is asked of at sunset, when that evening
+/// begins ([`Population::decide`]).
+const EVENING_WEIGHED_MIN: i64 = 60;
+
 /// What a household-resolved day's planning found for one person (ADR-0032 §2).
 #[derive(Debug)]
 pub(super) struct Planned {
@@ -90,6 +95,12 @@ pub struct DayBlock {
     pub at: (f32, f32),
     /// Whether it is the night's sleep.
     pub asleep: bool,
+}
+
+/// The minute of the day a household-resolved day's evening is weighed at, by its daylight `sun`
+/// (sunrise and sunset).
+fn evening_weighed(sun: (i64, i64)) -> i64 {
+    sun.1 + EVENING_WEIGHED_MIN
 }
 
 /// Where option `c`'s work is done: the end of the last walk before its first work, or `home`.
@@ -403,11 +414,23 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<Share
     let caps: Vec<f64> = idx.iter().map(|&i| cap(i)).collect();
     let shortened: Vec<bool> = parts.iter().map(Option::is_some).collect();
     let counts = whole_counts(&want, &caps, &shortened);
+    // A gathering and a petition of one evening both sit to its end, so whoever stays through one
+    // finds the other over, as in a Detailed day: the less wanted gives way to the other, and its
+    // time is spent at home. A poll takes its few minutes and leaves time for either.
+    let to_the_end = [Behavior::Attend, Behavior::Petition].map(|b| {
+        (0..idx.len()).find(|&k| counts[k] > 0 && behavior_of(ctx, &plan.cands[idx[k]]) == Some(b))
+    });
+    let less_wanted = match to_the_end {
+        [Some(a), Some(p)] => Some(idx[if want[p] > want[a] { a } else { p }]),
+        _ => None,
+    };
+    let gives_way = |i: usize| less_wanted == Some(i);
     idx.into_iter()
         .zip(counts)
         .zip(parts)
         .map(|((i, whole), part)| Share { i, whole, part })
         .filter(|s| s.whole > 0 || s.part.is_some())
+        .filter(|s| !gives_way(s.i))
         .collect()
 }
 
@@ -765,7 +788,8 @@ impl Population {
                     // needs.
                     let noon = (sun.0 + sun.1) / 2;
                     let afternoon = self.plan_evening(ctx, h, midnight.plus_minutes(noon));
-                    let evening = self.plan_evening(ctx, h, midnight.plus_minutes(sun.1 + 60));
+                    let evening =
+                        self.plan_evening(ctx, h, midnight.plus_minutes(evening_weighed(sun)));
                     laps::lap(WEIGHING);
                     self.eat(ctx, h, id);
                     let Some(plan) = plan else {
@@ -819,6 +843,9 @@ impl Population {
                         asleep: true,
                     };
                     let mut blocks = vec![night(0, sunrise)];
+                    // Their own part of the place's company, and whether any of it was at
+                    // something that sits there.
+                    let (own_company, mut came) = (company.len(), false);
                     for (part, minutes_to_share, from, to, home_def) in parts.into_iter().flatten()
                     {
                         let mut t = from;
@@ -952,7 +979,9 @@ impl Population {
                                 Some(false) => {}
                                 None => away += minutes,
                             }
-                            if behavior_of(ctx, cand) == Some(Behavior::Socialize) {
+                            // Sitting at the hearth, or come to a gathering, a poll or a petition
+                            // there: each is company, as an arrival there is in a Detailed day.
+                            if behavior_of(ctx, cand).and_then(kept_among) == Some(true) {
                                 let minutes = worked;
                                 let session = ctx
                                     .catalog
@@ -960,6 +989,7 @@ impl Population {
                                     .get(usize::from(cand.scored.def))
                                     .map_or(minutes, |a| a.min_minutes.max(1));
                                 company.push((m, minutes, (minutes / session.max(1)).max(1)));
+                                came |= behavior_of(ctx, cand) != Some(Behavior::Socialize);
                             }
                         }
                         // Home for the meal or the night from wherever the part's last block left
@@ -974,6 +1004,16 @@ impl Population {
                                 asleep: false,
                             });
                         }
+                    }
+                    // Whoever came to a gathering, a poll or a petition and sat at the hearth
+                    // besides keeps one company for all of it: apart, each block would draw it by
+                    // the same key, and the second would meet the first's people over again.
+                    if came {
+                        let (minutes, sessions) = company[own_company..]
+                            .iter()
+                            .fold((0, 0), |sum, c| (sum.0 + c.1, sum.1 + c.2));
+                        company.truncate(own_company);
+                        company.push((m, minutes, sessions));
                     }
                     blocks.push(night(turn_in, MINUTES_PER_DAY));
                     self.day_blocks.insert(m, blocks);
@@ -1093,6 +1133,28 @@ impl Population {
             ) = kept;
         }
         plan
+    }
+
+    /// The minute today that `person`'s evening is weighed at if they live it by household, and
+    /// the options that weighing finds them, each with its minutes of work: for tests.
+    #[doc(hidden)]
+    pub fn evening_options_for_tests(
+        &mut self,
+        ctx: &mut Ctx,
+        person: PermanentId,
+    ) -> Option<(i64, Vec<(Behavior, u32)>)> {
+        let &h = self.index.get(&person)?;
+        let day = ctx.now.day_index();
+        let doy = civ_land::day_of_year(day);
+        let at = evening_weighed(needs::daylight(ctx.params.latitude_deg, doy));
+        let midnight = SimTime::from_minutes(day * MINUTES_PER_DAY);
+        let plan = self.plan_evening(ctx, h, midnight.plus_minutes(at))?;
+        let options = plan
+            .cands
+            .iter()
+            .filter_map(|c| Some((behavior_of(ctx, c)?, work_minutes(c))))
+            .collect();
+        Some((at, options))
     }
 
     /// The same field work as `done`, whose field's task is done, on the household's next field

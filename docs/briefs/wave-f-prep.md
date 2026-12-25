@@ -982,7 +982,8 @@ round: agreed.
   **In the code:** Knowers are written for passed laws, not refused ones: `learn` is called only
   when the outcome is Passed (population/polity.rs:6101-6104), and spreading skips every law not in
   force (6329-6332, 6357-6360). The one exception is those who came to a petition (faction.rs:2069).
-  By the scout's own count 2,987 of m10's 3,178 laws failed for want of a quorum, so about 94 % of
+  By the scout's own count 2,987 of m10's 3,178 laws failed for want of a quorum (corrected in
+  wave-g-prep.md: 2,951, a fault that LAWS1 has mended), so about 94 % of
   laws have no `known` rows, or only a petition's. Also, the extra floats a stance row are four, 16
   B, not 'up to 20 B' (civ-sim/src/persist/agents.rs:1723-1734; StanceSave is 32 B).
 - Step 1 is the small first step for the fastest growth ('that is the fastest growth per person').
@@ -1100,7 +1101,8 @@ FASTEST: laws, per person. Floods lead only in small worlds on big maps.
 ### Decision (as the reader had it)
 
 For the owner: what counts as routine besides moves and births? Two kinds fill the chronicle. (a)
-Laws put forward that failed because too few came: 2,987 of m10's 3,178 laws, 479 of m11's 484. (b)
+Laws put forward that failed because too few came: 2,987 of m10's 3,178 laws, 479 of m11's 484
+(corrected in wave-g-prep.md: 2,951 and 476; LAWS1 has mended the fault behind them). (b)
 A river over its banks where nobody lives or works: most flood entries, 71 to 75 % of the chronicle
 on a 2,048 map.
 Options:

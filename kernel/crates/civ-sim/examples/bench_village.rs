@@ -27,13 +27,20 @@
 //! residents, plots, footprint and home plots are printed at the end (M8c slice CX). `--household
 //! N` makes the last N settlements household-resolved and lives to the next midnight before the
 //! measured days, so each measured day is a whole household day (M9b slice DJ); `--save-to` also
-//! prints each save section's bytes a person. Measure speed with `--release`: the simcheck
+//! prints each save section's bytes a person. `--turnout` prints, for each household-resolved
+//! settlement, how many of its body had heard of each gathering and how many came, then every
+//! polity's laws by how they ended, the polity and word sections' bytes and each weekly review's time
+//! (LAWS1, `docs/briefs/wave-g-prep.md`). Measure speed with `--release`: the simcheck
 //! profile's debug checks scan whole tables.
 
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::Instant;
 
+use civ_agents::polity::Outcome;
+use civ_core::PermanentId;
+use civ_core::laps::{self, Listener};
 use civ_core::time::MINUTES_PER_DAY;
 use civ_sim::{NewWorld, SPEED_MAX, Sim, persist};
 use commons_persist::{SaveDir, SaveKind};
@@ -60,6 +67,7 @@ struct Args {
     no_sights: bool,
     every_adult: bool,
     participation: u32,
+    turnout: bool,
 }
 
 fn args() -> Args {
@@ -85,11 +93,16 @@ fn args() -> Args {
         no_sights: false,
         every_adult: false,
         participation: civ_agents::DEFAULT_PARTICIPATION_EVERY,
+        turnout: false,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
         if flag == "--digest" {
             a.digest = true;
+            continue;
+        }
+        if flag == "--turnout" {
+            a.turnout = true;
             continue;
         }
         if flag == "--max" {
@@ -175,6 +188,163 @@ fn print_work(head: &str, from: (civ_world::nav::RouteWork, (f64, f64)), days: u
         (own - from.1.0) * 1000.0 / days,
         ((all - from.1.1) - (own - from.1.0)).max(0.0) * 1000.0 / days,
     );
+}
+
+/// When the kernel last named a step, and how long each weekly review took, in milliseconds.
+static REVIEWS: Mutex<(Option<Instant>, Vec<f64>)> = Mutex::new((None, Vec::new()));
+
+/// A step's end, told to `--turnout`: only the weekly review's time is kept.
+fn lap(name: &'static str) {
+    let mut kept = REVIEWS.lock().expect("one thread lives the world");
+    let now = Instant::now();
+    if name == "polity_day: review"
+        && let Some(since) = kept.0
+    {
+        kept.1.push((now - since).as_secs_f64() * 1000.0);
+    }
+    kept.0 = Some(now);
+}
+
+/// One gathering of a household-resolved day, as it stood when the day had been lived.
+struct Sat {
+    settlement: PermanentId,
+    /// The members of the body, those of them who had heard by the midnight before (their
+    /// households tell them after it), those who had by the end of its evening, and those who came.
+    body: usize,
+    told: usize,
+    heard: usize,
+    came: usize,
+}
+
+/// The gatherings of household-resolved settlements that sit `ahead` days from now: 0 for those
+/// that sat in the day just lived.
+fn sitting(sim: &Sim, ahead: i64) -> Vec<Sat> {
+    let (pop, today) = (sim.people(), sim.now().day_index() + ahead);
+    let word = &pop.word;
+    let mut out = Vec::new();
+    for (i, p) in pop.polities.iter().enumerate() {
+        let Some(g) = p.gathering.as_ref().filter(|g| g.day == today) else {
+            continue;
+        };
+        if !sim.household_resolved().contains(&p.settlement) {
+            continue;
+        }
+        let body = pop.body_members(&sim.land().fields, i, sim.now(), &sim.rules().people);
+        let claim = word.gathering(p.settlement, g.day);
+        out.push(Sat {
+            settlement: p.settlement,
+            body: body.len(),
+            told: 0,
+            heard: body
+                .iter()
+                .filter(|m| claim.is_some_and(|c| word.has_heard(m.0, c)))
+                .count(),
+            came: g.present.len(),
+        });
+    }
+    out
+}
+
+/// What `--turnout` prints: `sat` is every gathering of the days lived since `from`.
+fn print_turnout(sim: &Sim, sat: &[Sat], from: civ_core::time::SimTime) {
+    let years = (sim.now().minutes() - from.minutes()) as f64 / (365 * MINUTES_PER_DAY) as f64;
+    for s in &sim.land().settlements {
+        let of: Vec<&Sat> = sat.iter().filter(|x| x.settlement == s.id).collect();
+        if !of.is_empty() {
+            let n = of.len() as f64;
+            let mean = |f: fn(&Sat) -> usize| of.iter().map(|x| f(x)).sum::<usize>() as f64 / n;
+            let (body, heard, came) = (mean(|x| x.body), mean(|x| x.heard), mean(|x| x.came));
+            let told = mean(|x| x.told);
+            println!(
+                "turnout of {} by household: {} gatherings; body {body:.1}, heard the \
+                 day before {told:.1} and by its end {heard:.1}, came {came:.1} ({:.0} % of the body, {:.0} % of those who heard); nobody came \
+                 to {}",
+                s.name,
+                of.len(),
+                100.0 * came / body.max(1e-9),
+                100.0 * came / heard.max(1e-9),
+                of.iter().filter(|x| x.came == 0).count()
+            );
+            let each: Vec<String> = of
+                .iter()
+                .take(12)
+                .map(|x| format!("{}/{}/{}/{}", x.came, x.told, x.heard, x.body))
+                .collect();
+            println!(
+                "  the first, came/told before/heard/body: {}",
+                each.join(" ")
+            );
+        }
+        for p in sim
+            .people()
+            .polities
+            .iter()
+            .filter(|p| p.settlement == s.id)
+        {
+            let laws: Vec<_> = p
+                .laws
+                .iter()
+                .filter(|l| l.decided.is_some_and(|t| t.minutes() > from.minutes()))
+                .collect();
+            let ended = |o: Outcome| laws.iter().filter(|l| l.outcome == Some(o)).count();
+            println!(
+                "laws of {}: {} decided ({:.1} a year), {} passed, {} turned down, {} tied, {} \
+                 without a quorum; {} stances in all; {} people",
+                s.name,
+                laws.len(),
+                laws.len() as f64 / years.max(1e-9),
+                ended(Outcome::Passed),
+                ended(Outcome::Failed),
+                ended(Outcome::Tied),
+                ended(Outcome::NoQuorum),
+                laws.iter().map(|l| l.stances.len()).sum::<usize>(),
+                sim.people().residents(s.id)
+            );
+        }
+    }
+    // What the save holds in all, in the polities and in word of mouth, and what that word is of:
+    // word of who stands in a town's election was once most of it.
+    let sections = persist::encode_sections(sim);
+    let bytes = |tag: &str| -> usize {
+        let of = sections.iter().filter(|x| x.tag.to_string() == tag);
+        of.map(|x| x.bytes.len()).sum()
+    };
+    println!(
+        "polity section: {} bytes; word section: {} bytes; every section: {} bytes, uncompressed",
+        bytes("polity"),
+        bytes("word"),
+        sections.iter().map(|x| x.bytes.len()).sum::<usize>()
+    );
+    print_word(sim);
+    let mut ms = REVIEWS.lock().expect("one thread").1.clone();
+    let each: Vec<String> = ms.iter().map(|x| format!("{x:.0}")).collect();
+    ms.sort_by(f64::total_cmp);
+    println!(
+        "weekly reviews: {}; median {:.1} ms, slowest {:.1} ms; in order: {}",
+        ms.len(),
+        ms.get(ms.len() / 2).copied().unwrap_or(0.0),
+        ms.last().copied().unwrap_or(0.0),
+        each.join(" ")
+    );
+}
+
+/// Word of mouth as it stands: how many hearings of how many claims, by kind.
+fn print_word(sim: &Sim) {
+    let word = &sim.people().word;
+    let mut by: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    for c in &word.claims {
+        by.entry(format!("{:?}", c.kind)).or_default().0 += 1;
+    }
+    for h in word.heard.iter() {
+        if let Some(c) = word.claim(h.claim) {
+            by.entry(format!("{:?}", c.kind)).or_default().1 += 1;
+        }
+    }
+    let each: Vec<String> = by
+        .iter()
+        .map(|(kind, (claims, heard))| format!("{kind} {heard} of {claims}"))
+        .collect();
+    println!("hearings of claims, by kind: {}", each.join(", "));
 }
 
 /// One simulated day, where a profiler can see it alone.
@@ -290,6 +460,12 @@ fn main() {
             );
         }
     }
+    if a.turnout {
+        laps::listen(Listener { lap, event: |_| {} });
+    }
+    let turnout_from = sim.now();
+    let mut sat: Vec<Sat> = Vec::new();
+    let mut called: Vec<Sat> = Vec::new();
     let lived = Instant::now();
     let mut window = Instant::now();
     let mut window_work = (civ_world::nav::route_work(), processor_s());
@@ -320,6 +496,17 @@ fn main() {
         }
         let ms = t.elapsed().as_secs_f64() * 1000.0;
         days_ms.push(ms);
+        if a.turnout {
+            let mut today = sitting(&sim, 0);
+            for x in &mut today {
+                x.told = called
+                    .iter()
+                    .find(|c| c.settlement == x.settlement)
+                    .map_or(0, |c| c.heard);
+            }
+            sat.extend(today);
+            called = sitting(&sim, 1);
+        }
         if a.digest {
             for (p, list) in &sim.people().seen_away {
                 sights.extend(list.iter().map(|b| (p.get(), b.get())));
@@ -350,6 +537,9 @@ fn main() {
         }
     }
     let total = lived.elapsed().as_secs_f64();
+    if a.turnout {
+        print_turnout(&sim, &sat, turnout_from);
+    }
     if a.digest {
         use std::hash::{DefaultHasher, Hash, Hasher};
         for section in persist::encode_sections(&sim) {

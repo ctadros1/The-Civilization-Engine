@@ -1588,3 +1588,786 @@ fn a_household_day_looks_at_no_more_when_the_world_has_more_in_it() {
          among four times as many"
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// What meets at the hearth of a household-resolved settlement (LAWS1, `docs/briefs/wave-g-prep.md`;
+// ADR-0032, amendments of 2026-10-20 and 2026-12-24): a gathering, a poll, a petition and a
+// forum's sitting. The evening of such a day was weighed at the minute a gathering ends, so nobody
+// could come to any of them.
+
+/// Two founding groups, the second lived by household since the midnight before last, with no
+/// gathering called there; its id and its polity's place in the list.
+fn one_by_household() -> (Sim, PermanentId, usize) {
+    let mut sim = two_settlements();
+    let s = second(&sim);
+    sim.set_household_resolved([s]);
+    sim.advance_to_midnight().expect("advances");
+    let pi = polity_of(&sim, s);
+    for _ in 0..14 {
+        if sim.people().polities[pi].gathering.is_none() {
+            break;
+        }
+        sim.advance_to_midnight().expect("advances");
+    }
+    assert!(sim.people().polities[pi].gathering.is_none());
+    assert_eq!(sim.household_resolved(), &BTreeSet::from([s]));
+    (sim, s, pi)
+}
+
+/// The custom's own pull to a gathering, and what one has at stake in a law it decides if their
+/// household has anything, in these scenes: with it they come, without it they do not. At the
+/// content's own pull everyone who heard comes in a village this small, and nobody would be seen
+/// to weigh it (a test's settings).
+const WEAK_CUSTOM: f64 = -2.0;
+const AT_STAKE: f32 = 4.0;
+
+fn polity_of(sim: &Sim, s: PermanentId) -> usize {
+    sim.people()
+        .polities
+        .iter()
+        .position(|p| p.settlement == s)
+        .expect("a polity of its own")
+}
+
+/// The households of settlement `s` with grown members, each with those, in id order.
+fn grown_households(sim: &Sim, s: PermanentId) -> Vec<(PermanentId, Vec<PermanentId>)> {
+    let (now, grown) = (sim.now(), sim.rules().people.family.independent_age);
+    let pop = sim.people();
+    let mut out: Vec<(PermanentId, Vec<PermanentId>)> = pop
+        .households
+        .iter()
+        .filter(|(_, h)| h.settlement == Some(s))
+        .map(|(_, h)| {
+            let mut m = h.members.clone();
+            m.retain(|&m| pop.person(m).is_some_and(|p| p.age_years(now) >= grown));
+            m.sort_unstable();
+            (h.id, m)
+        })
+        .filter(|(_, m)| !m.is_empty())
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+/// Every fourth household of settlement `s` but `but`'s, whole: those word is kept from.
+fn out_of_hearing(sim: &Sim, s: PermanentId, but: PermanentId) -> BTreeSet<PermanentId> {
+    let out: BTreeSet<PermanentId> = grown_households(sim, s)
+        .into_iter()
+        .filter(|(_, m)| !m.contains(&but))
+        .step_by(4)
+        .flat_map(|(h, _)| sim.people().household(h).expect("lives").members.clone())
+        .collect();
+    assert!(!out.is_empty());
+    out
+}
+
+/// Those of polity `pi`'s body who heard claim `claim` before its evening, and the size of the
+/// body: those of `away`, kept from it, may have heard at the hearth since.
+fn heard_of(
+    sim: &Sim,
+    pi: usize,
+    claim: u32,
+    away: &BTreeSet<PermanentId>,
+) -> (BTreeSet<PermanentId>, usize) {
+    let body = sim
+        .people()
+        .body_members(&sim.land().fields, pi, sim.now(), &sim.rules().people);
+    let heard = body
+        .iter()
+        .map(|m| m.0)
+        .filter(|m| sim.people().word.has_heard(*m, claim) && !away.contains(m))
+        .collect();
+    (heard, body.len())
+}
+
+/// A common store put before the gathering of settlement `s` for tomorrow, and word of it told
+/// to every adult there but a few whole households: the law, its sponsor and those kept from it.
+/// One household in four of those told has nothing at stake in it.
+fn call_a_gathering(
+    sim: &mut Sim,
+    s: PermanentId,
+) -> (PermanentId, PermanentId, BTreeSet<PermanentId>) {
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .polity
+        .attend_base = WEAK_CUSTOM;
+    let homes = grown_households(sim, s);
+    let sponsor = homes[0].1[0];
+    let store = sim
+        .rules()
+        .catalog
+        .policies
+        .iter()
+        .position(|p| p.kind == civ_agents::polity::PolicyKind::CommonStore)
+        .expect("content has a common store") as u16;
+    let law = sim
+        .with_ctx_for_tests(|pop, ctx| {
+            pop.propose_for_tests(
+                ctx,
+                s,
+                sponsor,
+                store,
+                civ_agents::polity::IssueKind::FoodShort,
+            )
+        })
+        .expect("put forward");
+    let (now, params) = (sim.now(), sim.rules().people.clone());
+    let away = out_of_hearing(sim, s, sponsor);
+    let pi = polity_of(sim, s);
+    let pop = sim.people_mut_for_tests();
+    pop.polities[pi]
+        .gathering
+        .as_mut()
+        .expect("called for tomorrow")
+        .stakes = homes
+        .iter()
+        .enumerate()
+        .map(|(i, h)| (h.0, if i % 4 == 2 { 0.0 } else { AT_STAKE }))
+        .collect();
+    pop.hear_of_gatherings_called(now, &params);
+    pop.word.let_go_of_gone(|p| !away.contains(&p));
+    (law, sponsor, away)
+}
+
+/// The gathering called of `pi`, whose day has just been lived: who came, having checked that a
+/// quorum of the body did and more than the sponsor, that nobody came who had not heard or is no
+/// member, and that those who heard weighed it: whoever has something at stake came, and some with
+/// nothing stayed at home.
+fn those_who_came(sim: &Sim, pi: usize, away: &BTreeSet<PermanentId>) -> Vec<PermanentId> {
+    let polity = &sim.people().polities[pi];
+    let g = polity.gathering.as_ref().expect("it sat tonight");
+    assert_eq!(g.day, sim.now().day_index());
+    let claim = sim
+        .people()
+        .word
+        .gathering(polity.settlement, g.day)
+        .expect("word of it");
+    let (heard, body) = heard_of(sim, pi, claim, away);
+    let quorum = polity.body.quorum(body as u32) as usize;
+    println!(
+        "{} of {} who had heard came, of a body of {body} with a quorum of {quorum}: {:.0} %",
+        g.present.len(),
+        heard.len(),
+        100.0 * g.present.len() as f64 / heard.len().max(1) as f64
+    );
+    assert!(
+        g.present.len() > 1,
+        "only the sponsor came: {:?}",
+        g.present
+    );
+    assert!(g.present.len() >= quorum, "{} of {quorum}", g.present.len());
+    assert!(
+        g.present.iter().all(|p| heard.contains(p)),
+        "someone came who had not heard or is no member"
+    );
+    let staked = |p: &PermanentId| {
+        let home = sim.people().person(*p).expect("lives").household;
+        g.stake(home) > 0.0
+    };
+    let stayed: Vec<&PermanentId> = heard
+        .iter()
+        .filter(|p| g.present.binary_search(p).is_err())
+        .collect();
+    assert!(!stayed.is_empty(), "nobody stayed at home");
+    assert!(
+        !stayed.into_iter().any(staked),
+        "one with a stake stayed at home"
+    );
+    g.present.clone()
+}
+
+#[test]
+fn those_who_heard_of_a_gathering_come_to_it_in_a_household_resolved_day() {
+    let (mut sim, s, pi) = one_by_household();
+    let (law, sponsor, away) = call_a_gathering(&mut sim, s);
+    sim.advance_to_midnight().expect("advances");
+    let came = those_who_came(&sim, pi, &away);
+    assert!(
+        came.iter().any(|&p| p != sponsor),
+        "someone other than the sponsor came"
+    );
+    // The next midnight it decides by those who came: no longer for want of a quorum.
+    sim.advance_to_midnight().expect("advances");
+    let l = sim.people().polities[pi]
+        .laws
+        .iter()
+        .find(|l| l.id == law)
+        .expect("kept");
+    let mut stood: Vec<PermanentId> = l.stances.iter().map(|r| r.person).collect();
+    stood.sort_unstable();
+    assert_eq!(stood, came);
+    assert_ne!(
+        l.outcome.expect("decided"),
+        civ_agents::polity::Outcome::NoQuorum
+    );
+}
+
+#[test]
+fn only_the_bodys_members_come_to_a_gathering_in_a_household_resolved_day() {
+    let (mut sim, s, pi) = one_by_household();
+    // Only the elders of its households decide here.
+    sim.people_mut_for_tests().polities[pi].body.members = civ_agents::polity::Membership::Elders;
+    let (_, _, away) = call_a_gathering(&mut sim, s);
+    sim.advance_to_midnight().expect("advances");
+    let came = those_who_came(&sim, pi, &away);
+    // Others heard of it and are grown, and none of them is there.
+    let today = sim.now().day_index();
+    let word = &sim.people().word;
+    let claim = word.gathering(s, today).expect("word of it");
+    let elders = heard_of(&sim, pi, claim, &away).0;
+    let others = grown_households(&sim, s)
+        .into_iter()
+        .flat_map(|h| h.1)
+        .filter(|p| word.has_heard(*p, claim) && !away.contains(p) && !elders.contains(p))
+        .count();
+    assert!(others > 0, "everyone grown is an elder");
+    assert!(came.iter().all(|p| elders.contains(p)));
+}
+
+/// Those who come to a gathering keep company there, as in a Detailed day. Nobody sits at the
+/// hearth for its own sake here (a test's setting), so the gathering is all the company there is:
+/// each who came met someone there, and the hearth's company counts in how they feel after it.
+#[test]
+fn those_who_come_to_a_gathering_keep_company_in_a_household_resolved_day() {
+    let (mut sim, s, pi) = one_by_household();
+    let (_, _, away) = call_a_gathering(&mut sim, s);
+    for a in &mut sim
+        .rules_mut_for_tests()
+        .expect("rules of its own")
+        .catalog
+        .activities
+    {
+        if a.behavior == civ_agents::Behavior::Socialize {
+            a.min_age_years = 1_000.0;
+        }
+    }
+    sim.advance_to_midnight().expect("advances");
+    let came = those_who_came(&sim, pi, &away);
+    let today = sim.now().day_index();
+    let pop = sim.people();
+    let homes = grown_households(&sim, s);
+    let met = |p: PermanentId| pop.ties.of(p).iter().any(|t| t.day == today);
+    let home_only = sim.rules().people.social.household_quality as f32;
+    let (mut there, mut elsewhere) = (Vec::new(), Vec::new());
+    for p in homes.into_iter().flat_map(|h| h.1) {
+        let company = pop.person(p).expect("lives").company;
+        if came.binary_search(&p).is_ok() {
+            there.push((met(p), company));
+        } else {
+            elsewhere.push((met(p), company));
+        }
+    }
+    let met_of = |v: &[(bool, f32)]| v.iter().filter(|x| x.0).count();
+    let mean = |v: &[(bool, f32)]| v.iter().map(|x| x.1).sum::<f32>() / v.len() as f32;
+    println!(
+        "{} of the {} who came met someone, {} of the {} who did not; company {:.3} and {:.3}, a \
+         household's {home_only:.3}",
+        met_of(&there),
+        there.len(),
+        met_of(&elsewhere),
+        elsewhere.len(),
+        mean(&there),
+        mean(&elsewhere),
+    );
+    assert_eq!(met_of(&there), came.len(), "some came and met nobody");
+    assert_eq!(met_of(&elsewhere), 0, "the hearth had other company");
+    assert!(
+        mean(&there) > mean(&elsewhere),
+        "an evening among the village counts for less than one at home"
+    );
+}
+
+/// Whoever comes to a gathering and sits by the hearth besides, that day, keeps one company for all
+/// of it: each session's few companions are others than those before them, while there are others.
+/// Kept as two companies they would be drawn alike, and the second would meet the first's again.
+#[test]
+fn one_who_comes_to_a_gathering_and_sits_by_the_hearth_meets_different_people_at_each() {
+    let (mut sim, s, pi) = one_by_household();
+    let (_, _, away) = call_a_gathering(&mut sim, s);
+    sim.advance_to_midnight().expect("advances");
+    let came = those_who_came(&sim, pi, &away);
+    let (midnight, today) = (sim.now(), sim.now().day_index());
+    let (pop, activities) = (sim.people(), &sim.rules().catalog.activities);
+    // Each one's sessions of company this day, by block.
+    let company_of = |p: PermanentId| {
+        let mut sessions: Vec<usize> = Vec::new();
+        let mut from = None;
+        for m in 0..24 * 60 {
+            let Some(b) = pop.day_block(p, midnight.plus_minutes(m)) else {
+                continue;
+            };
+            let a = &activities[usize::from(b.def)];
+            let company = matches!(
+                a.behavior,
+                civ_agents::Behavior::Socialize | civ_agents::Behavior::Attend
+            );
+            if company && !b.asleep && from != Some(b.from) {
+                from = Some(b.from);
+                sessions.push(usize::from((b.until - b.from) / a.min_minutes.max(1) as u16).max(1));
+            }
+        }
+        sessions
+    };
+    let there: Vec<PermanentId> = grown_households(&sim, s)
+        .into_iter()
+        .flat_map(|h| h.1)
+        .filter(|&p| !company_of(p).is_empty())
+        .collect();
+    let companions = sim.rules().people.ties.companions;
+    let mut twice = 0;
+    for &p in &came {
+        let sessions = company_of(p);
+        let home = pop.person(p).expect("lives").household;
+        let others = there
+            .iter()
+            .filter(|&&q| pop.person(q).expect("lives").household != home)
+            .count();
+        let met = pop.ties.of(p).iter().filter(|t| t.day == today).count();
+        let want = (companions * sessions.iter().sum::<usize>()).min(others);
+        println!("{p}: sessions {sessions:?}, met {met} of {others} others, {want} wanted");
+        assert!(met >= want, "{p} met some of them twice over");
+        twice += usize::from(sessions.len() > 1);
+    }
+    assert!(twice > 0, "nobody sat by the hearth besides");
+}
+
+/// Nobody has come to a gathering before the evening it sits: a household-resolved day, lived whole
+/// at its midnight, holds already who will, and the government page is not told until it opens.
+#[test]
+fn a_gathering_of_a_household_resolved_day_shows_who_came_only_once_it_opens() {
+    let (mut sim, s, pi) = one_by_household();
+    let (_, _, away) = call_a_gathering(&mut sim, s);
+    sim.advance_to_midnight().expect("advances");
+    let came = those_who_came(&sim, pi, &away).len() as u32;
+    let shown = |sim: &Sim| {
+        let payload = civ_sim::frames::government::government_response(sim);
+        civ_schema::flatbuffers::root::<civ_schema::wire::Response>(&payload)
+            .expect("a response")
+            .body_as_government()
+            .expect("the government")
+            .polities()
+            .expect("polities")
+            .get(pi)
+            .gathering_present()
+    };
+    assert_eq!(shown(&sim), 0, "they had come at midnight");
+    let doy = civ_land::day_of_year(sim.now().day_index());
+    let sunset = civ_agents::needs::daylight(sim.rules().people.latitude_deg, doy).1;
+    let opens = sunset - civ_agents::needs::EVENING_BEFORE_SUNSET_MIN;
+    sim.advance_minutes(opens - 1).expect("advances");
+    assert_eq!(shown(&sim), 0, "they had come before it opened");
+    sim.advance_minutes(1).expect("advances");
+    assert_eq!(shown(&sim), came);
+}
+
+/// The two clocks: the evening of a household-resolved day is weighed an hour after sunset
+/// (ADR-0032, the amendment of 2026-10-21), when a gathering that opened an hour before it is
+/// ending, and what sits at the hearth is asked of at sunset. Asked through the day's own planning
+/// at the minute it lives by, so a change of either the hour or `gathering_minutes` is seen here.
+#[test]
+fn the_evening_a_household_resolved_day_weighs_finds_the_gathering_sitting() {
+    let (mut sim, s, pi) = one_by_household();
+    let (_, _, away) = call_a_gathering(&mut sim, s);
+    sim.advance_to_midnight().expect("advances");
+    let came = those_who_came(&sim, pi, &away);
+    let claim = sim
+        .people()
+        .word
+        .gathering(s, sim.now().day_index())
+        .expect("word of it");
+    let at_home = heard_of(&sim, pi, claim, &away)
+        .0
+        .into_iter()
+        .find(|p| !came.contains(p))
+        .expect("someone stayed at home");
+    let latitude = sim.rules().people.latitude_deg;
+    let sunset =
+        civ_agents::needs::daylight(latitude, civ_land::day_of_year(sim.now().day_index())).1;
+    let attend = |sim: &mut Sim, who: PermanentId| {
+        let (at, options) = sim
+            .with_ctx_for_tests(|pop, ctx| pop.evening_options_for_tests(ctx, who))
+            .expect("lives here");
+        let minutes = options
+            .iter()
+            .find(|o| o.0 == civ_agents::Behavior::Attend)
+            .map(|o| o.1);
+        (at, minutes)
+    };
+    let sits = i64::from(sim.rules().people.polity.gathering_minutes);
+    let (at, minutes) = attend(&mut sim, at_home);
+    assert_eq!(at, sunset + 60, "the evening is weighed at another hour");
+    assert_eq!(sits, 120, "a gathering sits for another time");
+    assert_eq!(
+        minutes.map(i64::from),
+        Some(sits - 60),
+        "from sunset to its end"
+    );
+    // One who never heard of it (what was told them at the hearth since let go) is offered nothing.
+    sim.people_mut_for_tests()
+        .word
+        .let_go_of_gone(|p| !away.contains(&p));
+    let never = grown_households(&sim, s)
+        .into_iter()
+        .flat_map(|h| h.1)
+        .find(|p| away.contains(p))
+        .expect("a grown one kept from word");
+    assert_eq!(attend(&mut sim, never).1, None);
+}
+
+/// A council's contested poll (ADR-0024 §3) in a household-resolved settlement: some who heard of
+/// it come and name their choices, someone stays at home, and nobody comes who had not heard.
+#[test]
+fn those_who_heard_of_a_poll_come_to_it_in_a_household_resolved_day() {
+    use civ_agents::polity::{Body, CustomVersion, Membership, PassRule};
+    use civ_agents::seats::{ElectionStage, SeatMethod, Seats};
+    let (mut sim, s, pi) = one_by_household();
+    // Standing costs nothing here, so about half stand: the field is contested; and the custom's
+    // own pull to a poll is weak, so not everyone comes (a test's settings).
+    {
+        let e = &mut sim
+            .rules_mut_for_tests()
+            .expect("rules of its own")
+            .people
+            .elections;
+        e.poll_base = -0.5;
+        e.sit_cost = 0.0;
+        e.w_standing = 0.0;
+    }
+    let body = Body {
+        members: Membership::Seats,
+        quorum_share: 0.5,
+        pass: PassRule::MoreForThanAgainst,
+        seats: Some(Seats {
+            n: 2,
+            electorate: Membership::Adults,
+            method: SeatMethod::Election,
+            term_days: 40,
+            by_settlement: false,
+        }),
+    };
+    let now = sim.now();
+    let first = grown_households(&sim, s)[0].1[0];
+    let polity = &mut sim.people_mut_for_tests().polities[pi];
+    polity.body = body;
+    polity.versions.push(CustomVersion {
+        body,
+        since: now,
+        law: None,
+        seized_by: Some(first),
+    });
+    // To the midnight before the polling day.
+    let polls = loop {
+        sim.advance_to_midnight().expect("advances");
+        let e = sim.people().polities[pi]
+            .elections
+            .last()
+            .expect("an election is called");
+        if e.poll_day == sim.now().day_index() + 1 {
+            assert_eq!(e.stage, ElectionStage::Standing);
+            break e.poll_day;
+        }
+        assert!(e.poll_day > sim.now().day_index(), "{e:?}");
+    };
+    let away = out_of_hearing(&sim, s, first);
+    sim.people_mut_for_tests()
+        .word
+        .let_go_of_gone(|p| !away.contains(&p));
+    sim.advance_to_midnight().expect("advances");
+    let e = sim.people().polities[pi].elections.last().expect("kept");
+    assert_eq!((e.stage, e.poll_day), (ElectionStage::Polling, polls));
+    let word = &sim.people().word;
+    let claim = word.election(s, polls).expect("word of it");
+    let heard: BTreeSet<PermanentId> = grown_households(&sim, s)
+        .into_iter()
+        .flat_map(|h| h.1)
+        .filter(|p| word.has_heard(*p, claim) && !away.contains(p))
+        .collect();
+    println!(
+        "{} of {} who had heard polled, {} standing for {} seats: {:.0} %",
+        e.ballots.len(),
+        heard.len(),
+        e.candidates.len(),
+        e.seats.n,
+        100.0 * e.ballots.len() as f64 / heard.len().max(1) as f64
+    );
+    assert!(e.ballots.len() > 1, "{:?}", e.ballots);
+    assert!(e.ballots.iter().all(|b| heard.contains(&b.0)));
+    assert!(e.ballots.len() < heard.len(), "nobody stayed at home");
+    // Counted the midnight after, by those ballots.
+    sim.advance_to_midnight().expect("advances");
+    let polity = &sim.people().polities[pi];
+    let e = polity.elections.last().expect("kept");
+    assert!(!e.stage.open(), "{:?}", e.stage);
+    assert_eq!(polity.seated.len(), 2, "both seats are filled");
+}
+
+/// A petition of a faction every adult of settlement `s` belongs to, called for tomorrow, and word
+/// of it told to those not `away`: its id and the adults.
+fn call_a_petition(
+    sim: &mut Sim,
+    s: PermanentId,
+    pi: usize,
+    away: &BTreeSet<PermanentId>,
+) -> (PermanentId, Vec<PermanentId>) {
+    use civ_agents::word::{Blamed, Claim, ClaimKind};
+    let grown: Vec<PermanentId> = grown_households(sim, s)
+        .into_iter()
+        .flat_map(|h| h.1)
+        .collect();
+    let organizer = grown[0];
+    let (faction, petition, ends) = (
+        sim.allocate_id_for_tests(),
+        sim.allocate_id_for_tests(),
+        sim.allocate_id_for_tests(),
+    );
+    let now = sim.now();
+    let day = now.day_index() + 1;
+    let pop = sim.people_mut_for_tests();
+    let against = Blamed::Body(pop.polities[pi].id);
+    pop.factions.list.push(civ_agents::faction::Faction::found(
+        faction, s, against, organizer, now,
+    ));
+    for &m in &grown {
+        pop.factions.join(civ_agents::faction::Member {
+            person: m,
+            faction,
+            since: now.day_index(),
+            why: civ_agents::faction::Why::default(),
+        });
+    }
+    pop.factions.petitions.push(civ_agents::faction::Petition {
+        id: petition,
+        faction,
+        settlement: s,
+        organizer,
+        called: now,
+        day,
+        policy: 0,
+        levy_share: 0.0,
+        nominee: None,
+        ends,
+        came: Vec::new(),
+        law: None,
+        answered: false,
+    });
+    let claim = pop.word.make(Claim {
+        fire: None,
+        event: None,
+        id: 0,
+        kind: ClaimKind::Petition,
+        settlement: s,
+        day,
+        subject: Some(petition),
+        grievance: None,
+        suspected: None,
+    });
+    for &m in grown.iter().filter(|m| !away.contains(m)) {
+        pop.word
+            .hear(m, claim, now.day_index(), None, Some(organizer));
+    }
+    (petition, grown)
+}
+
+/// A faction's petition (ADR-0017 §3) in a household-resolved settlement: some who heard of it
+/// come, and nobody who had not.
+#[test]
+fn those_who_heard_of_a_petition_come_to_it_in_a_household_resolved_day() {
+    let (mut sim, s, pi) = one_by_household();
+    let organizer = grown_households(&sim, s)[0].1[0];
+    let away = out_of_hearing(&sim, s, organizer);
+    let (petition, grown) = call_a_petition(&mut sim, s, pi, &away);
+    sim.advance_to_midnight().expect("advances");
+    let pop = sim.people();
+    let p = pop
+        .factions
+        .petitions
+        .iter()
+        .find(|p| p.id == petition)
+        .expect("kept");
+    let heard = grown.iter().filter(|m| !away.contains(m)).count();
+    println!(
+        "{} of {heard} who had heard came to the petition: {:.0} %",
+        p.came.len(),
+        100.0 * p.came.len() as f64 / heard.max(1) as f64
+    );
+    assert!(p.came.len() > 1, "{:?}", p.came);
+    assert!(
+        p.came
+            .iter()
+            .all(|m| grown.contains(m) && !away.contains(m))
+    );
+}
+
+/// A gathering and a petition of one evening both sit to its end, so in a household-resolved day
+/// nobody comes to both, as in a Detailed day nobody can stay through both; each still has its own.
+#[test]
+fn nobody_comes_to_both_a_gathering_and_a_petition_of_one_evening() {
+    let (mut sim, s, pi) = one_by_household();
+    // At the content's own pull of custom, so that some weigh the two about alike.
+    let custom = sim.rules().people.polity.attend_base;
+    call_a_gathering(&mut sim, s);
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .polity
+        .attend_base = custom;
+    let (petition, _) = call_a_petition(&mut sim, s, pi, &BTreeSet::new());
+    sim.advance_to_midnight().expect("advances");
+    let pop = sim.people();
+    let sat = &pop.polities[pi].gathering.as_ref().expect("sat").present;
+    let came = &pop
+        .factions
+        .petitions
+        .iter()
+        .find(|p| p.id == petition)
+        .expect("kept")
+        .came;
+    let both: Vec<_> = sat.iter().filter(|p| came.contains(p)).collect();
+    println!(
+        "{} came to the gathering, {} to the petition, {} to both",
+        sat.len(),
+        came.len(),
+        both.len()
+    );
+    assert!(sat.len() > 1 && came.len() > 1);
+    assert!(both.is_empty(), "{both:?} sat through both");
+}
+
+/// A forum's sitting (ADR-0025 §1) in a household-resolved settlement: the elders drawn to a case
+/// come and hear it, and nobody else does.
+#[test]
+fn those_who_hear_a_case_come_to_the_forum_in_a_household_resolved_day() {
+    use civ_agents::crime::{Case, CaseStage, Incident, Outcome as Ended};
+    use civ_agents::polity::{IssueKind, Law, LawStatus, Outcome};
+    let (mut sim, s, pi) = one_by_household();
+    // The hearing under test, not the settling: no accused offers.
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .crime
+        .comply_base = -100.0;
+    let hh = grown_households(&sim, s);
+    let grown: Vec<PermanentId> = hh.iter().flat_map(|h| h.1.clone()).collect();
+    let now = sim.now();
+    let day = now.day_index();
+    let mut in_force = Vec::new();
+    for template in ["core:policy/hear_by_elders", "core:policy/against_taking"] {
+        let id = sim.allocate_id_for_tests();
+        let policies = &sim.rules().catalog.policies;
+        let policy = policies
+            .iter()
+            .position(|d| d.id == template)
+            .expect("core content has it");
+        let def = &policies[policy];
+        let mut law = Law {
+            id,
+            policy: policy as u16,
+            kind: def.kind,
+            levy_share: 0.0,
+            holder: None,
+            relief_days: 0.0,
+            sanction: def.bundles.first().copied().unwrap_or_default(),
+            hours: (0, 0),
+            status: LawStatus::InForce,
+            sponsor: grown[0],
+            proposed: now,
+            issue: IssueKind::CasesWaiting,
+            meets_day: day,
+            decided: Some(now),
+            outcome: Some(Outcome::Passed),
+            eligible: grown.len() as u32,
+            stances: Vec::new(),
+            known: Vec::new(),
+            compliance: Default::default(),
+            watch: Default::default(),
+            body: None,
+            ends: None,
+            agreement: None,
+            target: None,
+        };
+        for &a in &grown {
+            law.learn(a, day);
+        }
+        sim.people_mut_for_tests().polities[pi].laws.push(law);
+        in_force.push(id);
+    }
+    let grain = sim
+        .rules()
+        .catalog
+        .good_index("core:good/grain")
+        .expect("in core") as u16;
+    let (accuser, accused) = (&hh[0], &hh[1]);
+    let pop = sim.people_mut_for_tests();
+    let incident = pop.order.incidents.len() as u32 + 1;
+    pop.order.incidents.push(Incident {
+        id: incident,
+        at: now,
+        actor: accused.1[0],
+        actor_household: accused.0,
+        target: accuser.0,
+        place: (0.0, 0.0),
+        outcome: Ended::Taken,
+        goods: vec![(grain, 3.0)],
+        kcal: 8_000.0,
+        seen_by: vec![accuser.1[0]],
+        noticed: true,
+        food_days: f32::NAN,
+        richer: f32::NAN,
+        across: None,
+    });
+    let case = pop.order.cases.last().map_or(1, |c| c.id + 1);
+    pop.order.cases.push(Case {
+        id: case,
+        incident,
+        settlement: s,
+        law: in_force[1],
+        accuser: accuser.0,
+        by: accuser.1[0],
+        accused: accused.1[0],
+        accused_household: accused.0,
+        kcal: 8_000.0,
+        leads: vec![accuser.1[0]],
+        opened: day,
+        stage: CaseStage::Open,
+        heard: None,
+        eligible: 0,
+        stances: Vec::new(),
+        exiled: false,
+        forum: None,
+        challenge: None,
+        tags: 0,
+        departed: None,
+        loan: None,
+        building: None,
+    });
+    sim.advance_to_midnight().expect("advances");
+    let t = sim.people().polities[pi]
+        .sitting
+        .clone()
+        .expect("the forum sits tonight");
+    assert_eq!((t.law, t.day), (in_force[0], day + 1));
+    let drawn = &t.cases[0].1;
+    println!(
+        "{} of the {} drawn came to the forum: {:.0} %",
+        t.present.len(),
+        drawn.len(),
+        100.0 * t.present.len() as f64 / drawn.len().max(1) as f64
+    );
+    assert!(!t.present.is_empty(), "nobody came of {drawn:?}");
+    assert!(t.present.iter().all(|p| drawn.contains(p)));
+    let came = t.present.clone();
+    // The next midnight those who came hear it.
+    sim.advance_to_midnight().expect("advances");
+    let c = sim
+        .people()
+        .order
+        .cases
+        .iter()
+        .find(|c| c.id == case)
+        .expect("kept");
+    let mut heard_by: Vec<PermanentId> = c.stances.iter().map(|r| r.person).collect();
+    heard_by.sort_unstable();
+    assert_eq!(heard_by, came);
+    assert_ne!(c.stage, CaseStage::Unheard, "{c:?}");
+}

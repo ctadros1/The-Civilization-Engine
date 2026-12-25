@@ -5916,7 +5916,7 @@ impl Population {
             raise: self.raise_facts(ctx, &hh, p.id, dark),
             enclosure: self.enclosure_facts(ctx, &hh, p.id, field_key, dark),
             ditch: self.ditch_facts(ctx, &hh, field_key, dark),
-            mill: self.mill_facts(ctx, &hh, field_key, dark),
+            mill: self.mill_facts(ctx, (&hh, Some(p.id)), field_key, dark),
             band: band_facts,
             hurt: self
                 .order

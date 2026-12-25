@@ -408,7 +408,7 @@ pub struct DitchFacts {
 /// A neighbour's water mill someone's household could grind at (M10a slice DR, fourth part): its
 /// installation, where its wheel stands, the walk there from home, the hours the grain they would
 /// carry takes to grind there, and the hours of grinding at home each hour there spares the
-/// household, its toll paid.
+/// household beyond itself, its toll paid.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MillFacts {
     pub mill: PermanentId,
@@ -2576,11 +2576,14 @@ pub fn candidates(
                 let Some(c) = f.mill else {
                     continue;
                 };
+                // The mill grinds as fast whoever brings the grain: the pace the session is
+                // reckoned by is taken out of it.
+                let pace = (f.capacity * def.rate).max(0.05);
                 let site = Site {
                     at: c.at,
                     walk_min: c.walk_min,
-                    left_h: c.left_h,
-                    saves_per_hour: c.saves_per_hour,
+                    left_h: c.left_h * pace,
+                    saves_per_hour: c.saves_per_hour / pace,
                     duty: 0.0,
                     full: false,
                 };

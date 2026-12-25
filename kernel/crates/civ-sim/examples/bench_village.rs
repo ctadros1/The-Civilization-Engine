@@ -27,7 +27,9 @@
 //! residents, plots, footprint and home plots are printed at the end (M8c slice CX). `--household
 //! N` makes the last N settlements household-resolved and lives to the next midnight before the
 //! measured days, so each measured day is a whole household day (M9b slice DJ); `--save-to` also
-//! prints each save section's bytes a person. Measure speed with `--release`: the simcheck
+//! prints each save section's bytes a person. `--mill KW` gives the first household of each
+//! settlement a ready water wheel of that power at its home, turning whatever the river
+//! (slice B29), and prints the trips its neighbours made to it. Measure speed with `--release`: the simcheck
 //! profile's debug checks scan whole tables.
 
 use std::collections::BTreeMap;
@@ -60,6 +62,7 @@ struct Args {
     no_sights: bool,
     every_adult: bool,
     participation: u32,
+    mill: f64,
 }
 
 fn args() -> Args {
@@ -85,6 +88,7 @@ fn args() -> Args {
         no_sights: false,
         every_adult: false,
         participation: civ_agents::DEFAULT_PARTICIPATION_EVERY,
+        mill: 0.0,
     };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
@@ -135,6 +139,7 @@ fn args() -> Args {
             // The last N settlements household-resolved (M9a slice DF, ADR-0032 §1).
             "--household" => a.household = value.parse().expect("--household N"),
             // Periodic participation under the tier: each member weighs at one review in N.
+            "--mill" => a.mill = value.parse().expect("--mill KW"),
             "--participation" => a.participation = value.parse().expect("--participation N"),
             other => panic!("unknown flag {other}"),
         }
@@ -147,6 +152,45 @@ fn args() -> Args {
 fn profiled_day(sim: &mut Sim) {
     sim.advance_minutes(MINUTES_PER_DAY)
         .expect("the world lives on");
+}
+
+/// Gives the first household of each settlement a ready wheel of `kw` kilowatts at its home, on
+/// the reach that carries most, with its race at that power.
+fn give_mills(sim: &mut Sim, kw: f64) {
+    let wheel = sim.rules().catalog.good_index("core:good/water_wheel");
+    let wheel = wheel.expect("the content has a water wheel");
+    let flows = &sim.land().reach_discharges;
+    let reach = (0..flows.len()).max_by(|&a, &b| flows[a].total_cmp(&flows[b]));
+    let reach = reach.expect("a river") as u32;
+    let mut given = std::collections::BTreeSet::new();
+    let owners: Vec<_> = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| !x.members.is_empty() && given.insert(x.settlement))
+        .map(|(_, x)| (x.id, x.home))
+        .collect();
+    for (owner, home) in owners {
+        let id = sim.allocate_id_for_tests();
+        let land = sim.land_mut_for_tests();
+        land.installations.push(civ_land::power::Installation {
+            id,
+            reach,
+            at: [f64::from(home.0), f64::from(home.1)],
+            head_m: 2.0,
+            race_m3s: 0.5,
+            efficiency: 0.3,
+            rated_kw: kw,
+            owner,
+            building: None,
+        });
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == owner {
+                x.stores.resize(x.stores.len().max(wheel + 1), 0.0);
+                x.stores[wheel] = 1.0;
+            }
+        }
+    }
 }
 
 fn main() {
@@ -212,6 +256,9 @@ fn main() {
             views_by_party: true,
         }),
         other => panic!("--only leisure or view, not {other}"),
+    }
+    if a.mill > 0.0 {
+        give_mills(&mut sim, a.mill);
     }
     if a.families > 0 {
         let people = sim.send_families_to_hearth(a.families);
@@ -382,6 +429,12 @@ fn main() {
             "{line} walking {:.3} waiting {:.3}",
             h(t.walking),
             h(t.waiting)
+        );
+        // Grain to neighbours' mills (slice B29), each way of living a day apart.
+        let trips = &sim.people().mill_trips;
+        println!(
+            "grain to neighbours' mills: days by the clock, {}; days by household, {}",
+            trips[0], trips[1]
         );
         // Visits between settlements (M5a slice AM).
         let (visits, minutes, marriages, moved) = sim

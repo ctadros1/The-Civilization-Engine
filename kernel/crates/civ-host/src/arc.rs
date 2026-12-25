@@ -22,6 +22,7 @@ use civ_agents::ledger::WageKind;
 use civ_agents::market::month_of;
 use civ_agents::params::{Behavior, GoodDef, GoodUse, PowerSource};
 use civ_agents::person::{Flow, Flows};
+use civ_agents::population::MillTrips;
 use civ_agents::population::cell_of;
 use civ_content::ContentRegistry;
 use civ_core::time::{MINUTES_PER_DAY, MINUTES_PER_YEAR};
@@ -131,6 +132,36 @@ pub struct Energy {
     pub current_gj: Option<f64>,
 }
 
+/// Grain taken to neighbours' mills: the sessions sat there and those that ground something, the
+/// grain ground and the toll left, kg, the hours sat (the walk apart), and the hours the same flour
+/// would have cost at home beyond its grain.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct Milling {
+    pub trips: u64,
+    pub ground: u64,
+    pub grain_kg: f64,
+    pub toll_kg: f64,
+    pub sat_h: f64,
+    pub spared_h: f64,
+    /// The same in words.
+    #[serde(skip)]
+    words: String,
+}
+
+impl From<MillTrips> for Milling {
+    fn from(t: MillTrips) -> Milling {
+        Milling {
+            trips: t.trips,
+            ground: t.ground,
+            grain_kg: t.grain_kg,
+            toll_kg: t.toll_kg,
+            sat_h: t.sat_h,
+            spared_h: t.spared_h,
+            words: t.to_string(),
+        }
+    }
+}
+
 /// What happened since the row before.
 #[derive(Clone, Debug, Serialize)]
 pub struct Since {
@@ -169,6 +200,8 @@ pub struct Since {
     /// Food sold at the settlements' markets, millions of kilocalories, and what was eaten.
     pub food_bought_mcal: f64,
     pub food_eaten_mcal: f64,
+    /// Grain taken to neighbours' mills.
+    pub milling: Milling,
     /// The most ground under a crop on any day of the last year, hectares.
     pub sown_ha: f64,
     /// Seconds of the machine's time a simulated year took.
@@ -347,6 +380,8 @@ struct Counts {
     work: [f64; Behavior::ALL.len()],
     field_hire_h: f64,
     field_paid_kg: f64,
+    /// Trips to neighbours' mills, on days lived either way.
+    milling: MillTrips,
 }
 
 impl Counts {
@@ -379,6 +414,7 @@ impl Counts {
             work: people.time_use.work,
             field_hire_h: field.clone().map(|a| a.paid_h).sum(),
             field_paid_kg: field.map(|a| a.paid).sum(),
+            milling: people.mill_trips[0].and(&people.mill_trips[1]),
         }
     }
 }
@@ -714,6 +750,7 @@ fn since(
             .and_then(|k| per_hour(traded.wages_kcal / k, traded.food_paid_h)),
         food_bought_mcal: traded.food_kcal / 1e6,
         food_eaten_mcal: mcal(Flow::Eaten),
+        milling: now.milling.since(&before.milling).into(),
         sown_ha,
         wall_s_per_year: wall_s / f64::from(years.max(1)),
     }
@@ -876,6 +913,10 @@ pub fn row_words(r: &Row) -> String {
                 x.food_eaten_mcal
             )
         }),
+    );
+    line(
+        "grain to neighbours' mills",
+        or_dash(&|x| x.milling.words.clone()),
     );
     line(
         "hectares sown, of those workable in reach",

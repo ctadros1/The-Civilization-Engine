@@ -445,12 +445,13 @@ impl<'a> FarmView<'a> {
 
     /// Field work left for `task` over the work the household can still give it before its
     /// season closes (research 04-02 §1.3: remaining person-hours over available hours before
-    /// the deadline). Threshing has no deadline.
+    /// the deadline). Threshing has no deadline, nor has ground broken out of the sowing season:
+    /// what presses on that is the ground the household lacks ([`FarmView::lacking`]).
     pub fn urgency(&self, task: FieldTask) -> f64 {
         let crop = self.crop;
         let day = self.day;
         let (work, days): (f64, f64) = match task {
-            // Ground broken out of the season has no deadline yet.
+            // Ground broken out of the season has no deadline yet ([`FarmView::lacking`]).
             FieldTask::Prepare | FieldTask::Sow if !crop.can_prepare(day) => (0.0, f64::INFINITY),
             FieldTask::Prepare | FieldTask::Sow => {
                 let work = self
@@ -494,6 +495,40 @@ impl<'a> FarmView<'a> {
             return 0.0;
         }
         work / (self.labour_per_day * days).max(1e-6)
+    }
+
+    /// Out of the sowing season, how hard the ground the household still lacks presses on breaking
+    /// it: the hours that ground needs over those it can give before the next window opens, and
+    /// never more than the share of the grain it needs that is at stake. It lacks no more than its
+    /// hands could prepare and sow in one season. New ground needs `clear_h_per_ha` of clearing.
+    /// 0 in the season, when the window's close presses ([`FarmView::urgency`]).
+    fn lacking(&self, clear_h_per_ha: f64) -> f64 {
+        let crop = self.crop;
+        let net = crop.yield_kg_per_ha * self.plan_yield_share - crop.seed_kg_per_ha;
+        if crop.can_prepare(self.day) || net <= 0.0 || self.need_kg <= 0.0 {
+            return 0.0;
+        }
+        // The ground in its plan, wherever it lies: what is broken grows its grain, and what is
+        // not yet broken still needs its hours.
+        let (mut ready_kg, mut held_kg, mut hours): (f64, f64, f64) = (0.0, 0.0, 0.0);
+        for &f in self.fields.iter().filter(|f| self.in_plan(f, false)) {
+            let kg = self.net_kg_ha(f) * f.area_ha();
+            if f.broken {
+                ready_kg += kg;
+            } else {
+                held_kg += kg;
+                hours += (f.stage_work_h(crop) - f64::from(f.work_h)).max(0.0);
+            }
+        }
+        let share = plan_share(self.workable_share, self.peak_ratio);
+        let hands_ha = plan_area_ha(f64::INFINITY, 0.0, self.labour_per_day, share, crop);
+        let lack = self.need_kg.min(hands_ha * net) - ready_kg;
+        if lack <= 1e-9 {
+            return 0.0;
+        }
+        hours += (lack - held_kg).max(0.0) / net * (crop.break_h_per_ha + clear_h_per_ha);
+        let hands = self.labour_per_day * self.workable_days(days_to_window(crop, self.day));
+        (hours / hands.max(1e-6)).min(lack / self.need_kg)
     }
 
     /// Hours of a capable adult's work to carry home the sheaves of a kilogram of grain from field
@@ -637,6 +672,10 @@ impl<'a> FarmView<'a> {
         }
         let urgency = if task == FieldTask::Carry {
             self.carry_urgency(walk_min)
+        } else if task == FieldTask::Prepare && !crop.can_prepare(self.day) {
+            // Out of the season only ground not yet broken is prepared: what the household holds
+            // of it and new ground share the one figure, whatever the weather today.
+            self.lacking(site.map_or(0.0, |s| s.clear_h_per_ha))
         } else {
             self.urgency(task)
         };
@@ -1744,6 +1783,116 @@ mod tests {
         // Out of season there is nothing to do, so nothing presses.
         let v = view(&c, vec![&f], 200);
         assert_eq!(v.urgency(FieldTask::Prepare), 0.0);
+    }
+
+    /// New ground needing `clear_h_per_ha` of clearing, away from every [`field`].
+    fn site(clear_h_per_ha: f64) -> Site {
+        Site {
+            rect: RectCm {
+                x: 50_000,
+                y: 0,
+                w: 5000,
+                h: 5000,
+            },
+            walk_min: 5.0,
+            ground: 1.0,
+            clear_h_per_ha,
+            placeholder: PermanentId::from_raw(99).expect("non-zero"),
+        }
+    }
+
+    /// Out of the sowing season breaking ground presses by the hours the ground still lacked
+    /// needs over those the household can give before the window opens, and never by more than the
+    /// share of its grain at stake. Before, nothing pressed on it until the window.
+    #[test]
+    fn ground_still_lacked_presses_on_breaking_it_out_of_the_season() {
+        let c = crop();
+        let breaking = |v: &FarmView, s: &Site| {
+            v.best(FieldTask::Prepare, 4.0, Some(s), &|_| Some(10.0), &|_| None)
+                .expect("ground to break")
+        };
+        let near = |got: f64, want: f64| assert!((got - want).abs() < 1e-9, "{got} not {want}");
+        // Half of the hectare needed is broken: 0.5 ha more takes 500 h of the 174 days at 20 h
+        // before 1 March, or 1,000 h where it is woodland.
+        let (a, b) = (field(2, FieldStage::Fallow), field(3, FieldStage::Fallow));
+        let v = view(&c, vec![&a, &b], 250);
+        let open = breaking(&v, &site(0.0));
+        assert_eq!(open.field, None, "new ground");
+        near(open.urgency, 500.0 / 3_480.0);
+        near(breaking(&v, &site(1000.0)).urgency, 1_000.0 / 3_480.0);
+        assert_eq!(v.urgency(FieldTask::Prepare), 0.0, "no deadline of its own");
+        // Nineteen days before the window 500 h of 380 would be 1.32: half its grain is at stake.
+        let late = view(&c, vec![&a, &b], 40);
+        assert_eq!(breaking(&late, &site(0.0)).urgency, 0.5);
+        // With no ground broken on 1 October all of it is, and that is the most there is: 1.8 ha
+        // of woodland, 3,600 h of 3,020.
+        let mut founder = view(&c, Vec::new(), 273);
+        founder.need_kg = 1.8 * 710.0;
+        assert_eq!(breaking(&founder, &site(1000.0)).urgency, 1.0);
+        // Ground begun counts the hours it still needs, and only the rest is new: 125 h and
+        // 250 h. It is the field worked, at that same figure.
+        let mut begun = field(4, FieldStage::Fallow);
+        begun.broken = false;
+        begun.work_h = 125.0;
+        let v = view(&c, vec![&a, &b, &begun], 250);
+        let on = breaking(&v, &site(0.0));
+        assert_eq!(on.field, Some(begun.id));
+        near(on.urgency, (125.0 + 250.0) / 3_480.0);
+        // Where the new ground is too wet to work today, its clearing still counts.
+        let wood = site(1000.0);
+        let wet = |r: &RectCm| (*r == wood.rect).then_some(Reason::WetGround);
+        let on = v
+            .best(FieldTask::Prepare, 4.0, Some(&wood), &|_| Some(10.0), &wet)
+            .expect("the field begun is dry");
+        assert_eq!(on.field, Some(begun.id));
+        near(on.urgency, (125.0 + 500.0) / 3_480.0);
+    }
+
+    #[test]
+    fn a_household_with_ground_enough_or_with_few_hands_feels_no_lack_of_ground() {
+        let c = crop();
+        let fields: Vec<Field> = (2..6).map(|id| field(id, FieldStage::Fallow)).collect();
+        // The hectare it needs is broken: nothing presses, and there is nothing to break.
+        let v = view(&c, fields.iter().collect(), 250);
+        assert_eq!(v.lacking(1000.0), 0.0);
+        let more = v.best(
+            FieldTask::Prepare,
+            4.0,
+            Some(&site(0.0)),
+            &|_| Some(10.0),
+            &|_| None,
+        );
+        assert_eq!(more.err(), Some(Reason::NoFieldWork));
+        // Half of it is broken, but 4 h a day prepare and sow only 268 / 720 = 0.37 ha in one
+        // season, so more ground would lie unsown. With 20 h a day it is short.
+        let mut few = view(&c, fields[..2].iter().collect(), 250);
+        assert!(few.lacking(0.0) > 0.0);
+        few.labour_per_day = 4.0;
+        assert_eq!(few.lacking(0.0), 0.0);
+    }
+
+    /// In the sowing season preparing ground presses as it did, by the window's close alone.
+    #[test]
+    fn in_the_season_the_ground_lacked_adds_nothing_to_the_window_s_close() {
+        let c = crop();
+        let f = field(2, FieldStage::Fallow);
+        for day in i64::from(c.prepare_from_day)..=i64::from(c.sow_until_day) {
+            let v = view(&c, vec![&f], day);
+            assert_eq!(v.lacking(1000.0), 0.0, "day {day}");
+            let dig = v
+                .best(
+                    FieldTask::Prepare,
+                    4.0,
+                    Some(&site(0.0)),
+                    &|_| Some(10.0),
+                    &|_| None,
+                )
+                .expect("ground to prepare");
+            assert_eq!(dig.urgency, v.urgency(FieldTask::Prepare), "day {day}");
+            // 150 h to prepare the field held and 30 h to sow it, at 20 h a day.
+            let want = 180.0 / (20.0 * (126 - day) as f64);
+            assert!((dig.urgency - want).abs() < 1e-9, "day {day}");
+        }
     }
 
     #[test]

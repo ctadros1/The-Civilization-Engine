@@ -3734,6 +3734,156 @@ mod tests {
         assert!(wood_now > field_now, "{wood_now} {field_now}");
     }
 
+    /// The ground a household lacks presses on breaking it out of the sowing season by 1 at the
+    /// most (`FarmView::lacking`: all its grain at stake). At that press a household with no roof
+    /// a month before winter still builds first, one with nothing for its hearth tonight fetches
+    /// wood first, and a hungry one with no food goes out for food first.
+    #[test]
+    fn the_most_that_lacked_ground_presses_gives_way_to_a_roof_the_hearth_and_hunger() {
+        // The core content's weights, and its hours, efforts and returns.
+        let w = DecisionParams {
+            w_food: 10.0,
+            w_work: 2.5,
+            w_walk_hour: 2.0,
+            w_effort: 0.8,
+            ..weights()
+        };
+        let timed = |a: ActivityDef, par: f64, min_minutes: u32, max_minutes: u32| ActivityDef {
+            par,
+            min_minutes,
+            max_minutes,
+            ..a
+        };
+        let gather = |id: &str, resource: usize| ActivityDef {
+            resource: Some(resource),
+            ..activity(id, Behavior::Gather, Vec::new(), 1.0)
+        };
+        let defs = vec![
+            timed(
+                activity("prepare_field", Behavior::Farm, Vec::new(), 1.0),
+                5.0,
+                60,
+                300,
+            ),
+            timed(gather("gather_wood", 0), 3.5, 30, 120),
+            timed(gather("gather_plants", 1), 3.0, 60, 240),
+            timed(
+                activity("build_hut", Behavior::Build, Vec::new(), 1.0),
+                4.5,
+                60,
+                240,
+            ),
+        ];
+        // A quarter hectare of open ground five minutes off, for a household holding no grain:
+        // 225 kg of it for some 500 hours to break, dig again, sow, tend, reap, carry and thresh.
+        let ground = FieldOption {
+            field: None,
+            kcal_per_hour: 1500.0,
+            hours_left: 250.0,
+            room: 1.0,
+            urgency: 1.0,
+            soon: false,
+            ..field()
+        };
+        // Firewood ten minutes off, and wild plants twenty, at 1,000 kcal an hour.
+        let patch = |def: usize| {
+            let (walk_min, kg_per_hour, purpose, kcal_per_kg) = match def {
+                1 => (10.0, 20.0, GoodUse::Fuel, 0.0),
+                2 => (20.0, 1.0, GoodUse::Food, 1000.0),
+                _ => return None,
+            };
+            Some(PatchOption {
+                patch: 3,
+                walk_min,
+                kg_per_hour,
+                purpose,
+                kcal_per_kg,
+                fuel_ratio: 1.0,
+                stored_days: 0.0,
+                need_kg: 0.0,
+                urgency: 0.0,
+                tool_need_kg: 0.0,
+                fuel_tool_kg: 0.0,
+                tool_blocked: false,
+                at: (50.0, 0.0),
+                deposit: None,
+                by_ride: None,
+                prospect: None,
+                picks: false,
+                sale_kg: 0.0,
+                sale_share: 0.0,
+            })
+        };
+        let shop = Workshop {
+            free_tools: &[],
+            held_tools: &[],
+            best_make: &|_, _| Err((Reason::NoMaterials, None)),
+            makes_tool: &|_| false,
+            knows: &|_| true,
+        };
+        let totals = |f: Facts, build: Result<BuildOption, Reason>| {
+            let f = Facts {
+                daylight_left_min: 480.0,
+                ..f
+            };
+            let (cands, excluded) = candidates(
+                &defs,
+                &w,
+                &f,
+                &limits(),
+                &patch,
+                &|_| Ok(ground),
+                None,
+                &|| None,
+                &|| None,
+                &|| Err(Reason::NoReport),
+                &|| None,
+                build,
+                &shop,
+                &|| Err(Reason::NoProblem),
+                &|| Err(Reason::WouldNotTake),
+                &Vec::new,
+            );
+            move |def: u16| {
+                cands
+                    .iter()
+                    .find(|c| c.scored.def == def)
+                    .map(|c| c.scored.total)
+                    .unwrap_or_else(|| panic!("{def} not scored: {excluded:?}"))
+            }
+        };
+        // On 1 October (day 273) no hut stands, 400 hours from its roof, wanted by 1 November by
+        // a household of 15.6 hours a day.
+        let hut = BuildOption {
+            building: None,
+            at: (0.0, 0.0),
+            walk_min: 0.0,
+            workable_h: 20.0,
+            left_h: 100.0,
+            urgency: crate::build::urgency(400.0, 304, 15.6, 273),
+        };
+        let roofless = totals(facts(), Ok(hut));
+        assert!(roofless(3) > roofless(0), "{} {}", roofless(3), roofless(0));
+        let cold = totals(
+            Facts {
+                fuel_days: 0.0,
+                ..facts()
+            },
+            Err(Reason::Built),
+        );
+        assert!(cold(1) > cold(0), "{} {}", cold(1), cold(0));
+        let hungry = totals(
+            Facts {
+                food_days: 0.0,
+                has_food: false,
+                hunger: 1.0,
+                ..facts()
+            },
+            Err(Reason::Built),
+        );
+        assert!(hungry(2) > hungry(0), "{} {}", hungry(2), hungry(0));
+    }
+
     #[test]
     fn wood_is_cut_by_hand_only_in_a_household_without_an_axe() {
         // Good 0 is the axe. Cutting poles with it and cutting rods by hand gather the same wood

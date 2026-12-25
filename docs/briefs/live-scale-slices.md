@@ -1,6 +1,6 @@
 # Live scale: the slices and the rules, in full
 
-Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **L03a, a save checked before it takes its name, L04, who owns what, L01, a live bench and cheaper snapshots, and L08a, crowds on screen, in the web alone** (2026-12-24; L01's full measurements still to run). The specs an agent builds from, for
+Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **L03a, a save checked before it takes its name, L04, who owns what, L01, a live bench and cheaper snapshots, L08a, crowds on screen, in the web alone, and L05a but for its helper thread, landmarks no flood makes wrong** (2026-12-24 and 25; L01's full measurements still to run). The specs an agent builds from, for
 [live-scale.md](live-scale.md), which gives the measurements, the reasons and the order beside the
 breadth-first waves. Save and wire numbers are taken at landing.
 
@@ -87,6 +87,8 @@ Functions that destructure with no `..` and class every field: owned by a place,
 **Proof.** Digests equal and clippy clean. A dummy field in Population and one in Firm each break the build, shown once and removed.
 
 ## L05a. Less ground kept
+
+**Built 2026-12-25, all but the helper thread** (PROJECT_PLAN.md §7, "slice L05a"; §9 has the rule for sending it back and what two local years read; the homelab's paired wet year is still to be read): counts of the work, a cut-off place known by a fill from both ends, landmarks on the fastest ground with the spare sets gone, and travel fields and landmark scratch in less room. In the year-3 world a travel field is 9.2 MB and landmarks 239 MB, against 22.5 and 956. **Left:** the helper, after B06 and with L02, without which the first walk after a load, a survey or a deck still waits for one build; the 250 ms was not met; the block touched by a hunt, row spans and two-byte times are not built.
 
 **Changed 2026-12-24** (`wave-f-prep.md`; its sceptic's verdict wins over the text below): no longer only a matter of memory. In a year-3 world of 783 people, one morning's step held the clock 14 to 21 s on each of four Detailed days, as landmarks were built again each time a flood changed what can be waded. On 4,096 cells the same would take 40 to 60 s of CPU, by arithmetic, and about 3.5 GB while building. So, in this order:
 - **Read again the same day (`wave-g-prep.md`): the bound holds.** A flood, a barrier or a shut gate only ever slows a step, and fords open on mean flow, so `NavGrid::with_decks` already is the fastest ground. Order: a count of builds and a base reading; a cut-off place known at once (first try: once a search has looked at some 20,000 cells, fill outwards from both ends in turn); the fastest ground, with the spare sets dropped in the same commit, as nothing would take them up; a paired wet year at once after, as a point where it may be sent back; the helper last, after B06 and in agreed order with L02, within ADR-0028 §3. The trim and the smaller scratch are exact and may go in at any time. **Do not claim that no hold passes 250 ms:** travel fields are still worked out again on days when the ground changes.

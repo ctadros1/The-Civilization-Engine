@@ -319,6 +319,9 @@ writes in no outcome: people still weigh coming by their own stake, regard, comp
 
 ## L05a. Landmarks on the fastest ground
 
+**Built 2026-12-25 in the sceptic's order, steps 1 to 4** (PROJECT_PLAN.md §7, "slice L05a"). The helper
+is left for after B06, and the homelab's paired wet year is still to be read.
+
 ### The sceptic's verdict (stands over the rest)
 
 Agree with A: landmarks on the fastest ground there can be, today's water still ruling every step. I

@@ -392,10 +392,10 @@ impl Population {
     /// draw) and session (its start, `started`, which no two of a person's sessions may share),
     /// against the chance those hours find it, for a technique they could find: not known, a route
     /// of what it needs known, its goods at home as the work ended or before it used them
-    /// (`began`). What their household could not come upon by itself they may at a session of trying
-    /// with someone of a home they have a tie with, who shows them what they lack (slice B19): the
-    /// session is theirs, with the one draw, and so is the find. The finder knows it at once, and
-    /// the chronicle says what kind of find it was, and who showed them a part of it.
+    /// (`began`). What their household could not come upon by itself they may at a session of
+    /// trying with someone of a home they have a tie with, who shows them what they lack (slice
+    /// B19): the session is theirs, with the one draw, and so is the find. The finder knows it at
+    /// once, and the chronicle says what kind of find it was, and who showed them a part of it.
     pub(crate) fn discover(
         &mut self,
         ctx: &mut Ctx,
@@ -1084,9 +1084,9 @@ impl Population {
     }
 
     /// `me` bought `good` at another household's door in `settlement`, their own or another (M5b
-    /// slice AR; slice B19): a good that only work needing one technique makes shows that technique, and they come to know of
-    /// it. A good made in several ways shows none, and buying a tool never teaches making it
-    /// (research 07-02 §1.2).
+    /// slice AR; slice B19): a good that only work needing one technique makes shows that
+    /// technique, and they come to know of it. A good made in several ways shows none, and buying
+    /// a tool never teaches making it (research 07-02 §1.2).
     pub(crate) fn see_made_with(
         &mut self,
         ctx: &Ctx,

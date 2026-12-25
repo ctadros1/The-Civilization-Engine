@@ -1803,6 +1803,40 @@ fn those_who_heard_of_a_gathering_come_to_it_in_a_household_resolved_day() {
     );
 }
 
+/// A session of trying had in the morning takes none of the evening: nobody can hold a second one,
+/// so it is not weighed against the gathering, which it would crowd out here, being worth five
+/// times as much (a test's setting).
+#[test]
+fn who_has_tried_at_something_by_day_still_comes_to_a_gathering_in_a_household_resolved_day() {
+    let (mut sim, s, pi) = one_by_household();
+    let catalog = &sim.rules().catalog;
+    let drying = catalog
+        .technique_index("core:technique/drying")
+        .expect("drying");
+    let meat = catalog.goods.iter().position(|g| g.id == "core:good/meat");
+    let meat = meat.expect("meat");
+    let (_, _, away) = call_a_gathering(&mut sim, s);
+    let rules = sim.rules_mut_for_tests().expect("rules of its own");
+    let known = &mut rules.catalog.techniques[drying];
+    (known.tried_in, known.needs) = (Vec::new(), Vec::new());
+    let k = &mut rules.people.knowledge;
+    (k.try_gap_days, k.w_try) = (0.0, 20.0);
+    (k.trying.hard_gap_days, k.trying.w_least) = (0.0, 20.0);
+    for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
+        h.stores[meat] += 500.0;
+    }
+    let midnight = sim.now();
+    sim.advance_to_midnight().expect("advances");
+    let came = those_who_came(&sim, pi, &away);
+    let tried = |p: &&PermanentId| {
+        let p = sim.people().person(**p).expect("lives");
+        p.tried == Some(midnight)
+    };
+    let both = came.iter().filter(tried).count();
+    println!("{both} of the {} who came had tried", came.len());
+    assert!(2 * both > came.len(), "{both} of {}", came.len());
+}
+
 #[test]
 fn only_the_bodys_members_come_to_a_gathering_in_a_household_resolved_day() {
     let (mut sim, s, pi) = one_by_household();

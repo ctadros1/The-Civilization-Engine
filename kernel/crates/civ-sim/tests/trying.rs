@@ -457,7 +457,8 @@ fn a_household_without_an_axe_tries_at_what_answers_the_want_of_one() {
     }
     .expect("an axe");
     let variant = answered_only(vec![(forging, lacks(vec![axe]))]);
-    let tried = [0.0, 5.0].map(|axes| {
+    // Half an axe is one worn, which work still uses (`decide::MIN_TOOL`): nobody goes without.
+    let tried = [0.0, 0.5, 5.0].map(|axes| {
         let mut sim = world(&variant, 5, 40);
         at_what_presses(&mut sim);
         // From before the first look, which the first midnight takes.
@@ -467,9 +468,9 @@ fn a_household_without_an_axe_tries_at_what_answers_the_want_of_one() {
         live_with(&mut sim, 28, &|h| h.stores[axe] = axes);
         toward(&sim, technique(&sim, forging))
     });
-    println!("hours at forging without an axe and with five: {tried:?}");
+    println!("hours at forging without an axe, with a worn one and with five: {tried:?}");
     assert!(tried[0] > 5.0, "{tried:?}");
-    assert_eq!(tried[1], 0.0);
+    assert_eq!(tried[1..], [0.0, 0.0]);
 }
 
 #[test]

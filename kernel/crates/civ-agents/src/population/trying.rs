@@ -129,7 +129,8 @@ impl Population {
     }
 
     /// What a look at household `x` finds today: each tool the work it knows needs of which it has
-    /// not one in working order; every fuel it knows how to burn, when all it holds is less than a
+    /// not one in working order, by what lets work use one ([`decide::MIN_TOOL`]: a worn axe still
+    /// fells); every fuel it knows how to burn, when all it holds is less than a
     /// day's; and the shares of its members ill and going hungry, by the measure the rest of the
     /// kernel has for that ([`may_eat_reserve`]). A body short of the day's meals is no measure:
     /// at midnight a day lived by household still owes them.
@@ -147,7 +148,7 @@ impl Population {
         let no_tool = |g: usize| {
             wants[g] > 0.0
                 && matches!(used[g], make::ToolAge::From(_))
-                && make::tools_for(goods, g, &held) < 1.0
+                && make::tools_for(goods, g, &held) < decide::MIN_TOOL
         };
         let fuel_day = fuel_per_day(params, x.members.len(), day);
         let no_fire = fuel_kg(&stores, goods) < LEAN_FUEL_DAYS * fuel_day;

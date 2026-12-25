@@ -363,11 +363,13 @@ fn whole_counts(want: &[f64], cap: &[f64], shortened: &[bool]) -> Vec<u32> {
 /// probability [`decide::choose`] would give it, and lasts its work and its walk there and back,
 /// so over `waking` minutes it is chosen `waking · p / Σ p·T` times. Only [`SHARED`] behaviours
 /// count, [`ONCE`] at most once, and an option that lays claim to new ground, a home or a
-/// workshop once. Each is lived its whole repetitions, and the fraction of one left as a last
+/// workshop once. Who has `tried` already today has no session of trying left to choose, as the
+/// gap between them leaves none in a Detailed day: were it counted and then not held, it would
+/// crowd out an evening's gathering or poll. Each is lived its whole repetitions, and the fraction of one left as a last
 /// repetition shortened to fit it where its work can be ([`shortened`]); every other option's
 /// count is rounded by largest remainder as it was before ([`whole_counts`]; plan §9, "The
 /// household day lives the fraction of a repetition").
-fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<Share> {
+fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32), tried: bool) -> Vec<Share> {
     // Options moved by a boat or a cart wait for the journeys they make (slice DH lists them); a
     // ride on a line's train is lived in the block (M10b slice DX, fourth part).
     let moved = |c: &decide::Candidate| {
@@ -380,9 +382,9 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32)) -> Vec<Share
     };
     let idx: Vec<usize> = (0..plan.cands.len())
         .filter(|&i| {
-            behavior_of(ctx, &plan.cands[i])
-                .is_some_and(|b| SHARED.contains(&b) && !NOT_TAKEN.contains(&b))
-                && !moved(&plan.cands[i])
+            behavior_of(ctx, &plan.cands[i]).is_some_and(|b| {
+                SHARED.contains(&b) && !NOT_TAKEN.contains(&b) && !(tried && b == Behavior::Try)
+            }) && !moved(&plan.cands[i])
         })
         .collect();
     if idx.is_empty() || waking <= 0.0 {
@@ -860,18 +862,12 @@ impl Population {
                         // repetitions of it as they hold, and what is left at the part's end
                         // to rest at home.
                         let mut spare = 0.0;
-                        for share in shares(ctx, part, minutes_to_share, hh.home) {
+                        // The day's parts are weighed before any of it is lived, so more than one
+                        // may offer a session of trying: the first is had.
+                        let tried = self.people.get(h).and_then(|p| p.tried) == Some(midnight);
+                        for share in shares(ctx, part, minutes_to_share, hh.home, tried) {
                             let cand = &part.cands[share.i];
                             let one = option_minutes(ctx, cand, hh.home);
-                            // The day's parts are weighed before any of it is lived, so more than
-                            // one may hold a session of trying: the first is had, and the time of
-                            // the others goes to the part's next block.
-                            if behavior_of(ctx, cand) == Some(Behavior::Try)
-                                && self.people.get(h).and_then(|p| p.tried) == Some(midnight)
-                            {
-                                spare += one * f64::from(share.whole);
-                                continue;
-                            }
                             let more = if once(ctx, cand) {
                                 0
                             } else {

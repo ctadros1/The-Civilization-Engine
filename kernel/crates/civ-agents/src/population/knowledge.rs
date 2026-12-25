@@ -599,8 +599,10 @@ impl Population {
     }
 
     /// A person came to know technique `t` from `source`: the settlement's record notes it if
-    /// nobody there knew it, and the chronicle notes learning a craft (not everyday work brought
-    /// up with) and the observer's doing.
+    /// nobody there knew it, and the chronicle notes learning a craft from someone. Work children
+    /// are brought up with is no news when learnt at home; learnt from another household (a
+    /// lesson, or a day's hire at its workshop) it is, since that is how a craft leaves a family
+    /// (slice B19).
     pub(super) fn on_known(&mut self, ctx: &Ctx, who: PermanentId, t: usize, source: KnowSource) {
         let now = ctx.now;
         let settlement = self
@@ -613,7 +615,10 @@ impl Population {
         let Some(def) = ctx.catalog.techniques.get(t) else {
             return;
         };
-        if let (KnowSource::Taught(teacher), false) = (source, def.upbringing) {
+        let home = |q: PermanentId| self.person(q).map(|p| p.household);
+        if let KnowSource::Taught(teacher) = source
+            && (!def.upbringing || home(teacher) != home(who))
+        {
             self.chronicle_push(
                 now,
                 ChronicleKind::TechniqueLearned,

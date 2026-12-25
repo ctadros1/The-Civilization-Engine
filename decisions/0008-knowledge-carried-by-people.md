@@ -162,8 +162,12 @@ Reports read: 07-01 (invention), 07-02 (diffusion and loss), 07-03 (the graph), 
     refinement).
   - Learners are drawn to such work by a learning term in their decision.
   - Learning is kept when the teacher dies or the learner leaves (08-17 §1.3).
-- The chronicle records learning only for techniques that are not `upbringing`, so the spread
-  of a craft can be followed without everyday work flooding it.
+- The chronicle records learning a technique that is not `upbringing` wherever it is learnt, and
+  an `upbringing` one only when it is learnt from another household, so the spread of a craft can
+  be followed without everyday work at home flooding it. (Amended by slice B19: every craft but
+  letters is `upbringing`, so before it a craft that left the family that found it went
+  unrecorded. A hired hand taught at a workshop counts too, since its owners are another
+  household.)
 
 ### 5. Loss
 

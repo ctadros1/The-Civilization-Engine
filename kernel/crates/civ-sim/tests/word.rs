@@ -453,7 +453,8 @@ fn a_person_takes_in_word_of_only_so_many_candidates() {
             h != home(&sim, a) && sim.people().household(h).expect("one").members.len() > 1
         })
         .expect("another household");
-    let settlement = sim.people().polities[0].settlement;
+    // Where the polls are is nothing to how word goes round: any id does.
+    let settlement = home(&sim, a);
     let (day, now) = (sim.now().day_index(), sim.now());
     let claim = |kind, day, subject| Claim {
         fire: None,

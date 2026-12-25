@@ -2120,8 +2120,15 @@ fn those_who_heard_of_a_petition_come_to_it_in_a_household_resolved_day() {
 #[test]
 fn nobody_comes_to_both_a_gathering_and_a_petition_of_one_evening() {
     let (mut sim, s, pi) = one_by_household();
-    let (_, _, away) = call_a_gathering(&mut sim, s);
-    let (petition, _) = call_a_petition(&mut sim, s, pi, &away);
+    // At the content's own pull of custom, so that some weigh the two about alike.
+    let custom = sim.rules().people.polity.attend_base;
+    call_a_gathering(&mut sim, s);
+    sim.rules_mut_for_tests()
+        .expect("rules of its own")
+        .people
+        .polity
+        .attend_base = custom;
+    let (petition, _) = call_a_petition(&mut sim, s, pi, &BTreeSet::new());
     sim.advance_to_midnight().expect("advances");
     let pop = sim.people();
     let sat = &pop.polities[pi].gathering.as_ref().expect("sat").present;

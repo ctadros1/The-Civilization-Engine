@@ -461,7 +461,12 @@ fn main() {
         }
     }
     if a.turnout {
-        laps::listen(Listener { lap, event: |_| {} });
+        laps::listen(Listener {
+            lap,
+            event: |_| {},
+            begins: || {},
+            ends: |_| {},
+        });
     }
     let turnout_from = sim.now();
     let mut sat: Vec<Sat> = Vec::new();

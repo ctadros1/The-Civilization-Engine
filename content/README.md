@@ -1578,10 +1578,12 @@ reads either yet.
 
 ### The later pack
 
-Skills nobody arrives with: textiles, machining, chemistry, electrical work, medicine and computing. One
-invention, **plaited sacks**: reeds and grass plaited in one recipe into a store that keeps 30 kg of
+Skills nobody arrives with: textiles, machining, chemistry, electrical work, medicine and computing. Two
+inventions. **Plaited sacks**: reeds and grass plaited in one recipe into a store that keeps 30 kg of
 grain as a raised floor would, for less work and fewer years than a pot. Found, slowly, by those who
-cut reeds.
+cut reeds. **Spacing births** (content API 252, slice B13a): a craft with no goods, by which a couple who
+are minded to can put off another child. Found, slowly, by those who gather plants or tend the sick,
+and sooner tried at where a household goes hungry; learnt at home.
 
 ## Planned kinds
 

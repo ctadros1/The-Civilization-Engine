@@ -2243,6 +2243,65 @@ fn techniques_check_their_references_gates_and_routes() {
     }
 }
 
+/// Slice B13a: the craft is what a couple can do with it, so it gates no other work and needs to;
+/// and nobody brings it, by the profile or by any start.
+#[test]
+fn a_craft_of_putting_off_births_is_checked_and_nobody_brings_it() {
+    let c = registry(load(&repo_content()));
+    let id = "later:technique/sparing_births";
+    let t = c.catalog.technique_index(id).expect(id);
+    let d = &c.catalog.techniques[t];
+    assert!(d.spares_births > 0.0 && d.spares_births < 1.0);
+    let domain = d.domain.map(|k| c.catalog.skills[k].id.as_str());
+    assert_eq!(domain, Some("later:skill/medicine"));
+    assert_eq!(d.answers.hazards, [civ_agents::params::Hazard::Hunger]);
+    assert!(d.upbringing, "it is learnt at home");
+    let mut others = c.catalog.techniques.iter().filter(|d| d.id != id);
+    assert!(others.all(|d| d.spares_births == 0.0));
+    let brought = &c.people.params.knowledge.founders;
+    assert!(brought.iter().all(|x| x.0 != t), "founders do not know it");
+    // Nothing in the core knows of it: its people have the profile's weights and no use for them.
+    let core = registry(load_fixture(&[(
+        "worldgen/river_valley.toml",
+        &real_preset(),
+    )]));
+    let techniques = &core.catalog.techniques;
+    assert!(techniques.iter().all(|d| d.spares_births == 0.0));
+    let plans = core.people.params.fertility.plans;
+    assert!(plans.w_always + plans.w_food + plans.w_age <= 1.0 + 1e-9);
+
+    // Its share is a share, and the weights are shares over ages that ascend.
+    let preset = real_preset();
+    let knapping = real("technique/knapping.toml");
+    let people = real("people/early_farmers.toml");
+    for (path, was, body, needle) in [
+        (
+            "technique/knapping.toml",
+            &knapping,
+            knapping.replace("e50_h =", "spares_births = 1.5\ne50_h ="),
+            "`spares_births` must be between 0 and 1",
+        ),
+        (
+            "people/early_farmers.toml",
+            &people,
+            people.replace("w_food = 0.5", "w_food = 1.5"),
+            "`fertility.plans.w_food`",
+        ),
+        (
+            "people/early_farmers.toml",
+            &people,
+            people.replace("age_until = 40.0", "age_until = 20.0"),
+            "`fertility.plans' ages`",
+        ),
+    ] {
+        assert_ne!(*was, body, "{needle}: the edit applies");
+        let report = load_fixture(&[("worldgen/river_valley.toml", &preset), (path, &body)]);
+        assert!(codes(&report).contains(&"E3001"), "{needle}");
+        let said = |d: &civ_content::Diagnostic| d.message.contains(needle);
+        assert!(report.diagnostics.iter().any(said), "{needle}");
+    }
+}
+
 #[test]
 fn pots_hold_goods_and_digging_needs_deposits_of_what_it_digs() {
     let preset = real_preset();
@@ -5952,10 +6011,18 @@ fn the_reach_report_adds_up_a_route_and_says_what_nobody_would_want() {
         sack.unwanted.is_empty() && !sack.idle_work,
         "reeds roof homes"
     );
+    // Spacing births is no founders' craft, and is come to by itself from work anyone does, with
+    // nothing in hand (slice B13a).
+    let spacing = of("later:technique/sparing_births");
+    let route = spacing.route.as_ref().expect("a route");
+    assert_eq!(route.finds, [at("later:technique/sparing_births")]);
+    assert!((route.hours - 10_000.0 / std::f64::consts::LN_2).abs() < 1e-6);
+    assert!(!spacing.founders && !spacing.idle_work && spacing.unwanted.is_empty());
     let text = c.reach.report(&c.catalog, 1.0, None);
     for line in [
         "nor could make a handful of (0):",
         "later:technique/plaiting",
+        "later:technique/sparing_births",
         "No route (0):",
     ] {
         assert!(text.contains(line), "{line} in\n{text}");

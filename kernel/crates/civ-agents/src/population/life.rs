@@ -494,6 +494,13 @@ impl Population {
             .find(|c| !before.contains(c))
     }
 
+    /// The conceptions of one night, as at the end of day `day`, with everyone as they are now: for
+    /// tests that live one state's night over and over, each day with its own draws.
+    #[doc(hidden)]
+    pub fn conceptions_for_tests(&mut self, ctx: &mut Ctx, day: i64) {
+        self.conceptions(ctx, day);
+    }
+
     /// `woman` and `man` become partners now and settle as the pairing at a day's end has a
     /// couple settle ([`Population::unite`]): for tests that need a marriage, and someone moving
     /// between households, at a given instant. Unions in a world come from people finding each

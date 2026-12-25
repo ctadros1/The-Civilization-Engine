@@ -8,7 +8,7 @@ use civ_agents::params::Taste;
 use std::collections::{BTreeMap, HashSet};
 
 use civ_agents::history::{self, Span};
-use civ_agents::params::GoodUse;
+use civ_agents::params::{GoodUse, step_at};
 use civ_agents::person::{food_kcal, fuel_kg, stock_kcal};
 use civ_agents::{Origin, Person, Receipt, Repro, Scored, Sex, Step, Target, population};
 use civ_core::{PermanentId, SimTime};
@@ -1728,9 +1728,12 @@ fn in_about(minutes: i64) -> String {
     }
 }
 
+/// Weeks after conception from which a pregnancy shows.
+const SHOWS_WEEKS: i64 = 8;
+
 /// A living person's family life in sentences, as the inspector shows it: their partner and since
 /// when, or their widowhood; a pregnancy once it shows (the kernel knows more, such as whether it
-/// will be lost, and does not say); the child they nurse.
+/// will be lost, and does not say); the child they nurse; why they hold off having another.
 pub fn family_notes(sim: &Sim, p: &Person) -> Vec<String> {
     let (now, pop) = (sim.now(), &sim.people);
     let mine = |u: &&civ_agents::Union| u.woman == p.id || u.man == p.id;
@@ -1762,7 +1765,7 @@ pub fn family_notes(sim: &Sim, p: &Person) -> Vec<String> {
     }
     if let Repro::Pregnant { conceived, .. } = p.repro {
         let weeks = (now.minutes() - conceived.minutes()) / (7 * 1440);
-        if weeks >= 8 {
+        if weeks >= SHOWS_WEEKS {
             let days = sim.rules.people.fertility.pregnancy_days;
             let due = conceived.plus_minutes((days * 1440.0) as i64);
             out.push(format!(
@@ -1774,11 +1777,59 @@ pub fn family_notes(sim: &Sim, p: &Person) -> Vec<String> {
     if let Some(child) = p.nursing.and_then(|c| pop.person(c)) {
         out.push(format!("Nursing {}.", child.given));
     }
+    out.extend(waiting_note(sim, p));
     // Where their household lodges, or whom it lets to (ADR-0040 §6).
     for w in lodging_words(sim, p.household) {
         out.push(format!("Household {w}."));
     }
     out
+}
+
+/// The share of her chance to conceive up to which a couple's plans are told: beyond it they hold
+/// off so little that it would be wrong to say they do.
+const WAITS_FROM: f64 = 0.9;
+
+/// Why a couple hold off having another child, when they do (slice B13a), told of either of them:
+/// what they weigh, as the kernel weighed it. Nothing of a couple who could have none now, for her
+/// age or because she is seen to be expecting one.
+fn waiting_note(sim: &Sim, p: &Person) -> Option<String> {
+    let (now, pop, rules) = (sim.now(), &sim.people, &sim.rules);
+    let woman = if p.sex == Sex::Female {
+        p
+    } else {
+        pop.person(p.partner?)?
+    };
+    let shows = match woman.repro {
+        Repro::Pregnant { conceived, .. } => {
+            now.minutes() - conceived.minutes() >= SHOWS_WEEKS * 7 * 1440
+        }
+        _ => false,
+    };
+    let fertile = step_at(&rules.people.fertility.age_factor, woman.age_years(now)) > 0.0;
+    if shows || !fertile {
+        return None;
+    }
+    let plans = pop.child_plans(&sim.land, &rules.catalog, &rules.people, now, woman.id)?;
+    if plans.left > WAITS_FROM {
+        return None;
+    }
+    let mut why = vec![match plans.living {
+        1 => "1 child living".to_owned(),
+        n => format!("{n} children living"),
+    }];
+    if plans.food_days < plans.wait_days {
+        why.push(format!(
+            "food for {:.0} of the {:.0} days to the harvest",
+            plans.food_days, plans.wait_days
+        ));
+    }
+    if plans.age > rules.people.fertility.plans.age_from {
+        why.push(format!("she is {}", plans.age as u32));
+    }
+    Some(format!(
+        "Would sooner wait before another child: {}.",
+        why.join(", ")
+    ))
 }
 
 /// Household `household`'s lets in words (ADR-0040 §6): "lodges with Ada's household, 9 m², 4 kg

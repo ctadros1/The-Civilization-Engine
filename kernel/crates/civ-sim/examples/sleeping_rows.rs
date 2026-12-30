@@ -29,9 +29,10 @@
 //! It fails if a world with whole rows is not the world without them, or if a check of its own does.
 //! Designs and idle tools that change the world are its reading, not its failure.
 //!
-//! What it does not see: coins and notes are not copied; a world this small and this early holds,
-//! knows and makes little, so what a rich household's rows cost is not in it; and a loaded save with
-//! rows is not tried.
+//! What it does not see: coins and notes are not copied, nor what trouble a technique says it
+//! eases, which people try toward before anyone knows it and which so changes what they try at; a
+//! world this small and this early holds, knows and makes little, so what a rich household's rows
+//! cost is not in it; and a loaded save with rows is not tried.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -224,12 +225,15 @@ fn with_rows(plain: &ContentRegistry, arm: &Arm, from: usize) -> Result<ContentR
             t.id = format!("sleeping:technique/row_{i:04}");
             t.name = format!("Sleeping technique {i}");
             // Nobody grows up in it, and nobody can find the first, which all the others ask: the
-            // rest are practised and tried toward as the ones they copy are, and never found.
+            // rest are practised as the ones they copy are, and never found. None says it eases a
+            // trouble: some sessions of trying are at what cannot come off yet, one drawn from all
+            // that might ease the trouble (slice B06), so one more is another draw, and rightly.
             t.upbringing = false;
+            t.answers_spoilage = Vec::new();
+            t.answers = Default::default();
             if c.techniques.len() == first_technique {
                 t.requires = Vec::new();
                 t.tried_in = Vec::new();
-                t.answers_spoilage = Vec::new();
             } else {
                 t.requires = vec![vec![first_technique]];
             }

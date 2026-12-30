@@ -300,6 +300,33 @@ fn a_months_first_household_day_is_lived_after_its_ways_are_surveyed() {
     assert!(worn(&detailed) != worn(&resolved), "nobody walked");
 }
 
+/// A walk of a household-resolved day ends as it is begun: its end and the bridges and gates on it
+/// are nobody's events, as whoever walked it is parked again before any could come due.
+#[test]
+fn whoever_lives_by_household_schedules_no_step_and_no_pass() {
+    use civ_agents::AgentEvent;
+    let mut sim = two_settlements();
+    let places: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();
+    sim.set_household_resolved(places);
+    sim.advance_to_midnight().expect("advances");
+    let day = sim.now().day_index();
+    let paths = sim.rules().land.paths;
+    let (worn, scheduled, worn_after) = sim.with_ctx_for_tests(|pop, ctx| {
+        assert_eq!(pop.resolution_problems(), Vec::<String>::new());
+        let worn = ctx.land.wear.current(day, &paths);
+        pop.live_household_days(ctx);
+        let scheduled: Vec<AgentEvent> = ctx.schedule.iter().map(|&(_, e)| e).collect();
+        (worn, scheduled, ctx.land.wear.current(day, &paths))
+    });
+    assert!(worn != worn_after, "people walked");
+    assert!(
+        !scheduled
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Step { .. } | AgentEvent::Pass { .. })),
+        "{scheduled:?}"
+    );
+}
+
 #[test]
 fn a_loaded_world_not_set_again_takes_up_its_day_at_once() {
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");

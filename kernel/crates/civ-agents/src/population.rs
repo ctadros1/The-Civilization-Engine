@@ -8144,7 +8144,26 @@ impl Population {
             .is_none()
     }
 
+    /// Person `h` sets off walking to `to` and the walk's end is scheduled, with its first
+    /// bottleneck if it passes one (M8b slice CN): `false` if they cannot.
     fn start_walk(&mut self, ctx: &mut Ctx, h: Handle<Person>, to: (f32, f32)) -> bool {
+        if !self.walk_off(ctx, h, to) {
+            return false;
+        }
+        let Some(p) = self.people.get(h) else {
+            return false;
+        };
+        let (id, version, ends) = (p.id, p.act.version, p.act.step_ends);
+        ctx.schedule_step(ends, id, version);
+        if !ctx.land.crossings.list.is_empty() || !ctx.land.enclosures.list.is_empty() {
+            self.schedule_pass(ctx, h, 0.0, None);
+        }
+        true
+    }
+
+    /// Person `h` sets off walking to `to`, with nothing scheduled: all of [`Self::start_walk`] for
+    /// whoever lives their day by household, whose walk ends as it is begun ([`Self::enact`]).
+    fn walk_off(&mut self, ctx: &mut Ctx, h: Handle<Person>, to: (f32, f32)) -> bool {
         self.sync_routes(ctx);
         let now = ctx.now;
         let params = ctx.params;
@@ -8250,14 +8269,8 @@ impl Population {
         p.trip = Some(trip);
         p.act.step_started = now;
         p.act.step_ends = now.plus_minutes(duration as i64);
-        let (id, version, ends) = (p.id, p.act.version, p.act.step_ends);
-        ctx.schedule_step(ends, id, version);
         self.count_trip(ctx, h, crate::travel::Mode::Walk, duration);
         self.count_going(ctx, h);
-        // Its first bottleneck, if it passes one (M8b slice CN).
-        if !ctx.land.crossings.list.is_empty() || !ctx.land.enclosures.list.is_empty() {
-            self.schedule_pass(ctx, h, 0.0, None);
-        }
         if let Some((household, points)) = seen {
             self.see_places(ctx, household, &points);
         }

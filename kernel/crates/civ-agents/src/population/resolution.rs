@@ -1357,7 +1357,7 @@ impl Population {
             agreed: None,
         };
         let mut took = 0.0;
-        if self.start_walk(ctx, h, home) {
+        if self.walk_off(ctx, h, home) {
             if let Some(p) = self.people.get_mut(h) {
                 let t = (p.act.step_ends.minutes() - ctx.now.minutes()).max(0);
                 p.act.step_started = ctx.now.plus_minutes(-t);
@@ -1404,9 +1404,10 @@ impl Population {
             match step {
                 // A walk is planned and walked as an event-driven one would be: its route
                 // found (cached), the ground and ways along it worn, deposits looked for and the
-                // trip counted; what it schedules is spent when the person is parked again.
+                // trip counted. Only its end and the bottlenecks on it are not scheduled: it ends
+                // here, before anyone could wait.
                 Step::Walk { to } => {
-                    if !self.start_walk(ctx, h, to) {
+                    if !self.walk_off(ctx, h, to) {
                         break;
                     }
                     // The walk took what it was planned to: its step is dated so.

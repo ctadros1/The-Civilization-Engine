@@ -14385,11 +14385,19 @@ siting and its words (steps 3 and 4) are **not** built.
 - **Lived worlds without a neighbour's mill are unchanged:** `bench_village --digest` against
   `6a4dd093`, section by section, release builds of both: village500 (90 days) and ten60 (40 days)
   differ in `meta` alone.
-- **Checks** (`simcheck` for tests): still running at this commit.
+- **Checks** (`simcheck` for tests): fmt; clippy `-D warnings` (workspace, all targets); lib tests of
+  civ-agents (381) and civ-host (149, and its command's 2); `civ-host`'s `arc` tests (3); scenes
+  `mills::` (10, five new), `drives::` (14) and `resolution::` (28).
+- **Three scenes of `drives::` were changed openly**, as they stood on trips no longer taken: to wheels
+  of 0.05 and 0.1 kW, and past the flour wanted. Their wheels now turn at 0.5 kW and their customers
+  want flour. The one that holds a wheel to its day by its neighbours' own choice now gives all but
+  three hours of the day first, and asks that the trips take nearly all of the rest and no more.
 - **That the scenes would notice**, each rule taken out in a scratch copy: with `Mill` back among what
   is not taken, the household-day scene, the scene of the day's end and the agreement scene fail; with
   the sitting not charged, the weighing scene; with the owner not looked at again, the scene of the
-  owner gone; with the repetition not weighed again, not yet shown.
+  owner gone; with the repetition not weighed again, the
+  scene of the day's end, the household-day scene (163 trips, 39 of them grinding) and the agreement
+  scene.
 - **Left to the homelab chain:** every other scene module, `civ-sim`'s own unit tests, Gate C, the
   browser's (web and saves untouched), and the whole of it on the batch it lands in, which this branch
   does not hold.

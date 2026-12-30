@@ -757,7 +757,7 @@ fn families_lived_by_household_days_grind_at_a_neighbours_mill_for_its_toll() {
 
     // A twentieth of a kilowatt keeps them longer than their own stones do, and a bed that carries
     // no water turns nothing.
-    let mut changed = |sim: &mut Sim, kw: f64, reach: Option<u32>| {
+    let changed = |sim: &mut Sim, kw: f64, reach: Option<u32>| {
         for m in &mut sim.land_mut_for_tests().installations {
             m.rated_kw = kw;
             m.reach = reach.unwrap_or(m.reach);
@@ -894,7 +894,7 @@ fn a_mill_whose_owner_is_gone_by_the_time_they_come_grinds_nothing() {
     let (mut sim, owner, mill) = beside_a_wheel(0.5, false);
     let (customer, who) = grown(&sim)[1];
     let flour = good(&sim, "flour");
-    let mut comes = |sim: &mut Sim, by_household: bool| {
+    let comes = |sim: &mut Sim, by_household: bool| {
         put(sim, customer, &[("grain", 100.0)]);
         let toll = sim.people().transfers.get(Channel::Toll, flour);
         let before = sim.people().mill_trips[usize::from(by_household)];

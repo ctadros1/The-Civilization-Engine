@@ -976,7 +976,8 @@ pub struct Household {
     /// the years its people remember.
     pub flood_losses: Vec<FloodLoss>,
     /// What each hour of digging its ditch is worth to the household, hours a year of the grain
-    /// the water would bring its field (M6b slice BG): as it reckoned when it chose to dig.
+    /// the water would bring its field (M6b slice BG), or, for a mill's headrace, hours over the
+    /// mill's years, which its choice is made by (slice B29): as it reckoned when it chose to dig.
     pub ditch_worth: f32,
     /// Buildings the household lost to fire or its people saw burn (M6b slice BH), oldest first,
     /// kept for the years its people remember.
@@ -987,15 +988,16 @@ pub struct Household {
     /// Batches it has started that run unattended (a charcoal burn; M10a slice DP, ADR-0033 §2),
     /// oldest first: their inputs were taken when started, their outputs come when opened.
     pub batches: Vec<Batch>,
-    /// What it had made by water-powered ways' outputs when it last weighed a mill (M10a slice
-    /// DR), so the next review reads a year's making from the change; none until its first.
+    /// When it last weighed a mill of its own and what it wanted of it (M10a slice DR; slice B29);
+    /// none until its first. Told on its page; nothing is decided by it.
     pub mill_seen: Option<MillSeen>,
     /// What its life went to this season and last (slice B06).
     pub tallies: crate::tallies::Tallies,
 }
 
-/// A household's count, at a review, of the goods it has made that a water-powered way would
-/// make (M10a slice DR): the day and the kilograms made in all its years by then.
+/// A household's last weighing of a mill of its own (M10a slice DR; slice B29): the day, and the
+/// kilograms a year it wanted of what the wheel would make, 0 where it did not come to that. (Until
+/// B29 the kilograms were all it had ever made of it.)
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MillSeen {
     pub day: i64,

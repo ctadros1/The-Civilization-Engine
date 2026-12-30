@@ -127,7 +127,7 @@ pub use destructor::{REFUSE, engine_evening_kg};
 pub use fire::softening;
 pub use founding::FoundParts;
 pub use letting_go::names_kept_days;
-pub use mills::MillTrips;
+pub use mills::{MillReckoning, MillTrips, MillWeighed};
 pub use payments::Burden;
 pub use picking::PickPlace;
 pub use polity::{SitPools, Sitters, periodic_turn};
@@ -1011,6 +1011,9 @@ pub struct Population {
     /// Trips with grain to neighbours' mills, on days lived by the clock and by household
     /// (counters, not saved; slice B29).
     pub mill_trips: [MillTrips; 2],
+    /// What came of each household's last weighing of a mill of its own, for its page and the
+    /// readings (not saved, read by no decision; slice B29).
+    pub mill_weighed: BTreeMap<PermanentId, MillWeighed>,
     /// Households' waits for an oven and the keep holding back its fuel (counters, not saved;
     /// `docs/briefs/cooking-fuel.md` §3.6 (a)'s count).
     pub ovens: OvenCount,

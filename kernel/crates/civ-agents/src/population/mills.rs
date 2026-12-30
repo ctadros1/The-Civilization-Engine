@@ -1,12 +1,15 @@
 //! Water mills a household sets by its own choice (M10a slice DR, third part; ADR-0033 §5-6). A
 //! household one of whose people knows a way of making by falling water weighs, on its day of the
-//! year, what that way would save it: the goods it made in the last year that the way makes,
-//! each kilogram at what it costs the household now less what it would cost by the wheel. A
-//! technique's answer to a need is read from its recipes, not authored. It seeks a site along a
-//! reach near home where a headrace dug at a ditch's least fall from an intake to a wheel further
-//! down leaves the wheel a fall of its own, and sets one where the hours saved over the years
-//! exceed the digging and the wheel. The headrace is dug as a ditch is, by the same work; the
-//! installation turns once it is dug, and only then does the household want a wheel for it.
+//! year, what a wheel of its own would be worth to it (slice B29). A technique's answer to a need is
+//! read from its recipes, not authored. It seeks a site along a reach near home where a headrace dug
+//! at a ditch's least fall from an intake to a wheel further down leaves the wheel a fall of its
+//! own, and sets one where the hours spared over the years exceed the digging and the wheel. At each
+//! site it reckons the wheel's power at low water; the flour its people grind in a year, by the
+//! hours they lately gave to grinding, each kilogram at what it costs them now less what it would
+//! by that wheel; and the toll of the neighbours who would come, by the rule their own trip to a
+//! mill is weighed by. The headrace is dug as a ditch is, by the same work; the installation turns
+//! once it is dug, and only then does the household want a wheel for it. What came of the weighing
+//! is kept for whoever asks why it set none ([`MillWeighed`]).
 //! Limitation: the mill is minded from home, so only a site within a ditch's reach of home is
 //! weighed.
 
@@ -16,6 +19,7 @@ use crate::decide::MillFacts;
 use crate::ledger::{Channel, Leg};
 use crate::params::{GoodPower, PowerSource};
 use crate::person::MillSeen;
+use crate::value;
 use civ_land::RectCm;
 use civ_land::ditches::DitchSegment;
 use civ_land::earth::{EARTH_VERSION, EarthKind, Earthwork};
@@ -39,8 +43,9 @@ pub(crate) const TOLL_SHARE: f64 = 1.0 / 16.0;
 /// Hours a year keeping a mill asks: dressing its stones and clearing its race (a design prior,
 /// logged as a NUDGE in PROJECT_PLAN: reckoned in the choice, not yet worked).
 const MILL_UPKEEP_H: f64 = 100.0;
-/// The fewest days between two counts from which a year's making is read.
-const MIN_SEEN_DAYS: i64 = 180;
+/// The fewest days of a household's tallies a year's grinding is read from, a season's (NUDGE: what
+/// it ground in a few weeks says little of its year).
+const MIN_SEEN_DAYS: i64 = 90;
 
 /// A way of making by falling water: its recipe, the wheel it turns on, and that wheel's power.
 #[derive(Clone, Copy)]
@@ -131,18 +136,292 @@ impl std::fmt::Display for MillTrips {
     }
 }
 
+/// What a mill was reckoned at (slice B29): its wheel's power at low water, its fall and its race;
+/// the kilograms a year it would grind for its owner; the neighbours who would come, and what they
+/// would grind there; the hours a year all that spares its owner, the toll among them and the
+/// mill's keeping not yet taken off; and the hours its race and its wheel cost.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MillReckoning {
+    pub kw: f64,
+    pub head_m: f64,
+    pub race_m: f64,
+    pub own_kg: f64,
+    pub homes: u32,
+    pub custom_kg: f64,
+    pub gain_h: f64,
+    pub dig_h: f64,
+    pub wheel_h: f64,
+}
+
+impl MillReckoning {
+    /// The kilograms of its neighbours' flour its owner would keep in a year.
+    pub fn toll_kg(&self) -> f64 {
+        self.custom_kg * TOLL_SHARE
+    }
+
+    /// The hours it would leave its owner over `years` years, its race, its wheel and its keeping
+    /// paid for.
+    fn net_h(&self, years: f64) -> f64 {
+        (self.gain_h - MILL_UPKEEP_H) * years - self.dig_h - self.wheel_h
+    }
+}
+
+/// What came of a household's last weighing of a mill of its own (slice B29; not saved): what its
+/// page and the long readings say of why it set none. Nothing is decided by it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MillWeighed {
+    /// It has a mill, or a race or a ditch still to dig.
+    Busy,
+    /// Its tallies reach back too few days to read a year's grinding from.
+    TooSoon { days: i64 },
+    /// Its people make nothing a wheel would make.
+    NothingGround,
+    /// It can put no hours on what a wheel takes, makes or is made of.
+    NoFigure,
+    /// Near home no river falls far enough for a wheel, or only where there is a mill already.
+    NoFall,
+    /// Where one does, at low water a wheel would be no faster than hands; the strongest, kilowatts.
+    LittleWater { kw: f64 },
+    /// A field, a plot or a well lies in the way of every race that would do.
+    NoLine,
+    /// Its best mill would spare too little beside the neighbour's mill it can grind at.
+    Neighbour(MillReckoning),
+    /// Its best mill would not even pay for its keeping: too little flour of its own, too few
+    /// neighbours who would come.
+    LittleCustom(MillReckoning),
+    /// Its best mill would not in its years pay for its race and its wheel.
+    NotWorth(MillReckoning),
+    /// It set one.
+    Begun(MillReckoning),
+}
+
+impl MillWeighed {
+    /// Its name in the readings.
+    pub fn name(&self) -> &'static str {
+        match self {
+            MillWeighed::Busy => "busy",
+            MillWeighed::TooSoon { .. } => "too soon",
+            MillWeighed::NothingGround => "nothing ground",
+            MillWeighed::NoFigure => "no figure",
+            MillWeighed::NoFall => "no fall",
+            MillWeighed::LittleWater { .. } => "little water",
+            MillWeighed::NoLine => "no line",
+            MillWeighed::Neighbour(_) => "a neighbour's mill",
+            MillWeighed::LittleCustom(_) => "little custom",
+            MillWeighed::NotWorth(_) => "digging",
+            MillWeighed::Begun(_) => "begun",
+        }
+    }
+
+    /// The mill it reckoned, if it got as far as one.
+    pub fn reckoning(&self) -> Option<&MillReckoning> {
+        match self {
+            MillWeighed::Neighbour(r)
+            | MillWeighed::LittleCustom(r)
+            | MillWeighed::NotWorth(r)
+            | MillWeighed::Begun(r) => Some(r),
+            _ => None,
+        }
+    }
+
+    /// How far it got: of two ways a wheel would be worked, the further is told.
+    fn reached(&self) -> u8 {
+        match self {
+            MillWeighed::Busy | MillWeighed::TooSoon { .. } => 0,
+            MillWeighed::NothingGround => 1,
+            MillWeighed::NoFigure => 2,
+            MillWeighed::NoFall => 3,
+            MillWeighed::LittleWater { .. } => 4,
+            MillWeighed::NoLine => 5,
+            MillWeighed::Neighbour(_) | MillWeighed::LittleCustom(_) | MillWeighed::NotWorth(_) => {
+                6
+            }
+            MillWeighed::Begun(_) => 7,
+        }
+    }
+}
+
+impl std::fmt::Display for MillWeighed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            MillWeighed::Busy => f.write_str("it has a mill, or a race or a ditch to finish first"),
+            MillWeighed::TooSoon { days } => write!(
+                f,
+                "only {days} days of its work are remembered, too few to say what it grinds in a \
+                 year"
+            ),
+            MillWeighed::NothingGround => {
+                f.write_str("its people have lately made nothing a wheel would make")
+            }
+            MillWeighed::NoFigure => {
+                f.write_str("it cannot say what the wheel, or what the wheel would make, costs it")
+            }
+            MillWeighed::NoFall => f.write_str("no river near home falls far enough for a wheel"),
+            MillWeighed::LittleWater { kw } => write!(
+                f,
+                "at low water the strongest wheel near home would give {kw:.2} kW, no faster than \
+                 grinding by hand"
+            ),
+            MillWeighed::NoLine => {
+                f.write_str("a field, a plot or a well lies in the way of every race that would do")
+            }
+            MillWeighed::Neighbour(r) => {
+                write!(f, "a neighbour's mill serves it nearly as well: {r}")
+            }
+            MillWeighed::LittleCustom(r) => {
+                write!(
+                    f,
+                    "too little would be ground there to pay for its keeping: {r}"
+                )
+            }
+            MillWeighed::NotWorth(r) => {
+                write!(f, "it would not pay for its digging and its wheel: {r}")
+            }
+            MillWeighed::Begun(r) => write!(f, "worth building: {r}"),
+        }
+    }
+}
+
+impl std::fmt::Display for MillReckoning {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{:.2} kW at low water with a fall of {:.1} m, a race of {:.0} m; {:.0} kg a year of its \
+             own, and {:.0} kg brought by {} homes for {:.0} kg of toll; {:.0} hours spared a year, \
+             of which {MILL_UPKEEP_H:.0} go to its keeping, against {:.0} hours of digging and {:.0} \
+             for the wheel",
+            self.kw,
+            self.head_m,
+            self.race_m,
+            self.own_kg,
+            self.custom_kg,
+            self.homes,
+            self.toll_kg(),
+            self.gain_h,
+            self.dig_h,
+            self.wheel_h
+        )
+    }
+}
+
 /// A mill a household would set: its intake and wheel on a reach, the headrace between them, and
-/// what it would bring the household a year and over its years, hours of its work.
+/// what it was reckoned at.
 struct MillPlan {
     reach: u32,
     intake: [f64; 2],
     wheel: [f64; 2],
     drop_m: f64,
-    head_m: f64,
     race_m3s: f64,
-    dig_h: f64,
-    gain_h: f64,
+    told: MillReckoning,
     net_h: f64,
+}
+
+/// A household's answer at a review: what it wants a year of what the wheel would make, kilograms,
+/// where it could read it; what came of the weighing; and the mill to set, if any.
+struct Weighed {
+    wanted_kg: f64,
+    why: MillWeighed,
+    plan: Option<(PoweredWay, MillPlan)>,
+}
+
+/// A load of a household's grain taken to a mill: the units ground there, the hours each keeps
+/// whoever sits there, and the hours each spares the household beyond that sitting.
+struct Load {
+    units: f64,
+    unit_h: f64,
+    saved_h: f64,
+}
+
+/// A neighbour who might bring its grain: what its goods cost it, the units it would have ground in
+/// a year, and those that would fill its days' store.
+struct Caller {
+    id: PermanentId,
+    costs: Vec<Option<f64>>,
+    units_a_year: f64,
+    wanted: f64,
+}
+
+/// What a wheel of way `way` is weighed by, wherever it is set (slice B29): what its owner's goods
+/// cost, the kilograms a year of what it makes that they want, what a kilogram costs them now, what
+/// each already spares them at a neighbour's mill; the neighbours who might come; and the mills
+/// about, by owner, with the walk there, minutes.
+struct Wanted {
+    way: PoweredWay,
+    costs: Vec<Option<f64>>,
+    kg_year: f64,
+    now_h: f64,
+    elsewhere_h: f64,
+    callers: Vec<Caller>,
+    mills: Vec<(PermanentId, f64)>,
+}
+
+/// Hours a unit of `r` keeps whoever grinds it at a mill of `kw` kilowatts: the wheel's, where it is
+/// slower than hands.
+fn unit_hours(r: &crate::params::RecipeDef, kw: f64) -> f64 {
+    r.unit_h.max(r.kwh_per_unit / kw.max(1e-9))
+}
+
+impl Wanted {
+    /// What a wheel of `kw` kilowatts would do for its owner in a year, `walk_min` minutes from the
+    /// neighbours' homes if they can walk to it: the owner's own first, in the hours a mill is
+    /// minded a day, each kilogram sparing what it costs them now less what it would by the wheel
+    /// and what a neighbour's mill spares them already; and in what is left of those hours its
+    /// neighbours' whose trip there would leave them something, who own no mill and have none as
+    /// near. Their toll is worth what as much flour would cost the owner by the wheel. Whether a
+    /// wheel so strong is faster than the owner's hands at all is said beside it.
+    fn at(&self, ctx: &Ctx, kw: f64, walk_min: Option<f64>) -> (MillReckoning, bool) {
+        let mut told = MillReckoning {
+            kw,
+            ..MillReckoning::default()
+        };
+        let r = &ctx.catalog.recipes[self.way.recipe];
+        let per = r.outputs.first().map_or(0.0, |o| o.1);
+        if kw <= 0.0 || per <= 0.0 || r.kwh_per_unit <= 0.0 {
+            return (told, false);
+        }
+        // The wheel is paid for whole, once: it is not charged again by the hour it turns.
+        let price = |g: usize| {
+            let own = self.costs.get(g).copied().flatten();
+            if g == self.way.wheel { Some(0.0) } else { own }
+        };
+        let by = value::WayAt {
+            units: (self.kg_year / per / DAYS_PER_YEAR as f64).max(1.0),
+            per,
+            speed: 1.0,
+            crew: 1.0,
+            power: value::Power {
+                kw,
+                kwh_h: 0.0,
+                wheel: true,
+            },
+        };
+        let Some(by_wheel) = value::way_h(&ctx.catalog.goods, r, by, &price) else {
+            return (told, false);
+        };
+        let can_kg = kw * MILL_HOURS_A_DAY * DAYS_PER_YEAR as f64 / r.kwh_per_unit * per;
+        let faster = by_wheel < self.now_h;
+        let saved = (self.now_h - by_wheel - self.elsewhere_h).max(0.0);
+        if faster {
+            told.own_kg = self.kg_year.min(can_kg);
+        }
+        let mut left = can_kg - told.own_kg;
+        let there = walk_min.unwrap_or(f64::INFINITY);
+        for c in &self.callers {
+            let served = |m: &(PermanentId, f64)| m.0 == c.id || m.1 <= there;
+            if left <= 0.0
+                || self.mills.iter().any(served)
+                || Population::trip_h(ctx, r, (kw, there), &c.costs, c.wanted).is_none()
+            {
+                continue;
+            }
+            let brought = (c.units_a_year * per).min(left);
+            left -= brought;
+            told.custom_kg += brought;
+            told.homes += 1;
+        }
+        told.gain_h = told.own_kg * saved + told.toll_kg() * by_wheel;
+        (told, faster)
+    }
 }
 
 impl Population {
@@ -174,6 +453,8 @@ impl Population {
         for h in due {
             self.review_mill(ctx, h, &ways);
         }
+        let there = &self.hh_index;
+        self.mill_weighed.retain(|h, _| there.contains_key(h));
     }
 
     /// Household `household` weighs a mill now, whatever its day of the year: for tests.
@@ -183,112 +464,33 @@ impl Population {
         self.review_mill(ctx, household, &ways);
     }
 
-    /// Household `household` counts what it has made that its known water ways make, reads a
-    /// year's making from its last count, and sets the mill whose hours saved over its years
-    /// most exceed its digging and its wheel, if any does: one to a household, and none while it
-    /// digs a ditch or a headrace.
+    /// What household `household` would come to if it weighed a mill now, whatever its day of the
+    /// year, without setting one: for tests and readings. `None` for one that knows no water way.
+    #[doc(hidden)]
+    pub fn weigh_mill_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+    ) -> Option<MillWeighed> {
+        let ways = powered_ways(ctx.catalog);
+        self.weigh_mill(ctx, household, &ways).map(|w| w.why)
+    }
+
+    /// Household `household` weighs a mill of its own ([`Self::weigh_mill`]), keeps what came of it,
+    /// and sets the one it found worth setting.
     fn review_mill(&mut self, ctx: &mut Ctx, household: PermanentId, ways: &[PoweredWay]) {
-        let Some(x) = self.household(household) else {
+        let Some(weighed) = self.weigh_mill(ctx, household, ways) else {
             return;
         };
-        let known: Vec<PoweredWay> = ways
-            .iter()
-            .copied()
-            .filter(|w| {
-                ctx.catalog.recipes[w.recipe]
-                    .technique
-                    .is_none_or(|t| self.household_knows(&x.members, t))
-            })
-            .collect();
-        if x.members.is_empty() || known.is_empty() {
-            return;
-        }
-        let mut outputs: Vec<usize> = known
-            .iter()
-            .filter_map(|w| ctx.catalog.recipes[w.recipe].outputs.first().map(|o| o.0))
-            .collect();
-        outputs.sort_unstable();
-        outputs.dedup();
-        let made: f64 = outputs.iter().map(|&g| x.flows.get(Flow::Made, g)).sum();
         let day = ctx.now.day_index();
-        let seen = x.mill_seen;
         if let Some(x) = self.household_mut(household) {
-            x.mill_seen = Some(MillSeen { day, kg: made });
+            x.mill_seen = Some(MillSeen {
+                day,
+                kg: weighed.wanted_kg,
+            });
         }
-        let Some(seen) = seen.filter(|s| day - s.day >= MIN_SEEN_DAYS) else {
-            return;
-        };
-        let x = self.household(household).expect("the household is there");
-        let owns = ctx.land.installations.iter().any(|i| i.owner == household);
-        let digging = ctx
-            .land
-            .earthworks
-            .iter()
-            .any(|e| e.household == household && e.kind == EarthKind::Ditch && e.done < 1.0);
-        if owns || digging {
-            return;
-        }
-        let kg_year = (made - seen.kg).max(0.0) * DAYS_PER_YEAR as f64 / (day - seen.day) as f64;
-        if kg_year <= 0.0 {
-            return;
-        }
-        // Each known way's saving a kilogram: what the good costs the household now (it has no
-        // wheel, so by its other ways) less what the wheel's way would cost it.
-        let costs = self.own_costs_of(ctx, x);
-        let Some((way, saved)) = known
-            .iter()
-            .filter_map(|w| {
-                let r = &ctx.catalog.recipes[w.recipe];
-                let &(out, per) = r.outputs.first()?;
-                let now = costs.get(out).copied().flatten()?;
-                let mut by_wheel = r.unit_h;
-                for &(g, amount) in &r.inputs {
-                    by_wheel += costs.get(g).copied().flatten()? * amount;
-                }
-                Some((*w, now - by_wheel / per.max(1e-9)))
-            })
-            .filter(|(_, s)| *s > 0.0)
-            .max_by(|a, b| a.1.total_cmp(&b.1))
-        else {
-            return;
-        };
-        // A mill of its own spares only what grinding at a neighbour's for its toll would not
-        // (M10a slice DR, fourth part): the toll's flour and a round trip for each load, by the
-        // way it would grind and only where neighbours grind that way for a toll.
-        let key = x.settlement.unwrap_or(x.id);
-        let by_toll = toll_ways(ctx.catalog)
-            .iter()
-            .any(|w| w.recipe == way.recipe)
-            .then(|| self.nearest_mill(ctx, x, key, std::slice::from_ref(&way)))
-            .flatten();
-        let saved = match by_toll {
-            None => saved,
-            Some((_, w, _, walk_min)) => {
-                let r = &ctx.catalog.recipes[w.recipe];
-                let by_toll = r.inputs.first().zip(r.outputs.first()).and_then(
-                    |(&(_, per_in), &(out, per))| {
-                        let now = costs.get(out).copied().flatten()?;
-                        let mut by_mill = r.unit_h;
-                        for &(g, amount) in &r.inputs {
-                            by_mill += costs.get(g).copied().flatten()? * amount;
-                        }
-                        let loads = per_in / ctx.params.household.carry_kg.max(1e-9);
-                        let walk_h = 2.0 * walk_min / 60.0 * loads;
-                        let kept = per * (1.0 - TOLL_SHARE);
-                        Some(now - (by_mill + walk_h) / kept.max(1e-9))
-                    },
-                );
-                saved - by_toll.unwrap_or(0.0).max(0.0)
-            }
-        };
-        if saved <= 0.0 {
-            return;
-        }
-        let Some(wheel_h) = costs.get(way.wheel).copied().flatten() else {
-            return;
-        };
-        let home = [f64::from(x.home.0), f64::from(x.home.1)];
-        let Some(p) = mill_site(ctx, household, home, &way, kg_year, saved, wheel_h) else {
+        self.mill_weighed.insert(household, weighed.why);
+        let Some((way, p)) = weighed.plan else {
             return;
         };
         let dp = &ctx.params.ditches;
@@ -324,17 +526,355 @@ impl Population {
             id: work,
             reach: p.reach,
             at: p.wheel,
-            head_m: p.head_m,
+            head_m: p.told.head_m,
             race_m3s: p.race_m3s,
             efficiency: way.power.efficiency,
             rated_kw: way.power.rated_kw,
             owner: household,
             building: None,
         });
-        let worth = (p.gain_h / p.dig_h.max(1e-6)) as f32;
+        // What each hour of its digging spares over the mill's years, the wheel's hours sharing it:
+        // what its people dig by is what it was chosen by.
+        let gain_h = (p.told.gain_h - MILL_UPKEEP_H) * dp.life_years;
+        let worth = (gain_h / (p.told.dig_h + p.told.wheel_h).max(1e-6)) as f32;
         if let Some(x) = self.household_mut(household) {
             x.ditch_worth = worth;
         }
+    }
+
+    /// What household `household` finds when it weighs a mill of its own (slice B29): for each water
+    /// way its people know, what it would be worth at each site near home ([`mill_site`]), and of
+    /// them the mill that most exceeds its race, its wheel and its keeping over its years, if any
+    /// does: one to a household, and none while it digs a ditch or a headrace. `None` for a
+    /// household that knows no such way. It sets nothing and keeps nothing.
+    fn weigh_mill(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        ways: &[PoweredWay],
+    ) -> Option<Weighed> {
+        let x = self.household(household)?;
+        let known: Vec<PoweredWay> = ways
+            .iter()
+            .copied()
+            .filter(|w| {
+                ctx.catalog.recipes[w.recipe]
+                    .technique
+                    .is_none_or(|t| self.household_knows(&x.members, t))
+            })
+            .collect();
+        if x.members.is_empty() || known.is_empty() {
+            return None;
+        }
+        let day = ctx.now.day_index();
+        let refused = |why| Weighed {
+            wanted_kg: 0.0,
+            why,
+            plan: None,
+        };
+        let owns = ctx.land.installations.iter().any(|i| i.owner == household);
+        let digging = ctx
+            .land
+            .earthworks
+            .iter()
+            .any(|e| e.household == household && e.kind == EarthKind::Ditch && e.done < 1.0);
+        if owns || digging {
+            return Some(refused(MillWeighed::Busy));
+        }
+        let days = x.tallies.days(day);
+        if days < MIN_SEEN_DAYS {
+            return Some(refused(MillWeighed::TooSoon { days }));
+        }
+        let from = (household, x.settlement, x.home);
+        let (key, _) = self.walking_field_of(ctx, from);
+        let x = self.household(household)?;
+        // Its neighbours walk by their settlement's field, though it be cut off from them itself.
+        let common = x.settlement.filter(|s| self.homes.contains_key(s));
+        let common = common.unwrap_or(key);
+        let home = [f64::from(x.home.0), f64::from(x.home.1)];
+        let costs = self.own_costs_of(ctx, x);
+        let weigh = |way: &PoweredWay| -> Weighed {
+            let kg_year = self.wanted_a_year(ctx, x, key, way).unwrap_or(0.0);
+            if kg_year <= 0.0 {
+                return refused(MillWeighed::NothingGround);
+            }
+            let figure = |g: usize| costs.get(g).copied().flatten();
+            let r = &ctx.catalog.recipes[way.recipe];
+            let found = r.outputs.first().and_then(|o| figure(o.0));
+            let (Some(now_h), Some(wheel_h), true) = (
+                found,
+                figure(way.wheel),
+                r.inputs.iter().all(|i| figure(i.0).is_some()),
+            ) else {
+                return Weighed {
+                    wanted_kg: kg_year,
+                    ..refused(MillWeighed::NoFigure)
+                };
+            };
+            let wanted =
+                self.mill_wanted(ctx, (x, key, common), *way, (kg_year, now_h), costs.clone());
+            let walk_min = |at: [f64; 2]| {
+                let reach = &self.homes.get(&common)?.reach;
+                let secs = reach.seconds_to(cell_of(ctx.map, (at[0] as f32, at[1] as f32)))?;
+                Some(f64::from(secs) / 60.0)
+            };
+            let (why, plan) = match mill_site(ctx, household, home, &wanted, &walk_min, wheel_h) {
+                Ok(p) if p.net_h > 0.0 => (MillWeighed::Begun(p.told), Some((*way, p))),
+                Ok(p) if wanted.elsewhere_h > 0.0 => (MillWeighed::Neighbour(p.told), None),
+                Ok(p) if p.told.gain_h <= MILL_UPKEEP_H => {
+                    (MillWeighed::LittleCustom(p.told), None)
+                }
+                Ok(p) => (MillWeighed::NotWorth(p.told), None),
+                Err(why) => (why, None),
+            };
+            Weighed {
+                wanted_kg: kg_year,
+                why,
+                plan,
+            }
+        };
+        let years = ctx.params.ditches.life_years;
+        let net_h = |w: &Weighed| w.why.reckoning().map_or(0.0, |r| r.net_h(years));
+        known.iter().map(weigh).max_by(|a, b| {
+            let reached = a.why.reached().cmp(&b.why.reached());
+            reached.then(net_h(a).total_cmp(&net_h(b)))
+        })
+    }
+
+    /// The kilograms a year household `x` would have of what `way` makes, from the hours its people
+    /// gave it over the days its tallies hold (slice B29): for a food, what they made by any hand of
+    /// what that way takes, pounded grain with ground, and what they had ground at a neighbour's
+    /// mill, but no more than they could eat; for anything else, what they made of the same good.
+    /// `None` while the tallies reach back too few days to say.
+    fn wanted_a_year(
+        &self,
+        ctx: &Ctx,
+        x: &Household,
+        field_key: PermanentId,
+        way: &PoweredWay,
+    ) -> Option<f64> {
+        let (day, catalog) = (ctx.now.day_index(), ctx.catalog);
+        let days = x.tallies.days(day);
+        if days < MIN_SEEN_DAYS {
+            return None;
+        }
+        let r = &catalog.recipes[way.recipe];
+        let (&(out, per), &(from, per_in)) = r.outputs.first().zip(r.inputs.first())?;
+        let kcal = |g: usize| catalog.goods.get(g).map_or(0.0, |d| d.kcal_per_kg);
+        let costs = || -> Vec<Option<f64>> { Vec::new() };
+        let ways = super::ways::Ways::new(self, ctx, x, &[], &costs);
+        let mut kg = 0.0;
+        for (a, def) in catalog.activities.iter().enumerate() {
+            let hours = x.tallies.hours_at(day, a as u16);
+            if hours <= 0.0 {
+                continue;
+            }
+            if def.behavior == Behavior::Mill && kcal(out) > 0.0 {
+                let near = self.nearest_mill(ctx, x, field_key, std::slice::from_ref(way));
+                let kw = near.map_or(way.power.rated_kw, |m| m.2.kw);
+                kg += hours / unit_hours(r, kw) * per * (1.0 - TOLL_SHARE);
+                continue;
+            }
+            let by = def.recipe.filter(|_| def.behavior == Behavior::Make);
+            let Some(by) = by.and_then(|i| catalog.recipes.get(i)) else {
+                continue;
+            };
+            let (Some(&(made, much)), true) = (by.outputs.first(), by.unit_h > 0.0) else {
+                continue;
+            };
+            let units = hours * ways.speed(by).unwrap_or(1.0) / by.unit_h;
+            if kcal(out) <= 0.0 {
+                if made == out {
+                    kg += units * much;
+                }
+            } else if let Some(&(g, taken)) = by.inputs.first()
+                && g == from
+                && kcal(made) > 0.0
+            {
+                kg += units * taken / per_in.max(1e-9) * per;
+            }
+        }
+        let a_year = kg * DAYS_PER_YEAR as f64 / days as f64;
+        let mouths = x.members.len() as f64;
+        let eaten = mouths * ctx.params.household.daily_kcal_per_person * DAYS_PER_YEAR as f64;
+        let most = if kcal(out) > 0.0 {
+            eaten / kcal(out)
+        } else {
+            f64::INFINITY
+        };
+        Some(a_year.min(most))
+    }
+
+    /// What household `x`, whose people walk by field `field_key` and its settlement's by `common`,
+    /// and that wants `kg_year` kilograms a year that cost it `now_h` hours each, weighs a wheel of
+    /// `way` by, `costs` being what its goods cost it.
+    fn mill_wanted(
+        &self,
+        ctx: &Ctx,
+        (x, field_key, common): (&Household, PermanentId, PermanentId),
+        way: PoweredWay,
+        (kg_year, now_h): (f64, f64),
+        costs: Vec<Option<f64>>,
+    ) -> Wanted {
+        let r = &ctx.catalog.recipes[way.recipe];
+        let by_toll = toll_ways(ctx.catalog)
+            .iter()
+            .any(|w| w.recipe == way.recipe);
+        // A mill of its own spares only what grinding at a neighbour's for its toll would not (M10a
+        // slice DR, fourth part), by the rule its people go there by.
+        let near = by_toll
+            .then(|| self.nearest_mill(ctx, x, field_key, std::slice::from_ref(&way)))
+            .flatten();
+        let elsewhere = near.and_then(|(_, _, power, walk)| {
+            let wanted = Self::units_wanted(ctx, x, &[], r)?;
+            let left = Self::trip_h(ctx, r, (power.kw, walk), &costs, wanted)?;
+            let kept = r.outputs.first()?.1 * (1.0 - TOLL_SHARE);
+            Some(left / kept.max(1e-9))
+        });
+        let callers = if by_toll {
+            self.callers(ctx, x, common, &way)
+        } else {
+            Vec::new()
+        };
+        Wanted {
+            way,
+            kg_year,
+            now_h,
+            elsewhere_h: elsewhere.unwrap_or(0.0),
+            mills: if callers.is_empty() {
+                Vec::new()
+            } else {
+                self.mills_about(ctx, x, common)
+            },
+            callers,
+            costs,
+        }
+    }
+
+    /// The households of `x`'s settlement that might bring their grain to a mill of its own, in the
+    /// order they are kept: those with someone living in them of an age to go, with no mill of
+    /// their own, that ground or pounded any lately. The one question a household's weighing asks
+    /// of its whole settlement (slice B29).
+    fn callers(
+        &self,
+        ctx: &Ctx,
+        x: &Household,
+        field_key: PermanentId,
+        way: &PoweredWay,
+    ) -> Vec<Caller> {
+        let r = &ctx.catalog.recipes[way.recipe];
+        let per = r.outputs.first().map_or(0.0, |o| o.1);
+        let (Some(def), Some(settlement)) = (mill_trip(ctx.catalog), x.settlement) else {
+            return Vec::new();
+        };
+        let ages = def.min_age_years..=def.max_age_years;
+        let goes = |o: &Household| {
+            o.members
+                .iter()
+                .filter_map(|&m| self.person(m))
+                .any(|p| ages.contains(&p.age_years(ctx.now)))
+        };
+        self.homes_in(settlement)
+            .filter(|o| Self::grinds_for(x, o) && goes(o))
+            .filter(|o| !ctx.land.installations.iter().any(|m| m.owner == o.id))
+            .filter_map(|o| {
+                let kg = self.wanted_a_year(ctx, o, field_key, way)?;
+                let wanted = Self::units_wanted(ctx, o, &[], r)?;
+                (kg > 0.0 && per > 0.0).then(|| Caller {
+                    id: o.id,
+                    costs: self.own_costs_of(ctx, o),
+                    // The toll is out of what they bring, so they bring that much more.
+                    units_a_year: kg / (per * (1.0 - TOLL_SHARE)),
+                    wanted,
+                })
+            })
+            .collect()
+    }
+
+    /// The mills of household `x`'s settlement, by owner, with the walk there by field `field_key`,
+    /// minutes: those that turn and those whose races are still being dug, and the engines and
+    /// motors that grind for a toll today.
+    fn mills_about(
+        &self,
+        ctx: &Ctx,
+        x: &Household,
+        field_key: PermanentId,
+    ) -> Vec<(PermanentId, f64)> {
+        let Some(field) = self.homes.get(&field_key) else {
+            return Vec::new();
+        };
+        let day = ctx.now.day_index();
+        let wheels = ctx.land.installations.iter();
+        let wheels = wheels.map(|m| (m.owner, (m.at[0] as f32, m.at[1] as f32)));
+        let engines = self
+            .drive_days
+            .iter()
+            .filter(|(_, d)| d.mill && d.day == day)
+            .filter_map(|(&h, _)| Some((h, self.household(h)?.home)));
+        wheels
+            .chain(engines)
+            .filter(|&(o, _)| self.household(o).is_some_and(|o| Self::grinds_for(o, x)))
+            .filter_map(|(o, at)| {
+                let secs = field.reach.seconds_to(cell_of(ctx.map, at))?;
+                Some((o, f64::from(secs) / 60.0))
+            })
+            .collect()
+    }
+
+    /// What a load of grain taken to a mill of `power` to be ground by `r` comes to: what one person
+    /// carries, no more than the mill's day still holds nor than `most` units, given the hours a
+    /// unit keeps them there; and what `spared` says a unit spares, given the same. `None` for less
+    /// than a unit, or where the sitting costs more than it spares.
+    fn load(
+        ctx: &Ctx,
+        r: &crate::params::RecipeDef,
+        power: MillPower,
+        most: impl FnOnce(f64) -> f64,
+        spared: impl FnOnce(f64) -> Option<f64>,
+    ) -> Option<Load> {
+        let &(_, per_in) = r.inputs.first()?;
+        if per_in <= 0.0 {
+            return None;
+        }
+        let unit_h = unit_hours(r, power.kw);
+        let units = (ctx.params.household.carry_kg / per_in)
+            .min(power.left_kwh / r.kwh_per_unit.max(1e-9))
+            .min(most(unit_h));
+        if units < 1.0 {
+            return None;
+        }
+        let saved_h = spared(unit_h)?;
+        (saved_h > 0.0).then_some(Load {
+            units,
+            unit_h,
+            saved_h,
+        })
+    }
+
+    /// Hours each unit ground on a trip to a mill of `kw` kilowatts `walk_min` minutes away leaves a
+    /// household whose goods cost it `costs` and that wants `wanted` units, the walk, the sitting,
+    /// the effort and the toll taken off: as one of its people, rested, would weigh it
+    /// ([`decide::mill_trip_h`]). `None` where they would not go.
+    fn trip_h(
+        ctx: &Ctx,
+        r: &crate::params::RecipeDef,
+        (kw, walk_min): (f64, f64),
+        costs: &[Option<f64>],
+        wanted: f64,
+    ) -> Option<f64> {
+        let def = mill_trip(ctx.catalog)?;
+        let power = MillPower {
+            kw,
+            left_kwh: kw * DRIVE_HOURS,
+        };
+        let spared = |sat_h| Self::spared_h(costs, r, sat_h);
+        let load = Self::load(ctx, r, power, |_| wanted, spared)?;
+        let grinding = (load.units * load.unit_h, load.saved_h / load.unit_h);
+        let rested = ctx.params.sleep.wake_pressure;
+        let (left_h, sat_h) =
+            decide::mill_trip_h(def, &ctx.params.decision, walk_min, grinding, rested)?;
+        let ground = (sat_h / load.unit_h).min(load.units);
+        (left_h > 0.0).then(|| left_h / ground.max(1e-9))
     }
 
     /// The working mill of another household of household `x`'s settlement nearest it by its
@@ -507,30 +1047,22 @@ impl Population {
         let (mill, way, power, walk_min) = self.nearest_mill(ctx, x, field_key, &ways)?;
         let r = &ctx.catalog.recipes[way.recipe];
         let &(grain, per_in) = r.inputs.first()?;
-        if per_in <= 0.0 {
-            return None;
-        }
-        // The hours a unit keeps whoever brought it there: the wheel's, if it is slower than hands.
-        let unit_hours = r.unit_h.max(r.kwh_per_unit / power.kw.max(1e-9));
         let stores = stores_now(x, ctx.now, ctx.params, &ctx.catalog.goods);
+        let held = stores.get(grain).copied().unwrap_or(0.0) / per_in;
         let wanted = Self::units_wanted(ctx, x, &stores, r)?;
-        let units = (ctx.params.household.carry_kg / per_in)
-            .min(stores.get(grain).copied().unwrap_or(0.0) / per_in)
-            .min(power.left_kwh / r.kwh_per_unit.max(1e-9))
-            .min(wanted - self.grinding_ahead_h(x, who) / unit_hours);
-        if units < 1.0 {
-            return None;
-        }
-        let saved = Self::spared_h(&self.own_costs_of(ctx, x), r, unit_hours)?;
-        if saved <= 0.0 {
-            return None;
-        }
+        let load = Self::load(
+            ctx,
+            r,
+            power,
+            |unit_h| held.min(wanted - self.grinding_ahead_h(x, who) / unit_h),
+            |unit_h| Self::spared_h(&self.own_costs_of(ctx, x), r, unit_h),
+        )?;
         Some(MillFacts {
             mill: mill.id,
             at: mill.at,
             walk_min,
-            left_h: units * unit_hours,
-            saves_per_hour: saved / unit_hours,
+            left_h: load.units * load.unit_h,
+            saves_per_hour: load.saved_h / load.unit_h,
         })
     }
 
@@ -750,34 +1282,29 @@ pub(super) fn digging_h(ctx: &Ctx, d: &DitchSegment) -> f64 {
     race_hours(ctx.map, dp, (d.a, d.b), d.drop_m, river_m)
 }
 
-/// The best site for a mill of way `way` for household `holder` at `home` that makes
-/// `kg_year` of its good a year and would save `saved` hours on each kilogram, its wheel
-/// costing it `wheel_h` (M10a slice DR): an intake on any reach and a wheel further down it,
-/// both within a ditch's longest of home, the wheel on the bank beside the river cell its
-/// water falls back to and no nearer another wheel than `MILL_SPACING_M`, joined by a
-/// headrace falling at a ditch's least gradient that leaves the wheel at least `MIN_HEAD_M`
-/// of fall and crosses no field, plot or well. The fall is from water to water, a lake's surface or
-/// the sea's where the river ends in one. The wheel's power is reckoned at its reach's flow in the
-/// leanest month of a middling year (`civ_land::Water::low_flow_share`); a mill that cannot grind all the household makes saves on what it can, less
-/// `MILL_UPKEEP_H` a year. Of those, the one whose gain over a ditch's years most exceeds its
-/// wheel and the digging its ground really asks ([`race_hours`]).
+/// The best site for a mill of the way `wanted` is reckoned by for household `holder` at `home`, its
+/// wheel costing it `wheel_h` (M10a slice DR): an intake on any reach and a wheel further down it,
+/// both within a ditch's longest of home, the wheel on the bank beside the river cell its water falls
+/// back to and no nearer another wheel than `MILL_SPACING_M`, joined by a headrace falling at a
+/// ditch's least gradient that leaves the wheel at least `MIN_HEAD_M` of fall and crosses no field,
+/// plot or well. The fall is from water to water, a lake's surface or the sea's where the river ends
+/// in one. The wheel's power is reckoned at its reach's flow in the leanest month of a middling year
+/// (`civ_land::Water::low_flow_share`), and what it would do for the household, `walk_min` minutes
+/// from its neighbours, by [`Wanted::at`]. Of those, the one that leaves most over a ditch's years,
+/// `MILL_UPKEEP_H` a year, the wheel and the digging its ground really asks ([`race_hours`]) taken
+/// off, though that be less than nothing; or why there is none at all.
 fn mill_site(
     ctx: &Ctx,
     holder: PermanentId,
     home: [f64; 2],
-    way: &PoweredWay,
-    kg_year: f64,
-    saved: f64,
+    wanted: &Wanted,
+    walk_min: &dyn Fn([f64; 2]) -> Option<f64>,
     wheel_h: f64,
-) -> Option<MillPlan> {
+) -> Result<MillPlan, MillWeighed> {
     let dp = &ctx.params.ditches;
     let lp = &ctx.land_params.ditches;
     let map = ctx.map;
-    let r = &ctx.catalog.recipes[way.recipe];
-    let per = r.outputs.first().map_or(0.0, |o| o.1);
-    if r.kwh_per_unit <= 0.0 || per <= 0.0 {
-        return None;
-    }
+    let way = &wanted.way;
     let cell = f64::from(map.cell_size_m);
     let centre = |c: u32| {
         [
@@ -794,6 +1321,11 @@ fn mill_site(
             .any(|x| (x.at[0] - p[0]).hypot(x.at[1] - p[1]) < MILL_SPACING_M)
     };
     let mut best: Option<MillPlan> = None;
+    // Why there is none: the strongest wheel no faster than hands, one that a neighbour's mill does
+    // as well as, and a line that something lay in the way of.
+    let mut slow: Option<f64> = None;
+    let mut served: Option<MillReckoning> = None;
+    let mut crossed = false;
     for (ri, reach) in map.reaches.iter().enumerate() {
         let flow = f64::from(reach.discharge_m3s) * low;
         let river_m = f64::from(reach.width_m);
@@ -834,23 +1366,37 @@ fn mill_site(
                     building: None,
                 }
                 .power_kw(flow, lp.max_share);
-                let can_kg = kw * MILL_HOURS_A_DAY * DAYS_PER_YEAR as f64 / r.kwh_per_unit * per;
-                let gain_h = saved * kg_year.min(can_kg);
-                let left_h =
-                    |dig_h: f64| (gain_h - MILL_UPKEEP_H) * dp.life_years - dig_h - wheel_h;
-                let beaten =
-                    |net_h: f64| net_h <= 0.0 || best.as_ref().is_some_and(|p| p.net_h >= net_h);
+                let (told, faster) = wanted.at(ctx, kw, walk_min(wheel));
                 // Through level ground a race asks least, so a site that would not do even there is
                 // measured no further.
-                if beaten(left_h(dp.dig_hours(length + river_m))) {
+                let mut told = MillReckoning {
+                    head_m: head,
+                    race_m: length,
+                    dig_h: dp.dig_hours(length + river_m),
+                    wheel_h,
+                    ..told
+                };
+                if told.gain_h <= 0.0 {
+                    if faster {
+                        served = served.or(Some(told));
+                    } else {
+                        slow = Some(slow.map_or(kw, |k| k.max(kw)));
+                    }
                     continue;
                 }
-                let dig_h = race_hours(map, dp, (intake, wheel), drop, river_m);
-                let net_h = left_h(dig_h);
-                if beaten(net_h) {
+                let beaten = |t: &MillReckoning| {
+                    let net_h = t.net_h(dp.life_years);
+                    best.as_ref().is_some_and(|p| p.net_h >= net_h)
+                };
+                if beaten(&told) {
+                    continue;
+                }
+                told.dig_h = race_hours(map, dp, (intake, wheel), drop, river_m);
+                if beaten(&told) {
                     continue;
                 }
                 if !super::ditches::line_clear(ctx, holder, intake, wheel) {
+                    crossed = true;
                     continue;
                 }
                 best = Some(MillPlan {
@@ -858,16 +1404,19 @@ fn mill_site(
                     intake,
                     wheel,
                     drop_m: drop,
-                    head_m: head,
                     race_m3s,
-                    dig_h,
-                    gain_h,
-                    net_h,
+                    net_h: told.net_h(dp.life_years),
+                    told,
                 });
             }
         }
     }
-    best
+    best.ok_or(match (served, slow) {
+        _ if crossed => MillWeighed::NoLine,
+        (Some(told), _) => MillWeighed::Neighbour(told),
+        (None, Some(kw)) => MillWeighed::LittleWater { kw },
+        (None, None) => MillWeighed::NoFall,
+    })
 }
 
 /// The land cell beside river cell `c` nearest `home`, if any: where a wheel taking its fall
@@ -923,6 +1472,14 @@ fn powered_ways(catalog: &crate::params::Catalog) -> Vec<PoweredWay> {
             })
         })
         .collect()
+}
+
+/// The activity of taking grain to a neighbour's mill, if the content has it.
+fn mill_trip(catalog: &crate::params::Catalog) -> Option<&crate::params::ActivityDef> {
+    catalog
+        .activities
+        .iter()
+        .find(|a| a.behavior == Behavior::Mill)
 }
 
 /// The water ways a neighbour grinds at another's mill for a toll: those that make a food, as

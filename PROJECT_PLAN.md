@@ -14182,7 +14182,9 @@ or API change. B11b to B11d are not built.
   lower. The scenes' hands now work for the works' wage beside its owner, as a real crew does. New
   scenes: `a_machine_stands_no_longer_than_its_shift_and_two_worn_ones_are_still_two`,
   `hands_at_another_works_machine_are_no_crew_of_this_one` and
-  `a_household_resolved_day_counts_the_hands_who_worked_and_not_a_crowd`.
+  `a_household_resolved_day_counts_the_hands_who_worked_and_not_a_crowd`. Broken on purpose, each of these
+  failed a scene: hired hands left out of the crew, another works' hands let in (by the minute, and by
+  household), no tolerance for a worn machine, and no end to the shift.
 - **Not done, and known:** nothing sets a machine in a lived works (B11b), so no lived world shows this. A machine worn at all is
   out of use to whoever would next be hired, and nothing mends one in a works' stores: after its first
   shift a works with one furnace hires nobody for it (read in the code, not run). The hired hours are still at most 21 a week, less than
@@ -14191,7 +14193,10 @@ or API change. B11b to B11d are not built.
   targets; lib tests of civ-agents (383); civ-content whole (14, 101 and 8); civ-host's lib tests (150)
   and its `tests/arc.rs` (3); the scenes `works` (10), `firms` (9), `mills` (5), `drives` (14) and
   `steel` (22). `bench_village --digest` against the base, every section but `meta` equal: 500 people for 60
-  days and for 90, and ten settlements of 60 on seed 1 for 40 days, all by the minute and with one of them by household. **Left to the
+  days and for 90, and ten settlements of 60 on seed 1 for 40 days, all by the minute and with one of them by household.
+  **Run again on the mended code (2026-12-30):** fmt, clippy, the lib tests of civ-agents (383) and
+  civ-host (150), `tests/arc.rs` (3), the scenes `works` (13), and the digests but the 60-day one, equal
+  again in every section but `meta`. Not run again: civ-content and the scenes `firms`, `mills`, `drives` and `steel`. **Left to the
   homelab chain, and not to be taken as passed:** every other scene, civ-sim's lib tests, the replay and save suites, the web, Gates
   B and C and the dashboard.
 

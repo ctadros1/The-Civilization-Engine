@@ -269,11 +269,14 @@ fn the_repository_content_is_clean() {
     for later in ["core:technique/drying", "core:technique/rotary_quern"] {
         assert!(!founders.contains(&later), "{later}");
     }
-    // Every craft is learnt in upbringing; letters and reckoning are only taught (M10c slice EC).
+    // Every craft is learnt in upbringing; letters and reckoning are only taught (M10c slice EC),
+    // and with them the two crafts that need writing (B07).
     let letters = [
         "core:technique/reckoning",
         "core:technique/reading",
         "core:technique/writing",
+        "later:technique/bookmaking",
+        "later:technique/printing",
     ];
     assert!(
         c.techniques

@@ -26,7 +26,7 @@ id = "later:invention/printing_press"
 id = "later:technique/printing"
 name = "Printing"
 can = "cut letters, set them, and print books on a press"
-domain = ""
+domain = "core:skill/woodworking"  # the letters are cut in wood and the press is framed
 requires = [[
   "later:technique/bookmaking",
   "core:technique/jointed_frame",

@@ -15130,7 +15130,9 @@ refused), the wire **1.126**, the content API **257** (256 is other work's).
   (`90f6a47b`, save 243, content API 257); B29b, what a mill is worth (`a8c581a9`). Each has its own entry above or in §9.
 - **Checked:** `cargo check` of all targets after each join, then clippy with warnings denied, the format and the
   generated schema code, all clean at the end. A script held each join against both its sides, so that no added line is
-  lost, and counted the lists of `memory.rs` anew. What follows is by reading.
+  lost, and counted the lists of `memory.rs` anew. A second reader then counted every line of each join against both
+  sides and their common base, and found none lost or doubled; two notes still named 237 as the last save without a day
+  under way, and now say 241. What follows is by reading.
 - **Found in joining, and mended:** a save made at a crash part way through a midnight would have named the household day that
   had just ended, and been refused on loading; it now leaves that day out, with a scene of its own (not yet run). The
   list of fields that hold nothing had joined without a word at the wrong length. The linter asked two small things.

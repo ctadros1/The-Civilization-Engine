@@ -4924,7 +4924,7 @@ table DrivesSave {
 // Section "dayqueue" (schema 242; live-scale slice L06.4, ADR-0032 as amended 2026-12-30): the day
 // lived by household and spread over the clock, as it stands at the save. Its settlements are
 // parked until the next midnight, after the last of its households has lived it too. Absent
-// before: a save of 237 or earlier was made in a world whose days were wholly lived at midnight.
+// before: a save of 241 or earlier was made in a world whose days were wholly lived at midnight.
 struct HouseholdDueSave {
   household: ulong;
   // The minute of the day it is to live its day at.

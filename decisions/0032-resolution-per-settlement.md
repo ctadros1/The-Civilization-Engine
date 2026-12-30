@@ -525,7 +525,7 @@ in §2 to §4 changes.
   It is not a setting but a day's unfinished work. §3's "a world loaded is wholly Detailed until set
   again" gains: **but for the rest of the day under way, for which its places stay parked.** They are
   Detailed from the next midnight unless set again. Brought back at once, as a world whose days are
-  whole still is, they would live part of the day twice. A save of 237 or earlier has no day under
+  whole still is, they would live part of the day twice. A save of 241 or earlier has no day under
   way and loads as it did.
 - **Shown.** Whoever has yet to live the day is shown in yesterday's block for the minute, where
   there is one, else at home. §6's block by the clock is otherwise as it was.

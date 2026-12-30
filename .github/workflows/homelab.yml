@@ -156,9 +156,10 @@ jobs:
             echo "$n: civ-agents built $(cat "$W/$n"-*.log | grep -cE "(Compiling|Checking) civ-agents ") times, 3 wanted" | tee -a "$A/exits.txt"
             popd > /dev/null; df -h "$RUNNER_TEMP" | tail -1
           }
-          slice wants 43189bd1090dcc8f56abe6e39ed3168dacb1bc1f wants:: worth:: inventions:: progress:: trying:: doors:: discovery:: lamps:: drives:: market:: best_way:: salvage:: made_of:: going_on_alike:: hiring:: firms:: fetch:: carrying:: ditches::
-          slice rows bc47fa9e80b2c77e4437d76d25388a1d04c558ca sleeping_rows:: giving_up:: ferry:: diffusion:: metal:: mills:: salvage:: inventions:: wants::
-          slice crafts 76914b48e32839975c9da190ddef33f899a62e99 repaying:: wants:: worth:: trying:: best_way:: made_of:: inventions:: old_saves:: roundtrip:: progress::
+          slice day 34101af71cb4c4e546e037910ab0d0bb0e64673d resolution:: going_on_alike:: modes:: lamps:: metal:: gas:: wires:: works:: drives:: mills:: crossings:: hiring::
+          slice laws b8e7ee7d7b2afd2a79a563421fc779213d33095b letting_go:: council:: polity:: agreements:: forum:: crime:: patronage:: faction:: custom:: roundtrip:: going_on_alike:: resolution:: deposits:: culture:: start:: wages:: word:: settlements::
+          slice crop 30357ae275fa2e283a437fffb8b22b6e859fd84e second_crop:: start:: people:: residues:: roundtrip:: old_saves:: regimes:: giving_up:: field_walk:: hiring:: sowing:: settlements:: sewers:: culture:: progress:: deposits::
+          run crop-host cargo test --locked --manifest-path "$W/crop/kernel/Cargo.toml" --profile simcheck --no-fail-fast -p civ-host
           # The commits that say they change nothing: each side its own folder and its own build, every section compared.
           pair() { # NAME REF
             git worktree add --detach "$W/p-$1" "$2"; find "$W/p-$1" -type f -not -name .git -exec touch {} +
@@ -172,8 +173,10 @@ jobs:
             local x; for x in village ten house; do { echo "## $x, $1 against $2: $(grep -c "^digest" "$W/d-$1-$x.txt") and $(grep -c "^digest" "$W/d-$2-$x.txt") digest lines"
               diff <(grep "^digest" "$W/d-$1-$x.txt") <(grep "^digest" "$W/d-$2-$x.txt"); tail -4 "$W/d-$2-$x.txt"; } >> "$A/pairs.txt"; done
           }
-          pair rowsbase 877751363fe08e84553f367070750fda5b73b68b; pair repays b773925538ce96cd961c1f400305ab2af9dbbb6b
-          against rowsbase repays
+          pair batch 402f1981f5ca5c25ddbc8a4d2f1da3288decd30d; pair daycut 12ddd3b72846ab00370b99a9f914fed935c6587e; pair laws b8e7ee7d7b2afd2a79a563421fc779213d33095b
+          against batch daycut; against batch laws
+          pair cropbase cf9867a867eb5eaa1fb28dec1944408f500130c0; pair crop e7a6150f0fa42b06e82b226ddf58874a83a0f663
+          against cropbase crop
           for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()

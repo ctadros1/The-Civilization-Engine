@@ -1105,7 +1105,7 @@ impl Population {
         let stores = stores_now(hh, now, params, goods);
         let own = self.own_costs_of(ctx, hh);
         // A money paid by weight is worth what it buys (M7d slice CD).
-        let costs = self.pay_costs(ctx, hh, &stores, own);
+        let costs = self.pay_costs(ctx, hh, &stores, own.clone());
         let holding = self.holding_of(ctx, hh, &stores);
         let held = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
         // What it can spare.
@@ -1189,6 +1189,14 @@ impl Population {
         // And the salvage it would take toward what it lacks that nobody of its settlement
         // offers (ADR-0044 §2 as amended 2026-12-17): wanted as tools are.
         wanted.extend(self.salvage_wanted(ctx, hh, &stores, &costs, &holding, &offered_here));
+        // And what the machines it wants are to be built of, as far as it could pay and nobody
+        // offers enough (slice B08; ADR-0048 §8).
+        for a in self.asks(ctx, hh, &stores, &own, &holding, None) {
+            let more = a.kg - self.on_offer(settlement, a.good, id);
+            if more > 1e-9 {
+                wanted.push((a.good, more, a.most_h));
+            }
+        }
         // A money it holds beyond what it keeps is taken or refused at the doors of those
         // selling what it wants (M10d slice EF, first part).
         let (spare_money, money_wanted) = Self::money_offered(goods, &stores, &holding);
@@ -1801,6 +1809,36 @@ impl Population {
             debug_assert_eq!(s, make::is_salvage(goods, g));
             s
         };
+        // What it asks for toward the machines it wants, worked out once at the first offer of a
+        // material or a fuel it might be for, and by its own review alike: every order it put on
+        // record it honours here, at what it said it would give (slice B08; ADR-0048 §8).
+        let asks_once = std::cell::OnceCell::new();
+        let asked = |g: usize| {
+            asks_once
+                .get_or_init(|| self.asks(ctx, hh, stores, costs(), holding, known))
+                .iter()
+                .find(|a: &&super::asked::Ask| a.good == g)
+                .copied()
+        };
+        // Whether it is short of `g` for its hearth or its workshops.
+        let burns_short = |g: usize, d: &GoodDef| {
+            let works = holding.works.get(g).copied().unwrap_or(0.0);
+            let hearth =
+                d.purpose == GoodUse::Fuel && d.fuel.and_then(|f| f.technique).is_none_or(knows);
+            let short = (holding.keep.get(g).copied().unwrap_or(0.0) - held(g)).max(0.0);
+            (hearth && fuel_short > 0.0) || short.min(works) > 0.0
+        };
+        // What of `g` it would buy toward a machine alone: not what it buys for a tool already, nor
+        // a fuel its hearth or its workshops are short of, which comes first.
+        let for_machine = |g: usize, d: &GoodDef| {
+            let for_a_tool = d.purpose == GoodUse::Material
+                && d.fuel.is_none()
+                && worked(g)
+                && held(g) < holding.keep.get(g).copied().unwrap_or(0.0);
+            (!for_a_tool && !burns_short(g, d))
+                .then(|| asked(g))
+                .flatten()
+        };
         // How much of each tool it needs, reckoned at its first offer: many sellers offer the same.
         let mut tool_needs: Vec<Option<f64>> = vec![None; goods.len()];
         let reckon_need = |g: usize| {
@@ -1836,6 +1874,8 @@ impl Population {
                     short_kcal <= 0.0
                 } else if salvage(g) {
                     short_of(g) <= 1e-6
+                } else if for_machine(g, d).is_some() {
+                    false
                 } else if d.purpose == GoodUse::Material
                     && d.fuel.is_none()
                     && worked(g)
@@ -1923,6 +1963,20 @@ impl Population {
                     }
                     let own = costs()[g].unwrap_or(f64::INFINITY) * units;
                     (units, TradeWorth::Goods { hours: 0.0 }, own)
+                } else if let Some(a) = for_machine(g, d) {
+                    // What it asked for toward a machine, dug, gathered or made by others: a load
+                    // of it at most, as much as what it holds of the payment beyond its keep buys,
+                    // and worth what it brings over the machine's life (slice B08; ADR-0048 §8).
+                    let spare = held(p) - holding.keep.get(p).copied().unwrap_or(0.0);
+                    let units =
+                        a.kg.min(params.household.carry_kg)
+                            .min(f64::from(o.units))
+                            .min(spare.max(0.0) / f64::from(o.price).max(1e-9));
+                    if units <= 1e-6 {
+                        continue;
+                    }
+                    let own = a.most_h * units;
+                    (units, TradeWorth::Goods { hours: 0.0 }, own)
                 } else if d.purpose == GoodUse::Material
                     && d.fuel.is_none()
                     && worked(g)
@@ -1939,7 +1993,14 @@ impl Population {
                     if units <= 1e-6 {
                         continue;
                     }
-                    let own = costs()[g].unwrap_or(f64::INFINITY) * units;
+                    // Toward a machine, as much as it asked it for; what it cannot make itself is
+                    // worth no more than that to it.
+                    let own = match (costs()[g], asked(g)) {
+                        (Some(c), Some(a)) => c.max(a.most_h),
+                        (Some(h), None) => h,
+                        (None, a) => a.map_or(f64::INFINITY, |a| a.most_h),
+                    };
+                    let own = own * units;
                     (units, TradeWorth::Goods { hours: 0.0 }, own)
                 } else if (d.purpose == GoodUse::Fuel
                     && d.fuel.and_then(|f| f.technique).is_none_or(knows))

@@ -39,6 +39,8 @@ pub(crate) struct Ways<'a, 'c> {
     prices: RefCell<BTreeMap<(usize, u32), Option<f64>>>,
     /// The tools that serve for each tool and the recipes that make each good.
     lookup: make::Lookup<'a>,
+    /// Whether what it can neither get nor make is priced at what buying it takes.
+    buys: bool,
 }
 
 impl<'a, 'c> Ways<'a, 'c> {
@@ -61,7 +63,16 @@ impl<'a, 'c> Ways<'a, 'c> {
             workable: RefCell::default(),
             prices: RefCell::default(),
             lookup: make::Lookup::of(ctx.catalog),
+            buys: false,
         }
+    }
+
+    /// The same, with what it can neither get nor make priced at what a neighbour offers it for, or
+    /// with none offered at what it last fetched in the settlement (slice B08): one who cannot
+    /// smelt can still say what a machine of copper would cost it, and still can once it has bought
+    /// all there was.
+    pub(super) fn or_bought(self) -> Self {
+        Ways { buys: true, ..self }
     }
 
     /// The same, worked at its workshop `firm`, by the power there.
@@ -167,6 +178,15 @@ impl<'a, 'c> Ways<'a, 'c> {
                 .filter_map(|&r| recipes.get(r))
                 .filter_map(|r| self.hours_at(r, g, (full_batch(r), self.holder), back, None))
                 .reduce(f64::min)
+        });
+        let price = price.or_else(|| {
+            if !self.buys {
+                return None;
+            }
+            self.pop.bought_h(self.ctx, self.hh, g).or_else(|| {
+                let at = self.pop.market(self.hh.settlement?)?;
+                at.price_h(g).filter(|&h| h > 0.0)
+            })
         });
         self.prices.borrow_mut().insert((g, depth), price);
         price

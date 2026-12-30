@@ -89,6 +89,38 @@ impl Population {
         }
     }
 
+    /// Where no figure can be put on machine `t`, made by recipe `way`, for want of one part of it
+    /// alone, which the household can neither make nor find on offer: that part, and the most it
+    /// would give for a unit of it, hours of its own work, which is what the machine would save it
+    /// over its life ([`Self::times_over`]) less all the rest it takes. `None` where two parts have
+    /// no figure, since nothing says which of them is worth what is left.
+    pub(super) fn most_for_one_part(
+        &self,
+        ctx: &Ctx,
+        a: &Asking<'_, '_>,
+        t: usize,
+        way: usize,
+    ) -> Option<(usize, f64)> {
+        let r = ctx.catalog.recipes.get(way)?;
+        if a.weigh.hours(way, t, 1.0).is_some() {
+            return None;
+        }
+        let (part, amount, rest_h) = r.inputs.iter().find_map(|&(g, amount)| {
+            let rest_h = a.weigh.hours_beside(r, t, 1.0, g)?;
+            (amount > 0.0).then_some((g, amount, rest_h))
+        })?;
+        let worth = self
+            .machine_saves(ctx, a, t)
+            .into_iter()
+            .map(|(s, beside_h)| {
+                ValuationParams::PRIORS.durable_years(s.years) * s.year_h - beside_h
+            })
+            .filter(|x| x.is_finite())
+            .fold(0.0, f64::max);
+        let most = (worth * self.food_security(ctx, a.hh, a.stores) - rest_h) / amount;
+        (most.is_finite() && most > 0.0).then_some((part, most))
+    }
+
     /// What machine `t` would save household `a.hh`, by each use it has for one, and the hours of
     /// what must be made to stand beside it for that.
     fn machine_saves(&self, ctx: &Ctx, a: &Asking<'_, '_>, t: usize) -> Vec<(Saves, f64)> {

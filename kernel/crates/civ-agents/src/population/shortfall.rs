@@ -98,6 +98,11 @@ impl ShortList {
             .map_or(Short::default(), |i| self.0[i])
     }
 
+    /// Every row, in the catalogue's order.
+    pub(super) fn rows(&self) -> &[Short] {
+        &self.0
+    }
+
     /// The row of good `g`, made empty where there is none yet.
     pub(super) fn row(&mut self, g: usize) -> &mut Short {
         let i = self
@@ -160,6 +165,9 @@ impl Population {
         // materials those ways need that it makes itself (copper for a copper axe): the tool each
         // is for, and how much of it.
         let weigh = Ways::new(self, ctx, hh, stores, costs);
+        // What a machine takes that it can neither get nor make it reckons at what buying it
+        // takes, so that it works at the rest of one others sell it the copper for (slice B08).
+        let bought = Ways::new(self, ctx, hh, stores, costs).or_bought();
         // Only for a tool it needs or would make to sell: no other way is ever asked for.
         let ways: Vec<Option<usize>> = (0..goods.len())
             .map(|t| {
@@ -202,7 +210,7 @@ impl Population {
                     stores,
                     knows,
                     costs: own_costs.get_or_init(costs),
-                    weigh: &weigh,
+                    weigh: &bought,
                     way: &|x| known.way_to_tool(catalog, x, &weigh),
                 };
                 self.times_over(ctx, &asking, t)
@@ -352,7 +360,8 @@ impl Population {
             }
         }
         for s in short_list.0.iter_mut().filter(|s| s.life_kg > 0.0) {
-            s.cost_h = weigh.price(s.good, market::MATERIAL_DEPTH).unwrap_or(0.0);
+            let price = bought.price(s.good, market::MATERIAL_DEPTH);
+            s.cost_h = price.unwrap_or(0.0);
         }
         Shortfall {
             short: short_list,

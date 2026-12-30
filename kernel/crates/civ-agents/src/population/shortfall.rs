@@ -266,9 +266,11 @@ impl Population {
         // And a whole engine it holds its fuel, to a day's work of it (slice B08): made as the
         // lamp's is, with what it is made of in turn (coal for its gas).
         for (engine, f, reserve) in self.engines_to_feed(ctx, hh, stores, knows, costs) {
+            // With the reserve made up, what rounding leaves of the sum is no want.
+            let dust = reserve * 1e-6;
             if goods.get(f).is_some_and(|d| d.purpose == GoodUse::Fuel) {
                 let more = (reserve - beyond_hearth(f)).max(0.0);
-                if more > 0.0 {
+                if more > dust {
                     let row = short_list.row(f);
                     row.fuel_kg += more;
                     row.share = 1.0;
@@ -276,7 +278,7 @@ impl Population {
                 continue;
             }
             let short = (reserve - held_of(f)).max(0.0);
-            if short <= 0.0 {
+            if short <= dust {
                 continue;
             }
             let mut wanting = market::MaterialWants {

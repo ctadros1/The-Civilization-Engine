@@ -156,9 +156,11 @@ jobs:
             echo "$n: civ-agents built $(cat "$W/$n"-*.log | grep -cE "(Compiling|Checking) civ-agents ") times, 3 wanted" | tee -a "$A/exits.txt"
             popd > /dev/null; df -h "$RUNNER_TEMP" | tail -1
           }
-          slice machines 49558b525d43ed85221a1aa7d0a8134277e18714 over_years:: best_way:: coal:: wires:: drives:: mills:: lamps:: gas:: worth:: wants:: salvage:: destructor:: works:: firms:: market:: fetch:: money:: metal:: iron:: copper:: steel:: giving_up:: mending:: resolution:: telegraph:: roundtrip:: old_saves:: going_on_alike:: sleeping_rows::
-          # The commits that say they change nothing: 87775136 against 79389463, and against the head where nobody knows a machine.
-          pair() { # NAME REF: its own folder and its own build
+          slice wants 43189bd1090dcc8f56abe6e39ed3168dacb1bc1f wants:: worth:: inventions:: progress:: trying:: doors:: discovery:: lamps:: drives:: market:: best_way:: salvage:: made_of:: going_on_alike:: hiring:: firms:: fetch:: carrying:: ditches::
+          slice rows bc47fa9e80b2c77e4437d76d25388a1d04c558ca sleeping_rows:: giving_up:: ferry:: diffusion:: metal:: mills:: salvage:: inventions:: wants::
+          slice crafts 76914b48e32839975c9da190ddef33f899a62e99 repaying:: wants:: worth:: trying:: best_way:: made_of:: inventions:: old_saves:: roundtrip:: progress::
+          # The commits that say they change nothing: each side its own folder and its own build, every section compared.
+          pair() { # NAME REF
             git worktree add --detach "$W/p-$1" "$2"; find "$W/p-$1" -type f -not -name .git -exec touch {} +
             run "pair-build-$1" env CARGO_TARGET_DIR="$W/t-$1" cargo build --release --locked --manifest-path "$W/p-$1/kernel/Cargo.toml" -p civ-sim --example bench_village
             local B="$W/t-$1/release/examples/bench_village"; ( cd "$W/p-$1/kernel" || exit 0
@@ -166,9 +168,12 @@ jobs:
             timeout 2400 "$B" --seed 1 --people 60 --groups 10 --size 2048 --known --max --days 40 --digest > "$W/d-$1-ten.txt" 2>&1
             timeout 2400 "$B" --seed 1 --people 60 --groups 10 --size 2048 --known --household 1 --days 40 --digest > "$W/d-$1-house.txt" 2>&1 )
           }
-          pair base 877751363fe08e84553f367070750fda5b73b68b; pair exact 79389463c2736a25ed07c03661eca91849474fe1; pair head 49558b525d43ed85221a1aa7d0a8134277e18714
-          for x in village ten house; do for side in exact head; do { echo "## $x, base against $side: $(grep -c '^digest' "$W/d-base-$x.txt") and $(grep -c '^digest' "$W/d-$side-$x.txt") digest lines"
-            diff <(grep '^digest' "$W/d-base-$x.txt") <(grep '^digest' "$W/d-$side-$x.txt"); tail -4 "$W/d-$side-$x.txt"; } >> "$A/pairs.txt"; done; done
+          against() { # BASE SIDE
+            local x; for x in village ten house; do { echo "## $x, $1 against $2: $(grep -c "^digest" "$W/d-$1-$x.txt") and $(grep -c "^digest" "$W/d-$2-$x.txt") digest lines"
+              diff <(grep "^digest" "$W/d-$1-$x.txt") <(grep "^digest" "$W/d-$2-$x.txt"); tail -4 "$W/d-$2-$x.txt"; } >> "$A/pairs.txt"; done
+          }
+          pair rowsbase 877751363fe08e84553f367070750fda5b73b68b; pair repays b773925538ce96cd961c1f400305ab2af9dbbb6b
+          against rowsbase repays
           for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()

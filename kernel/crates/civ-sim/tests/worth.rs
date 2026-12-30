@@ -442,7 +442,7 @@ fn what_helps_a_season_and_what_feeds_the_ground_each_raise_the_harvest_it_holds
         };
     let crop = {
         let c = content();
-        c.catalog.crops[c.people.farm.crop].clone()
+        c.catalog.crops[c.people.params.farm.crop].clone()
     };
     let near = |a: f64, b: f64| assert!((a - b).abs() < 0.02 * b, "{a} for {b}");
     let none = 1e-12;

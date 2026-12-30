@@ -89,6 +89,7 @@ pub mod ties;
 pub mod traffic;
 pub mod travel;
 pub mod uses;
+pub mod valuation;
 pub mod value;
 pub mod values;
 pub mod views;

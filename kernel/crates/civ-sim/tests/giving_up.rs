@@ -3700,7 +3700,9 @@ fn moving_with_carts(
     carts_scene(carts, true)
 }
 
-/// [`moving_with_carts`], with the lanes out from the second settlement's hearth if `out`.
+/// [`moving_with_carts`], with the lanes out from the second settlement's hearth if `out`; without
+/// them, a lane that stops short of that hearth, near enough to go on by hand to it and too far
+/// from the home the household is given on its other side.
 fn carts_scene(
     carts: usize,
     out: bool,
@@ -3725,12 +3727,20 @@ fn carts_scene(
         }
     }
     let (door, hearth) = (home_of(&sim, household), sim.land().settlements[1].hearth_m);
-    cart_lane(&mut sim, door, hearth);
+    if out {
+        cart_lane(&mut sim, door, hearth);
+    } else {
+        // It stops 34 m to the south-west of the hearth, where a door's leg is 40 m at most
+        // (`carting::DOOR_LEG_M`) and the home falls 20 m to the north; and nobody's feet wear a
+        // trail there that would take a cart on to its door, as those of its people may.
+        cart_lane(&mut sim, door, (hearth.0 - 24.0, hearth.1 - 24.0));
+        let paths = &mut sim.rules_mut_for_tests().expect("rules").land.paths;
+        (paths.trail_at, paths.trail_until) = (f64::INFINITY, f64::INFINITY);
+    }
     // And lanes 60 m out from the second's hearth, so that the door of the home the household is
     // given there joins a way wherever it is sited: a cart is counted on arrival only where its
     // way comes to that door (§8 29, second item), and the scene is of the carts, not of where
-    // the home falls (the home site, 20 m from the hearth, is one no lane to the hearth reaches:
-    // `carts_scene(_, false)`).
+    // the home falls (one no lane reaches: `carts_scene(_, false)`).
     for k in (0..8).filter(|_| out) {
         let angle = k as f32 * std::f32::consts::TAU / 8.0;
         let at = (hearth.0 + 60.0 * angle.cos(), hearth.1 + 60.0 * angle.sin());

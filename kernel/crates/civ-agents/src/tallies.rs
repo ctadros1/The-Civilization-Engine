@@ -148,6 +148,11 @@ impl Tallies {
             .sum()
     }
 
+    /// Days what is read on day `day` covers, by the looks taken in them, a week apart.
+    pub fn days(&self, day: i64) -> i64 {
+        LOOK_DAYS * self.read(day).map(|s| i64::from(s.looks)).sum::<i64>()
+    }
+
     /// `found` as a share of the looks taken; nought where none was.
     fn share(&self, day: i64, found: impl Fn(&Season) -> f64) -> f64 {
         let looks: f64 = self.read(day).map(|s| f64::from(s.looks)).sum();
@@ -258,6 +263,7 @@ mod tests {
             hungry: 0.0,
         };
         t.looked(1, &short);
+        assert_eq!(t.days(1), LOOK_DAYS);
         t.looked(8, &Look::default());
         assert_eq!((t.lacked(8, 4), t.lacked(8, 3)), (0.5, 0.0));
         assert_eq!((t.ill(8), t.hungry(8)), (0.25, 0.0));

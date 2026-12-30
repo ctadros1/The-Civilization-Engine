@@ -385,7 +385,8 @@ fn a_skip_lived_under_the_command_is_the_skip_lived_without_it_and_its_rows_are_
         // Every day of a skip is lived by household: its people had hours to share and lived some.
         assert!(s["to_share_h"].as_f64().expect("hours") > 0.0);
         assert!(s["lived_h"].as_f64().expect("hours") > 0.0);
-        assert!(s["sown_once_ha"].as_f64() <= s["sown_ha"].as_f64());
+        // The two are summed in different orders, so the last bits may differ.
+        assert!(number(&s["sown_once_ha"]) <= number(&s["sown_ha"]) + 1e-6);
         // What the kernel keeps no count of is said to be unknown, never guessed.
         assert!(s["fed_by_pay_or_purchase"].is_null());
         assert!(s["energy"]["water_gj"].is_null() && s["energy"]["current_gj"].is_null());

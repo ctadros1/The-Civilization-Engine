@@ -2269,6 +2269,11 @@ impl Sim {
                         }
                         people.resume_unresolved(&mut ctx);
                         laps::lap("resume_unresolved");
+                        // What people of a place no longer lived in detail chose while it was
+                        // goes a few days after, but not of whom the observer follows (L14).
+                        let followed = focus_policy.as_ref().and_then(|p| p.follow);
+                        people.let_go_receipts(at, followed);
+                        laps::lap("receipts let go");
                         people.live_household_days(&mut ctx);
                         // Holds whose plans the day ended (the ferry brief §7.5).
                         people.keep_holds(&mut ctx);

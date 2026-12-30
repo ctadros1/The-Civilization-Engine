@@ -12,6 +12,13 @@ use crate::params::{GoodDef, GoodUse};
 /// Most decision receipts kept per person (ADR-0003).
 pub const RECEIPT_RING: usize = 64;
 
+/// Days a decision receipt is kept where a place is lived by household (L14): nobody there makes
+/// a new one, so what an earlier detailed day left behind is only looked at. NUDGE: 2, so that
+/// somebody opened soon after the place was left still shows the day they last chose for
+/// themselves. Never under one day: somebody stranded across the water looks that far back over
+/// their own receipts for whom they have asked.
+pub const RECEIPTS_KEPT_DAYS: i64 = 2;
+
 /// What an activity is aimed at.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Target {
@@ -634,6 +641,16 @@ impl Person {
         receipt.others.shrink_to_fit();
         receipt.excluded.shrink_to_fit();
         self.receipts.push_back(receipt);
+    }
+
+    /// Lets go the receipts of choices made before `before`, and the room they took. They are
+    /// kept oldest first, so where the oldest is recent this is one look.
+    pub fn forget_receipts(&mut self, before: SimTime) {
+        let old = self.receipts.iter().take_while(|r| r.at < before).count();
+        if old > 0 {
+            self.receipts.drain(..old);
+            self.receipts.shrink_to_fit();
+        }
     }
 }
 

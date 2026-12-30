@@ -8,7 +8,8 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use civ_agents::person::Flow;
+use civ_agents::Receipt;
+use civ_agents::person::{Flow, RECEIPTS_KEPT_DAYS};
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_core::time::MINUTES_PER_DAY;
@@ -295,6 +296,174 @@ fn switching_back_and_forth_keeps_everyone_and_their_holdings() {
         "nobody lost to a switch: {people_before} then {people_after}"
     );
     assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
+}
+
+/// Two founding groups of 120 on a river valley with a fixed identity, lived four days to a
+/// midnight.
+fn two_villages() -> Sim {
+    let mut sim = Sim::create_for_tests(
+        &NewWorld {
+            name: "Receipts".to_owned(),
+            seed: 3,
+            preset_id: "core:worldgen/river_valley".to_owned(),
+            size_cells: 768,
+            band_size: 120,
+            neighbours: vec![120],
+            neighbours_known: true,
+            start_id: String::new(),
+            cultures: Vec::new(),
+            regime_id: String::new(),
+        },
+        content(),
+        [7; 16],
+    )
+    .expect("generates");
+    assert_eq!(
+        sim.land().settlements.len(),
+        2,
+        "{:?}",
+        sim.founding_problem()
+    );
+    sim.advance_minutes(4 * MINUTES_PER_DAY).expect("advances");
+    sim.advance_to_midnight().expect("advances");
+    sim
+}
+
+/// The decision receipts person `id` keeps, oldest first.
+fn receipts_of(sim: &Sim, id: PermanentId) -> Vec<Receipt> {
+    let p = sim.people().person(id).expect("lives");
+    p.receipts.iter().cloned().collect()
+}
+
+/// Those of `ids` who live, and in settlement `s`.
+fn still_in(sim: &Sim, ids: &[PermanentId], s: PermanentId) -> Vec<PermanentId> {
+    let there: BTreeSet<PermanentId> = residents(sim, s).into_iter().collect();
+    ids.iter().copied().filter(|p| there.contains(p)).collect()
+}
+
+#[test]
+fn decision_receipts_go_two_days_after_a_place_is_no_longer_lived_in_detail() {
+    // L14: nobody lived by household makes a new receipt, so the old ones are let go; a place
+    // lived in detail keeps its people's as it always did.
+    let mut sim = two_villages();
+    let (first, s) = (sim.land().settlements[0].id, second(&sim));
+    let (near, away) = (residents(&sim, first), residents(&sim, s));
+    assert!(near.len() + away.len() >= 200, "a few hundred people");
+    let before: Vec<Vec<Receipt>> = near.iter().map(|&id| receipts_of(&sim, id)).collect();
+    let left: Vec<Vec<Receipt>> = away.iter().map(|&id| receipts_of(&sim, id)).collect();
+    let kept_from = sim
+        .now()
+        .plus_minutes(-(RECEIPTS_KEPT_DAYS - 1) * MINUTES_PER_DAY);
+    assert!(
+        left.iter().flatten().any(|r| r.at < kept_from),
+        "some are old enough to go"
+    );
+    assert!(left.iter().flatten().any(|r| r.at >= kept_from));
+    sim.set_household_resolved([s]);
+
+    // The first midnight after: what is within the days kept is there still, the rest gone.
+    sim.advance_minutes(MINUTES_PER_DAY).expect("advances");
+    assert!(sim.people().held_detailed().is_empty(), "nothing holds it");
+    for id in still_in(&sim, &away, s) {
+        let had = &left[away.iter().position(|&x| x == id).expect("listed")];
+        let recent: Vec<Receipt> = had.iter().filter(|r| r.at >= kept_from).cloned().collect();
+        assert_eq!(receipts_of(&sim, id), recent, "person {}", id.get());
+    }
+
+    // Once those days are past, none; and none is made.
+    sim.advance_minutes(RECEIPTS_KEPT_DAYS * MINUTES_PER_DAY)
+        .expect("advances");
+    assert!(sim.people().held_detailed().is_empty(), "nothing holds it");
+    let there = still_in(&sim, &away, s);
+    assert!(there.len() * 2 > away.len(), "most still live there");
+    for id in there {
+        assert!(
+            receipts_of(&sim, id).is_empty(),
+            "person {} keeps old ones",
+            id.get()
+        );
+        let p = sim.people().person(id).expect("lives");
+        assert_eq!(p.receipts.capacity(), 0, "and the room they took is let go");
+    }
+    for id in still_in(&sim, &near, first) {
+        let had = before[near.iter().position(|&x| x == id).expect("listed")].len();
+        assert!(
+            receipts_of(&sim, id).len() >= had,
+            "person {} lives in detail and lost some",
+            id.get()
+        );
+    }
+    let problems = sim
+        .people()
+        .problems(sim.ids().peek_next(), sim.rules().catalog.activities.len());
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
+#[test]
+fn the_receipts_let_go_change_nobodys_life() {
+    // L14: the same world beside one whose people of the place left had none of the receipts that
+    // are to go; both live the same days.
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let mut sim = two_villages();
+    let start = save(&mut sim, dir.path(), "receipts");
+    let (mut with, mut without) = (load(&start), load(&start));
+    let s = second(&with);
+    let day_ago = without.now().plus_minutes(-MINUTES_PER_DAY);
+    let ids = residents(&without, s);
+    let mut dropped = 0;
+    let pop = without.people_mut_for_tests();
+    for (_, p) in pop.people.iter_mut() {
+        if ids.contains(&p.id) {
+            let had = p.receipts.len();
+            p.forget_receipts(day_ago);
+            dropped += had - p.receipts.len();
+        }
+    }
+    assert!(dropped > 0, "nothing to tell the two apart by");
+    for sim in [&mut with, &mut without] {
+        sim.set_household_resolved([s]);
+        sim.advance_minutes(4 * MINUTES_PER_DAY).expect("advances");
+    }
+    // But for the receipts themselves, which one who moved to the place lived in detail keeps.
+    let mut d = differing(
+        &persist::encode_sections(&with),
+        &persist::encode_sections(&without),
+    );
+    d.retain(|section| !section.starts_with("receipts "));
+    assert!(d.is_empty(), "a life read them: {d:?}");
+}
+
+#[test]
+fn a_person_followed_keeps_their_receipts_through_a_skip() {
+    // L14: whoever the observer follows is looked at, so nothing of theirs is let go, though the
+    // skip lives their place by household like every other.
+    let mut sim = two_villages();
+    let s = second(&sim);
+    let who = residents(&sim, s)
+        .into_iter()
+        .find(|&id| receipts_of(&sim, id).len() > 1)
+        .expect("somebody who has chosen");
+    sim.set_resolution_by_focus(true);
+    sim.set_follow(Some(who));
+    let restore = sim.begin_skip();
+    assert_eq!(sim.focus_policy().and_then(|p| p.follow), Some(who));
+    sim.advance_minutes(MINUTES_PER_DAY).expect("advances");
+    assert_eq!(sim.household_resolved().len(), 2, "both by household");
+    let had = receipts_of(&sim, who);
+    assert!(!had.is_empty());
+    sim.advance_minutes((RECEIPTS_KEPT_DAYS + 1) * MINUTES_PER_DAY)
+        .expect("advances");
+    assert!(sim.people().held_detailed().is_empty(), "nothing holds one");
+    assert_eq!(receipts_of(&sim, who), had);
+    for (_, p) in sim.people().people.iter() {
+        assert!(
+            p.id == who || p.receipts.is_empty(),
+            "person {} keeps old ones",
+            p.id.get()
+        );
+    }
+    sim.end_skip(restore);
+    assert_eq!(sim.focus_policy().and_then(|p| p.follow), Some(who));
 }
 
 /// Hours of work done on the fields of settlement `s`'s households, and how many they hold.

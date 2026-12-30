@@ -135,6 +135,7 @@ mod places;
 mod polity;
 mod privileges;
 mod reapers;
+mod receipts;
 pub use reapers::{FieldHire, HARVEST_BID_PER_DAY};
 mod memory;
 mod register;

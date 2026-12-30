@@ -1766,7 +1766,12 @@ export function bindUi(store: Store, actions: Actions): void {
         }
         nodes.push(why);
       } else {
-        nodes.push(el("p", { className: "empty", text: "No decisions recorded yet." }));
+        nodes.push(
+          el("p", {
+            className: "empty",
+            text: "No decisions recorded. They are kept while a place is lived in detail, and for two days after.",
+          }),
+        );
       }
     }
     nodes.push(knowsBlock(welcome, p));

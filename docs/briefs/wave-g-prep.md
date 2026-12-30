@@ -8,7 +8,9 @@ sceptic's verdict stands over the reader's.
 
 **Built 2026-12-24** as the sceptic's verdict asks, on `claude/everyone-may-come`; what was read before
 and after, and what is left, in plan §7, "Slice LAWS1". The review after a town-wide gathering is
-dear (8.3 s at 10,000 people), so a bound is proposed there as a slice of its own, **LAWS2**. The
+dear (8.3 s at 10,000 people), so a bound was proposed there as a slice of its own, **LAWS2** (built
+2026-12-25 without a bound: the cost was judging every decision again for each member, not the number
+who weigh). The
 election a town's new laws led to was dearer still: word of 655 candidates went round to everyone, 315
 MB of saved state and days two to three times as long for a week. That is bounded in the slice: a person
 takes in word of 50 candidates at most.

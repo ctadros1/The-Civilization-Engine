@@ -9,8 +9,8 @@ cd kernel && cargo test -p civ-content --profile simcheck --test later -- --noca
 
 so read it again after any change to content; the figures here are the day's. **Changed 2026-12-25:**
 the wagon, the locomotive and the road engine now weigh what they are made of (see the end of "What
-the test holds"). Their rows here, and the family counts marked † below, are worked out by hand from
-the printed table and wait for the next run; every other figure is as printed. Every machine a later
+the test holds"). The tables are as printed that day; the family counts marked † below are worked out
+by hand from them. Every machine a later
 slice adds gets its row by itself, and the test fails until the slice says what the machine is for
 (`use_of`) and what it expects it to cost (`HELD`).
 
@@ -24,13 +24,13 @@ axe                          15       15       0       0       1       2        
 blast furnace              5723    10784     200       0    2000   25000    23011    2004       0
 converter                 20291    70877    2000       0       0    3000   230000   20000       0
 copper axe                   24       24       0       1       1       0       50      20       0
-destructor                14799    45151    1200       0     200    8000   138743   12000       0
+destructor                14851    45203    1200       0     200    8000   139002   12000       0
 dynamo                     4462     9521     200     120     100       0    27801    4400       0
 fat lamp                      1        1       0       0       0       0        0       0       0
 gas burner                    8       20       0       0       0       0       62       5       0
 gas engine                 6913    22089     600      30      60       0    70200    6600       0
 gas holder                24847    88080    2500       0     500    8000   287503   25001       0
-gas retort                 6846    22022     600       0       0    6500    69556    6000       0
+gas retort                 6885    22061     600       0       0    6500    69751    6000       0
 hoe                           2        2       0       0       2       0        0       0       0
 iron axe                     21       51       1       0       1       0      158      12       0
 iron hoe                     14       34       1       0       1       0      107       8       0
@@ -41,7 +41,7 @@ oven                         40       40       0       0       0     300       3
 quern                        21       21       0       0       0      30        0       0       0
 rolling mill              49995   176462    5000       0    1000    5000   575005   50002       0
 rotary quern                 41       41       0       0       2      40        0       0       0
-settling tank              2010     2010       0       0       0    6300      797       0       0
+settling tank              2040     2040       0       0       0    6300     1051       0       0
 sickle                        3        3       0       0       0       0        0       0       0
 spear                         3        3       0       0       2       0        0       0       0
 telegraph instrument        300      503       8      10       4       0     1320     280       0
@@ -49,9 +49,9 @@ tilt hammer                1021     2540      60       0     600     300     690
 water wheel                 373      374       0       0     600     800        3       1       0
 dugout                      315      322       0       0    1300       0        7       3       0
 handcart                     46       47       0       0      60       0        0       0       0
-locomotive                51644   183168    5200       0       0       0   598000   52000       0
+locomotive                51643   183168    5200       0       0       0   598000   52000       0
 road engine               39918   141090    4000       0       0       0   460000   40000       0
-wagon                       174      177       0       0     600       0        2       1       0
+wagon                       174      177       0       0     600       0        3       1       0
 
 A FAMILY'S YEAR: 1009 kg of flour, 382 h hoeing, 356 h reaping, 20 h felling, 0.4 kg of new iron for its tools, 4073 kg carried home, 188 h of light
 
@@ -62,13 +62,13 @@ axe                          15      78     0.2   10.2        15     782     0.0
 blast furnace              7118      10   720.0   20.0      7118      99    72.0   20.0        37       70
 converter               not by hours: steel, which no hand way makes and no family uses
 copper axe                   24       1    15.9   20.0        24      15     1.6    3.1         1        1
-destructor                19798      44   446.0   20.0     24632     444    55.5   20.0    nobody   nobody
+destructor                19850      44   447.2   20.0     24684     444    55.6   20.0    nobody   nobody
 dynamo                     5372      48   111.4   20.0     10206     482    21.2   20.0        12   nobody
 fat lamp                not by hours: light, where there was none
-gas burner                43544      42    >999   20.0    150202     419   358.1   20.0    nobody   nobody
-gas engine                43605      32    >999   20.0     48439     317   152.9   20.0    nobody   nobody
-gas holder                43544      42    >999   20.0    150202     419   358.1   20.0    nobody   nobody
-gas retort                43544      42    >999   20.0    150202     419   358.1   20.0    nobody   nobody
+gas burner                43582      42    >999   20.0    150240     419   358.2   20.0    nobody   nobody
+gas engine                43644      32    >999   20.0     48478     317   153.1   20.0    nobody   nobody
+gas holder                43582      42    >999   20.0    150240     419   358.2   20.0    nobody   nobody
+gas retort                43582      42    >999   20.0    150240     419   358.2   20.0    nobody   nobody
 hoe                     not by hours: no field is made ready without one
 iron axe                     20       1    13.5   20.0        19      15     1.3    6.1         1        2
 iron hoe                     13       5     2.4    2.0        13      54     0.2    0.2    nobody   nobody
@@ -87,18 +87,18 @@ tilt hammer                1395       2   580.6   20.0      1395      24    58.1
 water wheel                 373     239     1.6   20.0       373    2387     0.2   20.0         1        1
 dugout                      315      11    28.4   12.0       315      60     5.3   12.0         4        4
 handcart                     46      57     0.8    8.0        46     565     0.1    8.0         1        1
-locomotive                57800      16    >999   20.0     57800     110   523.1   20.0    nobody   nobody
+locomotive                57800      16    >999   20.0     57800     110   523.2   20.0    nobody   nobody
 road engine               39918      16    >999   20.0     39918     110   363.8   20.0    nobody   nobody
-wagon                      5983      15   394.0   15.0      5983     100    59.7   15.0        42       42
+wagon                      5983      15   394.0   15.0      5983     100    59.7   15.0        42       43
 
 DRIVES SIDE BY SIDE, were each to turn a family's millstones
                            kW  work %    kg/kW    hours    h/kWh  saves 1  years 1 years 10
 atmospheric engine        4.0     1.0      112     8570     0.65      198     43.2      4.3
-destructor                6.0     5.0      200    14799     0.00      167     88.8      8.9
+destructor                6.0     5.0      200    14851     0.00      167     89.1      8.9
 dynamo                   10.0    80.0       32     4462     0.00        -        -        -
-gas engine                3.0    12.0      210     6913     0.39      215    179.8     18.0
+gas engine                3.0    12.0      210     6913     0.39      215    180.0     18.0
 water wheel               3.0    30.0        0      373     0.00      239      1.6      0.2
-locomotive                7.5     3.0      693    51644     0.22        -        -        -
+locomotive                7.5     3.0      693    51643     0.22        -        -        -
 road engine               6.0     5.0      667    39918     0.13        -        -        -
 ```
 
@@ -203,7 +203,7 @@ wire or main a home; two wagons to a locomotive. Goods are carried on foot in al
   | Locomotive | 3,000 → **5,200 kg** of iron | 5,000 kg, kept (a twenty-fifth lost) | 9,810 N, kept |
   | Road engine | 4,000 kg of iron, kept | 6,000 → **3,840 kg** (a twenty-fifth lost) | 9,000 → **7,530 N** |
 
-  The wagon and the locomotive move as before and cost more: a wagon 26 hours, a locomotive 20,580
+  The wagon and the locomotive move as before and cost more: a wagon 26 hours, a locomotive 20,579
   with works and 76,225 without, and 14.0 t of ore by the blast furnace where it took 8.1. The road
   engine costs the same and goes better: loaded, it reaches its top speed of 2.2 m/s on a level way,
   where it made 2.04, and climbs 6.8 % where it climbed 6.2; on a trail's roughness it would make

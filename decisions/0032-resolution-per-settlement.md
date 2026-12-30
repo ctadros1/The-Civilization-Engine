@@ -373,6 +373,9 @@ Decided under the owner's "All other decisions I missed, go with what you recomm
 "Pending questions settled as recommended", item 12), built by Claude (plan §9, "Gate C's household
 side lives three runs a fixture"). Amends §5's runs:
 
+- *(2026-12-25: three **distinct** household lives a fixture. Two streams often came to one year, so
+  a year lived twice is counted once and further streams are lived until enough differ, at most five
+  for each life wanted; too few is a red that says so. Plan §9, "A year lived twice is one sample".)*
 - **Three household runs a fixture** (`consistency::HOUSEHOLD_RUNS`), against the same twenty
   Detailed runs, so a per-head aggregate is not decided by one event in one run (an infant who dies
   in one run and not another). Since 2026-12-05 the gate had lived one, because household runs

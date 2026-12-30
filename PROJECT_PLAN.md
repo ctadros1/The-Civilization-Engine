@@ -6411,7 +6411,8 @@ and M6a gives rivers a daily flow.
       heat it turns into work and its top speed; its pull and power are the vehicle's own, its
       pull what its driven wheels hold before they slip. The core's locomotive is 5 t of engine on
       a metre's gauge, 7.5 kW and 9,810 N, running at most 2.2 m/s and turning 3 % of its coal's
-      heat into work, made of 3,000 kg of iron in 3,000 hours by smiths who know the locomotive,
+      heat into work, made of 3,000 kg of iron in 3,000 hours *(5,200 kg since 2026-12-25; §9, "A
+      vehicle takes what it weighs")* by smiths who know the locomotive,
       which needs the atmospheric engine, wooden railways and forging together and is tried by
       those who dig coal. A wagon is now a rail vehicle with no engine, so the line's reviews and
       hauls never take an engine for a wagon. Nobody knows the locomotive, so no world changes but
@@ -7996,7 +7997,8 @@ and M6a gives rivers a daily flow.
       cart pays that fuel at the household's own cost of it in its reckoning (one it can put no
       figure on rules the motor cart out), a household without the trip's fuel cannot take it,
       and the fuel is burned at the seller's door. `vehicle/road_engine` (6 kW, 2.2 m/s at most,
-      6 t carrying 4 t, 2 m wide, coal at 5 %; design priors of a mid-century traction engine)
+      6 t carrying 4 t, 2 m wide, coal at 5 %; design priors of a mid-century traction engine;
+      *3.84 t with a pull of 7,530 N since 2026-12-25, §9, "A vehicle takes what it weighs"*)
       and `technique/road_engine`, which no work tries toward, so only the observer brings it.
       **Tested:** along a way serving carts between two doors, a handcart goes with no fuel; the
       road engine goes nowhere without coal, nor with less than the trip burns, and with it goes
@@ -14653,11 +14655,18 @@ an election in which more than 50 stand.
   the less wanted gives way. A poll takes its half hour and leaves time for either.
 - **Shown only once it opens:** the government page is told nobody has come to a gathering, a petition
   or a poll before the evening begins, though a day lived whole at its midnight holds already who will.
-- **Proposed, not built: LAWS2, those a gathering reached weigh in turns.** In a body of more than
-  about 150, whoever came to a gathering or learnt a law weighs at one of the next few reviews, by a
-  turn keyed by person, so that about 150 of them weigh at each; notables and those something pressed
-  weigh as now. `periodic_turn` is there already. At 10,000 people that would be about 0.2 s, not 8.
-  Villages would live as they do. It bounds the review only, not an election.
+- **LAWS2, proposed here as turns, was built as something else (2026-12-25, `claude/weigh-in-turns`).**
+  Turns of about 150 a review were proposed. Reading the review showed the number who weigh is not the
+  cost: one member in four weighs at every review already, and that took 0.13 s. The cost is the few a
+  gathering overruled. For each other body one of them weighed, the review judged every decision again
+  from all 5,862 stances, once for each of the 5,899 members. A body's judgement is worked out once
+  now and read by household; a sponsor's followers are found from ties, not by asking every member; and
+  three facts the whole town answers alike are asked once a review. The same people weigh, in the same
+  order, on the same draws. **Not yet known:** the time it saves (run 51724630370 compared the old
+  review with itself, see the readings of 2026-12-30; made again as 52741486332). If the review still takes seconds, turns come back as a slice.
+- **No election where nobody may vote (2026-12-25, B24's small piece, same branch).** A council whose
+  last voter had left called an election about every 15 days for ever, each one kept and told in the
+  chronicle. None is begun now until somebody may vote; one already under way ends as before.
 - **Lives that must not change did not:** `bench_village --digest` against the base, every section
   equal but `meta`, which holds the time a world was made: village500 (Detailed, 90 days) and ten60
   (Detailed, 40 days), and two worlds with places lived by household in which nothing sat (3 × 150,
@@ -14673,6 +14682,117 @@ an election in which more than 50 stand.
   **Left to the homelab chain:** every other scene module, `polity::`, `faction::` and `forum::` among
   them, civ-host's tests, Gate C, the dashboards and the browser's (web and saves untouched). **Not
   merged with the batch**, which has moved since (B17).
+
+**Live scale, five small slices written before they were compiled (2026-12-25;
+[live-scale-slices.md](docs/briefs/live-scale-slices.md), L09a, L10, L14 (2);
+[breadth-first-slices.md](docs/briefs/breadth-first-slices.md), B22, B23; saves and wire
+unchanged).** Two writers with `rustfmt` alone wrote them side by side while other builds had the
+machine's memory and disk, a reader each looked for faults, and they were compiled and tested
+together afterwards. One fault of compiling was found, a lifetime clippy asked to be left out.
+- **L09a, one gather an answer.** The buildings' answer read every fire, firm, let, connection and
+  record once for each building, and expanded each design up to four times. The lists are read once
+  an answer (`frames/buildings/gather.rs`) and looked up by id, and a design is expanded twice. A
+  plot is found by its id by halves, there and in the rules for building; the fields' answer reads
+  the hands out for hire once. Fires and firms are never let go, so an old town gains most.
+- **Hurts.** `Order::hurt_until` reads an index of the last day each person was hurt, where it read
+  every encounter ever kept for each person asked of.
+- **Open high waters.** `Floods` keeps the ones still open by reach, so a day no longer reads every
+  flood the world ever had.
+- **Flows.** A holder's counters keep an entry for each good that moved, 16 bytes, where each kept a
+  row of every good for each kind of flow, up to 9.7 KB.
+- **Vehicles** weigh what they are made of (§9, "A vehicle takes what it weighs"). This one is not
+  exact for a world that holds one; no default world does.
+- **Checks.** With LAWS1, MIDNIGHT1 and L05a in the same tree (1ad3a1a7): format and clippy
+  clean; the unit tests of civ-land, civ-agents and civ-world (389, 168 and 76) and of civ-content
+  pass; so do the 111 scenes of the household day, word, councils, polities, factions and forums, and
+  the 57 finished, of 137, of the next group when the run was cut at its two hours. The rest are run
+  on the batch as joined.
+- **Not yet known:** how much faster the answers are, and that lived worlds give the same bytes before
+  and after; the homelab's comparison (run 51720784997) failed in its script and was made again as
+  52741469900 (`claude/short-lists-2-diag`).
+
+**Batch 1225a joined, and what reading it whole found (2026-12-25; `claude/batch-1225a`).** The five
+small slices, LAWS1, MIDNIGHT1, L05a, the household streams of Gate C, B06 and B30 are in one tree:
+save 237, wire 1.125, content API 250. Two readers went through it for clashes between slices, one for
+how days are lived and one for saves, wire, indexes and cost, and a third tried to refute what they
+found. Two faults stood, both mended:
+
+- **A session of trying already had crowded out an evening's meeting.** A day lived by household
+  weighs its three parts before it lives any, so each may offer a session, and only the first is held.
+  The later ones kept their place in the shares, and a gathering, petition or poll the person would
+  have come to could be rounded to nothing (in the arithmetic, on short evenings and for weakly wanted
+  sittings). Who has tried by day has none to weigh in the evening now, as in a Detailed day. How
+  often it happened was not measured.
+- **A tool once used was tallied as lacking.** The weekly look asked for a whole tool, where work and
+  fights use one down to `decide::MIN_TOOL`. It asks that too now, so fewer sessions go to smelting
+  and forging for want of an axe people hold.
+
+**Not green yet (read 2026-12-30).** Of the scenes run on this tree (6d87e337), thirteen failed at the
+last count, with some groups still to run; the causes are being found one by one. The mend of the
+evening's meeting is not proven: without it nobody came, which was seen; with it 15 come, but the
+scene's check that they had tried by day still fails.
+
+Not read by anyone in the joined tree: most of the landmark search in `nav.rs` (L05a's own review
+read it), `consistency.rs`, and most of the new tests. By a reader's estimate, good to a factor of
+three, trying costs a few per cent of a town of 10,000's midnight.
+
+**Ten homelab runs read (2026-12-30).** Each was read against the rule written before it. A job's
+colour is not to be trusted for a diagnostic: its script carries on past a failed program, and two of
+the green jobs below held reds, so the `EXIT` lines are what is read.
+- **Farmland, the field ledger** (51682652103, 61c89e90): one founding band of 50 and one of 125 on seeds
+  2 and 3, by household and by the minute, March of year 1 to May of year 2. Of the summer
+  household-days still lacking ground 88 % by household and 92 % by the minute were refused for seed,
+  but only 49 and 34 points of that solely for the seed of a standing crop. In winter "nothing begun"
+  was 4.4 and 1.5 % of free days, nobody lacked a site, and labour refused 11 %. Food on 1 May of
+  year 2 was 78 and 79 days on seed 2 by household, 109 to 254 elsewhere. One of 48 checks failed: a
+  household began a field on one day the ledger had it refused for labour. An extra world of twenty
+  bands of 125 was cut by its time limit in year 3, with 269 dead of hunger in year 2.
+- **Farmland, the seed line alone** (51698556439, b5997694; ground under a crop no longer charged for next
+  year's seed; seven founding worlds against 51677503220): **wrong by the rule.** Year 2's sown ground
+  rose from 0.294 to 0.302 ha a head where 0.04 was asked and under 0.02 was wrong; hunger deaths in
+  years 3 and 4 fell from 413 to 361, where 275 was asked; in the bands of 40 they went from 4 to 6.
+  Roofs on 1 November and ground lapsed on 5 May were not printed.
+- **Farmland, seed line and press** (51698578863): no reading. The runner was shut down after 19.5 minutes.
+- **Landmarks** (51720341135; seeds 3, 4, 5 for a year, 6 for two): no search gave up on either side; the
+  main thread took 145, 161, 147 and 154 ms a day before and 145, 162, 147 and 154 after, the helpers
+  80, 95, 98 and 49 before and 25, 36, 33 and 25 after; peak memory fell by about a quarter. Neither
+  condition of section 9 holds, so they stay. Nothing larger than a village of 162 was read.
+- **The short lists and the weekly review** (51720784997 failed to build; 51724630370 ended green):
+  **neither compared anything.** Both scripts built the two sides into one folder, and the second side
+  took up the first one's libraries. The equal digests of the second run are no proof of LAWS2. Made
+  again with a folder for each side: 52741469900 and 52741486332.
+- **Household shares, L13** (51729272135, d20e1e15; four places of 1,500 to 4,500, 12,000 people): weighing
+  and routes were 81.8, 84.6 and 80.8 % of an ordinary day in three worlds, over the line of about
+  70 %, so the plan stands; by arithmetic alone it gives at most 3.4 to 4.3 times on 8 cores. On the
+  15 days of one world when a flood, a deck or a fence let the known ways go, the two were 44.6 % and
+  walking fields 48.9 %, and the day cost up to 43 CPU s.
+- **How families without a field are fed, before B09** (51729298839, e1687cae; five default worlds of 20
+  years, before B06): 1,200 of 1,212 yearly family readings had a field sown and 4 had no land, so a
+  default world cannot show how the landless live. Those few ate from their stores and earned nothing.
+  With year 4's crop cut to 30 %, 42 of 219 people died of hunger in two years against 5. The reading
+  program's food balance failed in three of ten lives; its column for families begun since the sowing
+  is not to be quoted.
+- **How far the harvest is carried, before B23a** (same run): 8.5 minutes one way, weighted by grain (6.5 to
+  12.2 by world; the mark was 5), about 40 hours a family a year. But a loaded handcart could get home
+  from only 32 % of fields, the near ones, where by a hand sum it saves 4 hours a year and costs 6.
+- **What sleeping rows cost** (same run): sixty things nobody knows (a good, a recipe, an activity and a
+  technique each) made a person's day 26.5 % dearer by the minute and 11.9 % by household. **They also
+  changed the world:** the saved houses differ by day 140, and goods alone are enough. The program
+  suspects how a household reckons whom a tool is for (`tool_ages`); no test has shown it.
+- **Gate C with ten lives a fixture** (51730325734, 79873fd4): passed. The first three lives gave the same
+  verdict on all twenty rows. Of the 120 ways to choose three of the ten only coast inequality ever left
+  its tolerance, in 7. The valley needed 14 streams for ten distinct lives.
+- **B30's long proof** (51730357647, on 4d51c0e8): **failed.** At the greatest pace none of three foundings
+  of 120 had a forged tool in ten years. One never found firing in 406 hours, one put no hour toward
+  any step, one found firing and charcoal and then spent 43 hours on copper and 144 on the bloomery.
+  The two scenes with a part taken out passed and prove nothing while the whole one fails. The
+  foundings shrank to between 31 and 87 people; the scene does not print why. B30 is not proven.
+  *Read again the same day, by code and sums:* the scene reckoned 280 hours a year on the step in hand;
+  the one founding that can be counted gave 41. The four finds take about 650 hours at that pace, so one
+  founding has a forged tool in ten years 28 times in a hundred, and all three 2 times. Firing is reached
+  by curiosity alone, in a household that made pots, shared with about a dozen other things open to it.
+  The founding with no hours made no pots; clay out of reach is suspected and not shown. *Next:* the clay,
+  roofs, pots, deaths and sessions printed by year, and a short scene for each step.
 
 ---
 
@@ -19925,7 +20045,8 @@ One line each. Don't re-litigate without a reason written next to the entry.
   brief's μ = 0.2, turning 3 % of its coal's heat into work (07-06 §2.3's 2-5 % for improved
   steam), so some 35 kg of coal an hour at full power; it runs on the wagon's timber track at C =
   0.005 though so heavy an engine would want iron rails. Made of 3,000 kg of iron in 3,000 hours
-  (tuning values). Revisited when an engine runs a line.
+  (tuning values; *5,200 kg of iron since 2026-12-25, below: an engine of 5 t cannot be made of 3*).
+  Revisited when an engine runs a line.
 - **Design priors for lines by choice (2026-10-23, M10b slice DV, fourth part):** NUDGE: a
   household weighs one line a year, from the deposit it digs most to home; a session is the dig's
   longest, walked both ways at off-trail pace; the line's timber and the wagon's are priced at the
@@ -21089,7 +21210,19 @@ One line each. Don't re-litigate without a reason written next to the entry.
   1. **Only the four things that sit at the hearth are asked at sunset;** all else of a household-resolved evening is still weighed an hour after it. *Reason:* it is the least change that lets people come, and evenings on which nothing sits stay exactly as they were.
   2. **Coming counts as company** in such a day, for a gathering, a poll and a petition alike. *Reason:* a Detailed day does so, and without it those who came to a full hearth were the lonelier for it.
   3. **A person takes in word of 50 candidates at most, by hearsay,** until those polls are past. *Reason:* word of 655 candidates going round to a whole town of 10,000 was 315 MB of its save and most of its days for a week; nobody keeps hundreds of candidates in mind, a village's field is smaller, and every candidate may still be chosen.
-  4. **The town's dear review is recorded, not bounded here.** The review after a gathering of 5,862 took 8.3 s against 0.13 before. A bound (LAWS2, those reached weigh in turns) is proposed as a slice of its own. *Reason:* it changes who proposes, which deserves its own reading, and no quorum or cost may be moved to hide it.
+  4. **The town's dear review is recorded, not bounded here.** The review after a gathering of 5,862 took 8.3 s against 0.13 before. A bound (LAWS2, those reached weigh in turns) is proposed as a slice of its own *(2026-12-25: the cost lay elsewhere, and was cut without turns; §7, "Slice LAWS1")*. *Reason:* it changes who proposes, which deserves its own reading, and no quorum or cost may be moved to hide it.
+- **A vehicle takes what it weighs (2026-12-25; B23's first piece; content API unchanged):** Decided by Claude under standing owner authority (2026-12-25). A wagon of 500 kg was made of 300 kg of timber, a locomotive of 5,000 kg of 3,000 kg of iron, and a road engine of 6,000 kg of 4,000 kg.
+  1. **The wagon takes 600 kg of timber and the locomotive 5,200 kg of iron; their weights stay.** *Reason:* their pull, loads and tracks were reckoned from those weights, so trains and pushed wagons move and burn as before.
+  2. **The road engine keeps its 4,000 kg of iron and weighs 3,840 kg, its pull falling from 9,000 to 7,530 N.** *Reason:* a third of its weight came from nothing, and a pull is what the wheels hold at that weight.
+  3. **What is lost in the making is a sixth of a wagon's timber and a twenty-fifth of an engine's iron.** These are authoring priors: no report read gives either.
+  4. **A test holds the rule for every cart and rail vehicle,** and no list lets any off it. *Reason:* the next vehicle added would otherwise repeat the fault.
+  The locomotive's cost rises from 31,064 to 51,643 hours with works, and it pays no family, as before ([what-machines-cost.md](docs/briefs/what-machines-cost.md)).
+- **Slices may be written before they can be compiled (2026-12-25):** Decided by Claude under standing owner authority (2026-12-25). Where disk or memory allows no further build, a writer works with `rustfmt` alone, a second reader looks for faults, and the integrator compiles and tests the lot; every commit says nothing was compiled. *Reason:* four builds at a time fill the machine, and work that is not blocked should go on. Nothing so written goes to verification before it has been compiled and tested.
+- **What people could still work with, they can fight with (2026-12-25; B22's small lived piece):** Decided by Claude under standing owner authority (2026-12-25). A household's arms were counted as whole spears and whole stone axes, so a spear once used was bare hands and a metal axe was nothing. A household now arms as many of its people as could work with its tools, by the rule work uses (what is left of the tool, with what serves for it, until under `MIN_TOOL`); spears are still taken up first, and the chances of a blow are unchanged.
+  *Reason:* the old count contradicted what the same tools do at work. **It changes lives where a band meets someone:** more blows land on both sides, so raids, days hurt and deaths by violence may rise in the next dashboard, and that is to be read there, not tuned away. NUDGE: none; no chance or threshold was touched.
+- **The memory account names what it leaves out (2026-12-25; L14 (1)):** Decided by Claude under standing owner authority (2026-12-25). Every field of the people's state is in a counted row, said not to be counted, or said to hold nothing, and a test fails when a new field is in none. *Reason:* the limit for a million people is to be asked of the owner once, with a true figure.
+- **A year lived twice is one sample (2026-12-25; ADR-0032's amendment of 2026-12-17, amended; Gate C):** Decided by Claude under standing owner authority (2026-12-25). Household streams 2 and 3 had lived one year figure for figure, so a mean of three rested on two lives and its spread, `t` and `detects` read surer than they were. **Why:** a tie-break stream orders only what falls in one minute, a household-resolved world schedules no steps, and so the one Accelerated day at the start is all that parts two streams; where they fell alike there, one world is lived twice. **Now:** each run carries a digest of its year's figures, twins count once and are named in the report, and streams are lived until the wanted number of distinct lives stands. `--household-runs N` asks for more than three.
+  *Reason:* the gate should say what it knows. The world, the Detailed runs, the tolerances and the pass marks are untouched. Two other ways were left: a longer Accelerated beginning, which would test less of a household day, and beginning from the Detailed runs' own first day, which promises no distinct lives either. **To be read:** ten lives a fixture on the homelab (`claude/gatec-ten-diag`), for how well three stand for ten. The gate's means may move from earlier readings wherever a twin is replaced.
 - **Trying at any trouble, and the pace of finding (2026-12-24; the owner's breadth-first direction of 2026-12-23; `docs/briefs/breadth-first-slices.md` B06, `docs/briefs/wave-b-prep.md`; §7 M11, the entry of the same day):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/trying-and-pace` from `df0dd45a`; wire 1.124 → 1.125, saves 235 → 237 (236 is another slice's), content API 248 → 250 (249 is another slice's). **Decisions, each with its reason:**
   1. **A trouble is weighed by the share of a household's life it takes, never by what a way out would bring.** *Reason:* nobody knows what nobody has found; any other weight would write the plot.
   2. **An answer names the trouble, never the find.** Which of a trouble's answers someone happens on is a draw between those they could come on. *Reason:* the same.
@@ -21107,3 +21240,16 @@ One line each. Don't re-litigate without a reason written next to the entry.
   14. **Tests changed openly.** The discovery and progress scenes, about food spoiling, make it the one trouble there; the scene that an invention nobody knows moves nobody has nobody trying, since one more thing to come on changes what is drawn; and a session kept by a save now holds that everyone is as they were, not that nobody else had tried; the telegraph scene of a household making its own iron has nobody trying, as the hours fell on its days of smelting; the reach test of what waits on a good nobody wants names forging and no longer copper smelting, whose ore can be fetched. *Reason:* each recorded that spoilage alone was tried at, or that a try needed the goods at home.
   15. **Hunger is counted as the rest of the kernel counts it, by the body's reserve drawn, and not by a meal owed; a want of fuel is of every fuel the household can burn; a tool is missed only where work it knows needs it; between troubles that press alike the draw chooses.** *Reason:* a review found fed households trying for a hunger they had not in days lived by household only, a want of wood no one could feel, and content's order choosing between troubles (2026-12-25; §7).
   16. **What the way to metal still needs is a slice of its own, B30 "Doors to metal", and is not built here.** *Reason:* the reading of an ordinary village (§7) shows the quern and the frame tried at and nothing past pots; this slice had grown past its size, and the first batch waits for B05 in any case.
+- **What the readings of 2026-12-30 decide (§7, "Ten homelab runs read"):** Decided by Claude under standing owner authority (2026-12-30).
+  1. **Neither farmland rule is taken.** *Reason:* the seed line failed the test written before it ran, and the ledger never called for the press. The rule that would have built nothing where work and walking pass 3.2 h a head a day is not used either: it names no months. The fault stays open and is designed again from the ledger: half of the seed refusals stand even with the standing crop's seed left out, so what a founding band has to eat and to sow, not how it reckons, is looked at first. Worlds of more than about 10,000 people are still not offered.
+  2. **Decisions walk only what a household holds, knows or wants before more rows are written** (B15's first step), and what nobody knows must change nothing. *Reason:* both halves of the rule set beforehand failed.
+  3. **B23a goes ahead after B06, but trails a loaded cart can climb come with it.** *Reason:* the walk is over the mark, and two fields in three cannot be reached.
+  4. **A lone red on Gate C's coast inequality is read again with ten lives before anything is changed for it.** *Reason:* 7 of 120 choices of three gave one where ten lives give none. The gate itself is untouched.
+  5. **L13's gate names flood days too, and walking fields count in the work to be spread or cut.** *Reason:* they are the dearest days, and the plan did not touch half of them.
+  6. **B30 lands with the batch if its everyday scenes are green, and its long proof stays red and named as such.** *Reason:* nothing in it does harm, the proof is not weakened, and the hours that go toward firing are the next thing to look at.
+  7. **A pair on the homelab builds each side into a folder of its own.** *Reason:* one shared folder gave a false "equal".
+- **The way to metal is read before it is changed (2026-12-30; B30):** Decided by Claude under standing owner authority (2026-12-30).
+  1. **No rule changes to bring firing sooner.** *Reason:* every rule works as written, and the long scene fails because its own sum was wrong. A rule judged by hours toward metal would write the plot.
+  2. **The long scene keeps its assertion and stays red and ignored; its comment says why.** *Reason:* loosening it would hide what is not proven. A reading beside it prints and asserts nothing, and short scenes prove one step each.
+  3. **People are not sent to look for a pot's or an oven's clay yet.** *Reason:* a like rule failed seven targets on 2026-10-29, as households went looking for each tool's stone. It is taken up only if the reading shows clay unknown all through and within an hour's walk, and then judged by clay, hours and hunger on other seeds.
+  4. **Slices written without a compiler are first built on the homelab.** *Reason:* this machine has seats and disk for about three builds at once, and five branches were waiting.

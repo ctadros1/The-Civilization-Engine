@@ -173,6 +173,8 @@ Kernel and host parts begin in new files in wave B; the day block change, wire n
 
 **Changed 2026-12-25** (`wave-i-prep.md`; its sceptic's verdict wins over the text below): split. **L09a, now, exact, one small builder:** `Land::plot` by halves, used in `frames/buildings.rs` and in the two closures of `population/rules.rs`; one gather an answer (a household's first building, all the fires of each building in order, firms by id, connections and hookups), each building expanded once or twice, `population.rs` untouched; the hired hours gathered once for fields. The fires and firms lists only ever grow, so they are the larger cost in an old world: the proof needs thousands of buildings with years behind them. **After B06:** buildings without their parts for the web, a pace on fields, and an answer too large for the page is refused aloud. Then a real world of 50,000 is watched and measured. **Tiles only if that is not enough**, and then with a number derived from what the page shows, coarse progress, the page keeping what it holds while the world is small enough, and the answer made outside the engine as L08 does for people, or panning during a midnight would show bare ground.
 
+- **Built 2026-12-25, L09a only** (plan §7, "five small slices"): plots by id, one gather an answer, each design expanded twice, hired hours gathered once. How much faster is still to be read on the homelab.
+
 - **When:** between breadth waves. **Size:** M. **Waits for:** L08, B21.
 - **Saves and wire:** Wire: next free minor, additive.
 - **Exact or not:** Exact
@@ -190,6 +192,8 @@ During wave D, after B21, which owns frames/buildings.rs in wave C. First find p
 - **Then** counted floods, chronicle facts as fields, closed firms, and at the end older entries in compressed blocks, which a million people need as well.
 - **Why nearly every law put forward fails (found 2026-12-24, `wave-g-prep.md`): a fault, not people.** In a household-resolved day the evening is weighed at sunset + 60, the minute the gathering ends, so nobody can ever come to a gathering, poll, petition or sitting there. In m10's save 2,951 of 3,178 laws found no quorum and nobody at all came to 2,931 of them (191 passed, 21 were voted down, 15 tied); in m11's 476 of 484. The 2,987 and 479 of the wave-f page are all laws that did not pass. Slice LAWS1 mends it before this one. It makes laws fewer but 25 to 50 times larger each, so **it will not shrink what a world keeps**: size the bound on ended laws on its reading. **LAWS1 is built (2026-12-24):** in villages laws fell from 47 a year to 12 and 21 and 3 of 65 lacked a quorum (181 of 190 before), while the polity section grew from 317 to 457 KB over two years; two gatherings of a whole town of 2,000 came to a quarter of a megabyte (plan §7, "Slice LAWS1").
 - **For the owner:** whether floods that touched nobody are only counted, and failed laws become a yearly count after two years. Until then both are kept.
+
+- **Built 2026-12-25, the first piece only** (plan §7, "five small slices"): the index of open high waters. The reading of a present village and the rest are not begun.
 
 - **When:** between breadth waves. **Size:** L. **Waits for:** L03, L07.
 - **Saves and wire:** Save: one number.
@@ -260,6 +264,8 @@ Step 1, a census of everything one place's day reads or writes in another's. Ste
 ## L14. Piecewise saves, slimmer and folded records
 
 **Changed 2026-12-25** (`wave-i-prep.md`; its sceptic's verdict wins over the text below): four small exact commits come forward, in this order. (1) The memory account counts what it leaves out: receipts' terms, flows, firms, polities, word, opinion, places, and the two search tables of `nav.rs`, 76 bytes a cell. (2) Flow counters only for goods that moved: the only one that helps people lived by household. (3) Receipts let go at the midnight after a place stops being lived in detail, after B06, LAWS1 and L05a. (4) A closed firm's flows and empty stores, after B11a, emptied on loading only when every amount is nought, with an index of open firms, as every firm ever made is searched today. Piecewise capture, parallel loading and folding wait as before. L10's list of what grows for ever must include elections.
+
+- **Built 2026-12-25, (1) and (2)** (plan §7, "five small slices"): a holder's flows count only the goods that moved. So is (1), the true memory count: its figures for a large world are still to be read. (3) and (4) wait for B06 and B11a.
 
 - **When:** after the arc. **Size:** L. **Waits for:** L07, L10, L13.
 - **Saves and wire:** Save: one number, additive; older saves convert on loading.

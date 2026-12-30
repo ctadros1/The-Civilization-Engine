@@ -14950,6 +14950,84 @@ siting and its words (steps 3 and 4) are **not** built.
   browser's (web and saves untouched), and the whole of it on the batch it lands in, which this branch
   does not hold.
 
+**Batches 1225a and 1230a made ready together (2026-12-30).**
+- **Nineteen mends asked again by a second reader**, each by breaking the rule its scene names. Eighteen turned
+  red; one did not (who tried by day still comes to the gathering), as the household day's new sharing of time hid
+  the break. That scene now asks that nobody holds more than one session of trying, and the scene of water carried
+  to threatened roofs asks for neighbours among those who throw, where the owners alone could have
+  satisfied it. No fault of the kernel was found. Not settled: that scene's saved roof rests on one seed of three; over
+  a hundred worlds water saves a roof in 43, and in 45 on batch 1224d.
+- **Two more homelab runs read** (52791121737, 52796896853). *The household day in parts* (34101af7) and *the
+  spread day* (5abcf0f7) live three worlds to the same digests as their bases, but for meta and the
+  new `dayqueue` section, and a year by household is the same whole or spread. *The second crop's* first half
+  (e7a6150f) differs in meta and content alone. Red scenes: those this batch mends, and
+  the count of a save's sections, which each new section moves. *Ended laws* (b8e7ee7d) did not compile alone, for
+  one unnamed type mended since in batch 1231a. *Making what is short, B08*: 555 scenes green and 8 red: two mended here,
+  two of B05's, and four of its own, not traced yet (three of a gas engine's fuel over years, one of a
+  neighbour's help with a first home).
+- **Owed before promotion:** the chain, the paired dashboard against 1224d, Gate C and the fifty-year pair by
+  household for what a day has once.
+
+**Seven more homelab runs read (2026-12-30).** Each compared pair was built in folders of its own.
+- **Batch 1224d** (f4cd1f99): the chain (51702557392) was green and the fifty years (51702589537) passed: 9 green, 6
+  amber, 14 not graded, the grades of 1224c. Worlds 2 to 5 had the same populations every decade; world 1
+  ended with 156 people where it had 181, and lost 231 of a thousand born before one against 194. One life
+  is no trend; it is watched. Verification and development stand at f4cd1f99.
+- **The short lists** (52741469900; 39b0f6c4 against afa7febe): only the meta and content digests differ and
+  the answers are the same bytes. A list of 4,000 buildings took 94 ms where it took 131.
+- **The weekly review, LAWS2** (52741486332; de47a7e6 against 71b230e2): only the meta digest differs. At 10,000
+  people the median review took 52 ms where it took 1,207, the slowest 1,151 where it took 2,977. At 2,000
+  people nothing is gained.
+- **The arc after B06** (52733067772, 6d87e337; four bands of 40, fifty years asked): seed 2 reached year 50 with
+  276 people and 24 techniques. The others were cut by their time limit: seed 1 after year 40 (288 and 24),
+  seed 3 after year 30 (272 and 26), and the start that knows kilns and copper after year 40 (281 and 29).
+  Before B06 no world knew more than 18 after twenty years. The start with kilns found the bloomery
+  by year 30 by itself. In the default start finding stands still at 24 to 26 from year 20 on, with no
+  smithing and one or two of pottery's eight: firing is the door, as B30's reading says.
+- **First builds of slices written without a compiler** (52750941860). B05 and what stands on it stopped at one
+  wrong name in a scene (`worth.rs`), mended since, so their scenes have not run. B13a: clippy and the crates'
+  tests green, 97 scenes of 98. The claims: clippy, the crates' and the host's tests green, 123 scenes of
+  127; the draw 63 of 64. The six failures are of four scenes, all among the fifteen this batch mends since the
+  commit they were built from; that they pass once joined is still to be seen.
+- **Three slices built for the first time** (52759293912). *Slimmer records* (4979efa6): clippy, the crates' tests,
+  the host's and 208 scenes green. *Harvest by cart* (67d2b419): clippy and the crates' tests green, 7 of 198 scenes
+  red; four are among the fifteen mended before, three are new (the deal kept open at home, the two boats at one
+  bank, the newcomer who finds field work) and are being traced. *Works halls* (5c742b9e) did not compile: two
+  functions named `places_in`, mended when the slices were joined, so its scenes are not read yet.
+- **First build of making what is short, B08** (52761631400, 49558b52; the exact half 79389463): 435 tests of
+  the crates green, and the exact half lives the test village to the same digests as its base but for the
+  content's name. Clippy refused two neighbouring branches that both said false (joined in 81fcf17f). Its scenes
+  did not compile, for a line mended since in 490da040; they are sent again.
+- **Pots of the first year, read not run** (the log of 52759311277 and older ones). About four pots a head answer
+  food really held: founders bring some 380 kg each and nothing to keep it in. No fault that multiplies the want was
+  found, and a village without sacks goes on replacing its pots. That sacks take the pots' place later is likely, and
+  was not printed. **No rule is changed to bring firing sooner.** Left weak: a store is weighed as if its food lay
+  three years; a store is not weighed again once the want is met that day; the only pot is a storage jar.
+- **What holds the second year's ground down, read not run** (the ledgers of 52750957347, four worlds). Against the
+  plan's cautious year .074 ha a head is missing, against a usual year about .016, nearly all of it in the cold
+  valley. The likeliest cause, not shown, is that outside the sowing window nothing presses on breaking ground a
+  household still lacks: 1.5 to 2.9 h of field work on a workable autumn day. That ground is reaped in the third
+  year, so it cannot answer for hunger before the second harvest. Being written with its rule on
+  `claude/autumn-ground`. In the cold valley a spring of few workable days sets a second limit of its own.
+- **The household day's claims, step 1** (52750957347; base 87da00f4, weighed again 803e90ce, drawn 2d3d8e26;
+  read by the rule on `claude/one-claim-a-day`). Spring wishes for under a third of a field:
+
+  | | Base | Weighed again | Drawn |
+  |---|---|---|---|
+  | A, C. Small wishes dealt of those wanted | 18 of 184 (0.10) | 22 of 184 (0.12) | 70 of 78 (0.90; 1.0 standard error under) |
+  | C. The same for a third or more | 0.85 | 0.76 | 0.88 (2.1 standard errors under) |
+  | B. Fields on another's ground, first year | 37 | 0 | 0 |
+  | D. Minutes lived of minutes to share | 0.945 | 0.945 | 0.944 |
+  | E. Begun, of begun and nothing begun | 16.3 % | 16.0 % | 28.2 % |
+  | F. Sown by 5 May, ha a head | 0.094 | 0.107 | 0.120 |
+
+  By the minute the four worlds are equal but for wall seconds (G). **Every line reads "it has worked".** Small
+  wishes for ground were being lost, nine in ten of them, and the ground of the first spring rises by 27 %
+  over the base. *What it does not say:* four small worlds of fourteen months had next to no hunger to
+  mend. In March the household day prepared 51 hours a head where the minute day did 93; drawn it does
+  75. From August to October it still does 139 where the minute day does 180 (base 124), and in
+  November and December more than the minute day, not less.
+
 ---
 
 ## 8. Risks and open questions
@@ -21427,3 +21505,9 @@ One line each. Don't re-litigate without a reason written next to the entry.
   1. **In a day lived by household, what is had once a day leaves the rest of its time to the part's other options.** *Reason:* a session of trying is had once and lasts an hour, but its probability was charged against the whole half-day. In the scene two members of a household with no field wanted it eight times in ten: of a half-day of six hours they rested half an hour, tried for one and spent four and a half at nothing, and 0.19 of a trip to the mill was wanted where the day before, without trying, one of them wanted 1.38. A Detailed day weighs again after the hour, with trying no longer an option. Twelve such days, each with two hours left of the wheel's: before, they were taken whole on 8, half on 3 and not at all on one; after, whole on all 12.
   2. **It is mended in the kernel, not in the scene.** *Reason:* the scene was right that somebody would go; slice B06, which made trying common, met the old rule here. The bound itself is older (a trade, a claim, a gathering), but such options were seldom wanted more than once in a part.
   3. **Lives in household-resolved worlds change; no save, wire or Detailed world does.** Gate C and the paired dashboard are to be read with it. It is a commit of its own, so that it can be taken out alone. **Not run here:** Gate C.
+
+- **What the later readings of 2026-12-30 decide (§7, "Seven more homelab runs read"):** Decided by Claude under standing owner authority (2026-12-30).
+  1. **The draw of a claim goes on to step 2, in seven larger worlds, and joins a batch only if no line there reads "wrong".** *Reason:* step 1 met every line written before it, and step 2 was written to look for harm: hunger, roofs, lapsed ground. Weighing the day again after a claim goes in either way, as it mends a fault.
+  2. **The founding hunger stays open.** *Reason:* more ground in the first spring is not fewer deaths until deaths are read. The late summer, where the household day still prepares a quarter less than the minute day, is where the next design looks.
+  3. **Batches 1225a and 1230a take one chain and one paired dashboard between them.** *Reason:* the homelab's queue is what everything waits for, and either half can still be told apart by the digests of its own slices.
+  4. **LAWS2 and the short lists stay as built.** *Reason:* both are the same world for less time, now shown with a build folder for each side.

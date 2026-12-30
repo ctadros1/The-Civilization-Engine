@@ -89,6 +89,7 @@ mod salvage;
 mod settlements;
 mod sewers;
 mod sickness;
+mod sleeping_rows;
 mod snapshots;
 mod soil;
 mod sowing;

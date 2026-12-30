@@ -581,7 +581,7 @@ fn costed(catalog: &Catalog, land: &LandParams) -> Vec<bool> {
     }
     let grown = civ_agents::value::grown_costs(&catalog.crops, n, 1.0, 0, &|_| 0.0);
     let mut costs = civ_agents::value::own_costs(catalog, &|_| Some(0.5), &brought, &grown);
-    civ_agents::value::food_by_energy(&catalog.goods, &mut costs);
+    civ_agents::value::food_by_energy(&catalog.goods, &mut costs, &|_| true);
     costs.iter().map(Option::is_some).collect()
 }
 

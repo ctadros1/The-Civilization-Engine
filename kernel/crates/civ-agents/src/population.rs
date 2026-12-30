@@ -74,6 +74,7 @@ mod ideology;
 mod influence;
 mod inoculation;
 mod knowledge;
+mod known_rows;
 mod lamps;
 mod land;
 mod landmarks;
@@ -777,6 +778,9 @@ pub struct Population {
     /// The households of each settlement that offer each good ([`market::OfferIndex`]).
     /// Derived, never saved.
     offer_index: std::sync::Mutex<market::OfferIndex>,
+    /// The techniques anyone ever came to know ([`known_rows::EverKnown`]). Derived from
+    /// `knowledge`, never saved.
+    ever_known: std::sync::Mutex<known_rows::EverKnown>,
     homes: FastMap<PermanentId, HomeField>,
     /// Households' fields with their boats, by boat (the ferry brief §7.2). Derived, never saved.
     boat_fields: FastMap<PermanentId, ferry::BoatField>,
@@ -3063,6 +3067,7 @@ impl Population {
         self.children_indexed = usize::MAX;
         self.settled_stale = true;
         self.forget_offers();
+        self.forget_ever_known();
         self.boat_fields.clear();
         self.across_fields.clear();
         self.floods.forget_open();

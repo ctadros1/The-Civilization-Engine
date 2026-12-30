@@ -44,6 +44,7 @@ classed! {
         settled: own!(Derived),
         settled_stale: own!(Derived),
         offer_index: own!(Derived),
+        ever_known: own!(Derived),
         homes: own!(Derived),
         boat_fields: own!(Derived),
         across_fields: own!(Derived),

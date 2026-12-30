@@ -743,7 +743,7 @@ impl Population {
         );
         let by = || turned().flatten();
         let mut costs = value::own_costs_turned(catalog, &level, &by, &gathered, &grown);
-        value::food_by_energy(&catalog.goods, &mut costs);
+        self.price_food_by_energy((catalog, params, land_params), hh, &mut costs);
         costs
     }
 
@@ -1887,7 +1887,11 @@ impl Population {
                     }
                     // Short of food before the harvest, growing more is no help now: food is
                     // worth more the shorter the household is.
-                    let own = costs()[g].unwrap_or(f64::INFINITY) * (1.0 + lean) * units;
+                    // One it has no price of, as nobody was ever known to make it, it still
+                    // weighs by its energy once it is offered some.
+                    let own = costs()[g]
+                        .or_else(|| Some(value::hours_per_kcal(goods, costs())? * d.kcal_per_kg));
+                    let own = own.unwrap_or(f64::INFINITY) * (1.0 + lean) * units;
                     let kcal = units * d.kcal_per_kg;
                     (units, TradeWorth::Food { kcal }, own)
                 } else if salvage(g) {

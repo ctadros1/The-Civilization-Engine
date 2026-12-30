@@ -129,47 +129,329 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          # Diagnostic (scratch, never merged): slices written without a compiler are built for the first time.
-          # Clippy with warnings denied, then the crates' own tests, then the scenes each slice touches.
-          # Read the EXIT lines, never the job's colour.
-          set +e; export CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0; SECONDS=0; all=20400
-          A="$RUNNER_TEMP/arc"; mkdir -p "$A"; W=$(mktemp -d "$RUNNER_TEMP/first.XXXXXX")
+          #!/usr/bin/env bash
+          # Steps 1 and 2 of the measurement of time past a once-a-day limit (PROJECT_PLAN section 9, "Time past
+          # a once-a-day limit is counted, and given back to the day"). PREPARED, NOT DISPATCHED: the body below
+          # is a `run:` step for the `long` suite of a scratch branch that is never merged, in place of "Build and
+          # run the long gates" (shell bash, working-directory kernel, checkout with fetch-depth 0, max_minutes 360).
+          set -euo pipefail
+          # Diagnostic (scratch, never merged): what a household day does not live. Three sides: base has neither,
+          # readings counts it (no life may change), shared gives the time past a limit to the rest of the part.
+          # Seeds 2 and 3, one band of 50 and one of 125, a 1,024-cell map, March of year 1 to May of year 2.
+          # The rule was written first. The clock starts before the builds, so that all ends inside the job.
+          all=20400; SECONDS=0
+          export CARGO_TERM_COLOR=never
+          declare -A at=(
+            [base]=2d3d8e26433cf52e8e774f8e478310bcbece5f91
+            [readings]=0012a45e71295c1d37982cba2e6c835be2a27ac1
+            [shared]=77a3a296572bbf3c84be3ed8a598dcfe3b6754ac
+          )
+          # TO FILL IN by whoever sends this: the full id of a pushed commit that holds the ledger made for this
+          # branch (scratchpad fw-limit/field_ledger.rs) as kernel/crates/civ-sim/examples/field_ledger.rs. It is
+          # fetched by that id. base has not the counts it reads, so it keeps the ledger of the claims run.
+          ledger=51120e0ac27d7594e2f424916ba5c9cf5a0e0845
+          old_ledger=50759d6eb822432b0e0bc845d8204a67a4ff23a1
+          if ! [[ $ledger =~ ^[0-9a-f]{40}$ ]]; then echo "EXIT ledger 1; its commit id is not filled in: '$ledger'"; exit 1; fi
+          sides=(base readings shared)
+          # A folder nobody has used, so nothing has to be cleared; the runner empties its temporary folder.
+          A="$RUNNER_TEMP/arc"; mkdir -p "$A"; W=$(mktemp -d "$RUNNER_TEMP/limit.XXXXXX")
           nproc; free -g | sed -n 2p; df -h "$RUNNER_TEMP" | tail -1; uptime
-          run() { # NAME COMMAND: its whole output kept, its end and its failures in the results
-            local name=$1 code=0 left=$(( all - SECONDS )); shift
-            if (( left < 120 )); then echo "EXIT $name not begun: no time left" | tee -a "$A/exits.txt"; return 0; fi
-            timeout -k 30 "$left" "$@" > "$W/$name.log" 2>&1 || code=$?
-            echo "EXIT $name $code; $SECONDS s in all; $(grep -h '^test result' "$W/$name.log" | tr '\n' ' ')" | tee -a "$A/exits.txt"
-            if (( code )); then { echo "##### $name"; grep -nE -A14 '^(error|warning)' "$W/$name.log" | head -400
-              grep -nE '\.\.\. FAILED|panicked at' -A6 "$W/$name.log" | head -300; tail -15 "$W/$name.log"; } > "$A/fail-$name.txt"; fi
-            return 0
+          command -v python3 || echo "NO python3 HERE: the figures must be summed from the ledgers printed below"
+          git fetch --no-tags origin claude/time-past-the-limit claude/claims-drawn claude/claims-ledger-diag
+          git fetch --no-tags origin "$ledger"
+
+          # The builds count against the whole too: however slow, they end an hour before it does (124 is that end).
+          in_time() { local left=$(( all - 3600 - SECONDS )); timeout -k 30 "$(( left > 1 ? left : 1 ))" "$@"; }
+          # Each side in a tree and a build folder of its own: one shared folder once gave a false "equal".
+          for s in "${sides[@]}"; do
+            git worktree add --detach "$W/$s" "${at[$s]}"
+            from=$ledger; if [[ $s == base ]]; then from=$old_ledger; fi
+            git show "$from:kernel/crates/civ-sim/examples/field_ledger.rs" > "$W/$s/kernel/crates/civ-sim/examples/field_ledger.rs"
+            code=0
+            ( cd "$W/$s/kernel"; export CARGO_TARGET_DIR="$W/target-$s"
+              in_time cargo build --locked --release -p civ-host &&
+                in_time cargo build --locked --release -p civ-sim --example field_ledger ) > "$W/build-$s.txt" 2>&1 || code=$?
+            echo "EXIT build-$s $code"
+            if (( code )); then grep -nE -A14 '^(error|warning)' "$W/build-$s.txt" | head -300 || true; tail -60 "$W/build-$s.txt"; exit 1; fi
+            echo "$s: civ-agents compiled $(grep -c 'Compiling civ-agents ' "$W/build-$s.txt" || true) time(s); $SECONDS s in all"
+          done
+          # The programs must be three, and civ-agents compiled for each. The sums alone prove little, as a
+          # program may hold its own folder's name: the count of compilings is the surer sign.
+          sha256sum "$W"/target-*/release/civ-host "$W"/target-*/release/examples/field_ledger | tee "$A/programs.txt"
+          differ=$(sha256sum "$W"/target-*/release/civ-host | cut -d' ' -f1 | sort -u | wc -l)
+          compiled=$(cat "$W"/build-*.txt | grep -c 'Compiling civ-agents ' || true)
+          echo "civ-host programs that differ: $differ of 3; civ-agents compiled $compiled times, 3 wanted at least" | tee -a "$A/programs.txt"
+          if (( differ != 3 || compiled < 3 )); then echo "EXIT programs 1; the sides are not three programs: nothing is lived"; exit 1; fi
+
+          # run NAME SECONDS COMMAND: under a timeout, never past the end of the whole, with an EXIT line. Two
+          # minutes are kept for the figures.
+          run() {
+            local name=$1 most=$2 code=0 left=$(( all - 120 - SECONDS )); shift 2
+            if (( left < 60 )); then
+              echo "NOT FINISHED $name: no time was left to begin it" > "$A/$name.txt"; echo "EXIT $name not begun"; return 0
+            fi
+            timeout -k 30 "$(( most < left ? most : left ))" "$@" > "$A/$name.txt" 2>&1 || code=$?
+            if (( code )); then echo "NOT FINISHED $name: stopped with $code (124 is its timeout)" >> "$A/$name.txt"; fi
+            echo "EXIT $name $code; $SECONDS s in all"
           }
-          slice() { # NAME REF SCENES...
-            local n=$1 at; at=$2; shift 2
-            git worktree add --detach "$W/$n" "$at"; echo "$n is $at" | tee -a "$A/exits.txt"
-            # One build folder: every file is made newer than the last build, or a slice takes the last one's crates.
-            find "$W/$n" -type f -not -name .git -exec touch {} +
-            pushd "$W/$n/kernel" > /dev/null; export CARGO_TARGET_DIR="$W/target"
-            run "$n-clippy" cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
-            run "$n-lib" cargo test --locked --profile simcheck --no-fail-fast -p civ-content -p civ-land -p civ-agents
-            run "$n-scenes" cargo test --locked --profile simcheck -p civ-sim --test scenes -- "$@"
-            echo "$n: civ-agents built $(cat "$W/$n"-*.log | grep -cE "(Compiling|Checking) civ-agents ") times, 3 wanted" | tee -a "$A/exits.txt"
-            popd > /dev/null; df -h "$RUNNER_TEMP" | tail -1
+          ledger_one() { # SIDE SEED BAND HOW SECONDS
+            run "ledger-seed$2-band$3-$4-$1" "$5" "$W/target-$1/release/examples/field_ledger" "$2" "$((10#$3))" "$4" 1024
           }
-          # Batch 1231a, eleven slices joined without a compiler: everything a chain would ask, and none of it stops the rest.
-          n=joined; git worktree add --detach "$W/$n" 2ff3e6ef3b45de8bfd4828e6db020b7f8cd77c49; echo "$n is 2ff3e6ef3b45de8bfd4828e6db020b7f8cd77c49" | tee -a "$A/exits.txt"
-          cd "$W/$n/kernel"; export CARGO_TARGET_DIR="$W/target"
-          T="cargo test --locked --profile simcheck --no-fail-fast"
-          run clippy cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
-          run lib $T -p civ-schema -p civ-content -p civ-land -p civ-agents
-          run sim-lib $T -p civ-sim --lib
-          run saves $T -p civ-sim --test scenes -- roundtrip:: old_saves:: deposits:: culture:: start:: wages:: snapshots:: determinism::
-          run scenes $T -p civ-sim --test scenes
-          run host $T -p civ-host
-          run sweep-pair $T -p civ-sim --test scenes -- letting_go::years_are_lived_alike_with_the_yearly_sweep_and_without --exact --ignored --nocapture
-          run smoke cargo run --locked --release -p civ-host -- smoke
-          run tables $T -p civ-content --test later -- --nocapture
-          cp "$W/tables.log" "$A/tables.txt"; tail -60 "$W/sweep-pair.log" > "$A/sweep-pair.txt"
+          arc_one() { # SIDE SEED BAND HOW SECONDS [--detailed]: the ledger's own world, as arc reads it
+            cd "$W/$1/kernel" # each side reads its own tree's content
+            run "arc-seed$2-band$3-$4-$1" "$5" "$W/target-$1/release/civ-host" arc --groups 1 --size 1024 --years 2 --every 1 \
+              --seed "$2" --band "$((10#$3))" --identity 07070707070707070707070707070707 "${@:6}"
+          }
+          # Several programs at once, some cores left over, as a ledger lives two worlds (one of them unread).
+          # Wall seconds are not judged.
+          slots=$(( $(nproc) > 4 ? $(nproc) - 2 : 3 ))
+          start() { while (( $(jobs -rp | wc -l) >= slots )); do wait -n || true; done; "$@" & }
+          # The twelve worlds by household first, each side's in turn.
+          for b in 050 125; do for n in 2 3; do for s in "${sides[@]}"; do
+            start ledger_one "$s" "$n" "$b" household 7200
+            start arc_one "$s" "$n" "$b" household 7200
+          done; done; done
+          wait
+          echo "by household done; $SECONDS s in all"
+          # By the minute base and shared, which must be equal: arc first, then the ledgers, a closer look.
+          for b in 050 125; do for n in 2 3; do for s in base shared; do
+            start arc_one "$s" "$n" "$b" minute 10800 --detailed
+          done; done; done
+          for b in 050 125; do for n in 2 3; do for s in base shared; do
+            start ledger_one "$s" "$n" "$b" minute 10800
+          done; done; done
+          wait
+          echo "by the minute done; $SECONDS s in all"
+
+          # The figures of the rule: hours a head, each world apart, then the four together (the mean of the four,
+          # but shares and ratios of their sums). A line of the rule is judged on the four together.
+          code=0; timeout 100 python3 - "$A" > "$A/figures.txt" 2>&1 <<'PY' || code=$?
+          import os, re, sys
+
+          A = sys.argv[1]
+          WORLDS = [(n, b) for b in ("050", "125") for n in "23"]
+          PARTS = ("morning", "afternoon", "evening")
+          SUMMER = [(1, 7), (1, 8), (1, 9)]
+          NEW = ("   LIMIT ", "   UNLIVED ", "   ENDED ", "   OPEN ", "   NOBODY'S ",
+                 "  time past a once-a-day limit, by household: ", "  time wanted and not lived, by household: ",
+                 "  field tasks finished before their time, by household: ",
+                 "  preparing open and scored at or below nought, by household: ")
+
+
+          def text(kind, world, how, side):
+              path = f"{A}/{kind}-seed{world[0]}-band{world[1]}-{how}-{side}.txt"
+              if not os.path.exists(path):
+                  return None
+              lines = open(path, errors="replace").read().split("\n")
+              # A world may stop in its middle with the program ending well.
+              cut = [l for l in lines if "NOT FINISHED" in l or l.startswith(("the world stopped", "no world: "))]
+              if cut:
+                  print(f"CUT SHORT, not to be read: {os.path.basename(path)}: {cut[0]}")
+                  return None
+              return lines
+
+
+          def by(words):
+              """The sum before the brackets, and what is in them by name."""
+              total, inner = re.match(r"(-?[\d.]+) \((.*)\)$", words).groups()
+              each = (x.rsplit(" ", 1) for x in inner.split(", ") if x)
+              return float(total), {name: float(h) for name, h in each}
+
+
+          def months(lines):
+              """What a ledger tells of each whole month, (year, month) its key."""
+              out, m = {}, None
+              for l in lines:
+                  if l.startswith(("== ", "** ")):
+                      q = re.match(r"== year (\d+), month (\d+): as it opened", l)
+                      m = out.setdefault((int(q[1]), int(q[2])), {
+                          "own": {}, "want": {}, "cut": {}, "passed": {}, "ended": [], "lost": {}}) if q else None
+                      continue
+                  if m is None:
+                      continue
+                  if q := re.match(r"   (\d+) days, .*; ([\d.]+) people in", l):
+                      m["days"], m["n"] = int(q[1]), float(q[2])
+                  elif q := re.match(r"   hours a head: preparing ([\d.]+) \(all field work ([\d.]+)\)", l):
+                      m["prepare"], m["field"] = float(q[1]), float(q[2])
+                  elif q := re.match(r"   minutes lived over minutes to share: [\d.]+ \((\d+) of (\d+) h\)", l):
+                      m["lived"], m["share"] = float(q[1]) / m["n"], float(q[2]) / m["n"]
+                  elif q := re.match(r"   HOURS a head.*?: (.*)", l):
+                      for x in q[1].split(", "):
+                          w = re.match(r"(\w+) ([\d.]+)(?: \(wanted ([\d.]+)\))?$", x)
+                          m["own"][w[1]], m["want"][w[1]] = float(w[2]), float(w[3] or 0)
+                  elif q := re.match(r"   NOBODY'S hours a head.*: (-?[\d.]+) of", l):
+                      m["nobody"] = float(q[1])
+                  elif q := re.match(r"   LIMIT (\w+), cut and given to nobody: (.*)", l):
+                      m["cut"][q[1]] = by(q[2])
+                  elif q := re.match(r"   LIMIT (\w+), shared among the rest: (.*)", l):
+                      m["passed"][q[1]] = by(q[2])
+                  elif q := re.match(r"   UNLIVED all: .*wanted (-?[\d.]+), lived (-?[\d.]+), lost by its parts "
+                                     r"(-?[\d.]+); left over of the time to share (-?[\d.]+), of the loss (-?[\d.]+)", l):
+                      m["close"] = tuple(map(float, q.groups()))
+                  elif q := re.match(r"   UNLIVED \w+, (.*?): (.*)", l):
+                      m["lost"][q[1]] = m["lost"].get(q[1], 0.0) + by(q[2])[0]
+                  elif q := re.match(r"   ENDED (\w+), (\w+): (\d+) times, left over (-?[\d.]+), unused (-?[\d.]+) \((.*)\)", l):
+                      stood = [float(x.rsplit(" ", 1)[1]) for x in q[6].split("; ")]
+                      m["ended"].append((q[1], q[2], int(q[3]), float(q[4]), float(q[5]), stood))
+              return out
+
+
+          def equal(kind, world, how, a, b, tell=True):
+              """Whether two sides' output is the same but for wall seconds and the lines only one can print."""
+              x, y = text(kind, world, how, a), text(kind, world, how, b)
+              name = f"{kind} seed {world[0]} band {world[1]} by {how}, {a} against {b}"
+              if x is None or y is None:
+                  print(f"  {name}: NOT READ")
+                  return None
+              keep = lambda of: [l for l in of if "wall seconds" not in l and not l.startswith(NEW)]
+              added = len(y) - len(keep(y))
+              p, q = keep(x), keep(y)
+              if p == q:
+                  print(f"  {name}: equal ({len(p)} lines; {added} of the second not compared)")
+                  return True
+              other = [(i, c, d) for i, (c, d) in enumerate(zip(p, q)) if c != d]
+              print(f"  {name}: DIFFERENT, {len(other)} lines, {len(p)} against {len(q)} in all")
+              for i, c, d in other[:6] if tell else []:
+                  print(f"    line {i + 1}\n    < {c[:240]}\n    > {d[:240]}")
+              return False
+
+
+          def judge(name, worked, wrong):
+              print(f"RULE {name}: {'IT HAS WORKED' if worked else 'IT IS WRONG' if wrong else 'NOT SHOWN'}")
+
+
+          def same(name, told):
+              if None in told and False not in told:
+                  print(f"RULE {name}: NOT READ, a world is missing")
+              else:
+                  judge(name, all(told), not all(told))
+
+
+          def row(name, f, told=".2f", ratio=False):
+              """A figure of each world and of the four together: `f` gives a figure, or what is over what."""
+              each = [f(w) for w in WORLDS]
+              if ratio:
+                  one = [a / b if b else float("nan") for a, b in each]
+                  over = sum(b for _, b in each)
+                  four = sum(a for a, _ in each) / over if over else float("nan")
+              else:
+                  one, four = each, sum(each) / len(each)
+              apart = "  ".join(f"{format(x, told):>8}" for x in one)
+              print(f"  {name:<66}{apart}  | {format(four, told):>8}")
+              return four
+
+
+          READ = {}
+          for s in ("base", "readings", "shared"):
+              for w in WORLDS:
+                  for how in ("household", "minute") if s != "readings" else ("household",):
+                      t = text("ledger", w, how, s)
+                      READ[s, how, w] = months(t) if t else None
+          over = lambda s, f, ks: lambda w: sum(f(READ[s, "household", w][k]) for k in ks)
+          whole = {s: all(READ[s, "household", w] for w in WORLDS) for s in ("base", "readings", "shared")}
+          heads = "  ".join(f"s{n} b{b}" for n, b in WORLDS)
+          at_limit = lambda m: sum(t for t, _ in m["cut"].values())
+          trying = lambda m, parts=PARTS: sum(m["cut"][p][1].get("try", 0.0) for p in parts)
+          farm_of_it = lambda m: sum(e.get("farm", 0.0) for _, e in m["passed"].values())
+          # The ledger of the claims run has no line for it: reckoned there from the hours it prints.
+          nobody = lambda m: m.get("nobody", 24.0 * m["days"] - sum(m["own"].values()))
+          keys = sorted(next((m for m in READ.values() if m), {}))
+          month = lambda k: f"year {k[0]} month {k[1]}"
+
+          print("=== STEP 1: readings against base")
+          told = [equal(kind, w, "household", "base", "readings") for w in WORLDS for kind in ("arc", "ledger")]
+          same("1 worlds against 2d3d8e26", told)
+          if not whole["readings"]:
+              print("RULE 1, the rest: NOT READ, a world is missing")
+          else:
+              print(f"\n  hours a head{'':<54}{heads}  | together")
+              print("  wanted and lost, by month: what its parts leave over")
+              most = older = 0.0
+              for k in keys:
+                  row(f"{month(k)}: wanted less lived", over("readings", lambda m: m["close"][0] - m["close"][1], [k]))
+                  row(f"{month(k)}: of it left over by the parts", over("readings", lambda m: m["close"][4], [k]), ".3f")
+                  left = [abs(m[i]) for w in WORLDS for m in [READ["readings", "household", w][k]["close"]] for i in (3, 4)]
+                  old = [abs(sum(m["want"].values()) - m["lived"] - m["close"][0] + m["close"][1])
+                         for w in WORLDS for m in [READ["readings", "household", w][k]]]
+                  most, older = max(most, *left), max(older, *old)
+              print(f"  the most left over in any world and month: {most:.3f} h; the same loss reckoned from the"
+                    f" ledger's older lines, to the tenth of an hour each, is at most {older:.2f} h off")
+              judge("1 the parts add up to the loss, within 1 h a month", most <= 1.0, most > 3.0)
+              for how in sorted({h for w in WORLDS for k in SUMMER for h in READ["readings", "household", w][k]["lost"]}):
+                  row(f"Jul-Sep lost: {how}", over("readings", lambda m: m["lost"].get(how, 0.0), SUMMER))
+              cut = row("Jul-Sep: cut at the limit (55 reckoned)", over("readings", at_limit, SUMMER))
+              share = lambda f, g: lambda w: (over("readings", f, SUMMER)(w), over("readings", g, SUMMER)(w))
+              tried = row("Jul-Sep: trying's share of it", share(trying, at_limit), ".3f", True)
+              light = row("  of trying's, in the morning or afternoon", share(lambda m: trying(m, PARTS[:2]), trying), ".3f", True)
+              for p in PARTS:
+                  row(f"  cut in the {p}", over("readings", lambda m: m["cut"][p][0], SUMMER))
+              judge("1 trying's share of the time cut, 80 % and mostly by day", tried >= 0.8 and light > 0.5, tried < 0.5)
+              would = row("Jul-Sep: field hours the cut would have given", over("readings", farm_of_it, SUMMER))
+              judge("1 field hours the cut would have given, 8 h", would >= 8.0, would < 4.0)
+              april = [(1, 4)]
+              left = lambda which: lambda m: sum(sum(e[5][i] for i in which) for e in m["ended"])
+              freed = row("April y1: field time freed by finished tasks", over("readings", lambda m: sum(e[3] for e in m["ended"]), april))
+              unused = row("April y1: of it unused", over("readings", left((0, 1, 2)), april))
+              early = row("  with preparing earlier in the list", over("readings", left((1, 2)), april))
+              row("  with preparing earlier and ground left to prepare", over("readings", left((2,)), april))
+              judge("1 freed and unused, 7 h, half with preparing earlier: ask the owner", unused >= 7.0 and early >= unused / 2,
+                    unused < 3.0)
+              print("  (IT IS WRONG here means: under 3 h, drop the question. Preparing whose own ground was finished"
+                    " would not have used the time: the line above the rule's tells the rest.)")
+
+          print("\n=== STEP 2: shared against base and readings")
+          print("  the mend must be seen in the worlds by household, or the comparisons prove nothing:")
+          seen = [equal("ledger", w, "household", "base", "shared", False) for w in WORLDS]
+          print("  " + ("seen" if False in seen else "NOT SEEN: no world by household differs"))
+          if not whole["shared"]:
+              print("RULE 2, the rest: NOT READ, a world is missing")
+          else:
+              print(f"\n  hours a head{'':<54}{heads}  | together")
+              cuts = [row(f"{month(k)}: cut at the limit", over("shared", at_limit, [k])) for k in keys]
+              judge("2 time cut at the limit, 1 h a month", max(cuts) <= 1.0, max(cuts) > 4.0)
+              if whole["base"]:
+                  row("Jul-Sep: hours in no block, base", over("base", nobody, SUMMER))
+              idle = row("Jul-Sep: hours in no block, shared", over("shared", nobody, SUMMER))
+              judge("2 hours in no block, Jul-Sep, 35", idle <= 35.0, idle > 50.0)
+              lived = {}
+              for k in keys:
+                  for s in ("base", "shared") if whole["base"] else ("shared",):
+                      f = lambda w: (lambda m: (m["lived"] * m["n"], m["share"] * m["n"]))(READ[s, "household", w][k])
+                      lived[k] = row(f"{month(k)}: lived over to share, {s}", f, ".3f", True)
+              three = [lived[1, m] for m in (8, 9, 10)]
+              judge("2 lived over to share, .95 in Aug, Sep, Oct", min(three) >= 0.95 and max(lived.values()) <= 1.02,
+                    min(three) < 0.94 or max(lived.values()) > 1.02)
+              has = row("Jul-Sep: field hours the rest had of the time past limits", over("shared", farm_of_it, SUMMER))
+              if whole["readings"]:
+                  both = lambda ks: lambda w: (over("shared", farm_of_it, ks)(w), over("readings", farm_of_it, ks)(w))
+                  r = row("Jul-Sep: that over what step 1 reckoned", both(SUMMER), ".3f", True)
+                  row("all months: the same", both(keys), ".3f", True)
+                  judge("2 field minutes added, within a quarter of step 1", 0.75 <= r <= 1.25, r < 0.5 or r > 2.0)
+          told = [equal("arc", w, "minute", "base", "shared") for w in WORLDS]
+          told += [equal("ledger", w, "minute", "base", "shared") for w in WORLDS]
+          same("2 worlds lived by the minute", told)
+
+          print("\n=== PRINTED, NOT JUDGED")
+          print(f"  hours a head{'':<54}{heads}  | together")
+          sown = lambda y, s, how: lambda w: next(float(re.search(r", ([\d.]+) a head of", l)[1])
+              for l in text("ledger", w, how, s) if l.startswith(f"** the sowing window closes, year {y}:"))
+          for s, how in (("base", "minute"), ("base", "household"), ("readings", "household"), ("shared", "household")):
+              if not all(READ[s, how, w] for w in WORLDS):
+                  print(f"  {s} by {how}: NOT READ, a world is missing")
+                  continue
+              for name, ks in (("Mar-Apr y1", [(1, 3), (1, 4)]), ("Jul-Sep", SUMMER), ("all months", keys)):
+                  of = lambda f: lambda w: sum(f(READ[s, how, w][k]) for k in ks)
+                  row(f"{name}: at the fields, own hours, {s} by {how}", of(lambda m: m["own"].get("farm", 0.0)))
+                  row(f"{name}: preparing, an adult's hours, {s} by {how}", of(lambda m: m["prepare"]))
+              for y in (1, 2):
+                  row(f"sown by the close of year {y}, ha a head, {s} by {how}", sown(y, s, how), ".3f")
+          PY
+          echo "EXIT figures $code"
+          echo "=== not finished"; grep -h '^NOT FINISHED' "$A"/*.txt || echo 'all finished'
+          echo "=== figures"; cat "$A/figures.txt"
+          echo "=== checks"; grep -H '^CHECK' "$A"/ledger-*.txt | sed "s#^$A/##" || true
+          for f in "$A"/*.txt; do if [[ $f != */figures.txt ]]; then echo "=== $f"; cat "$f"; fi; done
+          echo "EXIT all 0; $SECONDS s in all"
           for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()

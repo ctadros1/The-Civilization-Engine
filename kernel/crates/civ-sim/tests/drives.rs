@@ -908,6 +908,54 @@ fn a_mill_s_wheel_is_held_to_its_day_however_the_days_are_lived() {
 }
 
 #[test]
+fn days_spread_over_the_clock_keep_the_books_of_a_world_with_a_mill_and_a_works() {
+    // Live-scale slice L06.4: whatever a mill, a works' hammer and its hands make of days their
+    // households live one after another, nobody and nothing is lost between two of them.
+    let mut sim = world();
+    let (owner, _, _) = a_hammer_works(&mut sim);
+    give_wheel(&mut sim, owner, 0.5);
+    set(&mut sim, owner, &[("water_wheel", 1.0)]);
+    let all: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();
+    sim.set_household_days_spread(true);
+    sim.set_household_resolved(all);
+    sim.advance_to_midnight().expect("lives");
+    let lived: Vec<PermanentId> = sim.people().people.iter().map(|(_, p)| p.id).collect();
+    let before = (sim.people().goods_held(), sim.people().flows());
+    let mut half_lived = 0;
+    for _ in 0..20 {
+        for minutes in [11 * 60 + 17, MINUTES_PER_DAY - (11 * 60 + 17)] {
+            sim.advance_minutes(minutes).expect("lives");
+            let people = sim.people();
+            half_lived += usize::from(
+                sim.now().minute_of_day() != 0 && people.households_left().next().is_some(),
+            );
+            let after = (people.goods_held(), people.flows());
+            let gaps = civ_agents::population::unaccounted(
+                before.0.len().max(after.0.len()),
+                (&before.0, &before.1),
+                (&after.0, &after.1),
+            );
+            assert!(
+                gaps.is_empty(),
+                "the books balance, coin and all: {gaps:?} at {:?}",
+                sim.now()
+            );
+            assert!(people.problems(u64::MAX, usize::MAX).is_empty());
+            assert!(people.resolution_problems().is_empty());
+        }
+    }
+    assert_eq!(half_lived, 20, "each noon found a day half lived");
+    for id in lived {
+        let r = &sim.people().records[&id];
+        assert!(
+            sim.people().person(id).is_some() || r.died.is_some() || r.left.is_some(),
+            "{} lives, or how they went is known",
+            r.given
+        );
+    }
+}
+
+#[test]
 fn a_day_half_given_is_saved_and_goes_on_alike() {
     let mut sim = world();
     let (owner, who, works) = a_hammer_works(&mut sim);

@@ -78,7 +78,7 @@ impl DayQueue {
 
 /// A day under way as a save keeps it ([`Population::saved_day`]): what the queue holds and what
 /// the place half lived has left for its close, with people and settlements by their ids.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SavedDay {
     /// The midnight that begins the day.
     pub midnight: SimTime,
@@ -104,7 +104,7 @@ pub struct SavedDay {
 }
 
 /// A session at a works' machine that wants a crew, as a save keeps it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SavedCrew {
     /// The works.
     pub works: PermanentId,

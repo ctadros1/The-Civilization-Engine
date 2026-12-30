@@ -792,6 +792,12 @@ impl Population {
         if self.resolved.is_empty() {
             return;
         }
+        // The views kept at this midnight by those who decided already (a place brought back) are
+        // set aside before any day is lived, as midnight's day of work set aside the day before's
+        // (ADR-0011 §4), and each household's own once it has lived its day: a save made at this
+        // midnight never holds them, so the world it came from must not either (plan §8 36,
+        // thirty-third).
+        self.forget_views();
         let day = DayLived::begun(ctx);
         let settlements: Vec<PermanentId> = self
             .resolved
@@ -799,7 +805,6 @@ impl Population {
             .copied()
             .filter(|s| !self.held.contains(s))
             .collect();
-        self.resolving = true;
         for s in settlements {
             let mut place = PlaceDay::default();
             for id in self.begin_place(ctx, s) {
@@ -807,13 +812,6 @@ impl Population {
             }
             self.close_place(ctx, place);
         }
-        self.resolving = false;
-        // The views the day's weighings kept (ADR-0032's serial amendment) are set aside, as
-        // midnight's day of work set aside the day before's (ADR-0011 §4): kept, they were read by
-        // the household's first Detailed decision of the day (one moved since into a Detailed
-        // settlement), and a save made at this midnight, which never holds them, did not read
-        // them (plan §8 36, thirty-third).
-        self.forget_views();
     }
 
     /// Begins the household-resolved day of settlement `s`: its households, in the order they are
@@ -829,6 +827,9 @@ impl Population {
     /// members one after another and then its water. What its place's close needs of it goes into
     /// `place`. The clock stands at the day's midnight, which its draws and dates are read from. A
     /// household gone since its place was begun lives nothing.
+    ///
+    /// [`Self::resolving`] holds only while it lives: between two households nobody else's work is
+    /// taken for a household-resolved day's.
     fn live_household(
         &mut self,
         ctx: &mut Ctx,
@@ -851,6 +852,7 @@ impl Population {
         let Some(hh) = self.household(id).cloned() else {
             return;
         };
+        self.resolving = true;
         let mut water_cand: Option<(Handle<Person>, decide::Candidate)> = None;
         for &m in &hh.members {
             let Some(&h) = self.index.get(&m) else {
@@ -1188,6 +1190,10 @@ impl Population {
                 p.burn_kcal_min = rate;
             }
         }
+        // The view its weighings kept (ADR-0032's serial amendment) goes with its day: kept, it
+        // was read by the household's first Detailed decision, if it moved into a Detailed place.
+        self.views.remove(&id);
+        self.resolving = false;
         laps::lap("household days: the household's water");
     }
 
@@ -1196,6 +1202,7 @@ impl Population {
     /// and the company it kept is met.
     fn close_place(&mut self, ctx: &mut Ctx, place: PlaceDay) {
         let PlaceDay { company, relating } = place;
+        self.resolving = true;
         // The works' machines whose crews came today run (M10a slice DT).
         self.run_held_crews(ctx);
         // Those who worked beside a knower of their household learn by the hours both gave
@@ -1225,6 +1232,7 @@ impl Population {
                     / span.max(1.0)) as f32;
             }
         }
+        self.resolving = false;
         laps::lap("household days: closing a place");
     }
 

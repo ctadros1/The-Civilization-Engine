@@ -83,7 +83,7 @@ classed! {
         enacted_works: own!(Derived, "while a household's day is lived"),
         crew_held: own!(Derived, "while a settlement's day is lived"),
         alongside: own!(Derived, "while a settlement's day is lived"),
-        resolving: own!(Derived, "while a settlement's day is lived"),
+        resolving: own!(Derived, "while a household lives its day, or a place closes its"),
         day_hands: own!(Count),
         day_blocks: own!(Derived, "only shown"),
         day_blocks_day: own!(Derived, "only shown"),

@@ -14,7 +14,7 @@ use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_core::time::MINUTES_PER_DAY;
 use civ_sim::persist::{self, SECTION_META};
-use civ_sim::{NewWorld, Sim};
+use civ_sim::{NewWorld, SPEED_MAX, Sim};
 use commons_persist::{SaveDir, SaveKind, SectionData};
 
 fn content() -> &'static ContentRegistry {
@@ -229,6 +229,32 @@ fn a_save_of_a_household_resolved_world_lives_on_as_if_never_saved() {
         .advance_minutes(5 * MINUTES_PER_DAY)
         .expect("advances");
     assert_same("saved household-resolved and set again", &sim, &resumed);
+}
+
+/// Whoever is brought back decides at the midnight before the other places live their days by
+/// household, and at Max a household's view of its options is kept from one decision to the next. No
+/// save holds one, so none may outlive that midnight's days: neither theirs nor the other places'.
+#[test]
+fn a_save_at_the_midnight_a_place_is_brought_back_at_max_lives_on_as_if_never_saved() {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let mut sim = two_settlements();
+    let (first, s) = (sim.land().settlements[0].id, second(&sim));
+    sim.set_speed(SPEED_MAX).expect("Max");
+    sim.set_household_resolved([first, s]);
+    sim.advance_minutes(2 * MINUTES_PER_DAY + 600)
+        .expect("advances");
+    sim.set_household_resolved([s]);
+    sim.advance_to_midnight().expect("advances");
+    assert_eq!(sim.household_resolved(), &BTreeSet::from([s]));
+    let mid = save(&mut sim, dir.path(), "brought back");
+    let mut resumed = load(&mid);
+    resumed.set_speed(SPEED_MAX).expect("Max");
+    resumed.set_household_resolved([s]);
+    for day in 1..=4 {
+        sim.advance_to_midnight().expect("advances");
+        resumed.advance_to_midnight().expect("advances");
+        assert_same(&format!("day {day}"), &sim, &resumed);
+    }
 }
 
 #[test]

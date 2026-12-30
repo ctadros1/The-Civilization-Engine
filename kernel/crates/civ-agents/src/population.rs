@@ -900,7 +900,7 @@ pub struct Population {
     /// household, credited when the day is lived ([`Self::credit_alongside`]). Filled and emptied
     /// within [`Self::live_household_days`] only, never saved.
     alongside: knowledge::Alongside,
-    /// Whether a household-resolved day is being lived.
+    /// Whether a household-resolved day is being lived: a household its own, or a place its close.
     resolving: bool,
     /// Per workshop, who worked for it on its household-resolved days ([`Self::hands_in_a_day`]):
     /// for the record, never read by the simulation, never saved.

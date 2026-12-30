@@ -388,8 +388,9 @@ impl Population {
         let daily = h.daily_kcal_per_person;
         let protected = self
             .protected_seed_of(ctx, household)
-            .and_then(|(g, kg)| Some(kg.min(stores.get(g)?.max(0.0)) * goods.get(g)?.kcal_per_kg))
-            .unwrap_or(0.0);
+            .into_iter()
+            .filter_map(|(g, kg)| Some(kg.min(stores.get(g)?.max(0.0)) * goods.get(g)?.kcal_per_kg))
+            .fold(0.0, |all, kcal| all + kcal);
         Some(SeedNight {
             household,
             why: rule,

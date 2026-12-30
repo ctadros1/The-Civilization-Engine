@@ -519,21 +519,29 @@ pub fn in_use(goods: &[GoodDef], good: usize, held: f64) -> f64 {
     }
 }
 
+/// Kilograms of good `g` that `protected` keeps from the hungry (0 of one it does not name).
+fn kept_of(protected: &[(usize, f64)], g: usize) -> f64 {
+    protected
+        .iter()
+        .find(|(p, _)| *p == g)
+        .map_or(0.0, |&(_, kg)| kg)
+}
+
 /// What a household can put into a recipe of each good: what it holds, and in hunger the goods
-/// kept back for it beyond `protected` (`(good, kilograms)`: the seed for the ground already
+/// kept back for it beyond `protected` (`(good, kilograms)` each: the seed for the ground already
 /// cropped).
 pub fn available(
     stores: &[f64],
     goods: &[GoodDef],
     good: usize,
     reserve_ok: bool,
-    protected: Option<(usize, f64)>,
+    protected: &[(usize, f64)],
 ) -> f64 {
     let mut have = stores.get(good).copied().unwrap_or(0.0).max(0.0);
     if reserve_ok {
         for (g, def) in goods.iter().enumerate() {
             if def.reserve_for == Some(good) {
-                let keep = protected.filter(|(p, _)| *p == g).map_or(0.0, |(_, kg)| kg);
+                let keep = kept_of(protected, g);
                 have += (stores.get(g).copied().unwrap_or(0.0) - keep).max(0.0);
             }
         }
@@ -598,7 +606,7 @@ pub fn apply(
     units: f64,
     quality: f64,
     reserve_ok: bool,
-    protected: Option<(usize, f64)>,
+    protected: &[(usize, f64)],
 ) -> f64 {
     let units = start(recipe, stores, goods, units, reserve_ok, protected);
     give(recipe, stores, goods, units, quality);
@@ -614,7 +622,7 @@ pub fn start(
     goods: &[GoodDef],
     units: f64,
     reserve_ok: bool,
-    protected: Option<(usize, f64)>,
+    protected: &[(usize, f64)],
 ) -> f64 {
     let can = {
         let snapshot: &[f64] = stores;
@@ -643,7 +651,7 @@ pub fn start(
         // The rest from goods kept back for it.
         for (k, def) in goods.iter().enumerate() {
             if def.reserve_for == Some(g) && amount > 0.0 {
-                let keep = protected.filter(|(p, _)| *p == k).map_or(0.0, |(_, kg)| kg);
+                let keep = kept_of(protected, k);
                 let free = (stores.get(k).copied().unwrap_or(0.0) - keep).max(0.0);
                 let used = free.min(amount);
                 if let Some(s) = stores.get_mut(k) {
@@ -1133,7 +1141,7 @@ mod tests {
         let goods = goods();
         let r = grind();
         let mut stores = vec![2.0, 30.0, 0.0, 0.0, 0.0, 1.0, 0.0];
-        let have = |s: &[f64], ok| available(s, &goods, 0, ok, Some((1, 20.0)));
+        let have = |s: &[f64], ok| available(s, &goods, 0, ok, &[(1, 20.0)]);
         assert_eq!(have(&stores, false), 2.0);
         assert_eq!(
             have(&stores, true),
@@ -1141,9 +1149,9 @@ mod tests {
             "10 kg of seed beyond the 20 kept"
         );
         let mut fed = stores.clone();
-        assert_eq!(apply(&r, &mut fed, &goods, 50.0, 1.0, false, None), 2.0);
+        assert_eq!(apply(&r, &mut fed, &goods, 50.0, 1.0, false, &[]), 2.0);
         assert_eq!(fed[1], 30.0, "no seed without hunger");
-        let made = apply(&r, &mut stores, &goods, 50.0, 1.0, true, Some((1, 20.0)));
+        let made = apply(&r, &mut stores, &goods, 50.0, 1.0, true, &[(1, 20.0)]);
         assert!((made - 12.0).abs() < 1e-12);
         assert!(stores[0].abs() < 1e-12 && (stores[1] - 20.0).abs() < 1e-12);
         assert!((stores[2] - 12.0 * 0.95).abs() < 1e-12);
@@ -1170,7 +1178,7 @@ mod tests {
         assert_eq!(units_in(&r, 6000.0, 1.0), 40.0);
         assert!((minutes_for(&r, 10.0, 1.0) - 180.0).abs() < 1e-9);
         let mut stores = vec![0.0, 0.0, 60.0, 0.0, 25.0, 0.0, 1.0];
-        let made = apply(&r, &mut stores, &goods, 40.0, 1.0, false, None);
+        let made = apply(&r, &mut stores, &goods, 40.0, 1.0, false, &[]);
         assert_eq!(made, 40.0);
         assert!((stores[3] - 52.0).abs() < 1e-9 && (stores[4] - 1.0).abs() < 1e-9);
     }
@@ -1198,7 +1206,7 @@ mod tests {
             skill: None,
             technique: None,
         };
-        apply(&make_quern, &mut stores, &goods, 1.0, 1.4, false, None);
+        apply(&make_quern, &mut stores, &goods, 1.0, 1.4, false, &[]);
         assert!(
             (stores[5] - 1.4).abs() < 1e-12,
             "a master's quern lasts longer"

@@ -5648,14 +5648,14 @@ impl Population {
         let protected = if reserve_ok {
             self.protected_seed_of(ctx, hh_id)
         } else {
-            None
+            Vec::new()
         };
         let seed_kcal = if reserve_ok {
             let mut spare = stores.clone();
-            if let Some((g, kg)) = protected
-                && let Some(s) = spare.get_mut(g)
-            {
-                *s = (*s - kg).max(0.0);
+            for &(g, kg) in &protected {
+                if let Some(s) = spare.get_mut(g) {
+                    *s = (*s - kg).max(0.0);
+                }
             }
             reserve_food_kcal(&spare, goods)
         } else {
@@ -5960,7 +5960,10 @@ impl Population {
             labour_per_day,
             seed_kg,
             room: target_days / (target_days + grain_days),
-            need_kg: farm::need_grain_kg(member_count, params, grain_kcal),
+            // Less what its second crops are expected to bring in the grain's place (slice B20c).
+            need_kg: (farm::need_grain_kg(member_count, params, grain_kcal)
+                - self.instead_kg(ctx, hh_id))
+            .max(0.0),
             plan_yield_share: params.farm.plan_yield_share,
             workable_share: workable_share(ctx.land, params.farm.crop),
             peak_ratio: peak_ratio(params),
@@ -6882,7 +6885,7 @@ impl Population {
             // is for, and take it as before.
             let hearth_kept = out_good.purpose != GoodUse::Food;
             let have = |g: usize| {
-                let held = make::available(&stores, goods, g, reserve_ok, protected);
+                let held = make::available(&stores, goods, g, reserve_ok, &protected);
                 if hearth_kept {
                     (held - market::hearth_keep(params, goods, g, household_fuel_day, &knows_any))
                         .max(0.0)
@@ -7099,7 +7102,7 @@ impl Population {
                 && make::in_use(goods, out, held_of(out)) < decide::MIN_TOOL
                 && make::hearth_tool(&catalog.recipes, goods, out)
             {
-                let all = |g: usize| make::available(&stores, goods, g, reserve_ok, protected);
+                let all = |g: usize| make::available(&stores, goods, g, reserve_ok, &protected);
                 let most = wanted.min(make::units_in(r, f64::from(a.max_minutes), speed));
                 let free = (make::units_from_inputs(r, &all) + waiting).min(most);
                 oven_weighed.set(Some((from_inputs.min(most), free)));
@@ -9218,7 +9221,7 @@ impl Population {
         let protected = if reserve_ok {
             self.protected_seed_of(ctx, household)
         } else {
-            None
+            Vec::new()
         };
         let hours = f64::from(minutes) / 60.0;
         let mut units = make::units_in(recipe, f64::from(minutes), speed);
@@ -9339,8 +9342,14 @@ impl Population {
                         make::give(recipe, &mut x.stores, goods, u, q);
                     }
                     if !running {
-                        let started =
-                            make::start(recipe, &mut x.stores, goods, units, reserve_ok, protected);
+                        let started = make::start(
+                            recipe,
+                            &mut x.stores,
+                            goods,
+                            units,
+                            reserve_ok,
+                            &protected,
+                        );
                         turned = started;
                         if started > 0.0 {
                             x.batches.push(Batch {
@@ -9360,7 +9369,7 @@ impl Population {
                         units,
                         quality,
                         reserve_ok,
-                        protected,
+                        &protected,
                     );
                 }
             }
@@ -10644,7 +10653,7 @@ impl Population {
         let protected = if reserve_ok {
             self.protected_seed_of(ctx, household)
         } else {
-            None
+            Vec::new()
         };
         let Some(&hh) = self.hh_index.get(&household) else {
             return;
@@ -10657,9 +10666,11 @@ impl Population {
         hh.settle_stores(now, goods, &home_hearth(params, members));
         hh.stores.resize(goods.len(), 0.0);
         // The seed to sow the ground already cropped is set aside before the meal.
-        let set_aside =
-            protected.map(|(g, kg)| (g, hh.stores.get(g).copied().unwrap_or(0.0).clamp(0.0, kg)));
-        if let Some((g, kg)) = set_aside {
+        let set_aside: Vec<(usize, f64)> = protected
+            .iter()
+            .map(|&(g, kg)| (g, hh.stores.get(g).copied().unwrap_or(0.0).clamp(0.0, kg)))
+            .collect();
+        for &(g, kg) in &set_aside {
             hh.stores[g] -= kg;
         }
         let before = hh.stores.clone();
@@ -10702,7 +10713,7 @@ impl Population {
             .add_changes(&before, &hh.stores, Flow::Eaten, Flow::Eaten);
         // What of each good was eaten, and its stock before (ADR-0045), while any food is loaded.
         let eaten: Vec<(usize, f64, f64)> = if self.contagion.food_loaded() {
-            let aside = |g: usize| set_aside.filter(|s| s.0 == g).map_or(0.0, |s| s.1);
+            let aside = |g: usize| set_aside.iter().find(|s| s.0 == g).map_or(0.0, |s| s.1);
             before
                 .iter()
                 .zip(&hh.stores)
@@ -10713,7 +10724,7 @@ impl Population {
         } else {
             Vec::new()
         };
-        if let Some((g, kg)) = set_aside {
+        for (g, kg) in set_aside {
             hh.stores[g] += kg;
         }
         // The dishes' wood burned at the meal, once: no burn of the fire kept in runs below the
@@ -11351,6 +11362,8 @@ impl Population {
         laps::lap("begin_boats");
         // Households whose day it is and whose seed is short at the window put grain into seed,
         // before they weigh borrowing (brief `seed-for-sowing` §3 A).
+        // As the season opens they first settle which of their ground bears what (slice B20c).
+        self.turn_fields(ctx, day, false);
         self.seed_from_grain(ctx, day, false);
         laps::lap("seed_from_grain");
         // Households whose day it is weigh borrowing, and loans due are paid (M7d slice CA).

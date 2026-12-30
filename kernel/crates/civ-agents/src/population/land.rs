@@ -263,8 +263,9 @@ impl Population {
     }
 
     /// The area household `household` of `members` needs to crop, hectares, as households plan
-    /// it themselves ([`farm::need_area_ha`]), at the yield its fields of the grain have given; 0
-    /// without a crop.
+    /// it themselves ([`farm::need_area_ha`]), at the yield its fields of the grain have given,
+    /// and the ground it has under crops grown beside it, which stand in for some of the grain
+    /// (slice B20c); 0 without a crop.
     pub(super) fn need_ha(&self, ctx: &Ctx, household: PermanentId, members: usize) -> f64 {
         let ci = ctx.params.farm.crop;
         let Some(crop) = ctx.catalog.crops.get(ci) else {
@@ -277,7 +278,9 @@ impl Population {
             .map_or(0.0, |g| g.kcal_per_kg);
         let fields = self.fields_of(ctx.land, household);
         let expected = farm::expected_yield_kg_ha(fields, crop, ci, ctx.now.day_index());
-        farm::need_area_ha(members, ctx.params, crop, kcal, expected)
+        let instead = self.instead_kg(ctx, household);
+        farm::need_area_beside_ha(members, ctx.params, crop, kcal, expected, instead)
+            + self.second_ground_ha(ctx, household)
     }
 
     /// Whether a field is vacant under the regime: nobody may work it until it changes hands.

@@ -185,8 +185,51 @@ pub fn need_area_ha(
     kcal: f64,
     yield_kg_ha: f64,
 ) -> f64 {
+    need_area_beside_ha(members, params, crop, kcal, yield_kg_ha, 0.0)
+}
+
+/// [`need_area_ha`] where other crops are expected to bring as much food as `instead_kg` kilograms
+/// of the grain, which it then need not grow (slice B20c).
+pub fn need_area_beside_ha(
+    members: usize,
+    params: &PeopleParams,
+    crop: &CropParams,
+    kcal: f64,
+    yield_kg_ha: f64,
+    instead_kg: f64,
+) -> f64 {
     let net = yield_kg_ha * params.farm.plan_yield_share - crop.seed_kg_per_ha;
-    need_grain_kg(members, params, kcal) / net.max(1.0)
+    (need_grain_kg(members, params, kcal) - instead_kg).max(0.0) / net.max(1.0)
+}
+
+/// The ground a household of `members` would put under a crop it grows beside its grain, hectares:
+/// what grows `share` of the food it plans to grow, of a crop whose good holds `kcal` a kilogram,
+/// at a cautious share of the yield the crop gives on average ground, less the seed, as it
+/// reckons its grain's ([`need_area_ha`]). 0 for a crop that would not bring back its seed, or
+/// that nobody eats (slice B20c). In fields: [`whole_fields_ha`].
+pub fn second_share_ha(
+    members: usize,
+    params: &PeopleParams,
+    crop: &CropParams,
+    kcal: f64,
+    share: f64,
+) -> f64 {
+    let net = crop.yield_kg_per_ha * params.farm.plan_yield_share - crop.seed_kg_per_ha;
+    if net <= 0.0 || kcal <= 0.0 {
+        return 0.0;
+    }
+    // A year's food in kilocalories: the kilograms of a food of one a kilogram.
+    share * need_grain_kg(members, params, 1.0) / (kcal * net)
+}
+
+/// The whole fields that fit in `ha` hectares, hectares: a field is under one crop, and a crop
+/// grown beside the grain takes no more than its share (slice B20c).
+pub fn whole_fields_ha(ha: f64, params: &PeopleParams) -> f64 {
+    let field = params.farm.field_ha();
+    if field <= 0.0 {
+        return 0.0;
+    }
+    (ha / field + 1e-9).floor().max(0.0) * field
 }
 
 /// The yield a household expects of its fields of crop `ci` on `day`, kilograms a hectare: what
@@ -385,7 +428,7 @@ pub(crate) fn sowing_days_left(crop: &CropParams, day: i64) -> f64 {
 }
 
 /// Days from `day` until the crop's next window for preparing ground opens (0 within it).
-fn days_to_window(crop: &CropParams, day: i64) -> f64 {
+pub(crate) fn days_to_window(crop: &CropParams, day: i64) -> f64 {
     if crop.can_prepare(day) {
         return 0.0;
     }
@@ -2347,5 +2390,35 @@ mod tests {
         let h_per_kg = m.h_per_kg(5.0);
         assert_eq!(o.field, Some(beans.id));
         assert!((o.kcal_per_hour - 0.04 * 3400.0 / h_per_kg).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_second_crop_takes_whole_fields_within_its_share_and_the_grain_grows_the_rest() {
+        let params = crate::found::tests::params();
+        let emmer = crop();
+        let mut beans = pulse();
+        (beans.yield_kg_per_ha, beans.seed_kg_per_ha) = (500.0, 80.0);
+        // Six people plan to grow 6 x 2,100 kcal x 365 days x 0.75; a tenth of it, at 0.8 of 500 kg
+        // less 80 of seed a hectare, is grown on 0.317 ha: one field of a quarter hectare.
+        let share =
+            |members: usize, share: f64| second_share_ha(members, &params, &beans, 3400.0, share);
+        let ha = 0.1 * 6.0 * 2100.0 * 365.0 * 0.75 / (3400.0 * 320.0);
+        assert!((share(6, 0.1) - ha).abs() < 1e-9, "{}", share(6, 0.1));
+        assert_eq!(whole_fields_ha(share(6, 0.1), &params), 0.25);
+        assert_eq!(whole_fields_ha(share(6, 0.2), &params), 0.5);
+        // Two people's tenth is less than a field, so they grow none: never more than the share.
+        assert_eq!(whole_fields_ha(share(2, 0.1), &params), 0.0);
+        assert_eq!(whole_fields_ha(0.75, &params), 0.75, "just what fits");
+        // A crop that gives nobody food, or not its own seed back, takes no ground.
+        assert_eq!(second_share_ha(6, &params, &beans, 0.0, 0.1), 0.0);
+        beans.yield_kg_per_ha = 100.0;
+        assert_eq!(second_share_ha(6, &params, &beans, 3400.0, 0.1), 0.0);
+        // The grain's ground is less by what the second crop brings in its place; to the bit as it
+        // was where none does.
+        let need = |instead: f64| need_area_beside_ha(6, &params, &emmer, 3340.0, 800.0, instead);
+        let alone = need_area_ha(6, &params, &emmer, 3340.0, 800.0);
+        assert_eq!(need(0.0), alone);
+        assert!((alone - need(55.0) - 55.0 / (0.8 * 800.0 - 90.0)).abs() < 1e-9);
+        assert_eq!(need(1.0e6), 0.0, "all it needs and more");
     }
 }

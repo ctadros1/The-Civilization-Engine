@@ -746,7 +746,7 @@ impl Population {
             })
         };
         let grown = value::grown_costs(
-            &catalog.crops,
+            params.farm.grown().filter_map(|ci| catalog.crops.get(ci)),
             n,
             params.farm.plan_yield_share,
             now.day_index(),
@@ -754,7 +754,17 @@ impl Population {
         );
         let by = || turned().flatten();
         let mut costs = value::own_costs_turned(catalog, &level, &by, &gathered, &grown);
+        // What only a crop nobody here grows would give stays without a cost: nobody could tell
+        // what it takes (slice B20c).
+        let ungrown: Vec<usize> = (0..catalog.crops.len())
+            .filter(|&ci| !params.farm.grown().any(|g| g == ci))
+            .flat_map(|ci| [catalog.crops[ci].good, catalog.crops[ci].seed_good])
+            .filter(|&g| costs.get(g).is_some_and(Option::is_none))
+            .collect();
         value::food_by_energy(&catalog.goods, &mut costs);
+        for g in ungrown {
+            costs[g] = None;
+        }
         costs
     }
 

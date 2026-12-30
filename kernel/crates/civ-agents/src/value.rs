@@ -25,8 +25,8 @@ const UNSEEN_RATE_SHARE: f64 = 0.5;
 /// `half_life(good)` days (0 for none). A kilogram held in spring had to be grown as more than a
 /// kilogram in the autumn before: storage links harvest prices to later ones (research 08-05
 /// §1.6), so grain is cheapest as it ripens and dearest just before.
-pub fn grown_costs(
-    crops: &[CropParams],
+pub fn grown_costs<'a>(
+    crops: impl IntoIterator<Item = &'a CropParams>,
     goods: usize,
     yield_share: f64,
     day: i64,

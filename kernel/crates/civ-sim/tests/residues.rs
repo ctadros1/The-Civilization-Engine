@@ -259,7 +259,7 @@ fn making_gas_leaves_tar_and_liquor_and_the_iron_recipes_slag_so_mass_closes() {
     assert_eq!(gives(&r, liquor), 0.13);
     let mut stores = vec![0.0; goods.len()];
     stores[coal] = 100.0;
-    let units = make::apply(&r, &mut stores, &goods, 100.0, 1.0, false, None);
+    let units = make::apply(&r, &mut stores, &goods, 100.0, 1.0, false, &[]);
     assert_eq!(units, 100.0);
     assert!((stores[gas] - 14.0).abs() < 1e-9 && (stores[coke] - 65.0).abs() < 1e-9);
     assert!(
@@ -349,7 +349,7 @@ fn forging_bar_from_a_bloom_or_from_scrap_leaves_what_the_bar_does_not_keep_as_s
         for &(g, kg) in &r.inputs {
             stores[g] = 2.0 * kg;
         }
-        let units = make::apply(&r, &mut stores, &goods, 2.0, 1.0, false, None);
+        let units = make::apply(&r, &mut stores, &goods, 2.0, 1.0, false, &[]);
         assert!((units - 2.0).abs() < 1e-9, "{id}: {units} units");
         assert!((stores[iron] - 2.0).abs() < 1e-9, "{id}: bar");
         assert!(
@@ -392,7 +392,7 @@ fn smelting_copper_leaves_the_ore_s_earth_and_the_copper_not_drawn_as_slag() {
     for &(g, kg) in &r.inputs {
         stores[g] = 2.0 * kg;
     }
-    let units = make::apply(&r, &mut stores, &goods, 2.0, 1.0, false, None);
+    let units = make::apply(&r, &mut stores, &goods, 2.0, 1.0, false, &[]);
     assert!((units - 2.0).abs() < 1e-9, "{units} units");
     assert!((stores[copper] - 2.0).abs() < 1e-9, "copper");
     assert!(

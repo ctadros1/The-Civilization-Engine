@@ -1,6 +1,7 @@
 // The shell's state: what the host last said, plus what the page itself knows. One store, plain
 // objects, listeners called on every change.
 
+import type { InView } from "./inview.js";
 import type { MapStatus } from "./map/view.js";
 import type { ConnectionStatus } from "./net/client.js";
 import type {
@@ -80,6 +81,9 @@ export interface AppState {
   snapshot: Snapshot | null;
   /** World epoch of the latest snapshot (ADR-0001). */
   epoch: number;
+  /** The people in view as last asked for, of the snapshot's world; null while the page need not
+   * ask, since the snapshot lists everybody (live-scale slice L08). */
+  inView: InView | null;
   /** Oldest first. */
   events: EventItem[];
   map: MapStatus;
@@ -210,6 +214,7 @@ export function initialState(): AppState {
     viewers: null,
     snapshot: null,
     epoch: 0,
+    inView: null,
     events: [],
     map: { state: "empty", message: "" },
     mapAvailable: true,

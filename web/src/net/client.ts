@@ -257,6 +257,14 @@ export class HostClient {
     return body.trips;
   }
 
+  /** The people of a rectangle and those named (wire 1.127), as the host's last snapshot has them:
+   * answered in the middle of a long midnight too. */
+  async people(ask: M.PeopleAsk): Promise<M.PeopleInView> {
+    const body = await this.query(M.getPeople(ask));
+    if (body.kind !== "people") throw new HostError("internal", "expected people");
+    return body.people;
+  }
+
   async person(id: number, decisions: number): Promise<M.PersonInfo> {
     const body = await this.query(M.getPerson(id, decisions));
     if (body.kind !== "person") throw new HostError("internal", "expected a person");

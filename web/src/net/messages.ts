@@ -433,6 +433,11 @@ export interface Snapshot {
   lastError: string | null;
   lastAutosaveUnixMs: number;
   people: PersonBrief[];
+  /** Everybody living, listed in `people` or not (wire 1.127). */
+  living: number;
+  /** `people` is a sample of them: only where many live, and only on a connection that has asked
+   * for the people in its view (`getPeople`). */
+  peopleSampled: boolean;
   settlements: SettlementBrief[];
   /** The newest chronicle entry's sequence number (0 = none). */
   chronicleHead: number;
@@ -2454,12 +2459,48 @@ export interface EarthworksInfo {
   tiles: { index: number; rev: number }[];
 }
 
+/** A rectangle of the map, metres from the north-west corner. */
+export interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/** Wire 1.127 (live scale, slice L08): whom the page asks for. */
+export interface PeopleAsk {
+  /** Everybody in it; null asks for nobody by where they are. */
+  view: Box | null;
+  /** These, wherever they are; at most 256. */
+  ids: number[];
+  /** Households asked after; at most 256. */
+  households: number[];
+}
+
+/** The answer, from the rows of one snapshot of the host. */
+export interface PeopleInView {
+  /** Those of the rectangle, or a sample of them, and those asked for by id who live. */
+  people: PersonBrief[];
+  /** Everybody in the rectangle, and how many of them are in `people`. */
+  inView: number;
+  shown: number;
+  /** Everybody living, wherever they are. */
+  living: number;
+  /** The minute the rows are of. */
+  minute: number;
+  epoch: number;
+  worldId: string;
+  /** Each household asked after: how many of it live, and the eldest of them (0 = nobody). */
+  homes: { household: number; living: number; eldest: number }[];
+}
+
 export type ResponseBody =
   | { kind: "ack"; message: string }
   | { kind: "raster"; tile: RasterTile }
   | { kind: "hydrography"; hydrography: Hydrography }
   | { kind: "saves"; saves: SaveEntry[] }
   | { kind: "trips"; trips: TripInfo[] }
+  | { kind: "people"; people: PeopleInView }
   | { kind: "person"; person: PersonInfo }
   | { kind: "chronicle"; entries: ChronicleEntry[]; head: number }
   | { kind: "fields"; rev: number; fields: FieldInfo[] }
@@ -3143,6 +3184,21 @@ export function getTrips(ids: number[]): Uint8Array {
   return query(b, W.QueryBody.GetTrips, W.GetTrips.createGetTrips(b, vector));
 }
 
+/** Wire 1.127: the people of a rectangle and those named, as the host's last snapshot has them. */
+export function getPeople(ask: PeopleAsk): Uint8Array {
+  const b = new flatbuffers.Builder(64 + (ask.ids.length + ask.households.length) * 8);
+  const ids = W.GetPeople.createIdsVector(b, ask.ids.map((id) => BigInt(id)));
+  const households = W.GetPeople.createHouseholdsVector(b, ask.households.map((id) => BigInt(id)));
+  W.GetPeople.startGetPeople(b);
+  if (ask.view) {
+    W.GetPeople.addFrom(b, W.Vec2.createVec2(b, ask.view.x0, ask.view.y0));
+    W.GetPeople.addTo(b, W.Vec2.createVec2(b, ask.view.x1, ask.view.y1));
+  }
+  W.GetPeople.addIds(b, ids);
+  W.GetPeople.addHouseholds(b, households);
+  return query(b, W.QueryBody.GetPeople, W.GetPeople.endGetPeople(b));
+}
+
 export function getPerson(id: number, decisions: number): Uint8Array {
   const b = new flatbuffers.Builder(32);
   return query(b, W.QueryBody.GetPerson, W.GetPerson.createGetPerson(b, BigInt(id), decisions));
@@ -3606,6 +3662,9 @@ export function decodeSnapshot(payload: Uint8Array): Snapshot {
     lastError: s.lastError() || null,
     lastAutosaveUnixMs: Number(s.lastAutosaveUnixMs()),
     people: personBriefs(s),
+    // Not told by a host before wire 1.127, which lists everybody.
+    living: s.living() || s.peopleLength(),
+    peopleSampled: s.peopleSampled(),
     settlements: settlementBriefs(s),
     chronicleHead: Number(s.chronicleHead()),
     fieldsRev: Number(s.fieldsRev()),
@@ -4075,7 +4134,26 @@ function earthworks(w: W.Earthworks): EarthworksInfo {
   return { rev: Number(w.rev()), works, tileCells: w.tileCells(), tilesX: w.tilesX(), tiles };
 }
 
-function personBriefs(s: W.Snapshot): PersonBrief[] {
+function peopleInView(a: W.PeopleInView): PeopleInView {
+  const homes: PeopleInView["homes"] = [];
+  for (let i = 0; i < a.homesLength(); i++) {
+    const h = a.homes(i);
+    if (!h) continue;
+    homes.push({ household: Number(h.household()), living: h.living(), eldest: Number(h.eldest()) });
+  }
+  return {
+    people: personBriefs(a),
+    inView: a.inView(),
+    shown: a.shown(),
+    living: a.living(),
+    minute: Number(a.minute()),
+    epoch: a.epoch(),
+    worldId: a.worldId() ?? "",
+    homes,
+  };
+}
+
+function personBriefs(s: Pick<W.Snapshot, "people" | "peopleLength">): PersonBrief[] {
   const out: PersonBrief[] = [];
   const brief = new W.PersonBrief();
   const v = new W.Vec2();
@@ -5971,6 +6049,11 @@ export function decodeResponse(payload: Uint8Array): ResponseBody {
       const t = r.body(new W.Trips()) as W.Trips | null;
       if (!t) break;
       return { kind: "trips", trips: trips(t) };
+    }
+    case W.ResponseBody.PeopleInView: {
+      const p = r.body(new W.PeopleInView()) as W.PeopleInView | null;
+      if (!p) break;
+      return { kind: "people", people: peopleInView(p) };
     }
     case W.ResponseBody.PersonInfo: {
       const p = r.body(new W.PersonInfo()) as W.PersonInfo | null;

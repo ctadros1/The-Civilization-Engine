@@ -9,6 +9,17 @@ import { depositWords } from "./deposits.js";
 import { formatDistance, simDate } from "./format.js";
 import { MapView, type PointerInfo } from "./map/view.js";
 import { hireText, sheavesText, tenureText } from "./fields.js";
+import {
+  MOST_NAMED,
+  ViewReader,
+  briefOf,
+  drawnFrom,
+  drawnWords,
+  livingOf,
+  manyLive,
+  worldKey,
+  type Wish,
+} from "./inview.js";
 import { pathWords } from "./paths.js";
 import { HostClient, HostError } from "./net/client.js";
 import * as M from "./net/messages.js";
@@ -54,6 +65,10 @@ let shownWorld = "";
  */
 const PANELS_ONLY = new URLSearchParams(location.search).get("view") === "panels";
 
+/** `?people=asked`: the page asks for the people in its view though the snapshot lists everybody,
+ * so a test can see it do so in a small world. */
+const ASK_ALWAYS = new URLSearchParams(location.search).get("people") === "asked";
+
 /** Decision receipts the inspector asks for. */
 const DECISIONS_SHOWN = 8;
 /** Least real time between refreshes of the inspected person, milliseconds. */
@@ -67,13 +82,19 @@ const client = new HostClient(socketUrl(), {
   welcome: (welcome) => {
     // A new connection may be to a restarted host: redraw from scratch.
     shownWorld = "";
+    viewReader.restart();
     map.setActivities(welcome.activities);
-    store.update({ welcome, viewers: null, events: [], chronicle: [], selected: null });
+    store.update({ welcome, viewers: null, events: [], chronicle: [], selected: null, inView: null });
     map.setSelected(null);
   },
   snapshot: (snapshot, epoch) => {
-    store.update({ snapshot, epoch });
+    snapshotsSeen++;
+    const world = snapshot.world ? worldKey(epoch, snapshot.world.worldId) : "";
+    const held = store.state.inView;
+    const inView = held?.world === world && (ASK_ALWAYS || manyLive(snapshot)) ? held : null;
+    store.update({ snapshot, epoch, inView });
     drawSnapshot(snapshot);
+    viewReader.look();
     void syncChronicle();
     void syncMarkets();
     void syncFirms();
@@ -92,6 +113,73 @@ const client = new HostClient(socketUrl(), {
   events: (items) => store.update({ events: mergeEvents(store.state.events, items) }),
   viewers: (viewers) => store.update({ viewers }),
 }, viewerName);
+
+/** Snapshots seen by this page: the people in view are asked for again after each. */
+let snapshotsSeen = 0;
+/** The households of the field under the pointer. */
+let pointedHomes: number[] = [];
+/** The person the map is to centre on as soon as it is told where they are. */
+let toFind: number | null = null;
+
+/** Asks for the people in view, where too many live for a snapshot to list (slice L08). */
+const viewReader = new ViewReader({
+  wish: wishForView,
+  ask: (ask) => client.people(ask),
+  told: (inView) => {
+    store.update({ inView });
+    if (store.state.snapshot) map.showPeople(drawnPeople(store.state.snapshot));
+    followSelected();
+    findPerson();
+    map.readPointer();
+  },
+  failed: (e) => {
+    console.warn(`tce: the people in view could not be read: ${String(e)}`);
+    // A host from before wire 1.127 knows no such question, and lists everybody.
+    return e instanceof HostError && e.code === "bad-request";
+  },
+  now: () => performance.now(),
+  later: (call, ms) => window.setTimeout(call, ms),
+});
+
+/** The rectangle on screen; the person selected, who is the one followed, and those who go with a
+ * band, whom the map draws lines from; and the households the page tells of. */
+function wishForView(): Wish | null {
+  const { snapshot, epoch, selected, building } = store.state;
+  if (!snapshot?.world || !(ASK_ALWAYS || manyLive(snapshot))) return null;
+  const ids = new Set(selected ? [selected.id] : []);
+  for (const b of snapshot.bands) {
+    for (const m of b.members) if (ids.size < MOST_NAMED) ids.add(m);
+  }
+  const households = new Set([building?.info?.household ?? 0, ...pointedHomes]);
+  households.delete(0);
+  return {
+    world: worldKey(epoch, snapshot.world.worldId),
+    moment: snapshotsSeen,
+    view: map.viewBox(),
+    ids: [...ids],
+    households: [...households],
+  };
+}
+
+/** Whom the map draws: the people in view as last told, else those the snapshot lists; and says
+ * how many of how many they are. */
+function drawnPeople(snapshot: M.Snapshot): M.PersonBrief[] {
+  const from = drawnFrom(store.state.inView, map.viewBox());
+  const words = drawnWords(snapshot, from);
+  const drawn = byId("drawn");
+  if (drawn.textContent !== words) drawn.textContent = words;
+  drawn.hidden = words === "";
+  return from ? from.told.people : snapshot.people;
+}
+
+/** Centres the map on the person it was asked to find, once it is told of them. */
+function findPerson(): void {
+  if (toFind === null) return;
+  const brief = briefOf(store.state.snapshot, store.state.inView, toFind);
+  if (brief === undefined) return;
+  toFind = null;
+  if (brief) lookAt(brief.x, brief.y, 1);
+}
 
 /** The world the chronicle and selection belong to. */
 let historyWorld = "";
@@ -195,6 +283,7 @@ function buildingPage(id: number, error: string | null): BuildingPage {
 /** Opens building `id`'s page in the side panel, over whatever it shows (plan §2, core loop 3). */
 function openBuilding(id: number): void {
   store.update({ building: buildingPage(id, null), settlementPage: null });
+  viewReader.look();
 }
 
 /** Closes the building's page: the side panel shows again what it showed before. */
@@ -1647,6 +1736,7 @@ async function refreshPerson(force: boolean): Promise<void> {
 }
 
 function select(id: number | null): void {
+  toFind = null;
   map.setSelected(id);
   store.update({
     selected: id === null ? null : { id, info: null, error: null },
@@ -1658,6 +1748,7 @@ function select(id: number | null): void {
     following: id !== null && store.state.following,
   });
   followSelected();
+  viewReader.look();
   if (id !== null) void refreshPerson(true);
   // The person selected is the one followed: their settlement is lived in detail.
   const follow = id ?? 0;
@@ -1670,31 +1761,32 @@ function select(id: number | null): void {
 map.onSelect = (id) => select(id);
 map.onBuilding = (b) => openBuilding(b.id);
 map.onUserMove = () => {
+  toFind = null;
   if (!store.state.following) return;
   store.update({ following: false });
   followSelected();
 };
 
 /** Keeps the map centred on the person selected while following (plan §2), where the map draws
- * them each frame, at the zoom the viewer chose; following ends when they are no longer among
- * the people on the map. */
+ * them each frame, at the zoom the viewer chose; following ends when they live no more, and goes
+ * on while the page has yet to be told of them. */
 function followSelected(): void {
-  const { following, selected, snapshot } = store.state;
-  const brief =
-    following && selected ? snapshot?.people.find((p) => p.id === selected.id) : undefined;
-  if (following && snapshot && !brief) store.update({ following: false });
+  const { following, selected, snapshot, inView } = store.state;
+  const id = following && snapshot && selected ? selected.id : null;
+  const brief = id === null ? null : briefOf(snapshot, inView, id);
+  if (following && snapshot && brief === null) store.update({ following: false });
   if (PANELS_ONLY) {
     if (brief) lookAt(brief.x, brief.y, 0);
     return;
   }
-  map.setFollowing(brief ? brief.id : null);
+  map.setFollowing(brief === null ? null : id);
 }
 
 /** Brings the map up to a snapshot: its world, people and season, and each layer that changed. */
 function drawSnapshot(snapshot: M.Snapshot): void {
   syncMap();
   map.setPeople(
-    snapshot.people,
+    drawnPeople(snapshot),
     snapshot.settlements,
     snapshot.clock,
     snapshot.bands,
@@ -1761,9 +1853,11 @@ async function command(payload: Uint8Array): Promise<void> {
 
 map.onStatus = (status) => store.update({ map: status });
 
-/** The households with someone living in them, from the latest snapshot. */
-function livingHouseholds(): Set<number> {
-  return new Set(store.state.snapshot?.people.map((p) => p.household) ?? []);
+/** Who holds a field and on what terms, after a separator; nothing while the page has yet to be
+ * told whether its households live. */
+function tenureWords(f: M.FieldInfo): string {
+  const living = livingOf(store.state.snapshot, store.state.inView, [f.household, f.holder]);
+  return living ? `; ${tenureText(f, living)}` : "";
 }
 
 const readout = byId("readout");
@@ -1772,6 +1866,11 @@ readout.textContent = IDLE_READOUT;
 readout.classList.add("idle");
 map.onPointer = (info: PointerInfo | null) => {
   readout.classList.toggle("idle", !info);
+  const homes = info?.field ? [info.field.household, info.field.holder] : [];
+  if (homes.join() !== pointedHomes.join()) {
+    pointedHomes = homes;
+    viewReader.look();
+  }
   if (!info) {
     readout.textContent = IDLE_READOUT;
     return;
@@ -1782,7 +1881,7 @@ map.onPointer = (info: PointerInfo | null) => {
   // Wire 1.116: where its reaped sheaves lie, at the field and at home.
   const sheaves = info.field ? sheavesText(info.field) : "";
   const field = info.field
-    ? ` · field: ${info.field.status}; ${tenureText(info.field, livingHouseholds())}${sheaves ? `; ${sheaves}` : ""}${hire ? `; ${hire}` : ""}`
+    ? ` · field: ${info.field.status}${tenureWords(info.field)}${sheaves ? `; ${sheaves}` : ""}${hire ? `; ${hire}` : ""}`
     : "";
   const path = info.path && !info.building ? ` · ${pathWords(info.path)}` : "";
   const building = info.building ? ` · ${buildingWords(info.building)}` : "";
@@ -1820,6 +1919,7 @@ map.onPointer = (info: PointerInfo | null) => {
 const scaleBar = byId("scalebar-bar");
 const scaleText = byId("scalebar-text");
 map.onCamera = () => {
+  viewReader.look();
   const pxPerM = map.scale;
   if (!(pxPerM > 0)) return;
   let metres = 1;
@@ -1872,8 +1972,8 @@ bindUi(store, {
   },
   focusPerson: (id) => {
     select(id);
-    const brief = store.state.snapshot?.people.find((p) => p.id === id);
-    if (brief) lookAt(brief.x, brief.y, 1);
+    toFind = id;
+    findPerson();
   },
   focusSettlement,
   setResolutionByFocus: (on) => sendResolution(on),
@@ -2506,6 +2606,13 @@ const hooks = {
     };
   },
   peopleOnScreen: () => map.peopleOnScreen(),
+  /** The people in view as last asked for (wire 1.127); null while the snapshot lists everybody. */
+  peopleInView: () => {
+    const told = store.state.inView?.told;
+    if (!told) return null;
+    const { inView, shown, living, minute } = told;
+    return { inView, shown, living, minute, ids: told.people.map((p) => p.id) };
+  },
   briefs: () =>
     store.state.snapshot?.people.map((p) => ({
       id: p.id,

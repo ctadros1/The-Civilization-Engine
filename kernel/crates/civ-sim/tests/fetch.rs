@@ -4385,8 +4385,9 @@ fn while_one_member_is_out_in_the_household_boat_no_other_sets_off_in_it() {
 /// the order they were begun): one begun by a household that is no more, passed on half made and
 /// finished after the errand was planned by the household's made one. (Nobody takes a boat across
 /// the river here. Since the ferry's second stage a member may cross in a boat of the household's
-/// to gather on the far bank, and with the errand's boat out that is the elder: in the run of 2026-12-30 the elder lay three rows and three columns from its bank, a
-/// diagonal over the water, and nowhere near the seller's, a mile and a half off.)
+/// to gather on the far bank, and with the errand's boat out that is the elder: in the run of
+/// 2026-12-30 it lay three rows and three columns from its bank, a diagonal over the water, and
+/// nowhere near the seller's, a mile and a half off.)
 #[test]
 fn an_errand_goes_in_the_boat_it_names_where_two_are_drawn_up_at_one_bank() {
     let (sc, stone, other) = boat_scene();

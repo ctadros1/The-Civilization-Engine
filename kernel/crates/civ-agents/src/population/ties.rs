@@ -6,6 +6,8 @@ use crate::ties::Act;
 
 /// Purpose tag for the draw of a session's company at the hearth.
 pub const PURPOSE_HEARTH: u64 = 0x6865_6172_7468_3031; // "hearth01"
+/// And at the hearth of another place, reached in a day lived by household.
+pub const PURPOSE_ABROAD: u64 = 0x6865_6172_6162_7264; // "hearabrd"
 
 impl Population {
     /// The member who stands for household `household` in what passes between households (a
@@ -166,6 +168,21 @@ impl Population {
         minutes: u32,
         sessions: u32,
     ) {
+        self.keep_company_at(ctx, me, present, minutes, sessions, None);
+    }
+
+    /// [`Self::keep_company`], at the hearth of `abroad` where it is given: a day lived by
+    /// household is all of one minute, so whoever sat at their own hearth and at another's in it
+    /// would draw both by one key.
+    pub(super) fn keep_company_at(
+        &mut self,
+        ctx: &Ctx,
+        me: PermanentId,
+        present: &[PermanentId],
+        minutes: u32,
+        sessions: u32,
+        abroad: Option<PermanentId>,
+    ) {
         let tp = &ctx.params.ties;
         let Some(household) = self.person(me).map(|p| p.household) else {
             return;
@@ -195,8 +212,11 @@ impl Population {
         // otherwise someone known, the better known the likelier (research 04-04 §1.5: people
         // keep up the ties that matter to them). The draw is keyed by person and minute, so it
         // touches no other draw.
-        let mut rng =
-            Rng64::from_key(&[ctx.seed, PURPOSE_HEARTH, me.get(), ctx.now.minutes() as u64]);
+        let minute = ctx.now.minutes() as u64;
+        let mut rng = match abroad {
+            None => Rng64::from_key(&[ctx.seed, PURPOSE_HEARTH, me.get(), minute]),
+            Some(s) => Rng64::from_key(&[ctx.seed, PURPOSE_ABROAD, me.get(), minute, s.get()]),
+        };
         let mut known: Vec<(f64, PermanentId)> = Vec::new();
         let mut skip = out.clone();
         for t in self.ties.of(me) {

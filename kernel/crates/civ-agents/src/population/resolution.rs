@@ -295,10 +295,11 @@ const SHARED: [Behavior; 37] = [
     Behavior::Mill,
 ];
 
-/// Behaviours never taken while household-resolved (ADR-0032 §2): journeys to another place
-/// (a visit, a fetch, carrying dues, a band) and the fire behaviours, as no fire
+/// Behaviours whose hours are never shared out while household-resolved (ADR-0032 §2): journeys to
+/// another place (a visit, a fetch, carrying dues, a band) and the fire behaviours, as no fire
 /// starts there and a burning settlement is held Detailed. Sleep, meals and water are lived apart
-/// from the shares.
+/// from the shares, and so are [`JOURNEYS`] where a day has them ([`Population::set_journeys`]):
+/// without them none of these is ever taken.
 pub const NOT_TAKEN: [Behavior; 9] = [
     Behavior::Visit,
     Behavior::Fetch,
@@ -355,7 +356,7 @@ fn kept_among(b: Behavior) -> Option<bool> {
     }
 }
 
-fn behavior_of(ctx: &Ctx, c: &decide::Candidate) -> Option<Behavior> {
+pub(super) fn behavior_of(ctx: &Ctx, c: &decide::Candidate) -> Option<Behavior> {
     ctx.catalog
         .activities
         .get(usize::from(c.scored.def))
@@ -376,7 +377,7 @@ fn work_minutes(c: &decide::Candidate) -> u32 {
 /// Minutes one repetition of option `c` takes from `home`: its work and its walks. Its walks are
 /// reckoned straight off trail from where each begins (an approximation the day's length only
 /// weighs; the travel field gives a walk's time when slice DI measures it).
-fn option_minutes(ctx: &Ctx, c: &decide::Candidate, home: (f32, f32)) -> f64 {
+pub(super) fn option_minutes(ctx: &Ctx, c: &decide::Candidate, home: (f32, f32)) -> f64 {
     let speed = ctx.params.nav.tobler_ms(0.0) * ctx.params.nav.offtrail_factor * 60.0;
     let mut at = home;
     let mut walk = 0.0;
@@ -401,7 +402,7 @@ fn lays_claim(c: &decide::Candidate) -> Option<usize> {
 
 /// Whether option `c` is lived at most once a day: a [`ONCE`] behaviour, or a claim to new
 /// ground, a home or a workshop.
-fn once(ctx: &Ctx, c: &decide::Candidate) -> bool {
+pub(super) fn once(ctx: &Ctx, c: &decide::Candidate) -> bool {
     behavior_of(ctx, c).is_some_and(|b| ONCE.contains(&b)) || lays_claim(c).is_some()
 }
 
@@ -482,7 +483,12 @@ fn shortened(ctx: &Ctx, c: &decide::Candidate, minutes: f64, home: (f32, f32)) -
 /// probabilities: once it is had it is no option, as in a Detailed day's later decisions, so an hour's
 /// trying much wanted takes an hour of a half-day and not all of it. `None` where nothing takes any
 /// time.
-fn wanted(probs: &[f64], lengths: &[f64], caps: &[f64], waking: f64) -> Option<Vec<f64>> {
+pub(super) fn wanted(
+    probs: &[f64],
+    lengths: &[f64],
+    caps: &[f64],
+    waking: f64,
+) -> Option<Vec<f64>> {
     let mut want: Vec<Option<f64>> = vec![None; probs.len()];
     let mut left = waking;
     loop {
@@ -543,26 +549,9 @@ fn whole_counts(want: &[f64], cap: &[f64], shortened: &[bool]) -> Vec<u32> {
     counts
 }
 
-/// How many times a day each option is lived (ADR-0032 §2): each option is chosen with the
-/// probability [`decide::choose`] would give it, and lasts its work and its walk there and back,
-/// so over `waking` minutes it is chosen `waking · p / Σ p·T` times. Only [`SHARED`] behaviours
-/// count, [`ONCE`] at most once, and an option that lays claim to new ground, a home or a
-/// workshop once, the time it leaves shared among the rest ([`wanted`]). Who has `tried` already
-/// today has no session of trying left to choose, as the gap between them leaves none in a
-/// Detailed day: were it counted and then not held, it would crowd out an evening's gathering or
-/// poll. Each is lived its whole repetitions, and the fraction of one left as a last repetition
-/// shortened to fit it where its work can be ([`shortened`]); every other option's count is
-/// rounded by largest remainder as it was before ([`whole_counts`]; plan §9, "The household day
-/// lives the fraction of a repetition"). What was wanted and dealt is counted in `dealt`.
-fn shares(
-    ctx: &Ctx,
-    plan: &Planned,
-    waking: f64,
-    home: (f32, f32),
-    tried: bool,
-    dealt: &mut Dealt,
-) -> Vec<Share> {
-    dealt.to_share += waking.max(0.0);
+/// The options of a part that its hours are shared among: those of the [`SHARED`] behaviours,
+/// but for a session of trying where they have `tried` already today.
+fn shared_options(ctx: &Ctx, plan: &Planned, tried: bool) -> Vec<usize> {
     // Options moved by a boat or a cart wait for the journeys they make (slice DH lists them); a
     // ride on a line's train is lived in the block (M10b slice DX, fourth part).
     let moved = |c: &decide::Candidate| {
@@ -573,13 +562,36 @@ fn shares(
             )
         })
     };
-    let idx: Vec<usize> = (0..plan.cands.len())
+    (0..plan.cands.len())
         .filter(|&i| {
             behavior_of(ctx, &plan.cands[i]).is_some_and(|b| {
                 SHARED.contains(&b) && !NOT_TAKEN.contains(&b) && !(tried && b == Behavior::Try)
             }) && !moved(&plan.cands[i])
         })
-        .collect();
+        .collect()
+}
+
+/// How many times a day each option is lived (ADR-0032 §2): each option is chosen with the
+/// probability [`decide::choose`] would give it, and lasts its work and its walk there and back,
+/// so over `waking` minutes it is chosen `waking · p / Σ p·T` times. Only [`SHARED`] behaviours
+/// count, [`ONCE`] at most once, and an option that lays claim to new ground, a home or a
+/// workshop once, the time it leaves shared among the rest ([`wanted`]). Who has `tried` already
+/// today has no session of trying left to choose, as the gap between them leaves none in a
+/// Detailed day: were it counted and then not held, it would crowd out an evening's gathering or
+/// poll. Each is lived its whole repetitions, and the fraction of one left as a last repetition
+/// shortened to fit it where its work can be ([`shortened`]); every other option's count is
+/// rounded by largest remainder as it was before ([`whole_counts`]; plan §9, "The household day
+/// lives the fraction of a repetition"). What was wanted and dealt is counted in `dealt`. The
+/// options are those of `idx` ([`shared_options`]).
+fn shares(
+    ctx: &Ctx,
+    plan: &Planned,
+    waking: f64,
+    home: (f32, f32),
+    idx: Vec<usize>,
+    dealt: &mut Dealt,
+) -> Vec<Share> {
+    dealt.to_share += waking.max(0.0);
     if idx.is_empty() || waking <= 0.0 {
         return Vec::new();
     }
@@ -816,7 +828,7 @@ impl Population {
 
     /// Whether person `h` is parked: their activity has no steps and stands at
     /// [`PARKED_STEP`], so nothing is scheduled for them.
-    fn parked(&self, h: Handle<Person>) -> bool {
+    pub(super) fn parked(&self, h: Handle<Person>) -> bool {
         self.people
             .get(h)
             .is_some_and(|p| p.act.steps.is_empty() && p.act.step == PARKED_STEP)
@@ -832,7 +844,7 @@ impl Population {
     /// Parks person `h` as [`Self::park`] does, set down at home if `home`, else left where they
     /// stand (between the repetitions of a household-resolved day's part, whose next walk sets
     /// off from there).
-    fn park_where(&mut self, ctx: &mut Ctx, h: Handle<Person>, home: bool) {
+    pub(super) fn park_where(&mut self, ctx: &mut Ctx, h: Handle<Person>, home: bool) {
         if self.parked(h) {
             return;
         }
@@ -934,7 +946,8 @@ impl Population {
     /// and the place is closed ([`Self::close_place`]). Here they follow each other at once, places
     /// in id order, so at most one is half lived at a time. With days spread
     /// ([`Self::set_days_spread`]) the places are queued instead, and their households live the
-    /// day through its minutes ([`Self::live_due_households`]).
+    /// day through its minutes ([`Self::live_due_households`]). Last come the far ends of the
+    /// day's journeys to other places, where a day has them ([`Self::live_journeys`]).
     pub fn live_household_days(&mut self, ctx: &mut Ctx) {
         let today = ctx.now.day_index();
         if self.days_spread && self.day_blocks_day == today - 1 {
@@ -945,6 +958,7 @@ impl Population {
         self.day_blocks.clear();
         self.day_blocks_day = today;
         self.day_queue = None;
+        self.journeys.begin();
         if self.resolved.is_empty() {
             return;
         }
@@ -972,6 +986,7 @@ impl Population {
             }
             self.close_place(ctx, place);
         }
+        self.live_journeys(ctx, None);
     }
 
     /// Begins the household-resolved day of settlement `s`: its households, in the order they are
@@ -1099,6 +1114,10 @@ impl Population {
                     .as_ref()
                     .map(|e| (e, evening_min, sun.1, turn_in, sleep_def, dark)),
             ];
+            // One journey a day at most, and where it runs on past its part, the minutes still to
+            // come out of the parts after it and the minute of the day it is over (slice B12).
+            let mut room: f64 = parts.iter().flatten().map(|p| p.1).sum();
+            let (mut set_out, mut owed, mut back) = (false, 0.0, 0i64);
             // Whether they have laid a claim today.
             let mut laid = false;
             // What the observer is shown: the night to sunrise, each part's blocks laid
@@ -1116,9 +1135,14 @@ impl Population {
             // something that sits there.
             let (own_company, mut came) = (company.len(), false);
             self.enacted_works = Some(0);
-            for (part, minutes_to_share, from, to, home_def, weighed_at) in
-                parts.into_iter().flatten()
+            for (which, (part, minutes_to_share, from, to, home_def, weighed_at)) in
+                parts.into_iter().flatten().enumerate()
             {
+                let left_today = room;
+                room -= minutes_to_share;
+                let running_on = f64::min(owed, minutes_to_share);
+                owed -= running_on;
+                let mut minutes_to_share = minutes_to_share - running_on;
                 // The parts were weighed before any of the day was lived. A claim laid
                 // since takes the ground they were weighed on: lived as they stand, the
                 // afternoon would mark out a second field on the morning's rectangle, two
@@ -1139,7 +1163,7 @@ impl Population {
                 } else {
                     (part, &hh)
                 };
-                let mut t = from;
+                let mut t = from.max(back);
                 // Minutes of blocks whose task was done before they were all lived
                 // (ADR-0032 §2): they go to the part's next block, as many whole
                 // repetitions of it as they hold, and what is left at the part's end
@@ -1148,7 +1172,52 @@ impl Population {
                 // The day's parts are weighed before any of it is lived, so more than one
                 // may offer a session of trying: the first is had.
                 let tried = self.people.get(h).and_then(|p| p.tried) == Some(midnight);
-                let shared = shares(ctx, part, minutes_to_share, hh.home, tried, &mut self.dealt);
+                let options = shared_options(ctx, part, tried);
+                if !set_out {
+                    let part = journeys::Part {
+                        plan: part,
+                        shared: &options,
+                        which: which as u64,
+                        minutes: minutes_to_share,
+                        room: left_today,
+                    };
+                    if let Some(trip) = self.set_out(ctx, h, hh, &part) {
+                        set_out = true;
+                        let takes = f64::from(trip.takes);
+                        let of_this_part = takes.min(minutes_to_share);
+                        minutes_to_share -= of_this_part;
+                        owed = takes - of_this_part;
+                        back = t + i64::from(trip.takes);
+                        blocks.push(DayBlock {
+                            from: minute(t),
+                            until: minute(back),
+                            def: trip.activity,
+                            at: trip.at,
+                            asleep: false,
+                        });
+                        t = back;
+                        // The walk is priced as a walk, which the shares' short ones are not: it is
+                        // hours. Away from company for all of it, but for what they find there,
+                        // which is added once it is lived.
+                        let walk = f64::from(trip.walk);
+                        let work_par = ctx
+                            .catalog
+                            .activities
+                            .get(usize::from(trip.activity))
+                            .map_or(rest_par, |a| a.par);
+                        par_minutes += params.energy.walk_par * walk + work_par * (takes - walk);
+                        active += takes;
+                        away += takes;
+                    }
+                }
+                let shared = shares(
+                    ctx,
+                    part,
+                    minutes_to_share,
+                    hh.home,
+                    options,
+                    &mut self.dealt,
+                );
                 for share in shared {
                     let cand = &part.cands[share.i];
                     let one = option_minutes(ctx, cand, hh.home);

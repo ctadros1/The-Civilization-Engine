@@ -1590,6 +1590,18 @@ impl Sim {
         self.people.days_spread()
     }
 
+    /// Has the days lived by household hold journeys to other places from the next midnight on, or
+    /// not, as they are unless this is set (ADR-0032, amended 2026-12-30; slice B12). A setting,
+    /// never saved; the journeys of a day spread over the clock are, with that day.
+    pub fn set_household_journeys(&mut self, on: bool) {
+        self.people.set_journeys(on);
+    }
+
+    /// Whether the days lived by household hold journeys to other places from the next midnight on.
+    pub fn household_journeys(&self) -> bool {
+        self.people.journeys_on()
+    }
+
     /// Has the settlements household-resolved chosen at each midnight from the observer's focus
     /// (ADR-0032 §6), or, turned off, every settlement Detailed from the next midnight. Off is
     /// how every world begins (ADR-0032 §5). A setting, never saved.

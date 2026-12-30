@@ -93,6 +93,7 @@ classed! {
         days_spread: own!(ReadByAll, "a run setting"),
         day_queue: own!(Place, "each place's households still to live the day, in one queue"),
         living_at: own!(Derived, "while a household lives its day"),
+        journeys: own!(Place, "the switch, and the day's journeys between places, in one queue"),
         at_hearth: own!(Derived),
         known_pruned: own!(Derived),
         bought_today: own!(Derived, "while the day's reviews are held"),

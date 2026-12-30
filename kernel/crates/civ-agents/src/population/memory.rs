@@ -265,6 +265,7 @@ impl Population {
                 "crew_held",
                 "alongside",
                 "day_queue",
+                "journeys",
                 "at_hearth",
                 "bought_today",
                 "met",

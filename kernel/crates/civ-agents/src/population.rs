@@ -128,6 +128,7 @@ pub use day_queue::{LAST_DUE_MIN, SavedCrew, SavedDay};
 pub use destructor::{REFUSE, engine_evening_kg};
 pub use fire::softening;
 pub use founding::FoundParts;
+pub use journeys::{JOURNEYS, Journey, JourneyCounts, SavedJourneys};
 pub use learning::WontTeach;
 pub use letting_go::names_kept_days;
 pub use mills::{MillReckoning, MillTrips, MillWeighed};
@@ -145,6 +146,7 @@ pub use transit::{RoadRide, road_departures};
 mod credit;
 mod custody;
 mod day_queue;
+mod journeys;
 mod letting;
 mod lifts;
 mod patronage;
@@ -941,6 +943,9 @@ pub struct Population {
     /// The clock's minute while a household lives a day begun at an earlier one, whose midnight is
     /// the time it reads: what is told of its day in the chronicle is told then.
     living_at: Option<SimTime>,
+    /// Journeys to other places in days lived by household (slice B12): whether days have them, a
+    /// run setting, and those of the day last begun ([`journeys`]).
+    journeys: journeys::Journeys,
     /// Per settlement, who has set to keeping company at its hearth since it was last looked at,
     /// and who was there then, in id order: everyone there now, and some who have left
     /// ([`Self::hearth_company`]). Derived: built at the first look after a load.

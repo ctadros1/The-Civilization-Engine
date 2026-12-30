@@ -295,15 +295,18 @@ impl Population {
         self.day_queue = Some(Box::new(day));
     }
 
-    /// Whether a household is due to live its day by `at`.
+    /// Whether a household is due to live its day by `at`, or, once all have, the far end of a
+    /// journey one of them drew.
     pub fn households_due(&self, at: SimTime) -> bool {
-        self.day_queue
-            .as_ref()
-            .is_some_and(|q| q.due(q.minutes_gone(at)))
+        self.day_queue.as_ref().is_some_and(|q| {
+            let into = q.minutes_gone(at);
+            q.due(into) || (q.places.is_empty() && self.journeys.due(into))
+        })
     }
 
     /// The households due by now live their day, each place closed behind its last
-    /// ([`Self::live_household_days`]). The clock of `ctx` stands at the day's midnight while they
+    /// ([`Self::live_household_days`]); after the last place, the journeys due by now are lived at
+    /// their far ends ([`Self::live_journeys`]). The clock of `ctx` stands at the day's midnight while they
     /// do, so what they schedule may lie before now.
     pub fn live_due_households(&mut self, ctx: &mut Ctx) {
         if !self.households_due(ctx.now) {
@@ -335,6 +338,10 @@ impl Population {
             half.company.retain(|c| self.index.contains_key(&c.0));
             self.crew_held.retain(|s| self.people.get(s.who).is_some());
             self.close_place(ctx, std::mem::take(half));
+        }
+        // Everyone's day is lived and paid for before anything of one place reaches another.
+        if places.is_empty() {
+            self.live_journeys(ctx, Some(into));
         }
         self.living_at = None;
         (ctx.now, ctx.approx) = (at, approx);

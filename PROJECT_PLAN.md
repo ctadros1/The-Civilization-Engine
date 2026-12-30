@@ -14990,6 +14990,57 @@ siting and its words (steps 3 and 4) are **not** built.
   75. From August to October it still does 139 where the minute day does 180 (base 124), and in
   November and December more than the minute day, not less.
 
+**Batch 1231a: ten written slices joined (2026-12-30, on `claude/batch-1231a`, from `402f1981`). Built without a
+compiler, not yet run.** Batches 1225a and 1230a with the plan's newest records, and ten branches written and
+read one by one. The joined tree has never been compiled, linted or lived; what is said of it below is by
+reading. Two of the branches had been built alone (run 52750941860 above: the claims and B13a). Saves are
+now **241** (240 and 241 are new; 223, 224, 233, 238 and 239 are refused), the content API **255**.
+Left out: B08 and B07 (each waits for the owner's answer), the draw of a claim (waits for its step 2), and B19, L02 and
+the household day spread over the day (L06.4), not finished when this was joined.
+- **A household day weighs again after a claim** (`803e90ce`): §9, "A household day weighs again after a claim". Fields
+  are no longer laid on ground somebody took earlier the same day, and `civ-host arc` counts claims. Its scene may
+  pass without the mend if no double field arises there.
+- **L14 (3) and (4), slimmer records** (`4979efa6`): workshops are found through an index worked out and never
+  saved, so that closed ones cost no walk; a closed workshop lets go of its lists of goods; and where a place is
+  lived by household, decision receipts older than two days go, but those of the person the observer follows. Meant
+  to change no life. The index is held to the walk by debug checks only.
+- **B05, wants and the goods that meet them, with rows nobody knows** (`bc47fa9e`, content API 251,
+  [ADR-0047](decisions/0047-wants-and-effects.md)): what people want beyond food, fuel, tools and a roof is content, and so
+  is what a good does for it; one worth is read by making, keeping, buying and trying. Cloth and soap are the first
+  such goods. *A fault found on the way:* every food of the content had a price, so people took in payment foods
+  nobody had ever made. Now a food has one only if it is held, carried in, gathered, grown or made by a way
+  somebody has ever known. **Lives change** from the first offers of every world.
+- **B13a, couples can put off another child** (`ad5f356a`, content API 252): a craft found at everyday work; a couple
+  who know it weigh their living children, their food and her age. No number of children is wanted. One craft more
+  to come upon changes what is tried at in every world with the later pack.
+- **B21, works halls, rooms to let and power houses** (`5c742b9e`, content API 253): a firm with more hands or
+  machines than places plans a bigger building; a household that would find lodgers may build rooms three or four storeys
+  high; enough kilowatts ask for a house of their own. The shop is not built: a sale costs its seller no hours.
+- **B23a, the harvest by cart** (`67d2b419`): a cart at the door brings the sheaves home where that is quicker than
+  carrying, one figure for work, choice, offers and wages; a household with a cart may ease a way across a slope. By
+  hand sum a family's 40 hours of carrying a year become 13 to 15, and one family alone does not quite repay a
+  whole way.
+- **B30, the way to metal a step at a time** (`5ed850d4`, tests only): short scenes for charcoal and for forging, each with a twin that
+  has the step taken out, and a yearly reading of where the hours go. **B30's long proof is red for want of hours**
+  (28 % for one founding, 2 % for all three), stays ignored, and keeps its assertion.
+- **L06.2 and L06.3, the household day in three parts** (`34101af7`): a day lived by household is weighed, lived a
+  household at a time and closed, last at its midnight. What common work pays is paid as each household's own day ends,
+  a declared change. Living by household is still off by default, and the day still lived whole at midnight: nothing is
+  quicker yet.
+- **L10, laws and elections long over keep counts, not names** (`b8e7ee7d`, saves 241): once a year each polity lets go
+  the names no rule asks for any more. Meant to change no life; a scene lives two worlds side by side, with the sweep and
+  without. An older save keeps its names until its first sweep.
+- **B20a to c, a second crop** (`30357ae2`, saves 240, content API 255): each field is farmed as its own crop, a field may
+  change crop, and a start may name crops grown beside the grain. `core:start/pulses` grows lentils beside the
+  emmer. **The default founders still grow emmer alone.** By hand sum a family turns its first field in the third year
+  and has 7 to 9 % less food for it; the soil gains nothing for decades, as new ground is not short of nitrogen.
+- **Mended in joining**, where git joined without a word and the whole was wrong: two functions had the one name
+  `places_in`; the timber for a harvest cart was reckoned only as far as a faint want went; the
+  days to the next harvest were still asked of one crop in two places; the count of fields that hold nothing had been
+  raised by each side for its own; walks over workshops written since the index went round it.
+- **Must be printed again:** the tables of `docs/briefs/what-machines-cost.md`. **Must be run first:** clippy on
+  everything, the crates' tests, then the scenes of each slice.
+
 ---
 
 ## 8. Risks and open questions
@@ -21508,3 +21559,56 @@ One line each. Don't re-litigate without a reason written next to the entry.
   **What may be said.** If the lines hold: "the household day no longer lays two fields on one piece of ground", and with the draw "and lays the claims it wants". "The founding hunger is mended" may be said only if L falls by a third or more (to 411 or fewer at the old figure). By the readers' slope of about 0.5 points per 0.01 ha, .01 to .02 ha a head in year 1 and .01 in year 2 would save about 30 to 45 of 616, which is inside chance and cannot be claimed.
 
   **Last gate:** Gate C on both fixtures, BASE and the side taken. No row may leave its tolerance that is inside it on BASE. A lone red on the coast's inequality is read again with ten lives, as decided above.
+- **What the slices of batch 1231a decided as they were written (2026-12-30; §7 "Batch 1231a"; written and read, joined, not compiled or run):** Decided by Claude under standing owner authority (2026-12-30). The claims have an entry of their own above.
+  - **Slimmer records (L14 (3), (4)).**
+    1. *A closed workshop keeps its books, wage and lines, and lets go its goods' lists.* *Reason:* pages and laws read the first, nothing reads noughts.
+    2. *Whom the observer follows is kept by the world beside the focus policy.* *Reason:* that policy is off until turned on, and the followed person's receipts would have gone with everyone's.
+    3. **`NUDGE:` receipts are kept two days where a place is lived by household (`RECEIPTS_KEPT_DAYS`).** *Reason:* somebody opened soon after still shows the day they last chose for themselves; one rule looks back a day, so never fewer.
+  - **Wants and goods (B05; ADR-0047).**
+    4. *Wants and what goods do are content; one list and one worth in the kernel; clothing and soap are comfort and claim no effect on health.* *Reason:* a rule for each good would be dozens of rules, and no source gives an effect that the kernel could read.
+    5. *A food has a price by its energy only if it is held, carried in, gathered, grown by these people, or made by a way somebody has ever known.* *Reason:* a food nobody ever made was taken in payment.
+    6. **`NUDGE:` hours a year a want is worth: warmth and dress 150 a person, cleanliness 24.** *Reason:* budget shares give 110 to 207 for the first; half of what soap's 4 % gives for the second.
+    7. **`NUDGE:` wants fall away between the whole of the food to the next harvest and three quarters of it (`SECURE_FROM` 0.75); a good serves until half worn (`FIT` 0.5); nobody counts on one for more than 20 years (`MOST_YEARS`); a first lot of a material is 1 kg (`LOT_KG`), scored as the faintest trouble is.** *Reason:* no source gives them; nobody should weave while they go short.
+    8. **`NUDGE:` half-lives of a garment 365 days, a blanket 547 and soap half a year; bast stripped at 10 h a kilogram, cord twisted at 8; soap's amounts and hours.** *Reason:* research has no hours for these.
+  - **Spacing births (B13a).**
+    9. *No number of children is wanted and nobody counts the people there are; how far a couple wait is worked out when asked and kept nowhere.* *Reason:* a target would write the outcome, and what is not kept cannot differ after a load.
+    10. **`NUDGE:` minded to wait: 0.2 by the children living (half of it at 2), 0.5 by food short of the next harvest, 0.3 by her age from 25 to 40; the craft spares 0.8 of the chances; `e50_h` 10,000.** *Reason:* set by hand so that a couple of 30 with three children and food for half the wait have births some 45 months apart against 41, inside research 05-01 §2.2's 24 to 48.
+  - **Works halls, rooms and power houses (B21).**
+    11. *A program's own technique sets its roof or its posts, and the hall is 7 m wide.* *Reason:* otherwise a hall is wide and not trussed; the heel joint of a wider truss fails in ordinary storms.
+    12. *A firm's need is the larger of its most hands at once and its machines' crews; a move waits while a spare workshop of the household has room; the old workshop is let go in the step that roofs the new.* *Reason:* one building a firm is what the rest of the kernel finds.
+    13. *Rooms are weighed apart, by floor to sleep on, and are the landlord's own home.* *Reason:* a longhouse with lofts would win every time, and ADR-0040 puts off landlords who live elsewhere.
+    14. *A power house is asked for by the kilowatts of a household and its firms, water's apart, and belongs to no firm.* *Reason:* it is raised for drives, not hands.
+    15. *The shop waits.* *Reason:* a sale costs the seller no hours, so it would have nothing to save.
+    16. **`NUDGE:` the hall: 5 to 12 bays of 2 m, pitch 57, eave 2.8 m, posts 18 cm, beams 20 cm, masonry of 40 cm or more, 6 m² a place; a quarter more places before a move.** *Reason:* the widest that stands with margin at its joints; the second is the rule for a new home's extra floor.
+    17. **`NUDGE:` rooms: 4.5 m wide, 2 to 5 bays of 2.5 m, 3 to 4 storeys, eave 2.2 m, posts, beams and joists 20 cm, joists every 50 cm, mass walls 70 to 90 cm.** *Reason:* what stands at four storeys.
+    18. **`NUDGE:` the power house: asked for from 12 kW (`drive_kw`); 6 m wide, 2 to 6 bays of 3 m, eave 3 m, rafters 12 cm, 12 m² a drive, mass walls 40 to 90 cm.** *Reason:* past one dynamo of 10 kW beside a wheel, short of one with its 3 kW engine; no source for the sizes.
+  - **The harvest by cart (B23a).**
+    19. *One figure for carrying is read by work, choice, offers and wages.* *Reason:* two would let a wage and the work it pays for part.
+    20. *One travel field a settlement, from its hearth, with a last push of at most 40 m to door and field; four load shares are weighed.* *Reason:* as walking has; a smaller load climbs what a full one cannot (research 10-07 §1.2).
+    21. *The household that gains lays the eased way, at 5 % and a trail's tread wide, and any cart may use it.* *Reason:* the upper end of research 10-07 §2.4's 3 to 5 %; no rule of who may pass was added.
+    22. *The wish for a cart counts the harvest's carrying hours alone, less laying and timber.* *Reason:* what else a cart spares is weighed where it is spared. **A cart that is out, or not at the door, carries nothing home.** Research says nothing of hollow ways, so none are made.
+    23. **`NUDGE:` an eased way is at most four times as long as the straight one (`MOST_EASED` 4.0).** *Reason:* no figure was found for how tightly a cart track doubles back; ground over 20 % is not eased.
+  - **The way to metal a step at a time (B30).**
+    24. *Each short scene lets nothing but its one step be tried at, and nobody feels the want of a tool.* *Reason:* it asks whether the door opens, not whose turn it is; the older door to forging would open its twin too.
+    25. *The reading's rules were written before any reading; a home that made pots without clay in reach is told apart from a fault in the trying.* *Reason:* a verdict fitted to a reading says nothing.
+    26. **`NUDGE:` the short scenes last 60 days (`STEP_DAYS`).** *Reason:* a find takes 120 h on average for charcoal and 48 for forging, and a fifth of the 44 h a day measured among 60 people gives about 520.
+  - **The household day in parts (L06.2, L06.3).** No NUDGE.
+    27. *Common work is paid as each household's own day ends, a declared change.* *Reason:* a day lived a household at a time cannot wait for the last one's.
+    28. *What the world has worked out of people is let go before the days, for each household as its own ends, and at a midnight that leaves no place lived by household.* *Reason:* a save holds none of it, and a loaded world would go on otherwise.
+    29. *`resolving` is off between households, and light by gas or wire is left out by it; street lamps still count.* *Reason:* a neighbour living by the minute would take the wrong branch once days are spread; lamps burn at every midnight.
+  - **Ended laws (L10).** No NUDGE.
+    30. *Names are kept for the longest any rule looks back, and two days: 732 now, taken from the rules' own numbers.* *Reason:* content that lengthens one lengthens this.
+    31. *Each polity is swept on a day of the year drawn by a key of its own.* *Reason:* a world of many should not do them all at one midnight, and no older draw moves.
+    32. *Held back: the law of a waiting case, an unpaid finding or an agreement still running, one struck down or learnt lately, the one that made today's custom, and the last counted election of each make of council.* *Reason:* rules still ask who knew of those or came to them.
+    33. *Any new rule that looks back at who stood, knew or voted must be within that window or be named among the laws asked for.*
+  - **A second crop (B20a to c).**
+    34. *The start carries the second crop, not the people profile, and a crop nobody grows has no price.* *Reason:* the default world stays as it is.
+    35. *Whole fields, rounded down, the last of the emmer's plan, only where emmer was reaped last and only with seed; settled at the review days as the season opens.* *Reason:* a field has one crop, the last give least for their work, and nothing takes ground that would rest.
+    36. *Seed lentils may be eaten once seed is no longer kept from the hungry, as seed grain may.* A failed pulse may be followed by a pulse: that was put right in the words, not the rule.
+    37. **`NUDGE:` lentils: 500 kg/ha, seed 80 kg/ha, the emmer's calendar and hours, 2 kg of shoot to one of seed, four fifths of the nitrogen from the air, 1.8 kg of wood to cook a kilogram.** *Reason:* research gives cowpea's yield (08-02 §4.2) and 30 to 40 kg of nitrogen a tonne of shoot (03-04 §2.4), and nothing for lentils on hoed ground.
+    38. **`NUDGE:` the start's share is 0.09 of the food planned; three quarters of a field's seed must be held before it is turned (`SEED_TO_TURN` 0.75).** *Reason:* 20 kg a person a year in the budgets of research 08-15 §2.4; seed loses up to a quarter in store over two winters, and with less than that the field would do better in grain.
+  - **Joining them.**
+    39. *Saves are 241: 240 is the crop of each harvest, 241 the ended laws, and 238 and 239 stay refused.* *Reason:* they are held by work not in this build. A save of 236 or 237 is read by both in order.
+    40. *In the price of food the two rules became one: only the crops these people grow count as grown.* *Reason:* it is what both were for; a food held is still priced.
+  - **Asked of the owner, none of it built:** should the default founders bring lentils (recommended: no, until a paired run is read); may laws that failed be folded into a yearly count after two years; may floods that touched nobody be only counted; and, for the day spread over the day (L06.4), whether large worlds are lived by household from the start.
+  - **Left for later:** places that limit how many can work; a true daily cap on one cart, which needs its hours in the save; loads carried on foot wearing the ground; a cart's harvest weighed by each crop's own food, where it now adds kilograms; hire and borrowing that know a second crop; the two hundredths of a pulse that reaping drops, which nobody gleans; closed firms, old cases and the chronicle, still unbounded; a swept election taken through a save in a scene; a birth at midnight at Max, which may leave its household's view past a save.

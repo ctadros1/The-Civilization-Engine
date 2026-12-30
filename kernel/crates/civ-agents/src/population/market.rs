@@ -3755,20 +3755,10 @@ fn makes(
 /// CE): how much it is short of each material, whether the tool is one its work waits on, and
 /// what each material it makes itself is for.
 pub(super) struct MaterialWants<'a> {
-    pub need: &'a mut Vec<f64>,
-    pub blocked: &'a mut Vec<bool>,
-    pub made_for: &'a mut Vec<Option<(usize, f64)>>,
-    /// The most any one thing each good is wanted for counts for, 0–1: 1 for a tool or a store,
-    /// and for a good that meets a want the share of its worth it leaves (slice B05).
-    pub share: &'a mut Vec<f64>,
-    /// What the one this is asked for counts for.
+    /// What it is short of so far, by good.
+    pub short: &'a mut super::shortfall::ShortList,
+    /// What the one this is asked for counts for ([`super::shortfall::Short::share`]).
     pub counts: f64,
-    /// Whether each good is wanted as what a material is made of (ore for a metal), not as one
-    /// of a tool's own materials (M11d: what a household goes prospecting for).
-    pub raw: &'a mut Vec<bool>,
-    /// Kilograms of each fuel beyond its hearth's keep that a material it makes is made of (wood
-    /// for charcoal), which gathering it is weighed toward (M11d, sixth part).
-    pub fuel: &'a mut Vec<f64>,
     /// What it holds of a good beyond its hearth's keep.
     pub beyond_hearth: &'a dyn Fn(usize) -> f64,
     /// The catalogue's makers, and what its ways are weighed by ([`way_to_material`]).
@@ -3790,14 +3780,11 @@ impl MaterialWants<'_> {
         depth: u32,
     ) {
         let short = (amount - held(g)).max(0.0);
-        if let Some(m) = self.need.get_mut(g) {
-            *m += short;
-        }
-        if blocked && let Some(b) = self.blocked.get_mut(g) {
-            *b = true;
-        }
+        let row = self.short.row(g);
+        row.kg += short;
+        row.blocked |= blocked;
         if short > 0.0 {
-            self.counted(g);
+            row.share = row.share.max(self.counts);
         }
         if depth == 0 {
             return;
@@ -3813,36 +3800,26 @@ impl MaterialWants<'_> {
             return;
         }
         // Of two things it would go into, the one needed more (the later where as much).
-        if let Some(f) = self.made_for.get_mut(g)
-            && f.is_none_or(|(_, n)| need >= n)
-        {
-            *f = Some((t, need));
+        let row = self.short.row(g);
+        if row.made_for.is_none_or(|(_, n)| need >= n) {
+            row.made_for = Some((t, need));
         }
         let units = short / per_unit;
         for (i, a) in made_of(&catalog.recipes[made], units) {
-            if let Some(r) = self.raw.get_mut(i) {
-                *r = true;
-            }
+            let row = self.short.row(i);
+            row.raw = true;
             if catalog
                 .goods
                 .get(i)
                 .is_some_and(|d| d.purpose == GoodUse::Fuel)
-                && let Some(f) = self.fuel.get_mut(i)
             {
                 let more = (a - (self.beyond_hearth)(i)).max(0.0);
-                *f += more;
+                row.fuel_kg += more;
                 if more > 0.0 {
-                    self.counted(i);
+                    row.share = row.share.max(self.counts);
                 }
             }
             self.toward(catalog, held, (t, need, blocked), (i, a), depth - 1);
-        }
-    }
-
-    /// Good `g` is wanted for this: it counts for the most of all it is wanted for.
-    fn counted(&mut self, g: usize) {
-        if let Some(s) = self.share.get_mut(g) {
-            *s = s.max(self.counts);
         }
     }
 }

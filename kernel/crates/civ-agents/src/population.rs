@@ -6155,12 +6155,7 @@ impl Population {
         // they would give: worth making to sell (slice I).
         let for_sale = self.for_sale(ctx, &hh, &stores, &tool_need, known);
         let shortfall::Shortfall {
-            need: tool_material,
-            blocked: tool_material_blocked,
-            raw: tool_material_raw,
-            made_for,
-            share: tool_material_share,
-            fuel: tool_fuel,
+            short: short_list,
             ways,
         } = self.shortfall(
             ctx,
@@ -6175,7 +6170,7 @@ impl Population {
                 for_sale: &for_sale,
                 pots: &pots,
                 fuel_day: household_fuel_day,
-                fuel: tool_fuel,
+                fuel: &tool_fuel,
             },
         );
         self.weighed("household days: weighing, goods wanted");
@@ -6266,7 +6261,7 @@ impl Population {
         };
         // What a material wanted only for goods that meet a want counts for (slice B05).
         let served_of = |g: usize| {
-            let share = tool_material_share.get(g).copied().unwrap_or(0.0);
+            let share = short_list.of(g).share;
             (share > 0.0 && share < 1.0).then_some(share)
         };
         let dig = |def: usize| -> Option<PatchOption> {
@@ -6277,8 +6272,8 @@ impl Population {
                 let reach = &plan_home?.reach;
                 let good = catalog.goods.get(g)?;
                 let need_kg = build_need.get(g).copied().unwrap_or(0.0);
-                let tool_need_kg = tool_material.get(g).copied().unwrap_or(0.0);
-                let fuel_tool_kg = tool_fuel.get(g).copied().unwrap_or(0.0);
+                let short = short_list.of(g);
+                let (tool_need_kg, fuel_tool_kg) = (short.kg, short.fuel_kg);
                 // A fuel is dug for the hearth, so where it would be dug is wanted too (M10a slice
                 // DS).
                 let needed = need_kg > 0.0 || tool_need_kg > 0.0 || good.purpose == GoodUse::Fuel;
@@ -6351,10 +6346,7 @@ impl Population {
                                 urgency: build_urgency,
                                 tool_need_kg,
                                 fuel_tool_kg,
-                                tool_blocked: tool_material_blocked
-                                    .get(g)
-                                    .copied()
-                                    .unwrap_or(false),
+                                tool_blocked: short.blocked,
                                 served: served_of(g),
                                 at,
                                 deposit: Some(d.id),
@@ -6386,8 +6378,7 @@ impl Population {
                                     )
                             })
                     });
-                    let raw = tool_material_raw.get(g).copied().unwrap_or(false);
-                    if tool_need_kg <= 0.0 || gathers_it || !raw {
+                    if tool_need_kg <= 0.0 || gathers_it || !short.raw {
                         return None;
                     }
                     // Ground of the kind across water no walk crosses: wanted there (the ferry
@@ -6426,7 +6417,7 @@ impl Population {
                         urgency: build_urgency,
                         tool_need_kg,
                         fuel_tool_kg,
-                        tool_blocked: tool_material_blocked.get(g).copied().unwrap_or(false),
+                        tool_blocked: short.blocked,
                         served: served_of(g),
                         at,
                         deposit: None,
@@ -6480,7 +6471,8 @@ impl Population {
             let g = a.picks?;
             let good = catalog.goods.get(g)?;
             let need_kg = build_need.get(g).copied().unwrap_or(0.0);
-            let tool_need_kg = tool_material.get(g).copied().unwrap_or(0.0);
+            let short = short_list.of(g);
+            let tool_need_kg = short.kg;
             let (sale_share, sale_kg) = to_sell
                 .get_or_init(|| self.salvage_for_sale(ctx, &hh, &stores, known))
                 .get(g)
@@ -6505,7 +6497,7 @@ impl Population {
                 urgency: build_urgency,
                 tool_need_kg,
                 fuel_tool_kg: 0.0,
-                tool_blocked: tool_material_blocked.get(g).copied().unwrap_or(false),
+                tool_blocked: short.blocked,
                 served: served_of(g),
                 at: place.at,
                 deposit: None,
@@ -6565,12 +6557,8 @@ impl Population {
                 ),
                 GoodUse::Food | GoodUse::Fuel => (0.0, 0.0),
             };
-            let tool_need_kg = tool_material.get(res.good).copied().unwrap_or(0.0);
-            let fuel_tool_kg = tool_fuel.get(res.good).copied().unwrap_or(0.0);
-            let tool_blocked = tool_material_blocked
-                .get(res.good)
-                .copied()
-                .unwrap_or(false);
+            let short = short_list.of(res.good);
+            let (tool_need_kg, fuel_tool_kg) = (short.kg, short.fuel_kg);
             let kind = place_kinds.get(def).copied().flatten()?;
             let mut best: Option<(f64, PatchOption)> = None;
             for &(block, secs) in home.places.get(kind)? {
@@ -6619,7 +6607,7 @@ impl Population {
                             urgency,
                             tool_need_kg,
                             fuel_tool_kg,
-                            tool_blocked,
+                            tool_blocked: short.blocked,
                             served: served_of(res.good),
                             at: cell_centre(map, cell as usize),
                             deposit: None,
@@ -7001,7 +6989,7 @@ impl Population {
                     },
                     short / per_unit,
                 )
-            } else if let Some((tool, need)) = made_for.get(out).copied().flatten() {
+            } else if let Some((tool, need)) = short_list.of(out).made_for {
                 // A material it makes for a tool it needs (copper for a copper axe): as much as
                 // that way is short of.
                 let per_unit = r
@@ -7009,7 +6997,7 @@ impl Population {
                     .iter()
                     .find(|&&(g, _)| g == out)
                     .map_or(0.0, |&(_, amount)| amount);
-                let short = tool_material.get(out).copied().unwrap_or(0.0);
+                let short = short_list.of(out).kg;
                 if per_unit <= 0.0 || short <= 0.0 {
                     return Err((Reason::NotNeeded, None));
                 }
@@ -7058,10 +7046,7 @@ impl Population {
                 &hh,
                 (def, r),
                 (held_of(out), waiting),
-                &|g| {
-                    tool_material.get(g).is_none_or(|&kg| kg <= 0.0)
-                        && build_need.get(g).is_none_or(|&kg| kg <= 0.0)
-                },
+                &|g| short_list.of(g).kg <= 0.0 && build_need.get(g).is_none_or(|&kg| kg <= 0.0),
                 &curious_good,
             ) {
                 let points = params.knowledge.trying.w_least;

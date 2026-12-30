@@ -22,26 +22,67 @@ pub(super) struct Toward<'a> {
     pub fuel_day: f64,
     /// Kilograms of each fuel already wanted beyond its hearth's keep for what a building's
     /// materials are made of (slice B27), which what is wanted here adds to.
-    pub fuel: Vec<f64>,
+    pub fuel: &'a [f64],
 }
 
-/// What a household is short of toward what it would make, by good.
-pub(super) struct Shortfall {
-    /// How much of each material it must still bring or make.
-    pub need: Vec<f64>,
+/// One good a household is short of toward what it would make: how much, how it counts, and what
+/// for.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(super) struct Short {
+    pub good: usize,
+    /// How much of it, as a material, it must still bring or make.
+    pub kg: f64,
     /// Whether that is for a tool its work waits on.
-    pub blocked: Vec<bool>,
-    /// Whether it is wanted as what a material is made of ([`market::MaterialWants::raw`]).
-    pub raw: Vec<bool>,
-    /// The tool or store each material it makes itself is for, and how much that is needed: a
-    /// tool's need, by the share of its worth it leaves for one that meets a want, or the share of
-    /// a trip's worth of food the store's making would keep.
-    pub made_for: Vec<Option<(usize, f64)>>,
-    /// The most any one thing each material or fuel is wanted for counts for
-    /// ([`market::MaterialWants::share`]).
-    pub share: Vec<f64>,
-    /// Kilograms of each fuel beyond its hearth's keep that a material it makes is made of.
-    pub fuel: Vec<f64>,
+    pub blocked: bool,
+    /// Whether it is wanted as what a material is made of (ore for a metal), not as one of a
+    /// tool's own materials (M11d: what a household goes prospecting for).
+    pub raw: bool,
+    /// The most any one thing it is wanted for counts for, 0-1: 1 for a tool or a store, and for a
+    /// good that meets a want the share of its worth it leaves (slice B05).
+    pub share: f64,
+    /// Kilograms of it as a fuel, beyond its hearth's keep, that a material it makes is made of
+    /// (wood for charcoal), which gathering it is weighed toward (M11d, sixth part).
+    pub fuel_kg: f64,
+    /// The tool or store it is for, where the household makes it itself, and how much that is
+    /// needed: a tool's need, by the share of its worth it leaves for one that meets a want, or
+    /// the share of a trip's worth of food the store's making would keep.
+    pub made_for: Option<(usize, f64)>,
+}
+
+/// What a household is short of, one row a good, in the catalogue's order. A handful of goods, so
+/// a row is found among them and none is kept for the rest.
+#[derive(Debug, Default)]
+pub(super) struct ShortList(Vec<Short>);
+
+impl ShortList {
+    /// What it is short of good `g`: nothing where it has no row.
+    pub(super) fn of(&self, g: usize) -> Short {
+        self.0
+            .binary_search_by_key(&g, |s| s.good)
+            .map_or(Short::default(), |i| self.0[i])
+    }
+
+    /// The row of good `g`, made empty where there is none yet.
+    pub(super) fn row(&mut self, g: usize) -> &mut Short {
+        let i = self
+            .0
+            .binary_search_by_key(&g, |s| s.good)
+            .unwrap_or_else(|i| {
+                let empty = Short {
+                    good: g,
+                    ..Short::default()
+                };
+                self.0.insert(i, empty);
+                i
+            });
+        &mut self.0[i]
+    }
+}
+
+/// What a household is short of toward what it would make, and how it would make it.
+pub(super) struct Shortfall {
+    /// What it must still bring or make, by good.
+    pub short: ShortList,
     /// The recipe it would make each tool it needs or would sell by.
     pub ways: Vec<Option<usize>>,
 }
@@ -69,16 +110,15 @@ impl Population {
             for_sale,
             pots,
             fuel_day,
-            fuel: mut tool_fuel,
+            fuel,
         } = toward;
         let held_of = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
-        let mut tool_material = vec![0.0; goods.len()];
-        let mut tool_material_blocked = vec![false; goods.len()];
-        let mut tool_material_raw = vec![false; goods.len()];
+        let mut short_list = ShortList::default();
         // What a building's materials want of a fuel already is wanted whole.
-        let mut tool_material_share: Vec<f64> = (0..goods.len())
-            .map(|g| f64::from(u8::from(tool_fuel.get(g).is_some_and(|&kg| kg > 0.0))))
-            .collect();
+        for (g, &kg) in fuel.iter().enumerate().filter(|&(_, &kg)| kg > 0.0) {
+            let row = short_list.row(g);
+            (row.fuel_kg, row.share) = (kg, 1.0);
+        }
         // How each tool it needs is made: by the recipe of it, or of a tool that serves for it,
         // that costs the fewest of its hours for each hour of use (M7d slice CE). And the
         // materials those ways need that it makes itself (copper for a copper axe): the tool each
@@ -98,7 +138,6 @@ impl Population {
                 }
             })
             .collect();
-        let mut made_for: Vec<Option<(usize, f64)>> = vec![None; goods.len()];
         // A fuel goes toward what a tool's materials are made of beyond what its hearth keeps
         // (M11d, sixth part); the tool's own fuel and a pot's firing wood are weighed as before.
         let beyond_hearth = |g: usize| {
@@ -124,13 +163,8 @@ impl Population {
                 (*need, 1.0)
             };
             let mut wanting = market::MaterialWants {
-                need: &mut tool_material,
-                blocked: &mut tool_material_blocked,
-                made_for: &mut made_for,
-                share: &mut tool_material_share,
+                short: &mut short_list,
                 counts,
-                raw: &mut tool_material_raw,
-                fuel: &mut tool_fuel,
                 beyond_hearth: &beyond_hearth,
                 lookup: known.lookup,
                 weigh: &weigh,
@@ -147,7 +181,7 @@ impl Population {
         }
         // A whole lamp it holds wants its fuel, to `LAMP_FUEL_HOURS` of light: made as a tool's
         // material is, for the lamp (M10b slice DU).
-        if let Some((lamp, fuel, kg_h)) = goods.iter().enumerate().find_map(|(g, d)| {
+        if let Some((lamp, oil, kg_h)) = goods.iter().enumerate().find_map(|(g, d)| {
             let l = d.light.as_ref().filter(|l| !l.piped)?;
             (make::in_use(goods, g, held_of(g)) >= decide::MIN_TOOL).then_some((
                 g,
@@ -156,13 +190,11 @@ impl Population {
             ))
         }) {
             let reserve = kg_h * LAMP_FUEL_HOURS;
-            let short = (reserve - held_of(fuel)).max(0.0);
+            let short = (reserve - held_of(oil)).max(0.0);
             if short > 0.0 && reserve > 0.0 {
-                made_for[fuel] = Some((lamp, short / reserve));
-                tool_material_share[fuel] = 1.0;
-                if let Some(m) = tool_material.get_mut(fuel) {
-                    *m += short;
-                }
+                let row = short_list.row(oil);
+                (row.made_for, row.share) = (Some((lamp, short / reserve)), 1.0);
+                row.kg += short;
             }
         }
         // A works laying a gas main wants the pipe the rest of it takes, as a tool's material is
@@ -177,11 +209,10 @@ impl Population {
         {
             let need = f64::from(m.length_m - m.laid_m).max(0.0) * p.good_kg_m;
             let short = (need - held_of(p.good)).max(0.0);
-            if short > 0.0
-                && let Some(t) = tool_material.get_mut(p.good)
-            {
-                *t += short;
-                tool_material_share[p.good] = 1.0;
+            if short > 0.0 {
+                let row = short_list.row(p.good);
+                row.kg += short;
+                row.share = 1.0;
             }
         }
         // And what the stores it would gain from are made of, a session's worth at most: what of
@@ -213,13 +244,8 @@ impl Population {
             let worth_it = r.technique.is_none_or(knows)
                 && kcal >= MIN_PRESERVE_DAYS * params.household.daily_kcal_per_person;
             let mut wanting = market::MaterialWants {
-                need: &mut tool_material,
-                blocked: &mut tool_material_blocked,
-                made_for: &mut made_for,
-                share: &mut tool_material_share,
+                short: &mut short_list,
                 counts: 1.0,
-                raw: &mut tool_material_raw,
-                fuel: &mut tool_fuel,
                 beyond_hearth: &beyond_hearth,
                 lookup: known.lookup,
                 weigh: &weigh,
@@ -235,13 +261,27 @@ impl Population {
             }
         }
         Shortfall {
-            need: tool_material,
-            blocked: tool_material_blocked,
-            raw: tool_material_raw,
-            made_for,
-            share: tool_material_share,
-            fuel: tool_fuel,
+            short: short_list,
             ways,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_short_list_has_one_row_a_good_and_nothing_of_the_rest() {
+        let mut list = ShortList::default();
+        list.row(7).kg += 2.0;
+        list.row(3).fuel_kg += 5.0;
+        list.row(7).kg += 0.5;
+        list.row(3).blocked = true;
+        let goods: Vec<usize> = list.0.iter().map(|s| s.good).collect();
+        assert_eq!(goods, [3, 7]);
+        assert_eq!(list.of(7).kg, 2.5);
+        assert_eq!((list.of(3).fuel_kg, list.of(3).blocked), (5.0, true));
+        assert_eq!(list.of(4), Short::default());
     }
 }

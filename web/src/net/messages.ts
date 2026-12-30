@@ -412,9 +412,22 @@ export interface SettlementBrief {
   foundingCultureName: string;
 }
 
+/** How the world keeps up with the speed chosen for it (wire 1.126, live scale L02). */
+export interface WorldPace {
+  /** Simulated seconds really lived a second of real time; null until the host can tell. */
+  achievedSpeed: number | null;
+  /** Real seconds the world is owed, 30 at most. */
+  owedSeconds: number;
+  /** The host's words: "keeping pace", "catching up" or "behind". */
+  words: string;
+}
+
 export interface Snapshot {
   world: WorldInfo | null;
   clock: Clock | null;
+  /** Told while the clock runs at a Detailed speed; null at others, paused, while running ahead,
+   * and from a host before wire 1.126. */
+  pace: WorldPace | null;
   task: Task | null;
   recovery: Recovery | null;
   lastError: string | null;
@@ -3542,6 +3555,7 @@ export function decodeSnapshot(payload: Uint8Array): Snapshot {
   const s = W.Snapshot.getRootAsSnapshot(bb(payload));
   const world = s.world();
   const clock = s.clock();
+  const pace = s.pace();
   const task = s.task();
   const recovery = s.recovery();
   return {
@@ -3563,6 +3577,13 @@ export function decodeSnapshot(payload: Uint8Array): Snapshot {
           litHomes: clock.litHomes(),
           firstLampMinute:
             Number(clock.firstLampMinute()) >= 0 ? Number(clock.firstLampMinute()) : null,
+        }
+      : null,
+    pace: pace
+      ? {
+          achievedSpeed: pace.achievedSpeed() > 0 ? pace.achievedSpeed() : null,
+          owedSeconds: pace.owedSeconds(),
+          words: pace.words() ?? "",
         }
       : null,
     task: task

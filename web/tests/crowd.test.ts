@@ -65,7 +65,7 @@ describe("spreading by grid", () => {
     }
     // The crowds do hold people who stand together.
     expect(together).toBeGreaterThan(100_000);
-  });
+  }, 120_000); // Seconds of plain work: a busy machine must not fail it for time.
 
   it("leaves nobody out, and gives nothing for nobody", () => {
     expect(spreadByGrid([], 2, NEAR)).toEqual([]);

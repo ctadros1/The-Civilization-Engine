@@ -54,8 +54,9 @@ use commons_wire::SchemaId;
 
 /// Major version of the wire schema. Peers with a different major cannot talk.
 pub const WIRE_SCHEMA_MAJOR: u16 = 1;
-/// Minor version of the wire schema: bumped by additive changes.
-pub const WIRE_SCHEMA_MINOR: u16 = 125;
+/// Minor version of the wire schema: bumped by additive changes. 125: the pace of finding (slice
+/// B06). 126: how the world keeps up with the speed chosen for it (live scale, slice L02).
+pub const WIRE_SCHEMA_MINOR: u16 = 126;
 /// The identity carried in every frame header.
 pub const WIRE_SCHEMA: SchemaId = SchemaId::new(*b"TCE\0", WIRE_SCHEMA_MAJOR, WIRE_SCHEMA_MINOR);
 
@@ -133,6 +134,6 @@ mod tests {
 
     #[test]
     fn schema_identity_is_tce() {
-        assert_eq!(WIRE_SCHEMA.to_string(), "TCE 1.125");
+        assert_eq!(WIRE_SCHEMA.to_string(), "TCE 1.126");
     }
 }

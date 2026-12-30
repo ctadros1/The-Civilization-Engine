@@ -6,6 +6,7 @@ import * as flatbuffers from 'flatbuffers';
 
 import { BandBrief } from '../../tce/wire/band-brief.js';
 import { Clock } from '../../tce/wire/clock.js';
+import { Pace } from '../../tce/wire/pace.js';
 import { PersonBrief } from '../../tce/wire/person-brief.js';
 import { Recovery } from '../../tce/wire/recovery.js';
 import { SettlementBrief } from '../../tce/wire/settlement-brief.js';
@@ -183,8 +184,13 @@ landRev():bigint {
   return offset ? this.bb!.readUint64(this.bb_pos + offset) : BigInt('0');
 }
 
+pace(obj?:Pace):Pace|null {
+  const offset = this.bb!.__offset(this.bb_pos, 58);
+  return offset ? (obj || new Pace()).__init(this.bb!.__indirect(this.bb_pos + offset), this.bb!) : null;
+}
+
 static startSnapshot(builder:flatbuffers.Builder) {
-  builder.startObject(27);
+  builder.startObject(28);
 }
 
 static addWorld(builder:flatbuffers.Builder, worldOffset:flatbuffers.Offset) {
@@ -329,6 +335,10 @@ static addPlansRev(builder:flatbuffers.Builder, plansRev:bigint) {
 
 static addLandRev(builder:flatbuffers.Builder, landRev:bigint) {
   builder.addFieldInt64(26, landRev, BigInt('0'));
+}
+
+static addPace(builder:flatbuffers.Builder, paceOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(27, paceOffset, 0);
 }
 
 static endSnapshot(builder:flatbuffers.Builder):flatbuffers.Offset {

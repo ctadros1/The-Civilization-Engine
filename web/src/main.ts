@@ -1693,7 +1693,13 @@ function followSelected(): void {
 /** Brings the map up to a snapshot: its world, people and season, and each layer that changed. */
 function drawSnapshot(snapshot: M.Snapshot): void {
   syncMap();
-  map.setPeople(snapshot.people, snapshot.settlements, snapshot.clock, snapshot.bands);
+  map.setPeople(
+    snapshot.people,
+    snapshot.settlements,
+    snapshot.clock,
+    snapshot.bands,
+    snapshot.pace?.achievedSpeed ?? null,
+  );
   followSelected();
   map.setSeason(seasonOf(snapshot.clock));
   void syncFields();
@@ -2187,6 +2193,8 @@ const hooks = {
       epoch: s.epoch,
       world: world ? { ...world, seed: world.seed.toString() } : null,
       clock: s.snapshot?.clock ?? null,
+      /** How the world keeps up with the speed chosen (wire 1.126). */
+      pace: s.snapshot?.pace ?? null,
       task: s.snapshot?.task ?? null,
       recovery: s.snapshot?.recovery ?? null,
       lastError: s.snapshot?.lastError ?? null,

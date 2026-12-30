@@ -1,6 +1,6 @@
 # Live scale: the slices and the rules, in full
 
-Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **L03a, a save checked before it takes its name, L04, who owns what, L01, a live bench and cheaper snapshots, L08a, crowds on screen, in the web alone, L02's first part, not wired yet, and L05a but for its helper thread, landmarks no flood makes wrong** (2026-12-24 and 25; L01's full measurements still to run). Of L05b and L06.1 only the exact parts are built (2026-12-24, noted under each); neither slice is. The specs an agent builds from, for
+Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **L03a, a save checked before it takes its name, L04, who owns what, L01, a live bench and cheaper snapshots, L08a, crowds on screen, in the web alone, L05a but for its helper thread, landmarks no flood makes wrong** (2026-12-24 and 25), **and L02, a clock that can stop and says its pace** (2026-12-30; L01's full measurements still to run). Of L05b and L06.1 only the exact parts are built (2026-12-24, noted under each); neither slice is. The specs an agent builds from, for
 [live-scale.md](live-scale.md), which gives the measurements, the reasons and the order beside the
 breadth-first waves. Save and wire numbers are taken at landing.
 
@@ -54,14 +54,33 @@ Add bench_live from the scratch probe: it drives the kernel as the host does, wi
 ## L02. A clock that can stop between events, and says its pace
 
 - **When:** now. **Size:** M. **Waits for:** L01.
-- **Saves and wire:** Wire: next free minor, additive, after B04. No save change.
-- **Built in part (2026-12-24, L02a), and not wired:** an advance with a stop check in `civ-core/src/scheduler.rs`, with a plain query for each of the two kinds of stop, and `civ-host/src/pace.rs`, a pure account of time owed at Detailed speeds (plan §9, "A clock that can stop"). Nothing calls either, so a viewer sees no change. **Left:** steps 3 to 8 of L02 in [wave-c-prep.md](wave-c-prep.md): the Sim, the engine, running ahead, viewers, the wire and the web.
+- **Saves and wire:** Wire 1.126, additive (1.125 is left to B06). No save change.
+- **Built (2026-12-24 and 30; plan §7 "slice L02", §9 "A clock that can stop, wired"):** the scheduler's stop and `civ-host/src/pace.rs` first (L02a), then the Sim, the engine, the viewers, the wire and the web. What was read and what is left stand under "As built" below.
 - **Exact or not:** Exact: only the pace against the wall clock changes.
 - **Files:** `kernel/crates/civ-core/src/scheduler.rs`, `kernel/crates/civ-sim/src/lib.rs`, `kernel/crates/civ-host/src/engine.rs`, `kernel/crates/civ-host/src/server.rs`, `kernel/crates/civ-schema/schema/tce_wire.fbs`, `web/src/people.ts`, `web/src/ui.ts`
 
 The scheduler gains an advance with a stop check after each event; the endless-loop count within one instant must carry over between calls. Sim reports the minutes really lived, and month and year work become steps of a kept list. The host works 40 ms a tick, then answers every waiting message. It keeps up to 30 s of owed time and repays it at no more than 1.25x. A connection tells the engine it has come or gone: nothing is published while nobody is connected, and a newcomer's first snapshot is made after they come. After B04's wire change, add achieved speed, seconds owed and a plain word to the clock, shown by the web. This does not cure the household midnight or a town's reviews (L05b, L06), nor one long landmark search (L05a).
 
 **Proof.** Thirty days cut at random stops equal thirty uncut in every mode. A pause sent while 10,000 people wake is answered within 250 ms. Owed time is repaid and never over 30 s. A made-up slow world shows its true speed within 5 %. A page opened after an hour unwatched shows the present minute.
+
+### As built
+
+On `claude/clock-says-its-pace` (written 2026-12-25, built and run 2026-12-30).
+
+- **The Sim and the engine.** An advance may stop between any two pieces of work. The host lives for 40 ms, answers every waiting message, and goes on. Saves and changes by the observer's hand first finish the minute begun, or in Accelerated mode wait for the midnight. Running ahead lives in the same slices.
+- **Viewers.** A connection says when it comes and goes; the C interface counts as one while it is linked. While nobody watches, a Detailed world makes no snapshots. **An Accelerated one still makes its midnights',** at most ten a second: part way through a day there is nothing that may be shown, and a newcomer must be shown something at once. A newcomer is sent the welcome, the viewers and the recent events first, then a snapshot made after they came, or the last midnight's.
+- **The wire and the web.** `Snapshot.pace` carries the achieved speed, the seconds owed and the word. It is absent while paused, while running ahead, at 60x, 600x and Max, and from older hosts. The web shows all three beside the clock, keeping pace or not, and moves people at the achieved speed.
+
+**The proof, item by item.**
+
+- *Thirty days cut at random equal thirty uncut, in every mode:* `modes::`, two settlements lived by the minute, by the day with and without its approximations, by household, and one of each. **Met:** thirty days from 29 April, stopped at random, end in the same saved sections in all five ways (`#[ignore]`d; 153 s on the loaded machine). Three days of the same are the everyday test.
+- *A pause while 10,000 people wake is answered within 250 ms:* **met on the bench, away from midnight and from an autosave.** One town of 9,999 people, every one lived by the minute, on its third day, at 1x (`bench_live --workload towns --groups 1 --people 10000 --detailed all --speeds 1 --days 1 --month-end no --settle 1 --pace cpu`, one run on a machine with three times more work than cores, and one more of a day at 3x and a day at 10x): the longest stretch in which the engine answers nothing was 45 to 48 ms of processor time, 70 to 72 ms on the wall. The longest single event was 3.1 ms at 1x. The bench's loop follows the host's; no client sent a pause to a host with such a world. That a pause is answered before anything more is lived is held by a test in `engine.rs`.
+- *What is still longer,* the same day: the midnight's day step (one piece, 132 to 228 ms of processor time in this young town, more in older and larger ones), and the autosaves, 0.56 to 1.08 s. With an autosave a midnight held 1.3 s, 2.3 s on the wall. The day step is L06's, the saves L07's.
+- *Owed time is repaid and never over 30 s; a slow world shows its true speed within 5 %:* `pace.rs`'s tests, in virtual time, uneven minutes among them. In the bench's three days the clock lost nothing and owed 1.3 s or less at each end.
+- *A page opened after nobody watched shows the present minute:* `tests/ws.rs`, after an hour of the world's time.
+
+**Left.** The full workloads of L01, and any reading of a lived-in town, or with places lived by household beside it. A world that cannot keep its pace now uses a whole core, where the host once rested a fifth of each tick.
+
 
 ## L03. Saves in many chunks, checked first, and a loaded world that goes on alike
 

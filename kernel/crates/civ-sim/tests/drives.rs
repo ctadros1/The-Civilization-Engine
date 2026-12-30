@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use civ_agents::Reason;
 use civ_agents::params::{Behavior, GoodPower, PowerSource};
 use civ_agents::person::Flow;
-use civ_agents::population::{DRIVE_HOURS, DriveBy};
+use civ_agents::population::{DRIVE_HOURS, DriveBy, DriveDay};
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_core::time::MINUTES_PER_DAY;
@@ -287,6 +287,7 @@ fn a_day_s_toll_hire_and_evening_light_never_pass_the_rating() {
     // Then a neighbour grinds, a hired session forges and its own people grind, over and over.
     let own = activity(&sim, "grind_grain_water");
     for _ in 0..8 {
+        set(&mut sim, customer, &[("flour", 0.0)]);
         let before = held(&sim, customer, "grain");
         sim.with_ctx_for_tests(|pop, ctx| pop.mill_grind_for_tests(ctx, neighbour, id, 240));
         ground += before - held(&sim, customer, "grain");
@@ -302,6 +303,7 @@ fn a_day_s_toll_hire_and_evening_light_never_pass_the_rating() {
     let given = gave(&sim, owner, site);
     assert!((given - most).abs() < 1e-9, "all of the day: {given}");
     // The day is spent: neither the mill nor the hammer turns, and there is no light.
+    set(&mut sim, customer, &[("flour", 0.0)]);
     let before = held(&sim, customer, "grain");
     sim.with_ctx_for_tests(|pop, ctx| pop.mill_grind_for_tests(ctx, neighbour, id, 240));
     assert_eq!(held(&sim, customer, "grain"), before);
@@ -749,7 +751,7 @@ fn a_neighbour_at_a_wheel_grinds_by_its_water_alone() {
         .copied()
         .find(|&(h, _)| h != owner && settlement(&sim, h) == settlement(&sim, owner))
         .expect("a neighbour");
-    let mill = give_wheel(&mut sim, owner, 0.05);
+    let mill = give_wheel(&mut sim, owner, 0.5);
     let engine = DriveBy::Good(good(&sim, "gas_engine") as u16);
     let own = [
         ("water_wheel", 1.0),
@@ -761,12 +763,12 @@ fn a_neighbour_at_a_wheel_grinds_by_its_water_alone() {
     let facts =
         |sim: &mut Sim| sim.with_ctx_for_tests(|pop, ctx| pop.mill_facts_for_tests(ctx, carrier));
     let grind = |sim: &mut Sim| {
-        sim.with_ctx_for_tests(|pop, ctx| pop.mill_grind_for_tests(ctx, carrier, mill, 240));
+        sim.with_ctx_for_tests(|pop, ctx| pop.mill_grind_for_tests(ctx, carrier, mill, 24));
     };
     sim.with_ctx_for_tests(|pop, ctx| pop.drives_day_for_tests(ctx));
     assert_eq!(facts(&mut sim).expect("a mill").mill, mill);
     grind(&mut sim);
-    // Four hours of a twentieth of a kilowatt, and none of the owner's gas.
+    // Two fifths of an hour of half a kilowatt, and none of the owner's gas.
     let given = gave(&sim, owner, DriveBy::Site(mill));
     assert!((given - 0.2).abs() < 1e-9, "{given}");
     assert_eq!(gave(&sim, owner, engine), 0.0);
@@ -827,8 +829,10 @@ fn a_household_resolved_day_holds_a_wheel_to_its_day() {
     set(&mut sim, customer, &[("grain", 5000.0)]);
     let (iron, by) = (good(&sim, "iron"), activity(&sim, "forge_bar_by_hammer"));
     sim.with_ctx_for_tests(|pop, ctx| pop.resolving_for_tests(ctx, true));
-    // Sixteen hours at the stones, and a crew's two shifts of ten hours.
+    // Sixteen hours at the stones at most, for a family that eats its flour as fast as it comes, and
+    // a crew's two shifts of ten hours.
     for _ in 0..4 {
+        set(&mut sim, customer, &[("flour", 0.0)]);
         sim.with_ctx_for_tests(|pop, ctx| pop.mill_grind_for_tests(ctx, hand, id, 240));
     }
     for p in [who, hand, who, hand] {
@@ -849,12 +853,14 @@ fn a_household_resolved_day_holds_a_wheel_to_its_day() {
 #[test]
 fn a_mill_s_wheel_is_held_to_its_day_however_the_days_are_lived() {
     // Days by the clock, by household and Accelerated, with a wheel whose neighbours grind at it by
-    // their own choice, half a day a load: it turns, and never longer than its day, by what it wore.
-    let kw = 0.1;
+    // their own choice, all but three hours of the day given already: it turns for those and never
+    // longer than its day, by what it wore. (At the tenth of a kilowatt this once had, which kept
+    // them half a day a load, nobody goes: slice B29 charges them the hours they sit.)
+    let (kw, left_h) = (0.5, 3.0);
     for way in ["by the clock", "by household", "Accelerated"] {
         let mut sim = world();
         let (owner, _) = grown(&sim)[0];
-        give_wheel(&mut sim, owner, kw);
+        let mill = give_wheel(&mut sim, owner, kw);
         match way {
             "by household" => {
                 let all: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();
@@ -863,6 +869,12 @@ fn a_mill_s_wheel_is_held_to_its_day_however_the_days_are_lived() {
             "Accelerated" => sim.set_speed(civ_sim::SPEED_MAX).expect("Max"),
             _ => {}
         }
+        sim.advance_to_midnight().expect("lives");
+        // On the reach that carries most, as from midnight the river's own flow turns it.
+        let flows = &sim.land().reach_discharges;
+        let most_water = (0..flows.len()).max_by(|&a, &b| flows[a].total_cmp(&flows[b]));
+        let site = sim.land_mut_for_tests().installations.last_mut();
+        site.expect("the wheel").reach = most_water.expect("a river") as u32;
         let wheel = good(&sim, "water_wheel");
         let life = sim.rules().catalog.goods[wheel]
             .tool
@@ -876,12 +888,22 @@ fn a_mill_s_wheel_is_held_to_its_day_however_the_days_are_lived() {
                 set(&mut sim, h, &[("grain", grain), ("flour", 0.0)]);
             }
             set(&mut sim, owner, &[("water_wheel", 1.0), ("flour", 50.0)]);
+            // A household day is lived at the midnight these minutes end with.
+            let row = DriveDay {
+                day: sim.now().day_index() + i64::from(way == "by household"),
+                turned_h: [(mill, DRIVE_HOURS - left_h)].into(),
+                ..DriveDay::default()
+            };
+            sim.people_mut_for_tests().drive_days.insert(owner, row);
             sim.advance_minutes(MINUTES_PER_DAY).expect("lives");
             let hours = (1.0 - held(&sim, owner, "water_wheel")) * life;
-            assert!(hours <= DRIVE_HOURS + 1e-6, "{way}: {hours} h");
+            assert!(hours <= left_h + 1e-6, "{way}: {hours} h");
             most = most.max(hours);
         }
-        assert!(most > 0.0, "{way}: the wheel turned");
+        assert!(
+            most > left_h - 0.5,
+            "{way}: it turned nearly all of them, {most} h"
+        );
     }
 }
 

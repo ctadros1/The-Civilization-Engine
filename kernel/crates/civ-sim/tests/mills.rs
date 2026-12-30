@@ -4,9 +4,12 @@
 //! home leaves the wheel a fall, digs the race as a ditch is dug, and only then grinds cheaper;
 //! the count it weighs from is saved; and a household that knows no water way never weighs one.
 //! A household near a neighbour's working mill carries its grain there and grinds it for a toll
-//! (the fourth part), and weighs a mill of its own against that.
+//! (the fourth part), and weighs a mill of its own against that. It does so however its days are
+//! lived, and for no longer than it gains by (breadth first, slice B29).
 
-use civ_agents::person::{Flow, MillSeen};
+use civ_agents::ledger::Channel;
+use civ_agents::person::{Flow, MillSeen, Step, Target};
+use civ_agents::population::{DRIVE_HOURS, DriveBy, DriveDay, MillTrips};
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_land::earth::EarthKind;
@@ -619,4 +622,345 @@ fn a_household_beside_an_engine_that_grinds_for_a_toll_sets_no_mill_at_its_revie
     };
     assert!(set_by_review(0.0), "with no mill near, it sets its own");
     assert!(!set_by_review(100.0), "beside an engine's mill, none");
+}
+
+/// A ready wheel of `owner`'s at its home, turning at `kw` kilowatts whatever the season.
+fn wheel_of(sim: &mut Sim, owner: PermanentId, kw: f64) -> PermanentId {
+    let id = sim.allocate_id_for_tests();
+    let home = sim.people().household(owner).expect("a home").home;
+    let flows = &sim.land().reach_discharges;
+    let reach = (0..flows.len())
+        .max_by(|&a, &b| flows[a].total_cmp(&flows[b]))
+        .expect("a reach") as u32;
+    sim.land_mut_for_tests()
+        .installations
+        .push(civ_land::power::Installation {
+            id,
+            reach,
+            at: [f64::from(home.0), f64::from(home.1)],
+            head_m: 2.0,
+            race_m3s: 0.5,
+            efficiency: 0.3,
+            rated_kw: kw,
+            owner,
+            building: None,
+        });
+    let rules = sim.rules().land.clone();
+    let i = sim.land().installations.len() - 1;
+    let turns = sim.land().installation_kw(&rules, i);
+    assert!((turns - kw).abs() < 1e-9, "the river turns it: {turns} kW");
+    id
+}
+
+/// Puts `kg` of each good in `household`'s store.
+fn put(sim: &mut Sim, household: PermanentId, kg: &[(&str, f64)]) {
+    let kg: Vec<(usize, f64)> = kg.iter().map(|&(id, v)| (good(sim, id), v)).collect();
+    let n = sim.rules().catalog.goods.len();
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == household {
+            x.stores.resize(x.stores.len().max(n), 0.0);
+            for &(g, v) in &kg {
+                x.stores[g] = v;
+            }
+        }
+    }
+}
+
+/// The kilowatt-hours the wheel's recipe takes a kilogram of grain.
+fn kwh_a_kg(sim: &Sim) -> f64 {
+    let recipes = &sim.rules().catalog.recipes;
+    let r = recipes
+        .iter()
+        .find(|r| r.id == "core:recipe/grind_grain_water");
+    let r = r.expect("the way");
+    r.kwh_per_unit / r.inputs[0].1
+}
+
+/// A village at a midnight, lived `by_household` or by the clock, with a wheel of `kw` at the home
+/// of the first household: the world, that household and the wheel.
+fn beside_a_wheel(kw: f64, by_household: bool) -> (Sim, PermanentId, PermanentId) {
+    let mut sim = village();
+    if by_household {
+        let all: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();
+        sim.set_household_resolved(all);
+    }
+    sim.advance_to_midnight().expect("lives");
+    let owner = grown(&sim)[0].0;
+    let mill = wheel_of(&mut sim, owner, kw);
+    (sim, owner, mill)
+}
+
+/// Lives `days` days and gives each day's trips, by the clock and by household, every household but
+/// `owner` with grain and no flour at each day's start, and `owner` with flour, a wheel and no grain,
+/// so that nothing but its neighbours' trips turns it. `each` sees the world after each day.
+fn milling_days(
+    sim: &mut Sim,
+    owner: PermanentId,
+    days: usize,
+    mut each: impl FnMut(&Sim, &MillTrips),
+) -> [MillTrips; 2] {
+    let began = sim.people().mill_trips;
+    for _ in 0..days {
+        for (h, _) in grown(sim) {
+            if h == owner {
+                let own = [("grain", 0.0), ("flour", 50.0), ("water_wheel", 1.0)];
+                put(sim, h, &own);
+            } else {
+                put(sim, h, &[("grain", 400.0), ("flour", 0.0)]);
+            }
+        }
+        let before = sim.people().mill_trips;
+        sim.advance_minutes(DAY).expect("lives");
+        let after = sim.people().mill_trips;
+        let day = after[0].since(&before[0]).and(&after[1].since(&before[1]));
+        each(sim, &day);
+    }
+    let now = sim.people().mill_trips;
+    [now[0].since(&began[0]), now[1].since(&began[1])]
+}
+
+/// The kilowatt-hours wheel `mill` of `owner`'s has given today.
+fn given(sim: &Sim, owner: PermanentId, mill: PermanentId) -> f64 {
+    sim.people()
+        .drive_day(owner, sim.now().day_index())
+        .and_then(|d| d.given.get(&DriveBy::Site(mill)))
+        .copied()
+        .unwrap_or(0.0)
+}
+
+/// Breadth first, slice B29: where days are lived by household, families take their grain to a
+/// neighbour's mill as they do by the clock (ADR-0032 §2). The grain, the flour, the toll and what
+/// the wheel gave agree, and the trips spare more than they cost. On a river that stands still, or
+/// at a wheel slower than their own stones, nobody goes.
+#[test]
+fn families_lived_by_household_days_grind_at_a_neighbours_mill_for_its_toll() {
+    let (mut sim, owner, mill) = beside_a_wheel(0.5, true);
+    let (flour, per_kg) = (good(&sim, "flour"), kwh_a_kg(&sim));
+    let tolls = |sim: &Sim| sim.people().transfers.get(Channel::Toll, flour);
+    let before = tolls(&sim);
+    let [clock, told] = milling_days(&mut sim, owner, 4, |sim, day| {
+        assert!(day.trips > 0, "somebody goes every day: {day}");
+        let turned = given(sim, owner, mill);
+        assert!(
+            (turned - day.grain_kg * per_kg).abs() < 1e-6,
+            "{turned} kWh for {day}"
+        );
+    });
+    assert_eq!(clock, MillTrips::default(), "every day was by household");
+    assert_eq!(told.ground, told.trips, "nobody goes for nothing: {told}");
+    assert!((told.flour_kg - told.grain_kg * 0.98).abs() < 1e-6);
+    assert!((told.toll_kg - told.flour_kg / 16.0).abs() < 1e-6);
+    let paid = tolls(&sim) - before;
+    assert!((paid - told.toll_kg).abs() < 1e-6, "{paid} kg paid");
+    assert!(told.spared_h > told.sat_h, "{told}");
+    assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
+
+    // A twentieth of a kilowatt keeps them longer than their own stones do, and a bed that carries
+    // no water turns nothing.
+    let changed = |sim: &mut Sim, kw: f64, reach: Option<u32>| {
+        for m in &mut sim.land_mut_for_tests().installations {
+            m.rated_kw = kw;
+            m.reach = reach.unwrap_or(m.reach);
+        }
+        let [_, told] = milling_days(sim, owner, 1, |_, _| {});
+        assert_eq!(told.trips, 0, "{kw} kW: {told}");
+    };
+    changed(&mut sim, 0.05, None);
+    changed(&mut sim, 0.5, Some(u32::MAX));
+}
+
+/// Slice B29: a member's morning, afternoon and evening are weighed before any of them is lived, so
+/// a trip planned for the afternoon ends where the morning's left off: nobody sits at a slow mill
+/// longer than the flour their household still wants takes, nor past the wheel's day.
+#[test]
+fn a_day_s_trips_to_a_mill_end_with_the_flour_wanted_and_with_the_wheels_day() {
+    let kw = 0.25;
+    let sat_grinding = |day: &MillTrips, per_kg: f64| {
+        assert_eq!(day.ground, day.trips, "nobody sits for nothing: {day}");
+        // Each session is rounded to a minute.
+        let needed = day.grain_kg * per_kg / kw;
+        assert!(
+            (day.sat_h - needed).abs() <= day.trips as f64 / 60.0,
+            "{needed} h of grinding: {day}"
+        );
+    };
+    let (mut sim, owner, mill) = beside_a_wheel(kw, true);
+    let per_kg = kwh_a_kg(&sim);
+    let [_, told] = milling_days(&mut sim, owner, 6, |sim, day| {
+        sat_grinding(day, per_kg);
+        // No household's flour is brought past its days' store.
+        let p = &sim.rules().people.household;
+        let kcal = sim.rules().catalog.goods[good(sim, "flour")].kcal_per_kg;
+        let mouths: usize = grown(sim)
+            .iter()
+            .filter(|&&(h, _)| h != owner)
+            .map(|&(h, _)| sim.people().household(h).expect("one").members.len())
+            .sum();
+        let store = p.processed_food_days * mouths as f64 * p.daily_kcal_per_person / kcal;
+        let kept = day.flour_kg - day.toll_kg;
+        assert!(kept <= store + 1e-6, "{kept} of {store} kg: {day}");
+    });
+    assert!(told.trips > 0, "{told}");
+
+    // Two hours are left of the wheel's next day: the trips take them and no more.
+    let left_h = 2.0;
+    let row = DriveDay {
+        day: sim.now().day_index() + 1,
+        turned_h: [(mill, DRIVE_HOURS - left_h)].into(),
+        ..DriveDay::default()
+    };
+    sim.people_mut_for_tests().drive_days.insert(owner, row);
+    let [_, told] = milling_days(&mut sim, owner, 1, |_, day| sat_grinding(day, per_kg));
+    assert!(told.trips > 0, "{told}");
+    let most = left_h * kw / per_kg;
+    assert!(told.grain_kg <= most + 1e-6, "{most} kg: {told}");
+    assert!(told.grain_kg > most - 1.0, "all but a kilogram: {told}");
+}
+
+/// Slice B29: a mill is weighed by the hours sat at it, for no more than its day still holds and
+/// than its household still wants, with what others of them have set out to grind counted as good
+/// as home; and one that costs more hours than it spares is not offered.
+#[test]
+fn a_mill_is_weighed_by_the_hours_sat_at_it_and_by_what_is_left_to_grind() {
+    let (mut sim, owner, mill) = beside_a_wheel(0.5, false);
+    let per_kg = kwh_a_kg(&sim);
+    let (customer, who) = *grown(&sim)
+        .iter()
+        .find(|&&(h, _)| h != owner && sim.people().household(h).expect("one").members.len() > 1)
+        .expect("a neighbour with company");
+    put(&mut sim, owner, &[("water_wheel", 1.0)]);
+    put(&mut sim, customer, &[("grain", 400.0), ("flour", 0.0)]);
+    let facts =
+        |sim: &mut Sim| sim.with_ctx_for_tests(|pop, ctx| pop.mill_facts_for_tests(ctx, who));
+    let rate = |sim: &mut Sim, kw: f64| {
+        let i = sim.land().installations.len() - 1;
+        sim.land_mut_for_tests().installations[i].rated_kw = kw;
+    };
+    let fast = facts(&mut sim).expect("a mill to grind at");
+    let kg = fast.left_h * 0.5 / per_kg;
+    assert!(kg > 1.0 && kg <= sim.rules().people.household.carry_kg + 1e-9);
+    // The same grain takes longer at a slower wheel, and spares less by just the hours more; at a
+    // slower one still, none.
+    rate(&mut sim, 0.25);
+    let slow = facts(&mut sim).expect("worth going yet");
+    assert!((slow.left_h - 2.0 * fast.left_h).abs() < 1e-9);
+    let net = |f: &civ_agents::decide::MillFacts| f.left_h * f.saves_per_hour;
+    let more_sat = slow.left_h - fast.left_h;
+    assert!((net(&fast) - net(&slow) - more_sat).abs() < 1e-9);
+    rate(&mut sim, 0.05);
+    assert_eq!(facts(&mut sim), None, "slower than their own stones");
+    rate(&mut sim, 0.25);
+    // A wheel with half an hour left is weighed for half an hour, and one with a few minutes is not.
+    let spent = |sim: &mut Sim, left_h: f64| {
+        let row = DriveDay {
+            day: sim.now().day_index(),
+            turned_h: [(mill, DRIVE_HOURS - left_h)].into(),
+            ..DriveDay::default()
+        };
+        sim.people_mut_for_tests().drive_days.insert(owner, row);
+    };
+    spent(&mut sim, 0.5);
+    let left = facts(&mut sim).expect("half an hour of it").left_h;
+    assert!((left - 0.5).abs() < 1e-6, "{left}");
+    spent(&mut sim, 0.1);
+    assert_eq!(facts(&mut sim), None, "less than a kilogram's grinding");
+    sim.people_mut_for_tests().drive_days.clear();
+    // Another of the household on the way there with part of it leaves the rest, and with all of
+    // it, none.
+    let home = sim.people().household(customer).expect("one").clone();
+    let other = home.members.iter().copied().find(|&m| m != who);
+    let other = other.expect("company");
+    let sets_out = |sim: &mut Sim, minutes: u32| {
+        for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+            if p.id == other {
+                p.act.target = Target::Mill(mill);
+                p.act.steps = vec![Step::Walk { to: home.home }, Step::Work { minutes }];
+                p.act.step = 0;
+            }
+        }
+    };
+    sets_out(&mut sim, 60);
+    let left = facts(&mut sim).expect("the rest").left_h;
+    assert!((left - (slow.left_h - 1.0)).abs() < 1e-6, "{left}");
+    sets_out(&mut sim, 600);
+    assert_eq!(facts(&mut sim), None, "it is being seen to");
+}
+
+/// Slice B29: whoever comes with grain to a mill whose owner has sold its wheel, moved away or left
+/// nobody at home since they set off grinds nothing and pays nobody, however the day is lived; and
+/// one whose flour has come another way grinds none.
+#[test]
+fn a_mill_whose_owner_is_gone_by_the_time_they_come_grinds_nothing() {
+    let (mut sim, owner, mill) = beside_a_wheel(0.5, false);
+    let (customer, who) = grown(&sim)[1];
+    let flour = good(&sim, "flour");
+    let comes = |sim: &mut Sim, by_household: bool| {
+        put(sim, customer, &[("grain", 100.0)]);
+        let toll = sim.people().transfers.get(Channel::Toll, flour);
+        let before = sim.people().mill_trips[usize::from(by_household)];
+        sim.with_ctx_for_tests(|pop, ctx| {
+            pop.resolving_for_tests(ctx, by_household);
+            pop.mill_grind_for_tests(ctx, who, mill, 60);
+            pop.resolving_for_tests(ctx, false);
+        });
+        let trip = sim.people().mill_trips[usize::from(by_household)].since(&before);
+        let paid = sim.people().transfers.get(Channel::Toll, flour) - toll;
+        assert_eq!(trip.trips, 1);
+        assert!((paid - trip.toll_kg).abs() < 1e-9);
+        trip.grain_kg
+    };
+    let change = |sim: &mut Sim, f: &dyn Fn(&mut civ_agents::person::Household)| {
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == owner {
+                f(x);
+            }
+        }
+    };
+    let there = sim.people().household(owner).expect("one").clone();
+    for by_household in [false, true] {
+        put(&mut sim, owner, &[("water_wheel", 1.0)]);
+        put(&mut sim, customer, &[("flour", 0.0)]);
+        assert!(comes(&mut sim, by_household) > 0.0, "it grinds");
+        put(&mut sim, customer, &[("flour", 500.0)]);
+        assert_eq!(comes(&mut sim, by_household), 0.0, "no flour wanted");
+        put(&mut sim, customer, &[("flour", 0.0)]);
+        put(&mut sim, owner, &[("water_wheel", 0.0)]);
+        assert_eq!(comes(&mut sim, by_household), 0.0, "the wheel is sold");
+        put(&mut sim, owner, &[("water_wheel", 1.0)]);
+        change(&mut sim, &|x| x.settlement = None);
+        assert_eq!(comes(&mut sim, by_household), 0.0, "they have moved");
+        change(&mut sim, &|x| x.settlement = there.settlement);
+        change(&mut sim, &|x| x.members.clear());
+        assert_eq!(comes(&mut sim, by_household), 0.0, "nobody is left");
+        change(&mut sim, &|x| x.members.clone_from(&there.members));
+        assert!(comes(&mut sim, by_household) > 0.0, "as before");
+    }
+}
+
+/// Slice B29, breadth-first: the two ways of living a day (ADR-0032 §2) send as much grain to a mill
+/// next door, within a tenth. At one half an hour's walk away, where a trip hardly pays, they agree
+/// within a third: households go oftener with less (read over fourteen days, a fifth more grain),
+/// likely as a household day lives the fraction of a trip it wants as a shorter one.
+#[test]
+fn days_by_the_clock_and_by_household_send_much_the_same_grain_to_the_mill() {
+    for (off, days, within) in [(0.0, 5, 0.1), (1200.0, 10, 1.0 / 3.0)] {
+        let ground = [false, true].map(|by_household| {
+            let (mut sim, owner, _) = beside_a_wheel(0.5, by_household);
+            for m in &mut sim.land_mut_for_tests().installations {
+                m.at[0] += off;
+            }
+            let told = milling_days(&mut sim, owner, days, |_, _| {});
+            assert_eq!(told[usize::from(!by_household)], MillTrips::default());
+            let told = told[usize::from(by_household)];
+            println!("{off} m off, by household {by_household}: {told}");
+            assert!(told.spared_h > told.sat_h, "{told}");
+            told.grain_kg
+        });
+        let [clock, household] = ground;
+        assert!(clock > 0.0);
+        assert!(
+            (household / clock - 1.0).abs() < within,
+            "{clock} kg by the clock, {household} kg by household, {off} m off"
+        );
+    }
 }

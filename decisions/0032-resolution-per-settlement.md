@@ -408,3 +408,22 @@ else to rest" gains:
 - **Unchanged:** Detailed worlds, saves, Gate C's tolerances, and what a household reckons its next
   harvest by (`farm::days_to_harvest`) and borrows on, which the owner chose to leave alone.
 - §5 still governs the default: this amendment turns household resolution on nowhere.
+
+## Amendment (2026-12-25, breadth-first slice B29): grain goes to a neighbour's mill
+
+Decided by Claude under standing owner authority (2026-12-23), built by Claude (plan §9, "Grain goes
+to a neighbour's mill however days are lived"). Amends §2's list of what is not taken: `Mill` was
+left out in the code with the journeys to another place, but §2 never named it, and a mill trip never
+leaves its settlement.
+
+- **A trip to a neighbour's mill is lived as a block**, through the Detailed day's own facts, scoring
+  and effect (`mill_facts`, `mill_grind`); there is no second model of it. Members are weighed and
+  lived one after another, so the wheel's day is shared first come, first served, in the household
+  day's order.
+- **It is not taken once a day:** the fraction of a trip is lived as a shorter session, as the
+  2026-12-16 amendment has it.
+- **A repetition is weighed again before it is lived**, as a member's parts of the day are weighed
+  before any of them is lived: it is cut to the grinding left, and once the household wants no more
+  flour or the wheel's day is spent it yields nothing. The minutes go to the part's next block, else
+  to rest.
+- **Unchanged:** worlds with no mill at a neighbour's, saves, Gate C and its tolerances.

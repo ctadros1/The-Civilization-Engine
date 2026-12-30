@@ -1,8 +1,8 @@
 //! A second crop beside the grain (slice B20c; `docs/briefs/wave-d-prep.md`): people whose start
 //! names a pulse bring seed for it, and as the season opens a household turns to it whole fields
 //! up to its share, of the ground it would crop with the grain, where the grain was reaped last;
-//! never ground it would rest, new ground, or the same ground two years running. Hungry people do
-//! not eat the seed they mean to sow. A world without such a start holds, prices and grows none.
+//! never ground it would rest, new ground, or ground that gave it at its last harvest. Hungry people
+//! do not eat the seed they mean to sow. A world without such a start holds, prices and grows none.
 
 use std::path::Path;
 use std::sync::OnceLock;

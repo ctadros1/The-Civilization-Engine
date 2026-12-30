@@ -138,8 +138,8 @@ jobs:
           new="$PWD"
           for side in before after; do
             [ "$side" = before ] && cd "$O/kernel" || cd "$new"
-            CARGO_TARGET_DIR="$P/target" cargo build --locked --release -p civ-sim --example bench_village
-            cp "$P/target/release/examples/bench_village" "$P/$side"
+            CARGO_TARGET_DIR="$P/target-$side" cargo build --locked --release -p civ-sim --example bench_village
+            ls -d "$P/target-$side/release/deps/"libciv_agents-*.rlib; cp "$P/target-$side/release/examples/bench_village" "$P/$side"
           done
           sha256sum "$P/before" "$P/after"
           one() { local n=$1; shift; for side in before after; do { timeout 7200 "$P/$side" "$@" --digest 2>&1 || echo "NOT FINISHED: $?"; } > "$P/$n-$side.txt"; done
@@ -157,7 +157,7 @@ jobs:
           cd "$O/kernel"
           sed -i -e '/^\/\/ The finds as they were/,$d' -e 's/{Building, GroupState, Plot}/{Building, GroupState}/' \
             -e 's/sim\.land()\.plot(plot)\.expect/sim.land().plots.iter().find(|p| p.id == plot).expect/' crates/civ-sim/tests/buildings_answer.rs
-          export CARGO_TARGET_DIR="$P/target"
+          export CARGO_TARGET_DIR="$P/target-before"
           t buildings_answer::an_old_villages > "$P/answer-before.txt"
           { echo BEFORE; tail -25 "$P/answer-before.txt"; echo AFTER; grep -E "the answer:|^test |NOT FINISHED" "$P/answer-after.txt"; } > "$A/answer-bytes.txt"
           cd "$new"; git worktree remove --force "$O"

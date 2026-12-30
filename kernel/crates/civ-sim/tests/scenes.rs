@@ -97,6 +97,7 @@ mod sleeping_rows;
 mod snapshots;
 mod soil;
 mod sowing;
+mod spread_day;
 mod start;
 mod steel;
 mod stewardship;

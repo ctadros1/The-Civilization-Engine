@@ -3428,11 +3428,11 @@ fn every_schema_since_171_loads_with_the_current_sections() {
     // saved): a save of any of them loads. Schema 179 once had no arm, so saves made between the
     // first lamp lit and ways' track would not load. This build has no schemas 223 and 224
     // (claimed by work not in it, 2026-12-16), 233 (never released) or 238 and 239 (other work's,
-    // 2026-12-30): a save of one is refused, as is a save of any schema past the one it writes, 241
-    // (laws and elections long over, after 226's agreements, 227's start, 228's founding cultures,
-    // 229's share sown, 230's two slots of an impression, 231's ferry holds, 232's sewer leaks,
-    // 234's rows, 235's deposit rules laid, 236's day's work of the drives, 237's households'
-    // tallies and 240's crop of each harvest).
+    // 2026-12-30): a save of one is refused, as is a save of any schema past the one it writes, 242
+    // (a day lived by household under way, after 226's agreements, 227's start, 228's founding
+    // cultures, 229's share sown, 230's two slots of an impression, 231's ferry holds, 232's sewer
+    // leaks, 234's rows, 235's deposit rules laid, 236's day's work of the drives, 237's
+    // households' tallies, 240's crop of each harvest and 241's laws and elections long over).
     let sim = load_first();
     let sections = persist::encode_sections(&sim);
     for version in persist::SCHEMA_V171..=SAVE_SCHEMA_VERSION {

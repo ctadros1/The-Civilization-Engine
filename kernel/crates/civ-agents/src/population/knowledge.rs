@@ -1404,7 +1404,7 @@ type Learners = Vec<(PermanentId, f64)>;
 #[derive(Debug, Default)]
 pub(crate) struct Alongside {
     learning: std::collections::BTreeMap<(PermanentId, usize), Learners>,
-    held: std::collections::BTreeMap<(PermanentId, usize), f64>,
+    pub(super) held: std::collections::BTreeMap<(PermanentId, usize), f64>,
 }
 
 impl Alongside {

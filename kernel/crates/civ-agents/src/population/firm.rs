@@ -20,10 +20,10 @@ use crate::person::{Agreed, Flow, Household, Person, Step, Target, stock_kcal};
 /// DT): the works, the make activity worked, the person and the minutes.
 #[derive(Clone, Debug)]
 pub(crate) struct HeldSession {
-    works: PermanentId,
-    def: ActivityDef,
-    who: Handle<Person>,
-    minutes: u32,
+    pub(super) works: PermanentId,
+    pub(super) def: ActivityDef,
+    pub(super) who: Handle<Person>,
+    pub(super) minutes: u32,
 }
 
 /// A held session set in the day of its machine: the machine and the crew it wants, and the

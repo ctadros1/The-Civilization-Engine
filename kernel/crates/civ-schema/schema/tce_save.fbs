@@ -4920,3 +4920,73 @@ table DrivesSave {
   goods: [string] (id: 0);
   days: [DriveDaySave] (id: 1);
 }
+
+// Section "dayqueue" (schema 242; live-scale slice L06.4, ADR-0032 as amended 2026-12-30): the day
+// lived by household and spread over the clock, as it stands at the save. Its settlements are
+// parked until the next midnight, after the last of its households has lived it too. Absent
+// before: a save of 237 or earlier was made in a world whose days were wholly lived at midnight.
+struct HouseholdDueSave {
+  household: ulong;
+  // The minute of the day it is to live its day at.
+  due: ushort;
+}
+
+struct CompanyKeptSave {
+  person: ulong;
+  minutes: uint;
+  sessions: uint;
+}
+
+// A member's minutes from waking to the next midnight away from company and at the hearth, and
+// how long that is.
+struct RelatingDaySave {
+  person: ulong;
+  away: double;
+  at_hearth: double;
+  span: double;
+}
+
+// A session at a works' machine that wants a crew, waiting for the place's day to close.
+struct CrewHeldSave {
+  works: ulong;
+  person: ulong;
+  minutes: uint;
+  activity: ushort;
+}
+
+// Hours given a technique at a household by one learning it, or by those knowing it together
+// (person 0), waiting for the place's day to close.
+struct HoursAlongsideSave {
+  household: ulong;
+  person: ulong;
+  hours: double;
+  technique: ushort;
+}
+
+table PlaceLeftSave {
+  settlement: ulong (id: 0);
+  // Its households still to live the day, in the order they are to.
+  households: [HouseholdDueSave] (id: 1);
+}
+
+table DayQueueSave {
+  // Whether a day is under way; all the rest is empty if not.
+  under_way: bool (id: 0);
+  // The midnight that began it, and the approximations made then.
+  midnight: long (id: 1);
+  leisure_blocks: bool (id: 2);
+  household_view: bool (id: 3);
+  views_by_party: bool (id: 4);
+  // The settlements household-resolved for it, and those of them held Detailed, ascending.
+  resolved: [ulong] (id: 5);
+  held: [ulong] (id: 6);
+  // The places left, ascending. Only the first may be half lived: what follows is what its
+  // households that have lived the day left for its close.
+  places: [PlaceLeftSave] (id: 7);
+  company: [CompanyKeptSave] (id: 8);
+  relating: [RelatingDaySave] (id: 9);
+  activities: [string] (id: 10);
+  crews: [CrewHeldSave] (id: 11);
+  techniques: [string] (id: 12);
+  alongside: [HoursAlongsideSave] (id: 13);
+}

@@ -262,6 +262,7 @@ impl Population {
                 "planned",
                 "crew_held",
                 "alongside",
+                "day_queue",
                 "at_hearth",
                 "bought_today",
                 "met",
@@ -401,7 +402,10 @@ impl Population {
         let yields = yields.map(|p| list(&p.per_patch) + p.kept.heap_bytes());
         let chronicle = self.chronicle.iter();
         let chronicle = chronicle.map(|e| list(&e.people) + text(&e.name));
-        let blocks = map(&self.day_blocks) + self.day_blocks.values().map(list).sum::<usize>();
+        let blocks: usize = [&self.day_blocks, &self.day_blocks_before]
+            .into_iter()
+            .map(|m| map(m) + m.values().map(list).sum::<usize>())
+            .sum();
         let hands = self.day_hands.values().map(DayHands::heap_bytes);
         let word = &self.word;
         // The walking times, and the room of the maps that keep them.
@@ -494,7 +498,7 @@ mod tests {
     use crate::word::{Heard, Suspicion};
 
     /// The fields that hold heap and are in a row of the account.
-    const COUNTED: [&str; 32] = [
+    const COUNTED: [&str; 33] = [
         "people",
         "households",
         "records",
@@ -514,6 +518,7 @@ mod tests {
         "landmarks",
         "priors",
         "day_blocks",
+        "day_blocks_before",
         "flows_gone",
         "firms",
         "day_hands",
@@ -530,7 +535,7 @@ mod tests {
     ];
 
     /// The fields that hold nothing beyond their own few bytes.
-    const HOLD_NOTHING: [&str; 34] = [
+    const HOLD_NOTHING: [&str; 36] = [
         "next_trip",
         "settled_stale",
         "routes_rev",
@@ -541,6 +546,8 @@ mod tests {
         "enact_span",
         "resolving",
         "day_blocks_day",
+        "days_spread",
+        "living_at",
         "fields_indexed",
         "buildings_indexed",
         "buildings_last",

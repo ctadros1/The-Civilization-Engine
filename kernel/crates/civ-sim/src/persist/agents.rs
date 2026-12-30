@@ -80,12 +80,14 @@ use civ_agents::knowledge::{KnowledgeEvent, KnowledgeEventKind};
 use civ_agents::ledger::{Channel, Trade};
 use civ_agents::market::{Market, MoneyBelief, MonthOfTrade, Offer};
 use civ_agents::person::{Agreed, Know, KnowSource};
-use civ_agents::population::{DepositKnown, DriveBy, DriveDay, GroundLooked};
+use civ_agents::population::{
+    DepositKnown, DriveBy, DriveDay, GroundLooked, LAST_DUE_MIN, SavedCrew, SavedDay,
+};
 use civ_agents::seats::Seats;
 use civ_agents::wealth::{Spread, WealthYear};
 use civ_agents::{
-    Activity, AgentEvent, Behavior, Cause, Household, KnownPatch, Load, Person, Population, Reason,
-    Receipt, Repro, Scored, Sex, Step, Target, Term, Traits, Trip, Union,
+    Activity, AgentEvent, Approximations, Behavior, Cause, Household, KnownPatch, Load, Person,
+    Population, Reason, Receipt, Repro, Scored, Sex, Step, Target, Term, Traits, Trip, Union,
 };
 use civ_core::scheduler::PendingEvent;
 use civ_core::{GenTable, PermanentId, SimTime};
@@ -135,8 +137,8 @@ use super::{
     SCHEMA_V209, SCHEMA_V210, SCHEMA_V211, SCHEMA_V212, SCHEMA_V213, SCHEMA_V214, SCHEMA_V215,
     SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
     SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, SCHEMA_V229, SCHEMA_V230, SCHEMA_V231,
-    SCHEMA_V232, SCHEMA_V234, SCHEMA_V235, SCHEMA_V236, SCHEMA_V237, SCHEMA_V240, finish, section,
-    section_root, single_chunk, unreadable,
+    SCHEMA_V232, SCHEMA_V234, SCHEMA_V235, SCHEMA_V236, SCHEMA_V237, SCHEMA_V240, SCHEMA_V241,
+    finish, section, section_root, single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
 
@@ -240,6 +242,9 @@ pub const SECTION_QUAKES: SectionTag = SectionTag::new("quakes");
 pub const SECTION_ROWS: SectionTag = SectionTag::new("rows");
 /// Section: what each holder's drives have given today (schema 236; breadth first, slice B17).
 pub const SECTION_DRIVES: SectionTag = SectionTag::new("drives");
+/// Section: the day lived by household and spread over the clock, as far as it is lived (schema
+/// 242, `docs/briefs/live-scale.md` L06).
+pub const SECTION_DAY_QUEUE: SectionTag = SectionTag::new("dayqueue");
 
 /// Activity index meaning "an activity the loaded content no longer has" (receipts only).
 pub const UNKNOWN_ACTIVITY: u16 = u16::MAX;
@@ -351,6 +356,11 @@ pub(super) fn encode(sim: &Sim) -> Vec<SectionData> {
         section(SECTION_QUAKES, 0, encode_quakes(&sim.people)),
         section(SECTION_ROWS, 0, encode_rows(&sim.people)),
         section(SECTION_DRIVES, 0, encode_drives(&sim.people, &goods)),
+        section(
+            SECTION_DAY_QUEUE,
+            0,
+            encode_day_queue(&sim.people, rules, &activities, &techniques),
+        ),
         section(SECTION_WAYS, 0, encode_ways(&sim.land)),
         section(SECTION_BOATS, 0, encode_boats(&sim.land.boats, &sim.rules)),
         section(SECTION_CARTS, 0, encode_boats(&sim.land.carts, &sim.rules)),
@@ -983,8 +993,9 @@ pub(super) fn decode<R: Read + Seek>(
         // tallies (237), none counted in a save without them.
         SCHEMA_V234 | SCHEMA_V235 | SCHEMA_V236 | SCHEMA_V237 => Schema::V234,
         // And the laws and elections over long ago without their names (241), which a save without
-        // them holds whole until its first yearly sweep.
-        SCHEMA_V240 | SAVE_SCHEMA_VERSION => Schema::V240,
+        // them holds whole until its first yearly sweep; and a day under way (242), none being in a
+        // save without it.
+        SCHEMA_V240 | SCHEMA_V241 | SAVE_SCHEMA_VERSION => Schema::V240,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -1149,6 +1160,13 @@ pub(super) fn decode<R: Read + Seek>(
     // What the drives gave on the day of the save (schema 236): nothing in older saves.
     if reader.has_section(SECTION_DRIVES) {
         people.drive_days = decode_drives(&single_chunk(reader, SECTION_DRIVES)?, rules)?;
+    }
+    // The day lived by household as far as it was lived (schema 242): wholly, in older saves.
+    if reader.has_section(SECTION_DAY_QUEUE) {
+        let bytes = single_chunk(reader, SECTION_DAY_QUEUE)?;
+        if let Some(day) = decode_day_queue(&bytes, rules, now)? {
+            people.restore_day(day, &rules.catalog);
+        }
     }
     // Earthworks (schema 20); before them nobody had changed the ground.
     if schema >= Schema::V20 {
@@ -5850,6 +5868,223 @@ fn decode_drives(
         out.insert(required(d.holder(), "a drive's holder")?, day);
     }
     Ok(out)
+}
+
+/// The day lived by household and spread over the clock as it stands, or an empty section if none
+/// is under way.
+fn encode_day_queue(
+    pop: &Population,
+    rules: &Rules,
+    activities: &[&str],
+    techniques: &[&str],
+) -> Vec<u8> {
+    let mut fbb = FlatBufferBuilder::new();
+    let Some(day) = pop.saved_day(&rules.catalog) else {
+        let root = save::DayQueueSave::create(&mut fbb, &save::DayQueueSaveArgs::default());
+        return finish(fbb, root);
+    };
+    let resolved: Vec<u64> = day.resolved.iter().map(|s| s.get()).collect();
+    let resolved = fbb.create_vector(&resolved);
+    let held: Vec<u64> = day.held.iter().map(|s| s.get()).collect();
+    let held = fbb.create_vector(&held);
+    let places: Vec<_> = day
+        .places
+        .iter()
+        .map(|(settlement, left)| {
+            let left: Vec<_> = left
+                .iter()
+                .map(|&(h, due)| save::HouseholdDueSave::new(h.get(), due))
+                .collect();
+            let left = fbb.create_vector(&left);
+            save::PlaceLeftSave::create(
+                &mut fbb,
+                &save::PlaceLeftSaveArgs {
+                    settlement: settlement.get(),
+                    households: Some(left),
+                },
+            )
+        })
+        .collect();
+    let places = fbb.create_vector(&places);
+    let company: Vec<_> = day
+        .company
+        .iter()
+        .map(|&(p, minutes, sessions)| save::CompanyKeptSave::new(p.get(), minutes, sessions))
+        .collect();
+    let company = fbb.create_vector(&company);
+    let relating: Vec<_> = day
+        .relating
+        .iter()
+        .map(|&(p, away, at_hearth, span)| {
+            save::RelatingDaySave::new(p.get(), away, at_hearth, span)
+        })
+        .collect();
+    let relating = fbb.create_vector(&relating);
+    let crews: Vec<_> = day
+        .crews
+        .iter()
+        .map(|c| save::CrewHeldSave::new(c.works.get(), c.who.get(), c.minutes, c.activity))
+        .collect();
+    let crews = fbb.create_vector(&crews);
+    let alongside: Vec<_> = day
+        .alongside
+        .iter()
+        .map(|&(h, technique, learner, hours)| {
+            save::HoursAlongsideSave::new(h.get(), raw(learner), hours, technique)
+        })
+        .collect();
+    let alongside = fbb.create_vector(&alongside);
+    let activities = strings(&mut fbb, activities);
+    let techniques = strings(&mut fbb, techniques);
+    let root = save::DayQueueSave::create(
+        &mut fbb,
+        &save::DayQueueSaveArgs {
+            under_way: true,
+            midnight: day.midnight.minutes(),
+            leisure_blocks: day.approx.leisure_blocks,
+            household_view: day.approx.household_view,
+            views_by_party: day.approx.views_by_party,
+            resolved: Some(resolved),
+            held: Some(held),
+            places: Some(places),
+            company: Some(company),
+            relating: Some(relating),
+            activities: Some(activities),
+            crews: Some(crews),
+            techniques: Some(techniques),
+            alongside: Some(alongside),
+        },
+    );
+    finish(fbb, root)
+}
+
+/// The day under way in a save made at `now`, if one is. Refused unless it is the day of the save
+/// and its households are due in their order. A session at a machine of an activity, and hours given
+/// a technique, that the loaded content no longer has are dropped.
+fn decode_day_queue(
+    bytes: &[u8],
+    rules: &Rules,
+    now: SimTime,
+) -> Result<Option<SavedDay>, LoadError> {
+    let root =
+        section_root::<save::DayQueueSave>(bytes).map_err(|e| unreadable(SECTION_DAY_QUEUE, &e))?;
+    if !root.under_way() {
+        return Ok(None);
+    }
+    let midnight = time(root.midnight());
+    if midnight != now.plus_minutes(-now.minute_of_day()) {
+        return Err(LoadError::Malformed(format!(
+            "the day under way began at minute {}, which is not the save's day",
+            root.midnight()
+        )));
+    }
+    let mut places = Vec::new();
+    let mut last = 1;
+    for p in root.places().iter().flatten() {
+        let settlement = required(p.settlement(), "a place living its day")?;
+        let mut left = Vec::new();
+        for h in p.households().iter().flatten() {
+            let due = h.due();
+            if due < last || i64::from(due) > LAST_DUE_MIN {
+                return Err(LoadError::Malformed(format!(
+                    "a household is to live its day at minute {due}, after one at {last}"
+                )));
+            }
+            last = due;
+            left.push((required(h.household(), "a household to live its day")?, due));
+        }
+        // The queue tells who is due by its first household, so a place with nobody left would
+        // hold up those after it. A place is let go with its last household, so none is written.
+        if left.is_empty() {
+            return Err(LoadError::Malformed(format!(
+                "settlement {settlement} is living its day with no household left to"
+            )));
+        }
+        places.push((settlement, left));
+    }
+    let amount = |v: f64| {
+        if v.is_finite() && v >= 0.0 {
+            Ok(v)
+        } else {
+            Err(LoadError::Malformed(format!("a day half lived holds {v}")))
+        }
+    };
+    let mut relating = Vec::new();
+    for r in root.relating().iter().flatten() {
+        relating.push((
+            required(r.person(), "who relates")?,
+            amount(r.away())?,
+            amount(r.at_hearth())?,
+            amount(r.span())?,
+        ));
+    }
+    let activities = activity_map(&read_strings(root.activities()), rules);
+    let mut crews = Vec::new();
+    for c in root.crews().iter().flatten() {
+        let activity = *activities.get(usize::from(c.activity())).ok_or_else(|| {
+            LoadError::Malformed(format!(
+                "a crew works activity {} of {}",
+                c.activity(),
+                activities.len()
+            ))
+        })?;
+        if let Some(activity) = activity {
+            crews.push(SavedCrew {
+                works: required(c.works(), "a crew's works")?,
+                who: required(c.person(), "a crew's hand")?,
+                activity,
+                minutes: c.minutes(),
+            });
+        }
+    }
+    let techniques: Vec<Option<u16>> = read_strings(root.techniques())
+        .iter()
+        .map(|id| rules.catalog.technique_index(id).map(|i| i as u16))
+        .collect();
+    let mut alongside = Vec::new();
+    for a in root.alongside().iter().flatten() {
+        let technique = *techniques.get(usize::from(a.technique())).ok_or_else(|| {
+            LoadError::Malformed(format!(
+                "hours were given technique {} of {}",
+                a.technique(),
+                techniques.len()
+            ))
+        })?;
+        if let Some(technique) = technique {
+            alongside.push((
+                required(a.household(), "where hours were given")?,
+                technique,
+                id(a.person()),
+                amount(a.hours())?,
+            ));
+        }
+    }
+    Ok(Some(SavedDay {
+        midnight,
+        approx: Approximations {
+            leisure_blocks: root.leisure_blocks(),
+            household_view: root.household_view(),
+            views_by_party: root.views_by_party(),
+        },
+        resolved: root.resolved().iter().flatten().filter_map(id).collect(),
+        held: root.held().iter().flatten().filter_map(id).collect(),
+        places,
+        company: root
+            .company()
+            .iter()
+            .flatten()
+            .map(|c| {
+                Ok((
+                    required(c.person(), "who kept company")?,
+                    c.minutes(),
+                    c.sessions(),
+                ))
+            })
+            .collect::<Result<_, LoadError>>()?,
+        relating,
+        crews,
+        alongside,
+    }))
 }
 
 /// `list` seated in the rows it was saved in. Refused unless every one of `list` has exactly one

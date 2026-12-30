@@ -123,6 +123,7 @@ mod wires;
 pub use boating::{LeftKind, VehiclesLeft};
 pub use contagion::{HANDLED_SWEEP_M2_PER_H, HandledProbe};
 pub use crime::TakeProbe;
+pub use day_queue::{LAST_DUE_MIN, SavedCrew, SavedDay};
 pub use destructor::{REFUSE, engine_evening_kg};
 pub use fire::softening;
 pub use founding::FoundParts;
@@ -141,6 +142,7 @@ pub use tips::{TIP_M2_PER_PERSON, TipFill, tip_fill};
 pub use transit::{RoadRide, road_departures};
 mod credit;
 mod custody;
+mod day_queue;
 mod letting;
 mod lifts;
 mod patronage;
@@ -908,12 +910,13 @@ pub struct Population {
     /// Sessions at a works' machine that wants a crew, lived in a household-resolved day (M10a
     /// slice DT; ADR-0032 §2, crews met in aggregate): held while the settlement's day is lived,
     /// then its machines run as those hands' stints give ([`Self::run_held_crews`]). Filled and
-    /// emptied within [`Self::live_household_days`] only, never saved.
+    /// emptied within [`Self::live_household_days`], or while a place of the [`Self::day_queue`]
+    /// is half lived.
     crew_held: Vec<firm::HeldSession>,
     /// Hours worked beside a household's knowers in a household-resolved day (M10c slice EB,
     /// first part; ADR-0035 §5): by those learning a technique, and by those knowing it, at each
     /// household, credited when the day is lived ([`Self::credit_alongside`]). Filled and emptied
-    /// within [`Self::live_household_days`] only, never saved.
+    /// as [`Self::crew_held`] is.
     alongside: knowledge::Alongside,
     /// Whether a household-resolved day is being lived: a household its own, or a place its close.
     /// Light by gas or the wire is not counted then, whatever hour of the day it is lived at (L06).
@@ -925,6 +928,17 @@ pub struct Population {
     /// index (ADR-0032 §6): what the observer is shown, never read by the simulation, never saved.
     day_blocks: FastMap<PermanentId, Vec<resolution::DayBlock>>,
     day_blocks_day: i64,
+    /// Yesterday's, while a day is spread over the clock: whoever has yet to live today is shown
+    /// where yesterday had them at this minute. Otherwise empty.
+    day_blocks_before: FastMap<PermanentId, Vec<resolution::DayBlock>>,
+    /// Whether household-resolved days are spread over the clock (slice L06.4): a run setting,
+    /// never saved.
+    days_spread: bool,
+    /// The day so spread, from the midnight that begins it to the next ([`day_queue`]).
+    day_queue: Option<Box<day_queue::DayQueue>>,
+    /// The clock's minute while a household lives a day begun at an earlier one, whose midnight is
+    /// the time it reads: what is told of its day in the chronicle is told then.
+    living_at: Option<SimTime>,
     /// Per settlement, who has set to keeping company at its hearth since it was last looked at,
     /// and who was there then, in id order: everyone there now, and some who have left
     /// ([`Self::hearth_company`]). Derived: built at the first look after a load.
@@ -2837,7 +2851,8 @@ impl Population {
         }
     }
 
-    /// Adds a chronicle entry.
+    /// Adds a chronicle entry. One of a household's day lived later than its midnight is of the
+    /// minute it was lived, so that the chronicle stays in the order of its times.
     #[allow(clippy::too_many_arguments)]
     pub fn chronicle_push(
         &mut self,
@@ -2849,6 +2864,7 @@ impl Population {
         number: f64,
         name: String,
     ) {
+        let at = self.living_at.map_or(at, |clock| clock.max(at));
         let seq = self.chronicle.len() as u64 + 1;
         self.chronicle.push(ChronicleEvent {
             seq,

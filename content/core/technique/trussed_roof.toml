@@ -14,6 +14,9 @@ needs = ["core:good/timber"]
 e50_h = 3000.0                   # a design prior (M8d slice CZ)
 learn_h = 150.0
 upbringing = true
+# Learnt from a record alone in three times the hours beside a knower (slice B19; 07-09 §1.10): its
+# measures can be written down, but part of it is told by eye and hand. A design prior.
+codified = 3.0
 
 [answers]
 spoilage = []

@@ -4,14 +4,15 @@
 use std::cell::OnceCell;
 
 use civ_core::time::{DAYS_PER_YEAR, MINUTES_PER_DAY};
-use civ_core::{Handle, Rng64, SimTime};
+use civ_core::{Handle, PermanentId, Rng64, SimTime};
 
+use super::learning::{Asking, Company};
 use super::{Ctx, LEAN_FUEL_DAYS, Population, fuel_kg, fuel_per_day, may_eat_reserve, stores_now};
 use crate::history::Reason;
 use crate::knowledge::{
     AtHand, HANDFUL_STEPS, at_home, by_pressing, drawn, handful, has_route, one_of, pressing,
 };
-use crate::params::{Catalog, GoodDef, GoodUse, Hazard, RecipeDef};
+use crate::params::{Catalog, GoodDef, GoodUse, Hazard, PeopleParams, RecipeDef, TechniqueDef};
 use crate::person::{Household, KnowSource, Person};
 use crate::tallies::{LOOK_DAYS, Look, season_of};
 use crate::{decide, make};
@@ -71,14 +72,18 @@ impl<'a> ToTry<'a> {
     /// Whether one of them could come upon technique `t` ([`Population::could_try`]).
     fn could(&self, t: usize) -> bool {
         let def = &self.catalog.techniques[t];
-        let (land, _, _) = self.ground;
         !self.knows(t)
             && has_route(def, &|u| self.knows(u))
-            && def
-                .needs_known
-                .iter()
-                .all(|&g| self.people.knows_a_body_of(land, self.x.settlement, g))
+            && self.lies_known(def)
             && def.needs.iter().all(|&g| self.a_handful(g))
+    }
+
+    /// Whether what technique `def` asks to be known of in the ground is.
+    fn lies_known(&self, def: &TechniqueDef) -> bool {
+        let (land, _, _) = self.ground;
+        def.needs_known
+            .iter()
+            .all(|&g| self.people.knows_a_body_of(land, self.x.settlement, g))
     }
 
     /// Whether they could come by a handful of good `g` ([`handful`]).
@@ -104,6 +109,74 @@ impl AtHand for ToTry<'_> {
     fn stands(&self, g: usize) -> bool {
         let held = |g: usize| self.stores.get(g).copied().unwrap_or(0.0);
         make::tools_for(&self.catalog.goods, g, &held) > 0.0
+    }
+}
+
+/// What a household could try with in the company of people of another (slice B19): what it knows
+/// itself, and what they know and would show it. The goods are its own, or theirs whose making it
+/// is shown. Made and dropped with the [`ToTry`] it adds to.
+struct Together<'a> {
+    alone: &'a ToTry<'a>,
+    company: &'a Company<'a>,
+    /// By technique nobody at home knows: who of the company would show it.
+    shown: Vec<OnceCell<Option<PermanentId>>>,
+    /// By good: a handful of it could be come by.
+    handfuls: Vec<OnceCell<bool>>,
+}
+
+impl<'a> Together<'a> {
+    fn of(alone: &'a ToTry<'a>, company: &'a Company<'a>) -> Together<'a> {
+        Together {
+            alone,
+            company,
+            shown: vec![OnceCell::new(); alone.catalog.techniques.len()],
+            handfuls: vec![OnceCell::new(); alone.catalog.goods.len()],
+        }
+    }
+
+    /// Whether they could come upon technique `t` between them, which none of either knows: who
+    /// knows it already has nothing to find, and is asked for lessons instead.
+    fn could(&self, t: usize) -> bool {
+        let catalog = self.alone.catalog;
+        let def = &catalog.techniques[t];
+        let handful_of =
+            |g: usize| *self.handfuls[g].get_or_init(|| handful(catalog, self, g, HANDFUL_STEPS));
+        !self.alone.knows(t)
+            && !self.company.knows(t)
+            && has_route(def, &|u| self.knows(u))
+            && self.alone.lies_known(def)
+            && def.needs.iter().all(|&g| handful_of(g))
+    }
+
+    /// Who of the company shows a part of what coming upon technique `t` takes, where they could
+    /// between them: something it stands on, or else the making of something it is tried with.
+    fn helper(&self, t: usize) -> Option<PermanentId> {
+        if !self.could(t) {
+            return None;
+        }
+        let shown = |u: usize| self.shown[u].get().copied().flatten();
+        let routes = &self.alone.catalog.techniques[t].requires;
+        let route = routes.iter().find(|r| r.iter().all(|&u| self.knows(u)));
+        route
+            .into_iter()
+            .flatten()
+            .find_map(|&u| shown(u))
+            .or_else(|| (0..self.shown.len()).find_map(shown))
+    }
+}
+
+impl AtHand for Together<'_> {
+    fn has(&self, g: usize) -> bool {
+        self.alone.has(g)
+    }
+
+    fn knows(&self, t: usize) -> bool {
+        let shown = || self.shown[t].get_or_init(|| self.company.shows(t));
+        self.alone.knows(t) || shown().is_some()
+    }
+
+    fn stands(&self, g: usize) -> bool {
+        self.alone.stands(g)
     }
 }
 
@@ -178,7 +251,9 @@ impl Population {
     /// sessions are for curiosity's sake, at the work the household does, and some at what cannot
     /// come off yet; with no trouble and nothing they are curious about, none is held. How often
     /// they try, and what an hour of it is worth to them, is set by the trouble that presses most.
-    /// `None` while they tried lately, the longer the less it presses.
+    /// What they could find is what the household could by itself or in the company of one it has a
+    /// tie with ([`Self::company_for`]). `None` while they tried lately, the longer the less it
+    /// presses.
     pub(super) fn try_option(
         &self,
         ctx: &Ctx,
@@ -209,16 +284,22 @@ impl Population {
         let mut draw = session_draw(ctx.seed, p, now);
         let (curious, blind) = (draw.chance(t.curious_share), draw.chance(t.blind_share));
         let at_hand = ToTry::of(self, ctx.ground(), catalog, hh, stores);
+        let asking = Asking::of(ctx);
+        let company = self.company_for(asking, p, hh);
+        let together: Vec<Together> = company.iter().map(|c| Together::of(&at_hand, c)).collect();
         let open: Vec<(usize, bool)> = (0..catalog.techniques.len())
             .filter(|&t| !at_hand.knows(t))
-            .map(|t| (t, at_hand.could(t)))
+            .map(|t| {
+                let could = at_hand.could(t) || together.iter().any(|w| w.could(t));
+                (t, could)
+            })
             .collect();
         // Each technique that might ease a trouble they feel, whether they could find it (`can`), the
         // trouble and how hard it presses.
         let felt: Vec<(usize, bool, Trouble, f64)> = open
             .iter()
             .flat_map(|&(t, can)| {
-                let eased = troubles.eased_by(ctx, t).into_iter();
+                let eased = troubles.eased_by(&asking, t).into_iter();
                 eased.map(move |(trouble, presses)| (t, can, trouble, presses))
             })
             .collect();
@@ -290,7 +371,8 @@ impl Population {
     /// the ground is, and of each good it needs a handful is at home, theirs for the fetching
     /// ([`Self::could_fetch`]) or made of such things in a few makings they know ([`handful`]).
     /// Everyday work, which uses what it is done with, asks for it at home
-    /// ([`Self::could_find_now`]).
+    /// ([`Self::could_find_now`]). What they could find with others is
+    /// [`Self::could_try_with`]'s to say.
     pub fn could_try(
         &self,
         ground: Ground<'_>,
@@ -301,6 +383,45 @@ impl Population {
     ) -> bool {
         self.household(p.household)
             .is_some_and(|x| ToTry::of(self, ground, catalog, x, stores).could(t))
+    }
+
+    /// Those of techniques `of` that person `p`, their household's `stores` at hand, could come
+    /// upon by a session of trying only in the company of someone of another household (slice B19),
+    /// each with who shows them what they lack: the first of the households they might ask
+    /// ([`Self::company_for`]) with whom they could.
+    pub fn could_try_with(
+        &self,
+        (params, catalog, now): (&PeopleParams, &Catalog, SimTime),
+        ground: Ground<'_>,
+        p: &Person,
+        of: &[usize],
+        stores: &[f64],
+    ) -> Vec<(usize, PermanentId)> {
+        let Some(x) = self.household(p.household) else {
+            return Vec::new();
+        };
+        let a = Asking {
+            params,
+            catalog,
+            land: ground.0,
+            now,
+        };
+        let company = self.company_for(a, p, x);
+        if company.is_empty() {
+            return Vec::new();
+        }
+        let alone = ToTry::of(self, ground, catalog, x, stores);
+        // Made anew for each technique, so that whoever is named showed something toward it.
+        let helper = |t: usize| {
+            company
+                .iter()
+                .find_map(|c| Together::of(&alone, c).helper(t))
+        };
+        of.iter()
+            .copied()
+            .filter(|&t| !alone.could(t))
+            .filter_map(|t| Some((t, helper(t)?)))
+            .collect()
     }
 
     /// Whether household `x` knows where a little of good `g`, a raw thing of the ground, is to be
@@ -491,10 +612,10 @@ struct Troubles<'a> {
 impl Troubles<'_> {
     /// The troubles the household feels of those technique `t` might ease, and how hard each
     /// presses, 0 to 1.
-    fn eased_by<'c>(&self, ctx: &Ctx<'c>, t: usize) -> Vec<(Trouble<'c>, f64)> {
-        let catalog: &'c Catalog = ctx.catalog;
+    fn eased_by<'c>(&self, a: &Asking<'c>, t: usize) -> Vec<(Trouble<'c>, f64)> {
+        let (params, catalog): (&PeopleParams, &'c Catalog) = (a.params, a.catalog);
         let def = &catalog.techniques[t];
-        let k = &ctx.params.knowledge.trying;
+        let k = &params.knowledge.trying;
         let felt = |trouble: Trouble<'c>, share: f64, least: f64| {
             Some((trouble, pressing(share, least, k.hard_share)?))
         };
@@ -513,12 +634,12 @@ impl Troubles<'_> {
             .iter()
             .filter_map(|&z| felt(Trouble::Harm(z), self.harm_share(z), k.least_share));
         let wants = def.answers.wants.iter().filter_map(|&w| {
-            let hours = self.people.unmet_hours(ctx, self.hh, self.stores, w);
+            let hours = self.people.unmet_hours(a, self.hh, self.stores, w);
             felt(Trouble::Want(w), self.beside_work(hours), k.least_share)
         });
         (!def.answers_spoilage.is_empty())
             .then(|| {
-                let share = self.spoiling_share(ctx, &def.answers_spoilage);
+                let share = self.spoiling_share(params, catalog, &def.answers_spoilage);
                 felt(
                     Trouble::Spoiling(&def.answers_spoilage),
                     share,
@@ -551,10 +672,10 @@ impl Troubles<'_> {
 
     /// The share of its food it would lose to `goods` spoiling: what would spoil against some days
     /// of eating.
-    fn spoiling_share(&self, ctx: &Ctx, goods: &[usize]) -> f64 {
-        let half = (ctx.params.decision.trip_half_worth_days * self.kcal_day).max(1.0);
+    fn spoiling_share(&self, params: &PeopleParams, catalog: &Catalog, goods: &[usize]) -> f64 {
+        let half = (params.decision.trip_half_worth_days * self.kcal_day).max(1.0);
         let kcal = crate::knowledge::spoiling_kcal(
-            &ctx.catalog.goods,
+            &catalog.goods,
             self.stores,
             self.hh.sheltered,
             self.kcal_day,
@@ -604,6 +725,32 @@ impl Troubles<'_> {
             / DAYS_OF_TWO_SEASONS;
         hours / (hours + worked)
     }
+}
+
+/// The techniques that might ease a trouble household `x`, holding `stores`, feels on `day`, each
+/// with how hard the hardest of those troubles presses: what moves it to ask to be taught one
+/// (slice B19), by the one measure that moves its people to try for one.
+pub(super) fn might_ease(
+    people: &Population,
+    a: &Asking,
+    x: &Household,
+    stores: &[f64],
+) -> Vec<(f64, usize)> {
+    let (params, catalog, day) = (a.params, a.catalog, a.now.day_index());
+    let troubles = Troubles {
+        people,
+        hh: x,
+        stores,
+        kcal_day: x.members.len() as f64 * params.household.daily_kcal_per_person,
+        day,
+    };
+    (0..catalog.techniques.len())
+        .filter_map(|t| {
+            let presses = troubles.eased_by(a, t);
+            let most = presses.into_iter().map(|e| e.1).reduce(f64::max)?;
+            Some((most, t))
+        })
+        .collect()
 }
 
 /// Hours of work a household must have behind it before a work's share of them is what it seems:

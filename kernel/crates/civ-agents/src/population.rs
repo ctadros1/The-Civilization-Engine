@@ -128,6 +128,7 @@ pub use day_queue::{LAST_DUE_MIN, SavedCrew, SavedDay};
 pub use destructor::{REFUSE, engine_evening_kg};
 pub use fire::softening;
 pub use founding::FoundParts;
+pub use learning::WontTeach;
 pub use letting_go::names_kept_days;
 pub use mills::{MillReckoning, MillTrips, MillWeighed};
 pub use payments::Burden;
@@ -1062,6 +1063,8 @@ pub struct Population {
     pub enrolments: Vec<crate::knowledge::Enrolment>,
     pub taught: Vec<crate::knowledge::Session>,
     pub studied: Vec<crate::knowledge::Session>,
+    /// Where in the enrolments each person teaches or learns (slice B19). Derived, never saved.
+    courses: learning::Courses,
     /// Households that could not hold the fee to send a child to learn, within a year, oldest
     /// first (M10c slice EB, third part).
     pub untaught: Vec<crate::knowledge::Untaught>,
@@ -8792,7 +8795,6 @@ impl Population {
                     if let Target::Technique(t) = p.act.target {
                         let who = p.id;
                         crate::knowledge::tally(&mut self.studied, who, t, minutes as f32);
-                        self.pay_study_fee(ctx, who, t);
                         // Where they shed while they do it, away from home (ADR-0021 §4).
                         self.note_worked_ground(ctx, who, at, f64::from(minutes) / 60.0);
                     }

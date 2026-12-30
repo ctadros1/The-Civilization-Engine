@@ -12,6 +12,9 @@ needs = ["core:good/steel"]
 e50_h = 100000.0
 learn_h = 300.0
 upbringing = true
+# Learnt from a record alone in four times the hours beside a knower (slice B19; 07-09 §1.10): the
+# plan of it can be written down, and most of the rest is told by eye and hand. A design prior.
+codified = 4.0
 
 [answers]
 spoilage = []

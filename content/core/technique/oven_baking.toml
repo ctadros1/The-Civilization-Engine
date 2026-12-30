@@ -14,6 +14,9 @@ needs = []
 e50_h = 100000.0                 # unused while no work tries toward it
 learn_h = 30.0
 upbringing = true
+# Learnt from a record alone in three times the hours beside a knower (slice B19; 07-09 §1.10): its
+# measures can be written down, but part of it is told by eye and hand. A design prior.
+codified = 3.0
 
 [answers]
 spoilage = []

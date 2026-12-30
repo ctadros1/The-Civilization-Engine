@@ -120,7 +120,14 @@ pub fn know_lines<'a>(
             } else {
                 0
             };
-            let source = fbb.create_string(&source_words(sim, k.source));
+            let source = match k.source {
+                // Only told of it: nobody has taught them any of it yet (slice B19).
+                KnowSource::Taught(p) if state == 0 => {
+                    format!("heard of it from {}", name_of(sim, p))
+                }
+                source => source_words(sim, source),
+            };
+            let source = fbb.create_string(&source);
             wire::KnowLine::create(
                 fbb,
                 &wire::KnowLineArgs {

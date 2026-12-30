@@ -148,7 +148,8 @@ impl Tallies {
             .sum()
     }
 
-    /// Days what is read on day `day` covers, by the looks taken in them, a week apart.
+    /// Days what is read on day `day` covers, by the looks taken in them, a week apart: nought for
+    /// a household not looked at yet.
     pub fn days(&self, day: i64) -> i64 {
         LOOK_DAYS * self.read(day).map(|s| i64::from(s.looks)).sum::<i64>()
     }

@@ -10,6 +10,7 @@ use civ_core::{FastMap, Handle, PermanentId};
 use civ_land::LandParams;
 use civ_world::nav::TravelField;
 
+use super::learning::Asking;
 use super::{Ctx, Population, cell_of, fuel_per_day, stores_now, worth};
 use crate::condition;
 use crate::decide::{TradeOption, TradeWorth};
@@ -846,7 +847,7 @@ impl Population {
         let mut want = vec![0.0; n];
         let members = hh.members.len().max(1);
         let kcal_day = members as f64 * params.household.daily_kcal_per_person;
-        let outlook = self.food_outlook_days(ctx, hh);
+        let outlook = self.food_outlook_days(&Asking::of(ctx), hh);
         let food_keep = outlook * kcal_day * (1.0 + FOOD_KEEP_MARGIN);
         let food = stock_kcal(stores, goods);
         let want_food = if food < food_keep || food <= 0.0 {
@@ -2380,12 +2381,14 @@ impl Population {
         } else {
             Some(seller)
         };
-        if let Some(sh) = seller_household.filter(|&sh| sh != buyer) {
+        let bought_of = seller_household.filter(|&sh| sh != buyer);
+        if let Some(sh) = bought_of {
             let traded = crate::ties::Act::Traded;
             self.note_between(ctx, Some(who), buyer, sh, traded, traded, 0.0);
         }
-        // What one from elsewhere bought may show a technique it was made with (M5b slice AR).
-        if away {
+        // What was bought may show a technique it was made with (M5b slice AR), at home as away
+        // (slice B19).
+        if away || bought_of.is_some() {
             self.see_made_with(ctx, who, market, d.good);
         }
         let shrink = |offers: &mut Vec<Offer>| {

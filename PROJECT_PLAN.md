@@ -13787,6 +13787,83 @@ and M6a gives rivers a daily flow.
     *The paired dashboard* (hunger, the ground broken and the hours lost to trying first) and *the arcs at
     pace 1 and 10* are not run: they are the integrator's. *What anyone past pots needs* is B30's
     (`docs/briefs/breadth-first-slices.md` on the batch), and nothing of it was built here.
+  - *Breadth slice B19: crafts pass between families (written 2026-12-25, first compiled and run
+    2026-12-30; no new save, wire or content API number)* (§9, "Crafts pass between families";
+    `docs/briefs/breadth-first-slices.md` B19; ADR-0035 §5 and ADR-0008 §3, amended). **A craft leaves
+    the family that found it.** Once a year each household asks for a craft it sees a use for: one behind
+    a good it bought, holds or goes without and cannot make, one that would take far fewer of its hours,
+    one that might ease a trouble it feels by B06's own score, or, in a quarter of reviews, one of its
+    people has heard of. It asks its close kin first, then those it buys from, then those its people have
+    ties with, all within a lesson's walk and twelve at most besides kin. Kin teach for nothing; friends and
+    regular partners for a fee, less the better they regard the household; one who lives by selling the
+    goods may refuse, and the page says who and why. Grown people learn as well as children, and a second
+    learner is sent where there are hands and food. A fee is owed only for a day a lesson was had, waits
+    while it cannot be spared, and a course nobody keeps for ninety days ends. **News** of a craft goes with
+    what is bought at a neighbour's door and with talk at the hearth, and teaches nothing. **Friends of two
+    homes try together** and pool what they know; the chronicle names who showed the finder the rest.
+    **42 techniques** say how far they can be learnt from a page. Pages tell who taught whom.
+    **What it does to a small world** (`civ-sim --example crafts_spread -- 1 60 2 5`: one seed, two bands of
+    60, five crafts given after a first year, each to one home of each settlement, nobody else able to
+    find them; homes that know each one, three and five years later, of 27, 29 and 32):
+
+    | | as it is | with learning from others taken out |
+    |---|---|---|
+    | rotary quern | 14, 28, 32 | 2, 2, 3 |
+    | jointed frame | 4, 9, 15 | 2, 2, 2 |
+    | burning charcoal | 3, 5, 9 | 2, 2, 3 |
+    | drying | 2, 3, 7 | 2, 2, 2 |
+    | firing | 2, 3, 7 | 2, 2, 2 |
+
+    (These figures and the costs below were read before the review's mends, told at the end, which change
+    which craft a household asks for first; neither was read again.)
+    **Every craft left the family that had it, and with learning from others taken out each stayed in two or
+    three homes** (that arm has not even the few lessons there were before the slice). The quern, which eases
+    the grinding every home does, was in every home by the fifth year, the others in a fifth to a half. In the five years 88 crafts of every kind were learnt from another household, against none; people
+    came to 140 against 145. By themselves people found 15 things against 26, most likely because what can be
+    learnt is no longer looked for (not traced), and one of the 15 was found with what someone of another home
+    showed: trying together happens, and seldom. One seed: a first look, not a rate.
+    **What it costs** (`bench_village`, processor time a day, base `6d87e337` and this side by side on a
+    shared machine): 500 people in detail, 20 days, three runs each, 585, 664 and 633 ms before and 647,
+    661 and 685 after, some 6 % on average and about as much as the runs differ among themselves; 240 people in
+    four settlements lived by household, 60 days, one run each, 342 ms and 349, or 1.42 and 1.45 ms a person.
+    The lives differ, as they are meant to, so part of it is other days and not the asking.
+    **Found by the first run:** the slice compiled and clippy was clean at once, and 13 of its 14 scenes
+    passed. The other found that a course nobody has had a lesson of took the mark for "never", day -1, for a
+    day; it counts from the day it began now (no lived world meets it). The memory account's test found the
+    index of courses named nowhere. Two things that had no scene have one: a tool held, a lack and a slow way
+    of working each send a household for lessons; and a sickle bought at home shows its craft (`market.rs`).
+    **Checks** (`simcheck`): fmt; clippy `-D warnings` (workspace, all targets); the lib tests of
+    `civ-agents` (403), `civ-content` (14) and `civ-sim` (41), and `civ-content`'s other tests (101 and 8);
+    the scenes learning 15, knowledge 13 (one ignored; the three about fees a reader had doubted hold as they
+    stood), discovery 10, progress 6, doors 5 (three long ones ignored), diffusion 10, sickness 25 (two
+    ignored), settlements 52, determinism 1, market 3, roundtrip 115, old_saves 2, inventions 3, start 5,
+    telegraph 21, metal 30, polity 17, firms 9, hiring 16 and custody 14. **Red, and red alike without this
+    slice,** by the scenes' own set-ups,
+    mended on `claude/batch-1225a-next` and left to it:
+    `trying::a_day_lived_by_household_holds_one_session_of_trying_at_most` (the other 15 of trying pass) and
+    `going_on_alike::a_save_from_before_the_rows_were_kept_loads_and_goes_its_own_way` (9 pass, three year-long
+    ones ignored).
+    **Left to the homelab chain:** every other scene module, `civ-host`'s and `civ-ffi`'s tests and the smoke
+    worlds. The web did not change, and its tests were not run.
+    **Not done:** the full reading (`crafts_spread -- 3 60 3 5 1`, 36 world years, some seven hours on one
+    core) and the paired dashboard (hunger, and the hours lessons and trying take, first).
+    **Mended after a review (2026-12-30)** (§9, 12 to 14). *Content's order chose what a household learnt:* every
+    answer to one trouble presses exactly alike and the tie went to the first listed, so that of clean
+    hands, settling and vaccination an ill household learnt clean hands twelve times of twelve. Crafts
+    wanted alike are asked for by a draw for each, keyed by its content id; so are, among crafts come to at
+    one time, those company tells of. *Letters were crowded out:* any craft learner sent put off for a year the
+    letters a paid office asks for; they are weighed beside a craft now, where a second learner could be
+    sent. *A fee could be paid short,* the day's meals having eaten into what could be spared when the lesson was
+    asked for: it is owed whole. **Seven scenes more, and one widened,** hold these and the rules that had none
+    (a fee only for a lesson had, twelve homes at most, a lesson's walk, ill will, full hands, a harvest at
+    hand): each rule was switched off in a build of its own, and its scene failed. **Run on the mended code:** fmt;
+    clippy; the lib tests of `civ-agents` (403) and `civ-sim` (41); the scenes learning 22, knowledge 13,
+    market 3, sickness 25, diffusion 10, old_saves 2. **Run again with the batch's mended scenes merged in** (`adac36a5`;
+    scenes alone, no kernel source): fmt; clippy; the lib tests of `civ-agents` (403); the scenes learning 22,
+    knowledge 13 (one ignored), market 3, trying 16, discovery 10, inventions 3, going_on_alike 10 (three
+    year-long ones ignored), council 14 and hiring 16, all green, the two red ones above among them. The rest
+    named above was run before the mends and not again, and the batch's mended scenes in fire, giving_up,
+    organization, people, public_buildings, resolution and water were not run with this slice.
 - **M12, Optional LLM `Deliberator`, multi-viewer, close-up fidelity**
   (MetaHuman-grade notables).
   - *Design (2026-10-30, §9 "M12 design"):* brief `docs/briefs/m12-deliberator-viewers.md` (reads
@@ -21839,3 +21916,18 @@ One line each. Don't re-litigate without a reason written next to the entry.
   10. **ADR-0032 is amended; no new ADR is opened.** *Reason:* it is the same decision, with a table of what may come out differently.
 
   *Later:* a note on a person's page that they are shown yesterday's day (a wire field); a switch in the host for the bench and the paired runs; scenes with gas, current, trains, a gate, a crossing and a flood against the ADR's table.
+- **Crafts pass between families (2026-12-30; the owner's breadth-first direction of 2026-12-23; `docs/briefs/breadth-first-slices.md` B19, `docs/briefs/wave-c-prep.md`; §7 M11, the entry of the same day; ADR-0035 §5 and ADR-0008 §3, amended):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/learn-from-others` from `6d87e337`; no new save, wire or content API number. **Decisions, each with its reason:**
+  1. **A household asks for a craft by what it sees of its own life, never by what the craft may lead to.** *Reason:* any other weight would write the plot.
+  2. **Who may be asked is bounded by the household's own kin, dealings and ties, twelve at most besides kin.** *Reason:* a review must cost a person's ties, not a town's size; and nobody asks a favour of someone they do not know.
+  3. **Whether someone agrees is worked out when asked and never saved.** *Reason:* it follows from ties, trades and beliefs that are saved already; the spec's table of agreements would only have been a copy that could go stale.
+  4. **Kin teach for nothing; a friend never asks less than a quarter of the fee.** *Reason:* the polity pays a schoolteacher for pupils who pay nothing, so a free friend would look like a school.
+  5. **A household that lives by selling a craft's goods weighs that against its regard for whoever asks.** *Reason:* reason 172 of the spec; a rival is refused, and kin never are.
+  6. **A fee is owed only for a day a lesson was had, and waits while the household has no food beyond what it keeps.** *Reason:* before, a learner who found no teacher still paid, and a lean week ended a course for good.
+  7. **Only a fee that could not be held counts toward a school; a refusal does not.** *Reason:* a school cures want of means, not want of goodwill.
+  8. **What two homes find together is the finder's, by one draw, and nobody is paid.** *Reason:* two draws would make company a way to find twice as fast; the other home asks for lessons after, as anyone does.
+  9. **`codified` counts hours of reading for an hour beside a teacher: 2 for measured recipes, 4 for the feel of the hand,** in 42 technique files. *Reason:* the code already read it so; the spec had it the other way round. Authored priors.
+  10. **`NUDGE:` the thresholds are first guesses in one pass:** regard 0.5 for a friend, two bargains for a regular partner, 0.5 a remembered sale and 2 for a workshop, a quarter for the least fee, 90 days to a lapse, 21 days to a harvest, 30 lessons' food for a second learner, 0.75 for a clearly quicker way repaid in two years, three homes for company. *Reason:* no report gives them; the paired dashboard is to say whether lessons take too much of a lean year.
+  11. **A course nobody has had a lesson of lapses from the day it began.** *Reason:* the mark for "never" had been read as a day; only a scene could meet it.
+  12. **Crafts wanted alike are asked for in the order of a draw for each, by household, day and the craft's content id.** *Reason:* a review found content's order choosing which answer to a trouble every household learnt, the fault mended for trying in B06 (15); the key by content id lets a technique be added without moving another's draw.
+  13. **Letters for a paid office come after the crafts a household wants, beside one where it could send a second learner, and else only where no craft was to be had.** *Reason:* they came after a craft before too, but only a good bought twice asked for one; now many things do, and each would have put letters off for a year. A household that can send but one learner still sends them for the craft it needs.
+  14. **A fee is weighed when the lesson is asked for, and owed whole at midnight, even out of the days of food the household tries to keep.** *Reason:* the day's meals come between, and the teacher has given the hours; at most it eats into those days by one day's lessons, and the next lesson waits.

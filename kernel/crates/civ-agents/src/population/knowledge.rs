@@ -392,7 +392,10 @@ impl Population {
     /// draw) and session (its start, `started`, which no two of a person's sessions may share),
     /// against the chance those hours find it, for a technique they could find: not known, a route
     /// of what it needs known, its goods at home as the work ended or before it used them
-    /// (`began`). The finder knows it at once, and the chronicle says what kind of find it was.
+    /// (`began`). What their household could not come upon by itself they may at a session of
+    /// trying with someone of a home they have a tie with, who shows them what they lack (slice
+    /// B19): the session is theirs, with the one draw, and so is the find. The finder knows it at
+    /// once, and the chronicle says what kind of find it was, and who showed them a part of it.
     pub(crate) fn discover(
         &mut self,
         ctx: &mut Ctx,
@@ -418,6 +421,7 @@ impl Population {
         // A blessing or a curse moves their own chance of finding (M4c slice AJ).
         let luck = self.influences.luck(who, now.day_index());
         let mut turned: Vec<usize> = Vec::new();
+        let mut helper: Option<PermanentId> = None;
         let ease = self.find_ease(k);
         for (t, d) in catalog.techniques.iter().enumerate() {
             let share = if trying {
@@ -447,7 +451,14 @@ impl Population {
                 at_hand
             });
             let could = if trying {
-                self.could_try(ctx.ground(), catalog, p, t, stores)
+                let ground = ctx.ground();
+                let alone = self.could_try(ground, catalog, p, t, stores);
+                if !alone {
+                    let with = (ctx.params, catalog, now);
+                    let shown = self.could_try_with(with, ground, p, &[t], stores);
+                    helper = shown.first().map(|&(_, q)| q);
+                }
+                alone || helper.is_some()
             } else {
                 self.could_find_now(catalog, ctx.land, p, t, stores)
             };
@@ -500,7 +511,7 @@ impl Population {
                 self.chronicle_push(
                     now,
                     ChronicleKind::TechniqueFound,
-                    vec![who],
+                    std::iter::once(who).chain(helper).collect(),
                     settlement,
                     None,
                     kind as f64,
@@ -599,8 +610,10 @@ impl Population {
     }
 
     /// A person came to know technique `t` from `source`: the settlement's record notes it if
-    /// nobody there knew it, and the chronicle notes learning a craft (not everyday work brought
-    /// up with) and the observer's doing.
+    /// nobody there knew it, and the chronicle notes learning a craft from someone. Work children
+    /// are brought up with is no news when learnt at home; learnt from another household (a
+    /// lesson, or a day's hire at its workshop) it is, since that is how a craft leaves a family
+    /// (slice B19).
     pub(super) fn on_known(&mut self, ctx: &Ctx, who: PermanentId, t: usize, source: KnowSource) {
         let now = ctx.now;
         let settlement = self
@@ -613,7 +626,10 @@ impl Population {
         let Some(def) = ctx.catalog.techniques.get(t) else {
             return;
         };
-        if let (KnowSource::Taught(teacher), false) = (source, def.upbringing) {
+        let home = |q: PermanentId| self.person(q).map(|p| p.household);
+        if let KnowSource::Taught(teacher) = source
+            && (!def.upbringing || home(teacher) != home(who))
+        {
             self.chronicle_push(
                 now,
                 ChronicleKind::TechniqueLearned,
@@ -1069,10 +1085,10 @@ impl Population {
         }
     }
 
-    /// `me`, of another settlement, bought `good` at a door in `settlement` (M5b slice AR): a good
-    /// that only work needing one technique makes shows that technique, and they come to know of
-    /// it. A good made in several ways shows none, and buying a tool never teaches making it
-    /// (research 07-02 §1.2).
+    /// `me` bought `good` at another household's door in `settlement`, their own or another (M5b
+    /// slice AR; slice B19): a good that only work needing one technique makes shows that
+    /// technique, and they come to know of it. A good made in several ways shows none, and buying
+    /// a tool never teaches making it (research 07-02 §1.2).
     pub(crate) fn see_made_with(
         &mut self,
         ctx: &Ctx,

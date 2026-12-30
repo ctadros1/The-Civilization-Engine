@@ -2178,7 +2178,9 @@ pub fn letters_words(sim: &Sim, id: PermanentId) -> String {
 
 /// Person `id`'s teaching and study, in words (wire 1.105, M10c slice EB): for each technique they
 /// teach, whom and the fee, and today's hours taught; for what they are enrolled to learn, with
-/// whom, the hours toward it of those it takes, and today's hours studied. Empty for neither.
+/// whom, the hours toward it of those it takes, and today's hours studied; and for a craft their
+/// household would send them to learn, who would not teach it and why (slice B19), worked out as
+/// it stands. Empty for none of them.
 pub fn teaching_words(sim: &Sim, id: PermanentId) -> String {
     let people = sim.people();
     let techniques = &sim.rules().catalog.techniques;
@@ -2239,6 +2241,17 @@ pub fn teaching_words(sim: &Sim, id: PermanentId) -> String {
             people.name_of(e.teacher),
             fee(e.fee_kcal),
             hours_today(&people.studied, e.technique)
+        ));
+    }
+    let rules = sim.rules();
+    let seen = (&rules.people, &rules.catalog, &sim.land);
+    for (t, teacher, why) in people.lessons_refused(seen, sim.now(), id) {
+        said.push(format!(
+            "Would learn {}, but {}: {} {}",
+            name(t),
+            civ_agents::Reason::WouldNotTeach.label(),
+            people.name_of(teacher),
+            why.words()
         ));
     }
     said.join("; ")

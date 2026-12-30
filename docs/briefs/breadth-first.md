@@ -235,8 +235,8 @@ walk that checks it), `claude/ferry-ask`, `claude/hday-retarget-1223`, `claude/b
 | B | **B06** Trying at any trouble; the pace (built 2026-12-24, the first batch aside) | L | B02, B03 | Finds at a workable rate, shown and adjustable |
 | B | **B30** Doors to metal | S-M | B06 | Charcoal, copper and iron can be found by work people do |
 | B | **B17** Any drive, by the day (built 2026-12-24) | L | B03 | Engines and motors do the wheel's work |
-| B | **B19** Crafts pass between families | M | B06 | A find leaves the family that made it |
-| B | **B29** Grain to a neighbour's mill (built 2026-12-30), and what a mill is worth (open) | M | B17, B06 | A survey of sites first; then families use each other's mills in every mode, and a mill is weighed for all its flour |
+| B | **B19** Crafts pass between families (built 2026-12-30) | M | B06 | A find leaves the family that made it |
+| B | **B29** Grain to a neighbour's mill, and what a mill is worth (built 2026-12-30) | M | B17, B06 | A survey of sites first; then families use each other's mills in every mode, and a mill is weighed for all its flour |
 | C | **B08** Make what is short, weighed over its life | L | B05 | Big machines are worth starting; parts are sold |
 | C | **B20** A second crop, flax and beasts | L | B05 | Fibre, milk, wool, dung, pull |
 | C | **B07** Cloth, glass, paper and machine tools | L | B05, B06, B17 | The workshop age, content only |

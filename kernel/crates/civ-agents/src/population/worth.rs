@@ -5,6 +5,7 @@
 use civ_core::PermanentId;
 use civ_land::CropAid;
 
+use super::learning::Asking;
 use super::{Ctx, Population, light_hour_cost, stores_now};
 use crate::effects::{self, Per, Target, Verb};
 use crate::farm;
@@ -112,10 +113,10 @@ fn worth_over_life(
 
 impl Population {
     /// Days of food household `hh` looks ahead to: to its next harvest, and the margin it likes.
-    pub(super) fn food_outlook_days(&self, ctx: &Ctx, hh: &Household) -> f64 {
-        let (params, catalog) = (ctx.params, ctx.catalog);
+    pub(super) fn food_outlook_days(&self, a: &Asking, hh: &Household) -> f64 {
+        let (params, catalog) = (a.params, a.catalog);
         farm::Crops::of(catalog, params).map_or(0.0, |c| {
-            farm::days_to_harvest(&c, self.fields_of(ctx.land, hh.id), ctx.now.day_index())
+            farm::days_to_harvest(&c, self.fields_of(a.land, hh.id), a.now.day_index())
                 + params.household.harvest_margin_days
         })
     }
@@ -124,13 +125,13 @@ impl Population {
     /// food, fuel, tools and a roof count for. Whole with food to its next harvest, and nothing
     /// from [`SECURE_FROM`] of that down, so that nobody weaves, buys or fetches for it while
     /// they go short.
-    pub(super) fn food_security(&self, ctx: &Ctx, hh: &Household, stores: &[f64]) -> f64 {
-        let food = stock_kcal(stores, &ctx.catalog.goods);
+    pub(super) fn food_security(&self, a: &Asking, hh: &Household, stores: &[f64]) -> f64 {
+        let food = stock_kcal(stores, &a.catalog.goods);
         if food <= 0.0 {
             return 0.0;
         }
-        let a_day = hh.members.len().max(1) as f64 * ctx.params.household.daily_kcal_per_person;
-        let enough = self.food_outlook_days(ctx, hh) * a_day;
+        let a_day = hh.members.len().max(1) as f64 * a.params.household.daily_kcal_per_person;
+        let enough = self.food_outlook_days(a, hh) * a_day;
         if enough <= 0.0 {
             return 1.0;
         }
@@ -158,7 +159,7 @@ impl Population {
         if worth <= 0.0 {
             return Some(0.0);
         }
-        Some(worth * self.food_security(ctx, hh, stores))
+        Some(worth * self.food_security(&Asking::of(ctx), hh, stores))
     }
 
     /// The most household `hh`, holding `stores`, would give for one of good `g`, hours of its own
@@ -212,15 +213,16 @@ impl Population {
 
     /// What going without want `want` costs household `hh`, holding `stores`, hours of its own work
     /// a year: what meeting it is worth for each of them nothing it holds serves, by how safe its
-    /// food is, and nothing for a want it does not have.
+    /// food is, and nothing for a want it does not have. Asked by who tries for a way to meet it
+    /// and by who asks to be taught one, a page among them.
     pub(super) fn unmet_hours(
         &self,
-        ctx: &Ctx,
+        a: &Asking,
         hh: &Household,
         stores: &[f64],
         want: usize,
     ) -> f64 {
-        let effects = &ctx.catalog.effects;
+        let effects = &a.catalog.effects;
         let Some(w) = effects.wants.get(want) else {
             return 0.0;
         };
@@ -241,7 +243,7 @@ impl Population {
         if without <= 0.0 {
             return 0.0;
         }
-        w.hours_per_year * without * self.food_security(ctx, hh, stores)
+        w.hours_per_year * without * self.food_security(a, hh, stores)
     }
 
     /// [`Self::unmet_hours`] of want `want` for household `household` as it stands: for tests.
@@ -249,7 +251,7 @@ impl Population {
     pub fn unmet_hours_for_tests(&self, ctx: &Ctx, household: PermanentId, want: usize) -> f64 {
         self.household(household).map_or(0.0, |hh| {
             let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
-            self.unmet_hours(ctx, hh, &stores, want)
+            self.unmet_hours(&Asking::of(ctx), hh, &stores, want)
         })
     }
 
@@ -417,7 +419,8 @@ impl Population {
                 worth > 0.0 && cost.map_or(anew && heard_of[g], |c| worth >= c)
             };
             let (worth, anew) = next(held(g));
-            let secure = || *secure.get_or_init(|| self.food_security(ctx, hh, stores));
+            let secure =
+                || *secure.get_or_init(|| self.food_security(&Asking::of(ctx), hh, stores));
             if pays(worth, anew) && pays(worth * secure(), anew) {
                 *wanted = wanted.max(held(g) + 1.0);
                 continue;

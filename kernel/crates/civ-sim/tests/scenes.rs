@@ -7,6 +7,7 @@ mod agreements;
 mod banks;
 mod batches;
 mod best_way;
+mod better_ways;
 mod births;
 mod boats;
 mod bottlenecks;

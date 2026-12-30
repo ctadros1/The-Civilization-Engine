@@ -121,6 +121,7 @@ classed! {
         water_draws: own!(Count),
         hearths_lit: own!(Count),
         mill_trips: own!(Count),
+        practice: own!(Count),
         ovens: own!(Count),
         vehicles_left: own!(Count),
         handled_probe: own!(Count),

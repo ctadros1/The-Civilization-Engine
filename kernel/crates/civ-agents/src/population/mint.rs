@@ -245,18 +245,19 @@ impl Population {
     /// `units` of the mint's recipe struck by the minter of polity `pi`, with terms `def`: the
     /// metal and fuel taken from the polity's store, and the pieces of the day's issue given to
     /// those who brought the metal, oldest first, less the law's fee, which the store keeps. The
-    /// pieces of a household gone since it brought its metal are the store's.
-    pub(super) fn strike(&mut self, ctx: &Ctx, pi: usize, def: &MintDef, units: f64) {
+    /// pieces of a household gone since it brought its metal are the store's. Returns the units
+    /// struck.
+    pub(super) fn strike(&mut self, ctx: &Ctx, pi: usize, def: &MintDef, units: f64) -> f64 {
         let goods = &ctx.catalog.goods;
         let Some(r) = ctx.catalog.recipes.get(def.recipe) else {
-            return;
+            return 0.0;
         };
         let (Some(&(metal, per)), Some(&(coin, _))) = (r.inputs.first(), r.outputs.first()) else {
-            return;
+            return 0.0;
         };
         let mk = def.metal_kg();
         if per <= 0.0 || mk <= 0.0 || units.is_nan() || units <= 0.0 {
-            return;
+            return 0.0;
         }
         let polity = self.polities[pi].id;
         let waiting = self.brought_to(polity);
@@ -271,7 +272,7 @@ impl Population {
             }
         }
         if kg <= 1e-9 {
-            return;
+            return 0.0;
         }
         for &(g, amount) in &r.inputs {
             p.stores[g] = (p.stores[g] - amount / per * kg).max(0.0);
@@ -310,6 +311,7 @@ impl Population {
         if kept > 0.0 {
             self.put_struck(coin, polity, polity, day, kept, def.mass_g, def.fineness);
         }
+        kg / per
     }
 
     /// The chronicle's words when polity `pi`'s mint strikes `pieces` under `def` and its last

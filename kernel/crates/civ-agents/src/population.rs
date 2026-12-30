@@ -41,6 +41,7 @@ use crate::person::{
 };
 
 mod apart;
+mod better;
 mod boating;
 mod bottlenecks;
 mod cases;
@@ -1011,6 +1012,10 @@ pub struct Population {
     /// Trips with grain to neighbours' mills, on days lived by the clock and by household
     /// (counters, not saved; slice B29).
     pub mill_trips: [MillTrips; 2],
+    /// Minutes of hands' work put into what was made by each technique at each settlement, by
+    /// settlement and technique (counters, not saved; slice B14a's reading). Grinding sat at a
+    /// neighbour's mill is counted in `mill_trips`.
+    pub practice: BTreeMap<(PermanentId, u16), u64>,
     /// Households' waits for an oven and the keep holding back its fuel (counters, not saved;
     /// `docs/briefs/cooking-fuel.md` §3.6 (a)'s count).
     pub ovens: OvenCount,
@@ -9309,7 +9314,9 @@ impl Population {
             };
             let per = recipe.inputs.first().map_or(1.0, |i| i.1).max(1e-9);
             units = units.min(kg / per);
-            self.strike(ctx, pi, &mint, units);
+            let struck = self.strike(ctx, pi, &mint, units);
+            let practised = make::practice_min(goods, recipe, struck, speed);
+            self.practised(household, recipe, practised);
             if let Some(x) = self
                 .hh_index
                 .get(&household)
@@ -9504,6 +9511,8 @@ impl Population {
             self.order.lamp_first_lit = lit;
         }
         self.settle_session(ctx, household, recipe, &session, turned);
+        let practised = make::practice_min(goods, recipe, turned, speed);
+        self.practised(household, recipe, practised);
         if let (true, Some(who)) = (!made.is_empty(), who) {
             self.food_made(ctx, who, household, &made, hours);
         }

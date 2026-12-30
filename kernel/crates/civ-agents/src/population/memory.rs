@@ -356,6 +356,7 @@ impl Population {
                 "drive_days",
                 "ovens",
                 "vehicles_left",
+                "practice",
                 "handled_probe",
                 "seed_probe",
             ],

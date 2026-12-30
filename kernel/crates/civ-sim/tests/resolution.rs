@@ -1620,6 +1620,55 @@ fn a_household_resolved_day_lays_the_small_claims_it_wants() {
     );
 }
 
+#[test]
+fn every_minute_a_household_resolved_day_had_to_share_is_lived_or_told_why_not() {
+    // Plan §9, "Time past a once-a-day limit is counted": the minutes to share are wanted, cut at a
+    // limit, or in a part with nothing to choose; and what is wanted and not lived is what the
+    // losses took. Two founding groups live twenty days of their first spring by household.
+    use civ_agents::population::LOSSES;
+    let mut sim = two_groups();
+    let both: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();
+    sim.set_household_resolved(both);
+    sim.advance_to_midnight().expect("advances");
+    for _ in 0..20 {
+        sim.advance_to_midnight().expect("advances");
+    }
+    let d = &sim.people().dealt;
+    let u = &d.unlived;
+    let all = |of: &[f64]| of.iter().sum::<f64>();
+    let wanted = all(&d.want_min);
+    let (cut, passed) = (all(u.cut.as_flattened()), all(u.passed.as_flattened()));
+    let lost: Vec<f64> = (0..LOSSES.len())
+        .map(|l| u.lost.iter().map(|part| all(&part[l])).sum())
+        .collect();
+    println!(
+        "of {:.0} h to share {:.0} wanted, {:.0} cut at a limit ({:.0} for others were it shared), \
+         {:.0} with nothing to choose; {:.0} lived",
+        d.to_share / 60.0,
+        wanted / 60.0,
+        cut / 60.0,
+        passed / 60.0,
+        all(&u.no_choice) / 60.0,
+        d.lived / 60.0
+    );
+    for (name, minutes) in LOSSES.iter().zip(&lost) {
+        println!("  {name}: {:.1} h", minutes / 60.0);
+    }
+    let same = |a: f64, b: f64| (a - b).abs() <= 1e-9 * d.to_share;
+    assert!(d.lived > 0.0 && passed > 0.0, "the premise: a limit is met");
+    assert!(lost[0] > 0.0 && lost[1] < 0.0, "the premise: days round");
+    assert!(same(all(&u.to_share), d.to_share));
+    assert!(same(wanted + cut + all(&u.no_choice), d.to_share));
+    assert!(same(wanted - d.lived, all(&lost)), "{lost:?}");
+    // What finished tasks left over is told by the task, and what of it no later block used.
+    assert!(same(all(u.freed.as_flattened()), lost[5]));
+    let unused = all(u.unused.as_flattened().as_flattened());
+    assert!(same(unused, lost[5] + lost[6]), "{unused} {lost:?}");
+    let (open, worthless) = (u.open.as_flattened(), u.worthless.as_flattened());
+    assert!(open.iter().sum::<u32>() > 0, "ground to prepare");
+    assert!(worthless.iter().zip(open).all(|(w, o)| w <= o));
+}
+
 /// What a day of `sim`, both its settlements household-resolved, looks at: buildings for each
 /// time a household's own were asked for, and households for each place found, to tell them of it.
 fn looked_at(sim: &mut Sim) -> (f64, f64) {

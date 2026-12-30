@@ -3,6 +3,7 @@
 //! steps standing at [`PARKED_STEP`], so nothing is scheduled for them, which a save keeps as it is. Parking and taking up
 //! the day again happen at a midnight, and change nobody, no holding and no good.
 
+use super::unlived::{DRAWN, FINISHED, Freed, GAVE_WAY, REUSED, Unlived, past_limits};
 use super::*;
 
 /// The physical activity level of a household-resolved day, the same day's need [`Population`]'s
@@ -128,6 +129,8 @@ pub struct Dealt {
     pub lived: f64,
     /// Minutes wanted, walks included, by behaviour in [`Behavior::ALL`] order.
     pub want_min: [f64; Behavior::ALL.len()],
+    /// Of the minutes to share and of those wanted, what was not lived, and why.
+    pub unlived: Unlived,
 }
 
 impl Default for Dealt {
@@ -141,6 +144,7 @@ impl Default for Dealt {
             to_share: 0.0,
             lived: 0.0,
             want_min: [0.0; Behavior::ALL.len()],
+            unlived: Unlived::default(),
         }
     }
 }
@@ -294,6 +298,17 @@ fn behavior_of(ctx: &Ctx, c: &decide::Candidate) -> Option<Behavior> {
         .map(|a| a.behavior)
 }
 
+/// Where behaviour `b` stands in [`Behavior::ALL`], for the counters kept in its order.
+fn place_of(b: Option<Behavior>) -> Option<usize> {
+    Behavior::ALL.iter().position(|&x| Some(x) == b)
+}
+
+/// The field task option `c` is of, if it is field work of the household's own.
+fn field_task(ctx: &Ctx, c: &decide::Candidate) -> Option<FieldTask> {
+    let def = ctx.catalog.activities.get(usize::from(c.scored.def))?;
+    def.task.filter(|_| def.behavior == Behavior::Farm)
+}
+
 /// Minutes of work an option's steps hold.
 fn work_minutes(c: &decide::Candidate) -> u32 {
     c.steps
@@ -408,6 +423,35 @@ fn shortened(ctx: &Ctx, c: &decide::Candidate, minutes: f64, home: (f32, f32)) -
     (last > cut).then(|| last - cut)
 }
 
+/// How many times each option of a part would be wanted in its `waking` minutes, were the minutes an
+/// option is chosen for past its `caps` shared among the rest by their own probabilities, again and
+/// again until none is past its limit. Only the reading of what those minutes would bring asks
+/// ([`past_limits`]).
+fn if_shared(probs: &[f64], lengths: &[f64], caps: &[f64], waking: f64) -> Vec<f64> {
+    let mut held = vec![false; probs.len()];
+    let mut left = waking;
+    loop {
+        let open: Vec<usize> = (0..probs.len()).filter(|&k| !held[k]).collect();
+        let per: f64 = open.iter().map(|&k| probs[k] * lengths[k]).sum();
+        let past: Vec<usize> = open
+            .into_iter()
+            .filter(|&k| left * probs[k] > caps[k] * per)
+            .collect();
+        if past.is_empty() {
+            let of = |k: usize| match held[k] {
+                true => caps[k],
+                false if per > 0.0 => left * probs[k] / per,
+                false => 0.0,
+            };
+            return (0..probs.len()).map(of).collect();
+        }
+        for k in past {
+            held[k] = true;
+            left -= caps[k] * lengths[k];
+        }
+    }
+}
+
 /// The whole repetitions of each option of a part (ADR-0032 §2): `want` lived each, at most `cap`,
 /// rounded by largest remainder, ties to the earlier option, the total to the nearest whole; then
 /// an option whose fraction is `shortened` is lived its whole repetitions only (the fraction as a
@@ -462,7 +506,8 @@ fn claims_laid(want: f64, u: f64) -> u32 {
 /// count is rounded by largest remainder as it was before ([`whole_counts`]; plan §9, "The
 /// household day lives the fraction of a repetition"), but a claim's, which is drawn
 /// ([`claims_laid`]) by `who` lives the day, the day, and which `part` of it this is (0 the
-/// morning, 1 the afternoon, 2 the evening). What was wanted and dealt is counted in `dealt`.
+/// morning, 1 the afternoon, 2 the evening). What was wanted and dealt is counted in `dealt`, and
+/// with it what of the part's time went to nobody ([`Unlived`]).
 #[allow(clippy::too_many_arguments)]
 fn shares(
     ctx: &Ctx,
@@ -474,7 +519,9 @@ fn shares(
     tried: bool,
     dealt: &mut Dealt,
 ) -> Vec<Share> {
+    let n = part as usize;
     dealt.to_share += waking.max(0.0);
+    dealt.unlived.to_share[n] += waking.max(0.0);
     // Options moved by a boat or a cart wait for the journeys they make (slice DH lists them); a
     // ride on a line's train is lived in the block (M10b slice DX, fourth part).
     let moved = |c: &decide::Candidate| {
@@ -493,6 +540,7 @@ fn shares(
         })
         .collect();
     if idx.is_empty() || waking <= 0.0 {
+        dealt.unlived.no_choice[n] += waking.max(0.0);
         return Vec::new();
     }
     let totals: Vec<f32> = idx.iter().map(|&i| plan.cands[i].scored.total).collect();
@@ -500,6 +548,7 @@ fn shares(
     let length = |i: usize| option_minutes(ctx, &plan.cands[i], home);
     let per: f64 = idx.iter().zip(&probs).map(|(&i, p)| p * length(i)).sum();
     if per <= 0.0 {
+        dealt.unlived.no_choice[n] += waking;
         return Vec::new();
     }
     let cap = |i: usize| {
@@ -526,6 +575,12 @@ fn shares(
     let caps: Vec<f64> = idx.iter().map(|&i| cap(i)).collect();
     let shortened: Vec<bool> = parts.iter().map(Option::is_some).collect();
     let mut counts = whole_counts(&want, &caps, &shortened);
+    // For the reading of what was not lived: the time past the limits, and the repetitions as they
+    // were rounded before any was taken back.
+    let lengths: Vec<f64> = idx.iter().map(|&i| length(i)).collect();
+    let shared = if_shared(&probs, &lengths, &caps, waking);
+    let past = past_limits(&probs, &lengths, &caps, waking, &want, &shared);
+    let rounded = whole_counts(&want, &caps, &[]);
     for (k, &i) in idx.iter().enumerate() {
         if lays_claim(&plan.cands[i]).is_some() {
             let def = u64::from(plan.cands[i].scored.def);
@@ -533,16 +588,26 @@ fn shares(
             let key = [ctx.seed, PURPOSE_CLAIM, who.get(), day, part, def];
             counts[k] = claims_laid(want[k], Rng64::from_key(&key).next_f64());
         }
-        let b = behavior_of(ctx, &plan.cands[i]);
-        if let Some(m) = Behavior::ALL
-            .iter()
-            .position(|&x| Some(x) == b)
-            .and_then(|b| dealt.want_min.get_mut(b))
-        {
+        let b = place_of(behavior_of(ctx, &plan.cands[i]));
+        if let Some(m) = b.and_then(|b| dealt.want_min.get_mut(b)) {
             *m += want[k] * length(i);
+        }
+        if let (Some(b), Some(&(cut, passed))) = (b, past.get(k)) {
+            dealt.unlived.cut[n][b] += cut;
+            dealt.unlived.passed[n][b] += passed;
         }
         if let Some(kind) = lays_claim(&plan.cands[i]) {
             dealt.claim(kind, want[k], counts[k]);
+            let missed = (want[k] - f64::from(counts[k])) * lengths[k];
+            dealt.unlived.lose(n, b, DRAWN, missed);
+        } else {
+            let wish = (want[k], lengths[k]);
+            dealt.unlived.round(n, b, wish, rounded[k], shortened[k]);
+        }
+        if field_task(ctx, &plan.cands[i]) == Some(FieldTask::Prepare) {
+            let on = usize::from(plan.cands[i].scored.target == Target::NewField);
+            dealt.unlived.open[n][on] += 1;
+            dealt.unlived.worthless[n][on] += u32::from(plan.cands[i].scored.total <= 0.0);
         }
     }
     // A gathering and a petition of one evening both sit to its end, so whoever stays through one
@@ -556,6 +621,11 @@ fn shares(
         _ => None,
     };
     let gives_way = |i: usize| less_wanted == Some(i);
+    if let Some(k) = idx.iter().position(|&i| gives_way(i)) {
+        let b = place_of(behavior_of(ctx, &plan.cands[idx[k]]));
+        let minutes = f64::from(counts[k]) * lengths[k];
+        dealt.unlived.lose(n, b, GAVE_WAY, minutes);
+    }
     idx.into_iter()
         .zip(counts)
         .zip(parts)
@@ -1011,6 +1081,8 @@ impl Population {
                         // repetitions of it as they hold, and what is left at the part's end
                         // to rest at home.
                         let mut spare = 0.0;
+                        // Of them, which tasks left them, for the reading of what was not lived.
+                        let (now, mut freed) = (nth as usize, Freed::default());
                         // The day's parts are weighed before any of it is lived, so more than one
                         // may offer a session of trying: the first is had.
                         let tried = self.people.get(h).and_then(|p| p.tried) == Some(midnight);
@@ -1033,6 +1105,14 @@ impl Population {
                                 (spare / one).floor() as u32
                             };
                             spare -= one * f64::from(more);
+                            let b = place_of(behavior_of(ctx, cand));
+                            let task = field_task(ctx, cand);
+                            if more > 0 {
+                                let used = one * f64::from(more);
+                                self.dealt.unlived.lose(now, b, REUSED, -used);
+                                freed.reuse(used);
+                            }
+                            let mut finished = false;
                             let planned = share.whole + more;
                             let start = t;
                             // Each repetition is enacted now, unless what it does is done, its
@@ -1074,11 +1154,19 @@ impl Population {
                                 if taken || task_done(ctx, &doing) {
                                     let when = midnight.plus_minutes(at(k));
                                     let Some(next) = self.next_field(ctx, h, &doing, when) else {
-                                        spare += if k < planned {
+                                        let left = if k < planned {
                                             each * f64::from(planned - k) + cut_lasts
                                         } else {
                                             cut_lasts
                                         };
+                                        spare += left;
+                                        self.dealt.unlived.lose(now, b, FINISHED, left);
+                                        let of = |&t: &FieldTask| Some(t) == task;
+                                        if let Some(t) = FieldTask::ALL.iter().position(of) {
+                                            self.dealt.unlived.end(now, t, left);
+                                            freed.leave(t, left);
+                                        }
+                                        finished = true;
                                         break;
                                     };
                                     let place = work_place(&next, hh.home);
@@ -1117,6 +1205,9 @@ impl Population {
                                 worked += work.unwrap_or_else(|| work_minutes(&doing));
                             }
                             self.enact_span = None;
+                            if task == Some(FieldTask::Prepare) {
+                                freed.prepared(finished);
+                            }
                             if reps == 0 {
                                 continue;
                             }
@@ -1174,6 +1265,7 @@ impl Population {
                                 came |= behavior_of(ctx, cand) != Some(Behavior::Socialize);
                             }
                         }
+                        self.dealt.unlived.leave_unused(now, &freed);
                         // Home for the meal or the night from wherever the part's last block left
                         // them, as a Detailed day's next activity walks home first.
                         away += self.walk_home(ctx, h, home_def);
@@ -1658,6 +1750,31 @@ mod tests {
             whole_counts(&want, &cap, &[true, false, false]),
             vec![2, 0, 0]
         );
+    }
+
+    /// What the reading tells of the time past a limit, were it shared: a run of decisions' hours
+    /// where none is past its limit, and the hours one leaves the others', none of them lost.
+    #[test]
+    fn time_past_a_limit_would_be_the_others_by_their_own_probabilities() {
+        let many = f64::INFINITY;
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-12;
+        let want = if_shared(&[0.5, 0.3, 0.2], &[60.0, 30.0, 90.0], &[many; 3], 360.0);
+        let per = 0.5 * 60.0 + 0.3 * 30.0 + 0.2 * 90.0;
+        for (n, p) in want.iter().zip([0.5, 0.3, 0.2]) {
+            assert!(near(*n, 360.0 * p / per), "{want:?}");
+        }
+        // An hour chosen eight times in ten and had once: the other five hours are the others'.
+        let (probs, lengths) = ([0.8, 0.1, 0.1], [60.0, 30.0, 90.0]);
+        let want = if_shared(&probs, &lengths, &[1.0, many, many], 360.0);
+        assert_eq!(want[0], 1.0);
+        assert!(near(want[1], 2.5) && near(want[2], 2.5), "{want:?}");
+        // What it leaves brings another to its own limit, which leaves the rest in its turn.
+        let (probs, caps) = ([0.8, 0.15, 0.05], [1.0, 1.0, many]);
+        let want = if_shared(&probs, &[60.0; 3], &caps, 240.0);
+        assert_eq!(want[..2], [1.0, 1.0]);
+        assert!(near(want[2], 2.0), "{want:?}");
+        // With nothing but what is had once, the rest is nobody's.
+        assert_eq!(if_shared(&[1.0], &[60.0], &[1.0], 360.0), vec![1.0]);
     }
 
     /// A claim wanted a quarter of a time is laid about one time in four, and one wanted whole

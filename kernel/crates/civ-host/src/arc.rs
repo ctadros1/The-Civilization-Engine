@@ -23,12 +23,14 @@ use civ_agents::ledger::WageKind;
 use civ_agents::market::month_of;
 use civ_agents::params::{Behavior, GoodDef, GoodUse, PowerSource};
 use civ_agents::person::{Flow, Flows};
-use civ_agents::population::{CLAIMS, Dealt, WISHES, cell_of};
+use civ_agents::population::{
+    CLAIMS, DAY_PARTS, Dealt, LOSSES, PREPARING_EARLIER, PREPARING_ON, Unlived, WISHES, cell_of,
+};
 use civ_content::ContentRegistry;
 use civ_core::time::{MINUTES_PER_DAY, MINUTES_PER_YEAR};
 use civ_core::{PermanentId, SimTime};
 use civ_land::ways::Way;
-use civ_land::{Field, FieldStage};
+use civ_land::{Field, FieldStage, FieldTask};
 use civ_sim::{Mode, Sim};
 use serde::Serialize;
 
@@ -148,6 +150,38 @@ pub struct Claims {
     pub variance: [f64; WISHES.len()],
 }
 
+/// Blocks left as their field task was finished, and the hours that left over.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Ended {
+    pub times: u32,
+    pub left_h: f64,
+    /// Of those hours, the ones no later block of the part used, by how preparing stood in the
+    /// part's list before them ([`PREPARING_EARLIER`]).
+    pub unused_h: BTreeMap<&'static str, f64>,
+}
+
+/// One part of the day (morning, afternoon, evening) in the days lived by household: what of its
+/// hours was not lived, and why. Hours are everybody's, walks included, by what people did.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct PartOfDay {
+    pub of: &'static str,
+    /// Hours there were to share, and of them the hours with nothing to choose.
+    pub to_share_h: f64,
+    pub no_choice_h: f64,
+    /// Hours something had once a day was chosen for past its one time, and nobody had; and what
+    /// each has of the hours past those limits where they are shared among the rest.
+    pub past_limit_h: BTreeMap<&'static str, f64>,
+    pub shared_out_h: BTreeMap<&'static str, f64>,
+    /// Hours wanted and not lived, by what took them ([`LOSSES`]): less than nothing is time lived
+    /// beyond what was wanted.
+    pub unlived_h: BTreeMap<&'static str, BTreeMap<&'static str, f64>>,
+    /// Field tasks finished before a block of them was lived.
+    pub ended: BTreeMap<&'static str, Ended>,
+    /// Times preparing was open to someone, and of them the times it was scored at or below nought,
+    /// by its ground ([`PREPARING_ON`]).
+    pub preparing: BTreeMap<&'static str, (u32, u32)>,
+}
+
 /// Fields that share ground with one marked out before them: how many, and their area.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
 pub struct Shared {
@@ -224,6 +258,8 @@ pub struct Since {
     pub fields_laid: u32,
     pub lived_h: f64,
     pub to_share_h: f64,
+    /// And what of those hours was not lived, by the part of the day.
+    pub parts: Vec<PartOfDay>,
     /// The most ground under a crop on any day of the last year, hectares, and the same with each
     /// piece of ground counted once, however many fields lie on it.
     pub sown_ha: f64,
@@ -670,6 +706,52 @@ fn claims(before: &Dealt, now: &Dealt) -> Vec<Claims> {
         .collect()
 }
 
+/// What was not lived of the minutes `u` counted, by the part of the day, in hours.
+fn parts_of_day(u: &Unlived) -> Vec<PartOfDay> {
+    let by = |minutes: &[f64]| -> BTreeMap<&'static str, f64> {
+        let all = Behavior::ALL.iter().zip(minutes);
+        let some = all.filter(|&(_, m)| m.abs() > 1e-6);
+        some.map(|(b, m)| (b.name(), m / 60.0)).collect()
+    };
+    let parts = DAY_PARTS.iter().enumerate();
+    parts
+        .map(|(p, &of)| PartOfDay {
+            of,
+            to_share_h: u.to_share[p] / 60.0,
+            no_choice_h: u.no_choice[p] / 60.0,
+            past_limit_h: by(&u.cut[p]),
+            shared_out_h: by(&u.passed[p]),
+            unlived_h: LOSSES
+                .iter()
+                .zip(&u.lost[p])
+                .map(|(&how, minutes)| (how, by(minutes)))
+                .filter(|(_, by)| !by.is_empty())
+                .collect(),
+            ended: FieldTask::ALL
+                .iter()
+                .enumerate()
+                .filter(|&(t, _)| u.ended[p][t] > 0)
+                .map(|(t, task)| {
+                    let unused = PREPARING_EARLIER.iter().zip(&u.unused[p][t]);
+                    let unused = unused.filter(|&(_, &m)| m > 1e-6);
+                    let ended = Ended {
+                        times: u.ended[p][t],
+                        left_h: u.freed[p][t] / 60.0,
+                        unused_h: unused.map(|(&how, m)| (how, m / 60.0)).collect(),
+                    };
+                    (task.name(), ended)
+                })
+                .collect(),
+            preparing: PREPARING_ON
+                .iter()
+                .enumerate()
+                .map(|(g, &on)| (on, (u.open[p][g], u.worthless[p][g])))
+                .filter(|&(_, (open, _))| open > 0)
+                .collect(),
+        })
+        .collect()
+}
+
 /// Ground a field could be broken on within a field's walk of a lived-in settlement's hearth,
 /// hectares: the cells the kernel itself looks for a field among, each counted once.
 fn workable(sim: &Sim) -> f64 {
@@ -917,6 +999,7 @@ fn since(
         fields_laid: dealt.laid - dealt_before.laid,
         lived_h: (dealt.lived - dealt_before.lived) / 60.0,
         to_share_h: (dealt.to_share - dealt_before.to_share) / 60.0,
+        parts: parts_of_day(&dealt.unlived.since(&dealt_before.unlived)),
         sown_ha: days.sown_ha,
         sown_once_ha: days.sown_once_ha,
         window_closed: days.window_closed,
@@ -1111,6 +1194,22 @@ pub fn row_words(r: &Row) -> String {
         }),
     );
     line(
+        "time past a once-a-day limit, by household",
+        or_dash(&|x| parts_words(&x.parts, past_limit_words)),
+    );
+    line(
+        "time wanted and not lived, by household",
+        or_dash(&|x| parts_words(&x.parts, unlived_words)),
+    );
+    line(
+        "field tasks finished before their time, by household",
+        or_dash(&|x| parts_words(&x.parts, ended_words)),
+    );
+    line(
+        "preparing open and scored at or below nought, by household",
+        or_dash(&|x| parts_words(&x.parts, preparing_words)),
+    );
+    line(
         "hectares sown, of those workable in reach",
         format!(
             "{} of {:.1}",
@@ -1166,6 +1265,71 @@ fn claims_words(claims: &[Claims], laid: u32) -> String {
         return none();
     }
     format!("{}; fields laid {laid}", words.join("; "))
+}
+
+/// `of` each part of the day that had hours to share, and of which it says something.
+fn parts_words(parts: &[PartOfDay], of: fn(&PartOfDay) -> Option<String>) -> String {
+    let told = parts.iter().filter(|p| p.to_share_h > 0.0);
+    let told = told.filter_map(|p| Some(format!("{}: {}", p.of, of(p)?)));
+    let words: Vec<String> = told.collect();
+    if words.is_empty() {
+        none()
+    } else {
+        words.join("; ")
+    }
+}
+
+/// The sum of `by`; of nothing, nought and not less than nought, which a bare sum would say.
+fn total(by: &BTreeMap<&'static str, f64>) -> f64 {
+    0.0 + by.values().sum::<f64>()
+}
+
+/// Hours by what people did, to the tenth, their sum before them.
+fn hours(by: &BTreeMap<&'static str, f64>) -> String {
+    let told = by.iter().filter(|(_, h)| h.abs() >= 0.05);
+    let told = listed(told.map(|(name, h)| format!("{name} {h:.1}")));
+    format!("{:.1} h ({told})", total(by))
+}
+
+fn past_limit_words(p: &PartOfDay) -> Option<String> {
+    Some(format!(
+        "nobody's {} of {:.0} h to share; shared among the rest {}; nothing to choose {:.1} h",
+        hours(&p.past_limit_h),
+        p.to_share_h,
+        hours(&p.shared_out_h),
+        p.no_choice_h
+    ))
+}
+
+fn unlived_words(p: &PartOfDay) -> Option<String> {
+    let each = p.unlived_h.iter();
+    let each: Vec<String> = each
+        .map(|(how, by)| format!("{how} {}", hours(by)))
+        .collect();
+    (!each.is_empty()).then(|| each.join(", "))
+}
+
+fn ended_words(p: &PartOfDay) -> Option<String> {
+    let each = p.ended.iter().map(|(task, e)| {
+        let unused = e.unused_h.iter().map(|(how, h)| format!("{how} {h:.1}"));
+        format!(
+            "{task} {} times, {:.1} h left over, unused {:.1} h ({})",
+            e.times,
+            e.left_h,
+            total(&e.unused_h),
+            listed(unused)
+        )
+    });
+    let each: Vec<String> = each.collect();
+    (!each.is_empty()).then(|| each.join(", "))
+}
+
+fn preparing_words(p: &PartOfDay) -> Option<String> {
+    let each = p.preparing.iter();
+    let each: Vec<String> = each
+        .map(|(on, (open, nought))| format!("{on} {nought} of {open}"))
+        .collect();
+    (!each.is_empty()).then(|| each.join(", "))
 }
 
 fn shared(s: &Shared) -> String {
@@ -1578,6 +1742,62 @@ mod tests {
             "{words}"
         );
         assert!(words.contains("95.0 % (95 of 100 h)"), "{words}");
+    }
+
+    #[test]
+    fn hours_not_lived_are_told_by_the_part_of_the_day_and_by_what_took_them() {
+        let mut sim = world();
+        let place = |b: Behavior| Behavior::ALL.iter().position(|&x| x == b).expect("there");
+        let (farm, trying) = (place(Behavior::Farm), place(Behavior::Try));
+        let reap = 3;
+        assert_eq!(FieldTask::ALL[reap], FieldTask::Reap);
+        let count = |sim: &mut Sim, times: u32| {
+            let u = &mut sim.people_mut_for_tests().dealt.unlived;
+            let hours = |h: f64| h * 60.0 * f64::from(times);
+            u.to_share[1] += hours(200.0);
+            u.cut[1][trying] += hours(12.0);
+            u.passed[1][farm] += hours(3.0);
+            u.lost[1][0][farm] += hours(4.0);
+            u.lost[1][5][farm] += hours(2.5);
+            u.ended[1][reap] += 2 * times;
+            u.freed[1][reap] += hours(2.5);
+            u.unused[1][reap][2] += hours(1.5);
+            u.open[1][0] += 10 * times;
+            u.worthless[1][0] += times;
+        };
+        count(&mut sim, 3);
+        let before = Counts::of(&sim);
+        let traded = Traded::from(&sim);
+        let (_, words) = after(&sim, &before, &traded);
+        assert!(words.contains("time past a once-a-day limit, by household: none"));
+        assert!(words.contains("time wanted and not lived, by household: none"));
+        count(&mut sim, 1);
+        let (s, words) = after(&sim, &before, &traded);
+        assert_eq!(s.parts.len(), DAY_PARTS.len());
+        assert_eq!(
+            s.parts[0].to_share_h, 0.0,
+            "nothing was lived in the morning"
+        );
+        let noon = &s.parts[1];
+        assert!(close(noon.past_limit_h["try"], 12.0), "{noon:?}");
+        assert!(close(noon.ended["reap"].left_h, 2.5), "{noon:?}");
+        for told in [
+            "limit, by household: afternoon: nobody's 12.0 h (try 12.0) of 200 h to share; shared \
+             among the rest 3.0 h (farm 3.0); nothing to choose 0.0 h",
+            "not lived, by household: afternoon: fractions dropped 4.0 h (farm 4.0), tasks finished \
+             2.5 h (farm 2.5)",
+            "time, by household: afternoon: reap 2 times, 2.5 h left over, unused 1.5 h (preparing \
+             earlier, ground left to prepare 1.5)",
+            "nought, by household: afternoon: ground held 1 of 10",
+        ] {
+            assert!(words.contains(told), "{told}\nin {words}");
+        }
+        // What the rows are read by is JSON too.
+        assert!(
+            serde_json::to_string(&s)
+                .expect("told")
+                .contains("\"past_limit_h\"")
+        );
     }
 
     /// A quarter of a hectare in `stage`, its north-west corner at `(x, y)` metres.

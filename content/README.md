@@ -283,6 +283,7 @@ people at run time.
 | `straw_good`, `straw_kg_per_kg` | Optional, both or neither: the good threshing leaves as straw (thatch, for the shipped crop), and kilograms of it per kilogram of grain. |
 | `kc`, `kc_days`, `ky` | Its water (ADR-0012 §2; content API 23): crop coefficients at the start, in mid-season and at ripeness (0.05 to 2; its need is the reference evapotranspiration times the coefficient, flat, rising, flat and falling by FAO-56's curve); the days of its initial, development, mid-season and late stages, summing to `grow_days`; and the share of its yield lost for each share of its need unmet (0 to 3, FAO's `Ky`). |
 | `grain_n_kg_per_kg`, `straw_n_kg_per_kg`, `crop_n_kg_per_kg` | Its nitrogen (ADR-0012 §3; content API 27), each 0 to 0.2: in a kilogram of its grain and of its straw, and what the whole crop takes up for each kilogram of grain it grows, which must cover the grain's and the straw carried home's. A harvest's grain and straw take their nitrogen from the field; the rest of what the crop took up returns to the soil's fast pool. |
+| `fixed_n_share` | Content API 255 (slice B20c), optional, 0 to 1, 0 when left out: the share of `crop_n_kg_per_kg` the crop fixes from the air, as a pulse does, rather than taking it from the soil (research 03-04 §2.4, 07-04 §1.4). The soil is asked for the rest alone, and what the crop took up and nobody carried off returns to the fast pool, the air's part with it. |
 
 What a harvest brings depends on the field's ground (the richness of its patches), the water its
 crop had through the season, when sowing finished, how much of its tending was done, and how long
@@ -291,7 +292,8 @@ day it ripens; its harvest scales by `1 − ky × (1 − water got ÷ water need
 figure's long-run mean for the landscape, so a season of average water gives `yield_kg_per_ha`.
 The soil can hold it back (content API 27): a harvest is the least of what the season allows and
 what the year's supply of mineral nitrogen lets the crop grow, `supply × uptake_share ÷
-crop_n_kg_per_kg` a hectare (research 03-04 §5.2), and each field remembers its last eight
+crop_n_kg_per_kg` a hectare (of a pulse, over the part it does not fix: research 03-04 §5.2 and
+§2.4), and each field remembers its last eight
 harvests and which of the two held each back.
 
 ### `building`

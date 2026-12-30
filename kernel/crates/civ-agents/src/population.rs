@@ -1564,7 +1564,8 @@ fn workable_share(land: &civ_land::Land, crop: usize) -> f64 {
 /// Grain a kilogram of midden is known to add to the next harvest of `crop` on ground that has
 /// lost heart, kilograms (M3c slice V): its nitrogen, the share of it the year's crop can draw on
 /// (research 03-04 §2.3: 5-15 %) and takes up, over what the crop takes up for a kilogram of
-/// grain.
+/// grain. A pulse is reckoned by all it takes up, the air's part with it: dung does it less good
+/// than it does a grain, and is carried to the grain first.
 fn manure_grain_per_kg(params: &PeopleParams, land: &LandParams, crop: &CropParams) -> f64 {
     if crop.crop_n <= 0.0 {
         return 0.0;

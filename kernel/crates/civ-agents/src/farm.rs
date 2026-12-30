@@ -1312,6 +1312,7 @@ mod tests {
             grain_n: 0.020,
             straw_n: 0.006,
             crop_n: 0.035,
+            fixed_n: 0.0,
         }
     }
 

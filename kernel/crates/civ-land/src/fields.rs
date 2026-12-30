@@ -96,9 +96,18 @@ pub struct CropParams {
     /// Nitrogen the whole crop takes up for each kilogram of grain it grows: grain, straw,
     /// stubble and roots.
     pub crop_n: f64,
+    /// The share of that nitrogen the crop fixes from the air, as a pulse does, rather than taking
+    /// it from the soil; 0 for a crop that fixes none (content API 255, slice B20c).
+    pub fixed_n: f64,
 }
 
 impl CropParams {
+    /// Nitrogen the crop draws from the soil for each kilogram of grain it grows: what it takes up,
+    /// but for the share it fixes from the air. A crop that fixes none draws all of it.
+    pub fn soil_n(&self) -> f64 {
+        self.crop_n * (1.0 - self.fixed_n.clamp(0.0, 1.0))
+    }
+
     /// The day of the year of day index `day`.
     fn day_of_year(day: i64) -> i64 {
         day.rem_euclid(DAYS_PER_YEAR)
@@ -932,6 +941,7 @@ pub(crate) mod tests {
             grain_n: 0.020,
             straw_n: 0.006,
             crop_n: 0.035,
+            fixed_n: 0.0,
         }
     }
 

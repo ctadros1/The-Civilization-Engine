@@ -582,6 +582,7 @@ mod tests {
             grain_n: 0.020,
             straw_n: 0.006,
             crop_n: 0.035,
+            fixed_n: 0.0,
         };
         let ripe = i64::from(crop.sow_from_day) + i64::from(crop.grow_days);
         let costs = grown_costs(std::slice::from_ref(&crop), 3, 0.8, ripe, &|_| 0.0);

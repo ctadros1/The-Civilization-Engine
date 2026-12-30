@@ -2462,6 +2462,33 @@ fn getting_better_with_practice_is_checked_and_is_of_recipes_only() {
         let said = |d: &civ_content::Diagnostic| d.message.contains(needle);
         assert!(report.diagnostics.iter().any(said), "{needle}");
     }
+
+    // The crafts of fire and metal say it, and nobody is born to a place that has practised them:
+    // no founder the people profile makes brings one.
+    let all = civ_content::load(&repo_content());
+    let c = registry(all);
+    let said: Vec<&str> = c
+        .catalog
+        .techniques
+        .iter()
+        .filter(|d| d.better.is_some())
+        .map(|d| d.id.as_str())
+        .collect();
+    let want = [
+        "core:technique/bloomery",
+        "core:technique/charcoal_burning",
+        "core:technique/copper_smelting",
+        "core:technique/firing",
+        "core:technique/forging",
+        "core:technique/lime_burning",
+    ];
+    assert_eq!(said, want);
+    let brought = &c.people.params.knowledge.founders;
+    let brings = |id: &str| {
+        let t = c.catalog.technique_index(id);
+        brought.iter().any(|x| Some(x.0) == t)
+    };
+    assert!(!want.iter().any(|&id| brings(id)));
 }
 
 #[test]

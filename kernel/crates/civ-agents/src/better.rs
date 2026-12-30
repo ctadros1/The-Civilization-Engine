@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use civ_core::PermanentId;
 use civ_core::time::DAYS_PER_YEAR;
 
-use crate::params::{SkillDef, interpolate};
+use crate::params::{Better, SkillDef, interpolate};
 
 /// The fewest of a recipe's hours, as a share of what the best hands of its skill need, that
 /// anything about the way of working may come to: the ceiling of [`pace`]. Whatever makes hands'
@@ -17,6 +17,14 @@ use crate::params::{SkillDef, interpolate};
 /// `NUDGE:` a third less than what practice alone leaves in the content (0.75), so that a design
 /// has something left to bring; the reading that moves it is hours a unit of practised masters.
 pub const LEAST_HOURS: f64 = 0.6;
+
+/// The share of its first hours that a craft's work takes where the place has practised it for
+/// `hours`: all of them at none, half of the way to `least_hours` at `half_h`, and never quite
+/// there.
+pub fn hours_share(better: &Better, hours: f64) -> f64 {
+    let hours = hours.max(0.0);
+    1.0 - (1.0 - better.least_hours) * hours / (hours + better.half_h)
+}
 
 /// Years in which the hours a place has practised a craft fade by half when nobody adds to them.
 /// `NUDGE:` research 07-02 §5.4 finds that forgetting is possible and no rate that holds across
@@ -127,6 +135,30 @@ mod tests {
             speed: vec![(0.0, 0.5), (0.5, 1.0), (1.0, 1.4)],
             quality: vec![(0.0, 1.0)],
             founder_level: [0.0, 0.0],
+        }
+    }
+
+    #[test]
+    fn practice_takes_hours_off_ever_more_slowly_and_never_past_its_end() {
+        let b = Better {
+            half_h: 1_000.0,
+            least_hours: 0.75,
+        };
+        assert_eq!(hours_share(&b, 0.0), 1.0);
+        assert_eq!(hours_share(&b, 1_000.0), 0.875);
+        assert_eq!(hours_share(&b, 3_000.0), 0.8125);
+        let mut before = 1.0;
+        let mut taken = f64::INFINITY;
+        for k in 1..=100 {
+            let share = hours_share(&b, f64::from(k) * 500.0);
+            assert!(share < before && share > 0.75, "at {k}");
+            assert!(before - share < taken, "each step takes less than the last");
+            (taken, before) = (before - share, share);
+        }
+        // Never more than a tenth off for twice the practice, the most research finds.
+        for h in 1..=20_000 {
+            let h = f64::from(h);
+            assert!(hours_share(&b, 2.0 * h) / hours_share(&b, h) > 0.95);
         }
     }
 

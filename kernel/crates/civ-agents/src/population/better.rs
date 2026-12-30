@@ -16,12 +16,35 @@ impl Population {
     pub(super) fn pace_at(
         &self,
         catalog: &Catalog,
-        _place: Option<PermanentId>,
+        place: Option<PermanentId>,
         r: &RecipeDef,
         level: f64,
     ) -> f64 {
         let skill = r.skill.and_then(|k| catalog.skills.get(k));
-        better::pace(skill, level, 1.0)
+        better::pace(skill, level, self.hours_share_at(catalog, place, r))
+    }
+
+    /// The share of its first hours that recipe `r` takes at settlement `place`: all of them where
+    /// nobody has practised it, at no place, and for a technique that says nothing of getting
+    /// better.
+    pub(super) fn hours_share_at(
+        &self,
+        catalog: &Catalog,
+        place: Option<PermanentId>,
+        r: &RecipeDef,
+    ) -> f64 {
+        place
+            .zip(r.technique)
+            .map_or(1.0, |(s, t)| self.hours_share(catalog, s, t))
+    }
+
+    /// The share of their first hours that the recipes of technique `t` take in settlement `s`.
+    pub fn hours_share(&self, catalog: &Catalog, s: PermanentId, t: usize) -> f64 {
+        let Some(b) = catalog.techniques.get(t).and_then(|d| d.better) else {
+            return 1.0;
+        };
+        let hours = self.levels.rows.get(&(s, t as u16));
+        better::hours_share(&b, hours.copied().unwrap_or(0.0))
     }
 
     /// `minutes` of hands' work of household `h`, or of a workshop of its, went into what a

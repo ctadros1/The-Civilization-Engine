@@ -1191,8 +1191,11 @@ impl Population {
             .iter()
             .map(|&(g, a)| a * costs.get(g).copied().flatten().unwrap_or(0.0))
             .sum();
-        // An hour of any hand's, all of a machine's crew at a unit (B11a).
-        let hands_h = make::hands_h(goods, recipe);
+        // An hour of any hand's, all of a machine's crew at a unit (B11a), and as few hours as
+        // its owners' place has come to need: what they ask for the good falls with those, and an
+        // hour's pay would fall too, though each hour makes more (slice B14a).
+        let place = owner.and_then(|x| x.settlement);
+        let hands_h = make::hands_h(goods, recipe) * self.hours_share_at(catalog, place, recipe);
         let adds = (ask - inputs) / hands_h;
         if adds <= 0.0 {
             return None;

@@ -14817,6 +14817,11 @@ the green jobs below held reds, so the `EXIT` lines are what is read.
   commit they were built from; that they pass once joined is still to be seen.
 - **The household day's claims, step 1** (52750957347; base 87da00f4, weighed again 803e90ce, drawn 2d3d8e26;
   read by the rule on `claude/one-claim-a-day`). Spring wishes for under a third of a field:
+- **Three slices built for the first time** (52759293912). *Slimmer records* (4979efa6): clippy, the crates' tests,
+  the host's and 208 scenes green. *Harvest by cart* (67d2b419): clippy and the crates' tests green, 7 of 198 scenes
+  red; four are among the fifteen mended before, three are new (the deal kept open at home, the two boats at one
+  bank, the newcomer who finds field work) and are being traced. *Works halls* (5c742b9e) did not compile: two
+  functions named `places_in`, mended when the slices were joined, so its scenes are not read yet.
 
   | | Base | Weighed again | Drawn |
   |---|---|---|---|

@@ -82,7 +82,8 @@ use civ_agents::ledger::{Channel, Trade};
 use civ_agents::market::{Market, MoneyBelief, MonthOfTrade, Offer};
 use civ_agents::person::{Agreed, Know, KnowSource};
 use civ_agents::population::{
-    DepositKnown, DriveBy, DriveDay, GroundLooked, LAST_DUE_MIN, SavedCrew, SavedDay,
+    DepositKnown, DriveBy, DriveDay, GroundLooked, Journey, LAST_DUE_MIN, SavedCrew, SavedDay,
+    SavedJourneys,
 };
 use civ_agents::seats::Seats;
 use civ_agents::wealth::{Spread, WealthYear};
@@ -139,7 +140,7 @@ use super::{
     SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
     SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, SCHEMA_V229, SCHEMA_V230, SCHEMA_V231,
     SCHEMA_V232, SCHEMA_V234, SCHEMA_V235, SCHEMA_V236, SCHEMA_V237, SCHEMA_V240, SCHEMA_V241,
-    SCHEMA_V242, finish, section, section_root, single_chunk, unreadable,
+    SCHEMA_V242, SCHEMA_V243, finish, section, section_root, single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
 
@@ -1003,9 +1004,9 @@ pub(super) fn decode<R: Read + Seek>(
         SCHEMA_V234 | SCHEMA_V235 | SCHEMA_V236 | SCHEMA_V237 => Schema::V234,
         // And the laws and elections over long ago without their names (241), which a save without
         // them holds whole until its first yearly sweep; a day under way (242), none being in a save
-        // without it; and what each place has practised of its crafts (243), nothing in a save
-        // without it.
-        SCHEMA_V240 | SCHEMA_V241 | SCHEMA_V242 | SAVE_SCHEMA_VERSION => Schema::V240,
+        // without it; what each place has practised of its crafts (243), nothing in a save without
+        // it; and the journeys of a day under way (245), none being in a save without them.
+        SCHEMA_V240 | SCHEMA_V241 | SCHEMA_V242 | SCHEMA_V243 | SAVE_SCHEMA_VERSION => Schema::V240,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -5951,6 +5952,26 @@ fn encode_day_queue(
         })
         .collect();
     let alongside = fbb.create_vector(&alongside);
+    let with_journeys = day.journeys.is_some();
+    let journeys = day.journeys.unwrap_or_default();
+    let journeys_lived = journeys.lived;
+    let journeys: Vec<_> = journeys
+        .list
+        .iter()
+        .map(|j| {
+            save::JourneySave::new(
+                j.who.get(),
+                j.from.get(),
+                j.to.get(),
+                raw(j.seller.map(|(q, _)| q)),
+                j.work,
+                j.takes,
+                j.activity,
+                j.seller.is_some_and(|(_, workshop)| workshop),
+            )
+        })
+        .collect();
+    let journeys = fbb.create_vector(&journeys);
     let activities = strings(&mut fbb, activities);
     let techniques = strings(&mut fbb, techniques);
     let root = save::DayQueueSave::create(
@@ -5970,14 +5991,17 @@ fn encode_day_queue(
             crews: Some(crews),
             techniques: Some(techniques),
             alongside: Some(alongside),
+            with_journeys,
+            journeys: Some(journeys),
+            journeys_lived,
         },
     );
     finish(fbb, root)
 }
 
 /// The day under way in a save made at `now`, if one is. Refused unless it is the day of the save
-/// and its households are due in their order. A session at a machine of an activity, and hours given
-/// a technique, that the loaded content no longer has are dropped.
+/// and its households are due in their order. A session at a machine of an activity, hours given a
+/// technique, and a journey for an activity that the loaded content no longer has are dropped.
 fn decode_day_queue(
     bytes: &[u8],
     rules: &Rules,
@@ -6076,6 +6100,10 @@ fn decode_day_queue(
             ));
         }
     }
+    let journeys = root
+        .with_journeys()
+        .then(|| decode_journeys(&root, &activities))
+        .transpose()?;
     Ok(Some(SavedDay {
         midnight,
         approx: Approximations {
@@ -6101,7 +6129,56 @@ fn decode_day_queue(
         relating,
         crews,
         alongside,
+        journeys,
     }))
+}
+
+/// The journeys of the day under way: refused unless each person goes on one at most, in the order
+/// of their ids, to another place than their own, and no more are done than there are.
+fn decode_journeys(
+    root: &save::DayQueueSave,
+    activities: &[Option<u16>],
+) -> Result<SavedJourneys, LoadError> {
+    let done = root.journeys_lived();
+    let mut out = SavedJourneys::default();
+    let (mut read, mut last) = (0u32, 0);
+    for j in root.journeys().iter().flatten() {
+        let activity = *activities.get(usize::from(j.activity())).ok_or_else(|| {
+            LoadError::Malformed(format!(
+                "a journey is for activity {} of {}",
+                j.activity(),
+                activities.len()
+            ))
+        })?;
+        let who = required(j.person(), "who goes on a journey")?;
+        if who.get() <= last || j.left() == j.to() {
+            return Err(LoadError::Malformed(format!(
+                "person {who} goes on a journey from settlement {} to {}, after person {last}",
+                j.left(),
+                j.to()
+            )));
+        }
+        last = who.get();
+        if let Some(activity) = activity {
+            out.lived += u32::from(read < done);
+            out.list.push(Journey {
+                who,
+                activity,
+                from: required(j.left(), "where a journey began")?,
+                to: required(j.to(), "where a journey goes")?,
+                seller: id(j.seller()).map(|q| (q, j.workshop())),
+                work: j.work(),
+                takes: j.takes(),
+            });
+        }
+        read += 1;
+    }
+    if done > read {
+        return Err(LoadError::Malformed(format!(
+            "{done} journeys of a day of {read} are done"
+        )));
+    }
+    Ok(out)
 }
 
 fn encode_levels(levels: &Levels, techniques: &[&str]) -> Vec<u8> {

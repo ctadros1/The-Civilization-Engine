@@ -17,12 +17,18 @@ use super::*;
 const PURPOSE_JOURNEY: u64 = 0x6a6f_7572_6e65_7931; // "journey1"
 
 /// The behaviours lived as journeys, in the order [`JourneyCounts`] keeps them.
-pub const JOURNEYS: [Behavior; 1] = [Behavior::Visit];
+pub const JOURNEYS: [Behavior; 3] = [Behavior::Visit, Behavior::Fetch, Behavior::Carry];
 
 /// The minutes of the day between which the journeys of a day spread over the clock are settled:
 /// after the last household's ([`LAST_DUE_MIN`]), and done before the midnight that ends the day.
 const FIRST_SETTLED_MIN: i64 = LAST_DUE_MIN + 1;
 const LAST_SETTLED_MIN: i64 = 23 * 60 + 50;
+
+/// Most reports of prices elsewhere a household holds while places lived by household hear of one
+/// another, those of the latest days kept; without a bound every household comes to hold one of
+/// every good, in every payment, of every market in reach (docs/briefs/wave-d-prep.md, B12).
+/// `NUDGE:` a guess: a dozen goods in four markets.
+pub const REPORTS_HELD: usize = 48;
 
 /// What a journey's works count from, for their draws ([`Population::enacted_works`]): past any a
 /// person's own day and their trips for water hold.
@@ -39,7 +45,9 @@ pub struct Journey {
     pub from: PermanentId,
     /// The settlement they go to.
     pub to: PermanentId,
-    /// Minutes of work there.
+    /// Whose door they go to buy at, if they do: a household, or a workshop (`true`).
+    pub seller: Option<(PermanentId, bool)>,
+    /// Minutes of work at each place on the way they stop to work at.
     pub work: u32,
     /// Minutes of their day it took, the walks as the travel field gave them.
     pub takes: u32,
@@ -65,7 +73,9 @@ pub struct JourneyCounts {
     pub came: [u32; JOURNEYS.len()],
     /// Not lived: who set out had died, moved, or lives by the minute now.
     pub gone: u32,
-    /// Not lived: what they went for is not there any more.
+    /// Not lived: what they went for is not there any more (the place left, the seller gone from
+    /// it, a payment no longer theirs to carry). A seller with nothing left to sell is come to, and
+    /// is among the trips that bought nothing ([`crate::places::Contact`]).
     pub not_there: u32,
     /// Turned back: no way there on foot, or a crossing that gave way.
     pub no_way: u32,
@@ -172,12 +182,17 @@ pub(super) struct Part<'a> {
     pub(super) minutes: f64,
     /// Its minutes and those of the parts after it.
     pub(super) room: f64,
+    /// Whether one of their household has gone to buy elsewhere today already: two would walk for
+    /// the same thing, as in a day lived by the minute.
+    pub(super) fetched: bool,
 }
 
 /// A journey set out on, as the day it is taken from is told of it.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct SetOut {
     pub(super) activity: u16,
+    /// Whether it goes to buy at a door.
+    pub(super) fetches: bool,
     /// Where it goes.
     pub(super) at: (f32, f32),
     /// Minutes walking there and back, and minutes in all.
@@ -200,9 +215,36 @@ impl Population {
     }
 
     /// Has the days lived by household that begin from now on hold journeys to other places, or
-    /// not. A day begun is finished as it was begun.
+    /// not. A day begun is finished as it was begun. While they do, a household holds and passes on
+    /// a bounded number of reports of prices elsewhere ([`REPORTS_HELD`]).
     pub fn set_journeys(&mut self, on: bool) {
         self.journeys.on = on;
+        self.bound_reports();
+    }
+
+    /// The day beginning now has journeys if days are to have them, none of them drawn yet.
+    pub(super) fn begin_journeys(&mut self) {
+        self.journeys.begin();
+        self.bound_reports();
+    }
+
+    /// Takes up the journeys a save kept with a day under way.
+    pub(super) fn restore_journeys(&mut self, saved: Option<SavedJourneys>) {
+        self.journeys.restore(saved);
+        self.bound_reports();
+    }
+
+    /// Whether word and goods go between places lived by household, or will from the next midnight.
+    pub(super) fn journeys_open(&self) -> bool {
+        self.journeys.on || self.journeys.today
+    }
+
+    fn bound_reports(&mut self) {
+        self.reports.most = if self.journeys_open() {
+            REPORTS_HELD
+        } else {
+            0
+        };
     }
 
     /// What has come of journeys since the world was made or loaded.
@@ -216,10 +258,13 @@ impl Population {
         (&self.journeys.list, self.journeys.lived)
     }
 
-    /// The settlement option `c`'s far end is in.
+    /// The settlement something aimed at `target` is done in, where that is another's hearth or a
+    /// seller's door.
     fn far_place(&self, target: Target) -> Option<PermanentId> {
         match target {
             Target::Hearth(s) => Some(s),
+            Target::Household(q) => self.household(q)?.settlement,
+            Target::Firm(f) => self.firm(f)?.settlement,
             _ => None,
         }
     }
@@ -253,6 +298,10 @@ impl Population {
         })?;
         let reach = &self.homes.get(&field)?.reach;
         let there_and_back = |c: &decide::Candidate| {
+            let fetches = behavior_of(ctx, c) == Some(Behavior::Fetch);
+            if fetches && part.fetched {
+                return None;
+            }
             let at = far_end(c)?;
             let to = self.far_place(c.scored.target).filter(|&s| s != from)?;
             let seconds = f64::from(reach.seconds_to(cell_of(ctx.map, at))?);
@@ -260,6 +309,7 @@ impl Population {
             let work: u32 = c.steps.iter().map(work_of).sum();
             let out = SetOut {
                 activity: c.scored.def,
+                fetches,
                 at,
                 walk,
                 takes: walk + work,
@@ -302,7 +352,13 @@ impl Population {
             part.which,
         ];
         let k = picked(mine, Rng64::from_key(&key).next_f64())?;
-        let (_, (to, out)) = far[k];
+        let (i, (to, out)) = far[k];
+        let seller = match cands[i].scored.target {
+            Target::Household(q) => Some((q, false)),
+            Target::Firm(f) => Some((f, true)),
+            _ => None,
+        };
+        let work = cands[i].steps.iter().map(work_of).find(|&m| m > 0);
         let list = &mut self.journeys.list;
         if let Err(at) = list.binary_search_by_key(&me, |j| j.who) {
             list.insert(
@@ -312,7 +368,8 @@ impl Population {
                     activity: out.activity,
                     from,
                     to,
-                    work: out.takes - out.walk,
+                    seller,
+                    work: work.unwrap_or(0),
                     takes: out.takes,
                 },
             );
@@ -357,11 +414,11 @@ impl Population {
     /// Where journey `j`, to do `behavior`, goes and what it is aimed at, as things stand now: its
     /// steps there and back to `home`. `None` where what it went for is not there any more.
     fn way_of(
-        &self,
+        &mut self,
         ctx: &Ctx,
         j: &Journey,
         behavior: Behavior,
-        home: (f32, f32),
+        (household, home): (PermanentId, (f32, f32)),
     ) -> Option<(Target, Vec<Step>)> {
         let hearth = ctx
             .land
@@ -378,6 +435,26 @@ impl Population {
         };
         match behavior {
             Behavior::Visit => Some((Target::Hearth(j.to), there(hearth))),
+            Behavior::Fetch => {
+                let (seller, firm) = j.seller?;
+                let door = self.seller_home(seller, firm, j.to)?;
+                let target = if firm {
+                    Target::Firm(seller)
+                } else {
+                    Target::Household(seller)
+                };
+                Some((target, there(door)))
+            }
+            Behavior::Carry => {
+                // The payment as it waits now, and still theirs to carry, by daylight.
+                let (field, _) = self.walking_field_of(ctx, (household, Some(j.from), home));
+                let c = self
+                    .carry_facts(ctx, j.who, field, false)
+                    .filter(|c| c.settlement == j.to)?;
+                let mut steps = vec![Step::Walk { to: c.store }, Step::Work { minutes: j.work }];
+                steps.extend(there(c.hearth));
+                Some((Target::Hearth(j.to), steps))
+            }
             _ => None,
         }
     }
@@ -387,6 +464,12 @@ impl Population {
     /// by the route, does there what someone who came by the minute does, walks home and is parked
     /// there as they were: their day was paid for when the journey was drawn, all but the company
     /// they found, which is added to it.
+    ///
+    /// What passes: word at the far hearth, by the talk of everyone's company
+    /// ([`Self::keep_company_at`]); goods bought and what is paid for them, by one exchange
+    /// ([`Self::settle_trade`]); a payment owed, by one handing over ([`Self::hand_over`]). Both of
+    /// the last two go through [`Self::transfer`], from one party's stores into another's, so that
+    /// nothing is ever on the road, in two stores or in none.
     fn live_journey(&mut self, ctx: &mut Ctx, j: &Journey) -> Ended {
         let Some(&h) = self.index.get(&j.who) else {
             return Ended::Gone;
@@ -411,7 +494,7 @@ impl Population {
         else {
             return Ended::Gone;
         };
-        let Some((target, steps)) = self.way_of(ctx, j, behavior, home) else {
+        let Some((target, steps)) = self.way_of(ctx, j, behavior, (household, home)) else {
             return Ended::NotThere;
         };
         let works = steps.iter().filter(|s| work_of(s) > 0).count();
@@ -583,6 +666,7 @@ mod tests {
             activity: 0,
             from: id(1),
             to: id(2),
+            seller: None,
             work: 60,
             takes: 180,
         };

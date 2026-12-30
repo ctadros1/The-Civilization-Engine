@@ -642,6 +642,9 @@ pub const SCHEMA_V241: u32 = 241;
 /// The day under way kept as far as it is lived, before what a place has practised of a craft was
 /// kept (schema 243, slice B14a): no place of a save of 242 or earlier has practised anything yet.
 pub const SCHEMA_V242: u32 = 242;
+/// What each place has practised of its crafts kept, before a day under way could have journeys to
+/// other places (schema 245, slice B12): the day of a save of 243 or earlier has none.
+pub const SCHEMA_V243: u32 = 243;
 
 /// Schema numbers this build does not read.
 #[derive(Clone, Copy, Debug)]
@@ -669,11 +672,12 @@ impl IntoIterator for Claimed {
 /// Schema numbers claimed on 2026-12-16 by partial sowing and the crowding calculation before they
 /// were renumbered (partial sowing is 229 here, the crowding calculation 230 and the ferry's hold
 /// 231), and 233, which iron ore in the ground was built as and never released with (it is 235
-/// here), and 238 and 239, taken on 2026-12-30 by work on branches of their own, whose saves hold
+/// here), and 238, 239 and 244, taken on 2026-12-30 by work on branches of their own, whose saves hold
 /// what this build cannot read: a save of one is refused, never guessed at. Whoever joins such a
 /// branch gives its number a decoder and takes it from here. Every number past
 /// [`SAVE_SCHEMA_VERSION`] is refused too.
-pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed = Claimed(&[223..=224, 233..=233, 238..=239]);
+pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed =
+    Claimed(&[223..=224, 233..=233, 238..=239, 244..=244]);
 
 /// Section: identity and provenance.
 pub const SECTION_META: SectionTag = SectionTag::new("meta");
@@ -1510,7 +1514,7 @@ fn check_compatible(info: &SnapshotInfo) -> Result<(), LoadError> {
              {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V226}, {SCHEMA_V227}, {SCHEMA_V228}, \
              {SCHEMA_V229}, {SCHEMA_V230}, {SCHEMA_V231}, {SCHEMA_V232}, \
              {SCHEMA_V234}, {SCHEMA_V235}, {SCHEMA_V236}, {SCHEMA_V237}, \
-             {SCHEMA_V240}, {SCHEMA_V241}, {SCHEMA_V242} and {SAVE_SCHEMA_VERSION}",
+             {SCHEMA_V240}, {SCHEMA_V241}, {SCHEMA_V242}, {SCHEMA_V243} and {SAVE_SCHEMA_VERSION}",
             info.schema_version
         )));
     }

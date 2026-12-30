@@ -229,7 +229,7 @@ impl Population {
                     }
                 }
             }
-            for r in self.reports.of(th) {
+            for r in self.reports.told(th) {
                 if r.market == ls {
                     continue;
                 }

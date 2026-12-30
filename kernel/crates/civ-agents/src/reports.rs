@@ -3,6 +3,7 @@
 //! knows another's only by what a member saw there or was told at a hearth, dated, and buys there
 //! only by a report.
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use civ_core::PermanentId;
@@ -229,7 +230,15 @@ pub struct PriceReports {
     pub errands: BTreeMap<PermanentId, Errand>,
     /// The telegram each household has asked by and waits on the answer to, if any (M11c).
     pub telegrams: BTreeMap<PermanentId, Telegram>,
+    /// Most reports a household holds, those of the latest days kept, or 0 for no bound: set by
+    /// whoever lets word go between places lived by household (slice B12), never saved.
+    pub most: usize,
 }
+
+/// Most reports of offers elsewhere one passes on in one meeting, those of the latest days, while
+/// households hold a bounded number of them ([`PriceReports::most`]). `NUDGE:` a guess: what an
+/// evening's talk of prices holds.
+pub const REPORTS_TOLD: usize = 16;
 
 /// Where a telegram stands (M11c; ADR-0036 §8).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -312,9 +321,36 @@ impl PriceReports {
             }
             Err(i) => {
                 list.insert(i, report);
-                true
+                // One over the bound: the oldest goes, and of as old the last by market and good.
+                // More than one only just after a bound is set.
+                let mut kept = true;
+                while self.most > 0 && list.len() > self.most {
+                    let Some(oldest) = (0..list.len()).min_by_key(|&k| (list[k].day, Reverse(k)))
+                    else {
+                        break;
+                    };
+                    kept &= list.remove(oldest).key() != report.key();
+                }
+                kept
             }
         }
+    }
+
+    /// What `household` tells of in one meeting: all it holds, or under a bound
+    /// ([`Self::most`]) the [`REPORTS_TOLD`] of the latest days. By market, good and payment.
+    pub fn told(&self, household: PermanentId) -> impl Iterator<Item = &PriceReport> {
+        let list = self.of(household);
+        let latest = (self.most > 0 && list.len() > REPORTS_TOLD).then(|| {
+            let mut by_day: Vec<usize> = (0..list.len()).collect();
+            by_day.sort_unstable_by_key(|&k| (Reverse(list[k].day), k));
+            by_day.truncate(REPORTS_TOLD);
+            by_day.sort_unstable();
+            by_day
+        });
+        list.iter()
+            .enumerate()
+            .filter(move |(k, _)| latest.as_ref().is_none_or(|l| l.binary_search(k).is_ok()))
+            .map(|(_, r)| r)
     }
 
     /// `household` saw on `day` that `seller` of `market` no longer offers `good` for `payment`:
@@ -445,6 +481,39 @@ mod tests {
             how: ReportHow::Seen,
             from: None,
         }
+    }
+
+    /// Under a bound a household never holds more than it, keeps those of the latest days, and
+    /// tells of the latest of them; without one it holds and tells of all.
+    #[test]
+    fn a_bound_on_reports_holds_and_keeps_the_latest() {
+        let (mut bound, mut free) = (PriceReports::default(), PriceReports::default());
+        bound.most = 20;
+        for day in 0..60i64 {
+            // Of three markets, each day another good.
+            let r = report(3 + day as u64 % 3, day as u16, day, 1.0);
+            assert!(bound.note(id(1), r), "newer than any held");
+            free.note(id(1), r);
+            assert!(bound.of(id(1)).len() <= 20);
+        }
+        assert!(
+            !bound.note(id(1), report(3, 99, 5, 1.0)),
+            "older than any held"
+        );
+        assert!(
+            bound.of(id(1)).iter().all(|r| r.day >= 40),
+            "the latest twenty days'"
+        );
+        assert!(bound.of(id(1)).windows(2).all(|w| w[0].key() < w[1].key()));
+        let told: Vec<i64> = bound.told(id(1)).map(|r| r.day).collect();
+        assert_eq!(told.len(), REPORTS_TOLD);
+        assert!(told.iter().all(|&day| day >= 60 - REPORTS_TOLD as i64));
+        assert_eq!(free.of(id(1)).len(), 60);
+        assert_eq!(free.told(id(1)).count(), 60);
+        // A bound set on more than it allows brings them down at the next heard of.
+        free.most = 10;
+        assert!(free.note(id(1), report(3, 100, 60, 1.0)));
+        assert_eq!(free.of(id(1)).len(), 10);
     }
 
     #[test]

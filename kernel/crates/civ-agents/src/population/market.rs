@@ -3034,6 +3034,9 @@ impl Population {
                 units
             })
         };
+        // Days lived by household hold journeys on foot alone: an errand planned by boat, cart or
+        // ride there would never be run, so the walk is weighed by itself (slice B12).
+        let walks_only = self.journeys_open() && self.resolved_settlement(home);
         let (mut best, mut best_net): (Option<Errand>, Option<f64>) = (None, None);
         // A boat it has none of but could make (M8b slice CO, third part), and the most hours
         // one would keep it beyond the walk on any errand.
@@ -3212,8 +3215,10 @@ impl Population {
             }
             // The way it keeps the largest share by; the walk, then the boat, the cart and the
             // ride, on a tie.
-            let chosen = [on_foot, by_boat, by_cart, by_ride]
-                .into_iter()
+            let ways = [on_foot, by_boat, by_cart, by_ride];
+            let chosen = ways[..if walks_only { 1 } else { ways.len() }]
+                .iter()
+                .copied()
                 .flatten()
                 .reduce(|a, b| if b.0.1 > a.0.1 + 1e-9 { b } else { a });
             let Some(((units, net, share), way, cart_way, ride)) = chosen else {

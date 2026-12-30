@@ -101,6 +101,8 @@ pub struct SavedDay {
     /// The hours given each technique at each household, by one learning it or, where nobody is
     /// named, by those knowing it together.
     pub alongside: Vec<(PermanentId, u16, Option<PermanentId>, f64)>,
+    /// Its journeys to other places (slice B12), if the day has them.
+    pub journeys: Option<SavedJourneys>,
 }
 
 /// A session at a works' machine that wants a crew, as a save keeps it.
@@ -195,6 +197,7 @@ impl Population {
                 })
                 .collect(),
             alongside: learning.chain(knowing).collect(),
+            journeys: self.journeys.saved(),
         })
     }
 
@@ -222,6 +225,7 @@ impl Population {
                 None => self.alongside.give(household, t, hours),
             }
         }
+        self.restore_journeys(day.journeys);
         self.day_queue = Some(Box::new(DayQueue {
             midnight: day.midnight,
             approx: day.approx,

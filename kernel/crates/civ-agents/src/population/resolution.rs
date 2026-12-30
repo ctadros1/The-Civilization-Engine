@@ -13,6 +13,11 @@ const NEEDS_DAY_PAR: f64 = 1.6;
 /// activity restarted on load, or a newborn's or founder's first, has no steps and stands at 0).
 pub const PARKED_STEP: u8 = u8::MAX;
 
+/// Whether `p` is parked ([`PARKED_STEP`]).
+pub(super) fn is_parked(p: &Person) -> bool {
+    p.act.steps.is_empty() && p.act.step == PARKED_STEP
+}
+
 /// The minute of the day a household-resolved member turns in, having woken at minute `wake` with
 /// sleep pressure `waking` and stayed up since: the first minute from sunset at which that
 /// pressure, risen awake, weighted by the content's circadian gate (open over the hour before its
@@ -829,9 +834,7 @@ impl Population {
     /// Whether person `h` is parked: their activity has no steps and stands at
     /// [`PARKED_STEP`], so nothing is scheduled for them.
     pub(super) fn parked(&self, h: Handle<Person>) -> bool {
-        self.people
-            .get(h)
-            .is_some_and(|p| p.act.steps.is_empty() && p.act.step == PARKED_STEP)
+        self.people.get(h).is_some_and(is_parked)
     }
 
     /// Parks person `h` (ADR-0032 §3): what they carry is banked, they stand at home, and their
@@ -958,7 +961,7 @@ impl Population {
         self.day_blocks.clear();
         self.day_blocks_day = today;
         self.day_queue = None;
-        self.journeys.begin();
+        self.begin_journeys();
         if self.resolved.is_empty() {
             return;
         }
@@ -1029,6 +1032,8 @@ impl Population {
         };
         self.resolving = true;
         let mut water_cand: Option<(Handle<Person>, decide::Candidate)> = None;
+        // Whether one of them has gone to buy in another place today (slice B12).
+        let mut fetched = false;
         for &m in &hh.members {
             let Some(&h) = self.index.get(&m) else {
                 continue;
@@ -1180,9 +1185,11 @@ impl Population {
                         which: which as u64,
                         minutes: minutes_to_share,
                         room: left_today,
+                        fetched,
                     };
                     if let Some(trip) = self.set_out(ctx, h, hh, &part) {
                         set_out = true;
+                        fetched |= trip.fetches;
                         let takes = f64::from(trip.takes);
                         let of_this_part = takes.min(minutes_to_share);
                         minutes_to_share -= of_this_part;

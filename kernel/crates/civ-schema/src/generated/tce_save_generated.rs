@@ -30455,6 +30455,325 @@ impl<'a> HoursAlongsideSave {
 
 }
 
+// struct JourneySave, aligned to 8
+#[repr(transparent)]
+#[derive(Clone, Copy, PartialEq)]
+pub struct JourneySave(pub [u8; 48]);
+impl Default for JourneySave {
+  fn default() -> Self {
+    Self([0; 48])
+  }
+}
+impl ::core::fmt::Debug for JourneySave {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    f.debug_struct("JourneySave")
+      .field("person", &self.person())
+      .field("left", &self.left())
+      .field("to", &self.to())
+      .field("seller", &self.seller())
+      .field("work", &self.work())
+      .field("takes", &self.takes())
+      .field("activity", &self.activity())
+      .field("workshop", &self.workshop())
+      .finish()
+  }
+}
+
+impl ::flatbuffers::SimpleToVerifyInSlice for JourneySave {}
+impl<'a> ::flatbuffers::Follow<'a> for JourneySave {
+  type Inner = &'a JourneySave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { <&'a JourneySave>::follow(buf, loc) }
+  }
+}
+impl<'a> ::flatbuffers::Follow<'a> for &'a JourneySave {
+  type Inner = &'a JourneySave;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    unsafe { ::flatbuffers::follow_cast_ref::<JourneySave>(buf, loc) }
+  }
+}
+impl<'b> ::flatbuffers::Push for JourneySave {
+    type Output = JourneySave;
+    #[inline]
+    unsafe fn push(&self, dst: &mut [u8], _written_len: usize) {
+        let src = unsafe { ::core::slice::from_raw_parts(self as *const JourneySave as *const u8, <Self as ::flatbuffers::Push>::size()) };
+        dst.copy_from_slice(src);
+    }
+    #[inline]
+    fn alignment() -> ::flatbuffers::PushAlignment {
+        ::flatbuffers::PushAlignment::new(8)
+    }
+}
+
+impl<'a> ::flatbuffers::Verifiable for JourneySave {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.in_buffer::<Self>(pos)
+  }
+}
+
+impl<'a> JourneySave {
+  #[allow(clippy::too_many_arguments)]
+  pub fn new(
+    person: u64,
+    left: u64,
+    to: u64,
+    seller: u64,
+    work: u32,
+    takes: u32,
+    activity: u16,
+    workshop: bool,
+  ) -> Self {
+    let mut s = Self([0; 48]);
+    s.set_person(person);
+    s.set_left(left);
+    s.set_to(to);
+    s.set_seller(seller);
+    s.set_work(work);
+    s.set_takes(takes);
+    s.set_activity(activity);
+    s.set_workshop(workshop);
+    s
+  }
+
+  pub fn person(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[0..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_person(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[0..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn left(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[8..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_left(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[8..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn to(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[16..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_to(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[16..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn seller(&self) -> u64 {
+    let mut mem = ::core::mem::MaybeUninit::<<u64 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[24..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_seller(&mut self, x: u64) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[24..].as_mut_ptr(),
+        ::core::mem::size_of::<<u64 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn work(&self) -> u32 {
+    let mut mem = ::core::mem::MaybeUninit::<<u32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[32..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_work(&mut self, x: u32) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[32..].as_mut_ptr(),
+        ::core::mem::size_of::<<u32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn takes(&self) -> u32 {
+    let mut mem = ::core::mem::MaybeUninit::<<u32 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[36..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_takes(&mut self, x: u32) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[36..].as_mut_ptr(),
+        ::core::mem::size_of::<<u32 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn activity(&self) -> u16 {
+    let mut mem = ::core::mem::MaybeUninit::<<u16 as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[40..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<u16 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_activity(&mut self, x: u16) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[40..].as_mut_ptr(),
+        ::core::mem::size_of::<<u16 as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+  pub fn workshop(&self) -> bool {
+    let mut mem = ::core::mem::MaybeUninit::<<bool as ::flatbuffers::EndianScalar>::Scalar>::uninit();
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    ::flatbuffers::EndianScalar::from_little_endian(unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        self.0[42..].as_ptr(),
+        mem.as_mut_ptr() as *mut u8,
+        ::core::mem::size_of::<<bool as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+      mem.assume_init()
+    })
+  }
+
+  pub fn set_workshop(&mut self, x: bool) {
+    let x_le = ::flatbuffers::EndianScalar::to_little_endian(x);
+    // Safety:
+    // Created from a valid Table for this object
+    // Which contains a valid value in this slot
+    unsafe {
+      ::core::ptr::copy_nonoverlapping(
+        &x_le as *const _ as *const u8,
+        self.0[42..].as_mut_ptr(),
+        ::core::mem::size_of::<<bool as ::flatbuffers::EndianScalar>::Scalar>(),
+      );
+    }
+  }
+
+}
+
 // struct LevelSave, aligned to 8
 #[repr(transparent)]
 #[derive(Clone, Copy, PartialEq)]
@@ -81233,6 +81552,9 @@ impl<'a> DayQueueSave<'a> {
   pub const VT_CREWS: ::flatbuffers::VOffsetT = 26;
   pub const VT_TECHNIQUES: ::flatbuffers::VOffsetT = 28;
   pub const VT_ALONGSIDE: ::flatbuffers::VOffsetT = 30;
+  pub const VT_WITH_JOURNEYS: ::flatbuffers::VOffsetT = 32;
+  pub const VT_JOURNEYS: ::flatbuffers::VOffsetT = 34;
+  pub const VT_JOURNEYS_LIVED: ::flatbuffers::VOffsetT = 36;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -81245,6 +81567,8 @@ impl<'a> DayQueueSave<'a> {
   ) -> ::flatbuffers::WIPOffset<DayQueueSave<'bldr>> {
     let mut builder = DayQueueSaveBuilder::new(_fbb);
     builder.add_midnight(args.midnight);
+    builder.add_journeys_lived(args.journeys_lived);
+    if let Some(x) = args.journeys { builder.add_journeys(x); }
     if let Some(x) = args.alongside { builder.add_alongside(x); }
     if let Some(x) = args.techniques { builder.add_techniques(x); }
     if let Some(x) = args.crews { builder.add_crews(x); }
@@ -81254,6 +81578,7 @@ impl<'a> DayQueueSave<'a> {
     if let Some(x) = args.places { builder.add_places(x); }
     if let Some(x) = args.held { builder.add_held(x); }
     if let Some(x) = args.resolved { builder.add_resolved(x); }
+    builder.add_with_journeys(args.with_journeys);
     builder.add_views_by_party(args.views_by_party);
     builder.add_household_view(args.household_view);
     builder.add_leisure_blocks(args.leisure_blocks);
@@ -81360,6 +81685,27 @@ impl<'a> DayQueueSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, HoursAlongsideSave>>>(DayQueueSave::VT_ALONGSIDE, None)}
   }
+  #[inline]
+  pub fn with_journeys(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(DayQueueSave::VT_WITH_JOURNEYS, Some(false)).unwrap()}
+  }
+  #[inline]
+  pub fn journeys(&self) -> Option<::flatbuffers::Vector<'a, JourneySave>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, JourneySave>>>(DayQueueSave::VT_JOURNEYS, None)}
+  }
+  #[inline]
+  pub fn journeys_lived(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(DayQueueSave::VT_JOURNEYS_LIVED, Some(0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for DayQueueSave<'_> {
@@ -81382,6 +81728,9 @@ impl ::flatbuffers::Verifiable for DayQueueSave<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, CrewHeldSave>>>("crews", Self::VT_CREWS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("techniques", Self::VT_TECHNIQUES, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, HoursAlongsideSave>>>("alongside", Self::VT_ALONGSIDE, false)?
+     .visit_field::<bool>("with_journeys", Self::VT_WITH_JOURNEYS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, JourneySave>>>("journeys", Self::VT_JOURNEYS, false)?
+     .visit_field::<u32>("journeys_lived", Self::VT_JOURNEYS_LIVED, false)?
      .finish();
     Ok(())
   }
@@ -81401,6 +81750,9 @@ pub struct DayQueueSaveArgs<'a> {
     pub crews: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, CrewHeldSave>>>,
     pub techniques: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
     pub alongside: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, HoursAlongsideSave>>>,
+    pub with_journeys: bool,
+    pub journeys: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, JourneySave>>>,
+    pub journeys_lived: u32,
 }
 impl<'a> Default for DayQueueSaveArgs<'a> {
   #[inline]
@@ -81420,6 +81772,9 @@ impl<'a> Default for DayQueueSaveArgs<'a> {
       crews: None,
       techniques: None,
       alongside: None,
+      with_journeys: false,
+      journeys: None,
+      journeys_lived: 0,
     }
   }
 }
@@ -81486,6 +81841,18 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> DayQueueSaveBuilder<'a, 'b, A
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(DayQueueSave::VT_ALONGSIDE, alongside);
   }
   #[inline]
+  pub fn add_with_journeys(&mut self, with_journeys: bool) {
+    self.fbb_.push_slot::<bool>(DayQueueSave::VT_WITH_JOURNEYS, with_journeys, false);
+  }
+  #[inline]
+  pub fn add_journeys(&mut self, journeys: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , JourneySave>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(DayQueueSave::VT_JOURNEYS, journeys);
+  }
+  #[inline]
+  pub fn add_journeys_lived(&mut self, journeys_lived: u32) {
+    self.fbb_.push_slot::<u32>(DayQueueSave::VT_JOURNEYS_LIVED, journeys_lived, 0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> DayQueueSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     DayQueueSaveBuilder {
@@ -81517,6 +81884,9 @@ impl ::core::fmt::Debug for DayQueueSave<'_> {
       ds.field("crews", &self.crews());
       ds.field("techniques", &self.techniques());
       ds.field("alongside", &self.alongside());
+      ds.field("with_journeys", &self.with_journeys());
+      ds.field("journeys", &self.journeys());
+      ds.field("journeys_lived", &self.journeys_lived());
       ds.finish()
   }
 }

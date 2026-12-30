@@ -128,7 +128,7 @@ pub use day_queue::{LAST_DUE_MIN, SavedCrew, SavedDay};
 pub use destructor::{REFUSE, engine_evening_kg};
 pub use fire::softening;
 pub use founding::FoundParts;
-pub use journeys::{JOURNEYS, Journey, JourneyCounts, SavedJourneys};
+pub use journeys::{JOURNEYS, Journey, JourneyCounts, REPORTS_HELD, SavedJourneys};
 pub use learning::WontTeach;
 pub use letting_go::names_kept_days;
 pub use mills::{MillReckoning, MillTrips, MillWeighed};
@@ -6778,6 +6778,9 @@ impl Population {
                 .iter()
                 .filter(|&&m| Some(m) != me)
                 .filter_map(|&m| self.person(m))
+                // Where days lived by household hold journeys, whoever is parked is on no way:
+                // the activity they stand at is the last they did.
+                .filter(|q| !(self.journeys_open() && resolution::is_parked(q)))
                 .any(|q| {
                     catalog
                         .activities

@@ -4963,6 +4963,20 @@ struct HoursAlongsideSave {
   technique: ushort;
 }
 
+// A journey to another place drawn and paid for in the day (schema 245; slice B12): who goes, the
+// settlements they live in and go to, whose door they go to buy at (0 for none) and whether that is
+// a workshop, the minutes of work at each stop and the minutes of their day it took.
+struct JourneySave {
+  person: ulong;
+  left: ulong;
+  to: ulong;
+  seller: ulong;
+  work: uint;
+  takes: uint;
+  activity: ushort;
+  workshop: bool;
+}
+
 table PlaceLeftSave {
   settlement: ulong (id: 0);
   // Its households still to live the day, in the order they are to.
@@ -4989,6 +5003,11 @@ table DayQueueSave {
   crews: [CrewHeldSave] (id: 11);
   techniques: [string] (id: 12);
   alongside: [HoursAlongsideSave] (id: 13);
+  // Whether the day has journeys to other places (schema 245; absent before: none), those drawn, by
+  // who goes, and how many of them, from the first, have been lived at their far end.
+  with_journeys: bool (id: 14);
+  journeys: [JourneySave] (id: 15);
+  journeys_lived: uint (id: 16);
 }
 
 // Section "levels" (schema 243; breadth first, slice B14a): what each settlement has practised of

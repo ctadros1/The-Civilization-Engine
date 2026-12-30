@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use civ_agents::Approximations;
-use civ_agents::population::{LAST_DUE_MIN, SavedCrew, SavedDay};
+use civ_agents::population::{Journey, LAST_DUE_MIN, SavedCrew, SavedDay, SavedJourneys};
 use civ_content::ContentRegistry;
 use civ_core::time::MINUTES_PER_DAY;
 use civ_core::{PermanentId, SimTime};
@@ -365,10 +365,25 @@ fn whoever_has_yet_to_live_the_day_is_shown_living_yesterdays() {
     assert!(shown > 0, "most are still to live the day");
 }
 
-/// A day under way in `sim` with something of everything a place half lived holds.
+/// `who`'s journey from the second place to the first, to a door if given.
+fn a_journey(sim: &Sim, who: PermanentId, seller: Option<(PermanentId, bool)>) -> Journey {
+    Journey {
+        who,
+        activity: 5,
+        from: places(sim)[1],
+        to: places(sim)[0],
+        seller,
+        work: 60,
+        takes: 247,
+    }
+}
+
+/// A day under way in `sim` with something of everything a place half lived holds, and journeys.
 fn a_day_of_everything(sim: &Sim) -> SavedDay {
     let s = places(sim)[1];
     let who = residents(sim, s);
+    let mut goes = who.clone();
+    goes.sort_unstable();
     let home = sim.people().person(who[0]).expect("lives").household;
     let now = sim.now();
     SavedDay {
@@ -390,6 +405,14 @@ fn a_day_of_everything(sim: &Sim) -> SavedDay {
             minutes: 240,
         }],
         alongside: vec![(home, 1, Some(who[0]), 2.5), (home, 1, None, 1.25)],
+        journeys: Some(SavedJourneys {
+            list: vec![
+                a_journey(sim, goes[0], None),
+                a_journey(sim, goes[1], Some((home, false))),
+                a_journey(sim, goes[2], Some((s, true))),
+            ],
+            lived: 1,
+        }),
     }
 }
 

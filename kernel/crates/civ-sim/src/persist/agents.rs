@@ -17698,7 +17698,7 @@ mod tests {
         // Content without the other crop: the field under it goes, and a harvest of it is
         // forgotten by a field back under the first.
         assert!(turned.turn_to(0));
-        let bytes = encode_fields(&[turned.clone()], &rules);
+        let bytes = encode_fields(std::slice::from_ref(&turned), &rules);
         rules.catalog.crops.pop();
         let less = decode_fields(&bytes, &rules, now, 9).expect("loads");
         turned.soil.record.remove(1);

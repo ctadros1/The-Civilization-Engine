@@ -310,15 +310,18 @@ fn a_session_is_planned_by_the_same_pace_it_is_worked_at() {
         let rules = sim.rules_mut_for_tests().expect("rules of its own");
         for (i, r) in rules.catalog.recipes.iter_mut().enumerate() {
             if i == recipe {
-                (r.unit_h, r.session_h, r.max_units) = (3.0, 0.0, 1.0);
+                (r.unit_h, r.session_h, r.max_units) = (2.0, 0.0, 1.0);
             }
             if i == recipe || r.outputs.first().is_some_and(|o| o.0 == tallow) {
                 r.inputs.clear();
             }
         }
-        // Nothing else to do but rest.
+        // Nothing else to do but rest, and time enough in one session for a slow hand's whole lamp:
+        // a potter of founding skill may work at half the pace of a practised one.
         for (i, a) in rules.catalog.activities.iter_mut().enumerate() {
-            if i != making && a.behavior != Behavior::Rest {
+            if i == making {
+                a.max_minutes = 480;
+            } else if a.behavior != Behavior::Rest {
                 a.behavior = Behavior::Study;
             }
         }
@@ -486,7 +489,8 @@ fn a_good_against_illness_and_accident_spares_its_holders_in_either_kind_of_day(
         tallow_does(&mut sim, Verb::Health, Target::Risk(risk.to_owned()), 1e9);
         let rules = sim.rules_mut_for_tests().expect("rules of its own");
         let m = &mut rules.people.mortality;
-        (m.siler.c, m.hunger_ratio_at_half) = (400.0, 1.0);
+        // Nine in ten of a band of thirty, so that half of it left is no matter of luck.
+        (m.siler.c, m.hunger_ratio_at_half) = (800.0, 1.0);
         hand_out_tallow(&mut sim);
         let before = sim.people().people.iter().count();
         sim.advance_to_midnight().expect("advances");

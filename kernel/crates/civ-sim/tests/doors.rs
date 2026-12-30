@@ -731,8 +731,10 @@ struct Sessions {
     curious_at_firing: u32,
     off_the_list: u32,
     /// Those for curiosity's sake in homes that made pots lately and do not know firing, of them
-    /// those at firing, and the sum of the share firing has of each one's list.
+    /// those whose home could come on firing at all (it has or can fetch clay and wood) and those
+    /// at firing, and the sum of the share one thing has of each one's list.
     potters: u32,
+    potters_could: u32,
     potters_at_firing: u32,
     potters_shares: f64,
 }
@@ -767,6 +769,7 @@ impl Sessions {
             self.off_the_list += u32::from(at.is_none_or(|t| !open.list.contains(&t)));
             if open.potters {
                 self.potters += 1;
+                self.potters_could += u32::from(open.list.contains(&firing));
                 self.potters_at_firing += at_firing;
                 self.potters_shares += 1.0 / open.list.len() as f64;
             }
@@ -845,7 +848,8 @@ fn a_year(sim: &Sim, year: i64, life: &mut Life) {
     let (roofs, pots) = (count(&|h| h.sheltered), count(&food_on_floor));
     let ovens = people.ovens.waiting.len();
     let (_, standing) = people.ovens_now(&rules.catalog);
-    let held = |g: usize| homes.iter().fold(0.0_f64, |all, h| all + h.stores[g]);
+    let kg = |stores: &[f64], g: usize| stores.get(g).copied().unwrap_or(0.0);
+    let held = |g: usize| homes.iter().fold(0.0_f64, |all, h| all + kg(&h.stores, g));
     println!(
         "  {roofs} homes under a roof, {pots} with food on the floor a pot would keep, {ovens} \
          wanting an oven; held: {:.0} kg of clay, {:.1} pots, {standing} ovens",
@@ -1005,8 +1009,10 @@ fn judge(lives: &[Life]) {
         } else if c.known == 0 && c.wanted >= 3 {
             "that nobody may look for clay is a candidate: none was ever known, some shows within \
              an hour's walk, and pots or ovens were wanted"
+        } else if life.hours[0] > 0.0 {
+            "nothing to ask: firing was tried at"
         } else {
-            "none of the three it could be"
+            "none of the three"
         };
         println!(
             "  seed {seed}: {verdict} ({c:?}, {:.0} hours at firing in {} days)",
@@ -1031,8 +1037,9 @@ fn judge(lives: &[Life]) {
     };
     println!(
         "  {verdict} ({held} sessions for curiosity in homes that made pots and did not know \
-         firing; {share:.3} of them at firing, whose turn is {turn:.3}; of all {} for curiosity, \
-         {} were off the list)",
+         firing; {share:.3} of them at firing, whose turn is {turn:.3}; {} were in homes that could \
+         come on it; of all {} for curiosity, {} were off the list)",
+        sum(&|s| f64::from(s.potters_could)),
         sum(&|s| f64::from(s.curious)),
         sum(&|s| f64::from(s.off_the_list))
     );

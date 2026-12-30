@@ -449,7 +449,9 @@ lived whole at its midnight. §2's first point, "at the midnight that begins the
   Settlements in id order and households in theirs, as before: at most one place is half lived at a
   time, and none when the clock rests.
 - **What weighing keeps** (ADR-0011 §4) is set aside once before the first household lives, and each
-  household's own as its day ends, so a save at that midnight still lives on as if never made.
+  household's own as its day ends, so a save at that midnight still lives on as if never made. It is
+  set aside too at a midnight that leaves no place lived by household, once those brought back have
+  decided: at Max a save made there lost what the world it came from kept.
 - **Common work is paid for as each household's day ends**, where a law has it paid. It waited for
   the next event or midnight, and a save made before then lost it.
 - **Whoever lives by household schedules nothing.** A walk of theirs ends as it is begun, so its end

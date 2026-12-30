@@ -236,6 +236,18 @@ fn a_save_of_a_household_resolved_world_lives_on_as_if_never_saved() {
 /// save holds one, so none may outlive that midnight's days: neither theirs nor the other places'.
 #[test]
 fn a_save_at_the_midnight_a_place_is_brought_back_at_max_lives_on_as_if_never_saved() {
+    lives_on_from_the_midnight_a_place_is_brought_back(true);
+}
+
+/// And so where every place is brought back at once, with no household day after it.
+#[test]
+fn a_save_at_the_midnight_every_place_is_brought_back_at_max_lives_on_as_if_never_saved() {
+    lives_on_from_the_midnight_a_place_is_brought_back(false);
+}
+
+/// At Max, both places of a world are lived by household, then the first is brought back, and the
+/// second too unless it `stays`: a save made at that midnight, set again as it was, lives on alike.
+fn lives_on_from_the_midnight_a_place_is_brought_back(stays: bool) {
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
     let mut sim = two_settlements();
     let (first, s) = (sim.land().settlements[0].id, second(&sim));
@@ -243,13 +255,14 @@ fn a_save_at_the_midnight_a_place_is_brought_back_at_max_lives_on_as_if_never_sa
     sim.set_household_resolved([first, s]);
     sim.advance_minutes(2 * MINUTES_PER_DAY + 600)
         .expect("advances");
-    sim.set_household_resolved([s]);
+    let left: BTreeSet<PermanentId> = stays.then_some(s).into_iter().collect();
+    sim.set_household_resolved(left.clone());
     sim.advance_to_midnight().expect("advances");
-    assert_eq!(sim.household_resolved(), &BTreeSet::from([s]));
+    assert_eq!(sim.household_resolved(), &left);
     let mid = save(&mut sim, dir.path(), "brought back");
     let mut resumed = load(&mid);
     resumed.set_speed(SPEED_MAX).expect("Max");
-    resumed.set_household_resolved([s]);
+    resumed.set_household_resolved(left);
     for day in 1..=4 {
         sim.advance_to_midnight().expect("advances");
         resumed.advance_to_midnight().expect("advances");

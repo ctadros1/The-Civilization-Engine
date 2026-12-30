@@ -766,10 +766,16 @@ impl Population {
             .filter(|(_, p)| p.act.steps.is_empty() && p.act.step == PARKED_STEP)
             .map(|(h, _)| h)
             .collect();
-        for h in handles {
+        for &h in &handles {
             if !self.resolved_person(h) {
                 self.decide(ctx, h, 0);
             }
+        }
+        // With no place left to live its day by household, nothing after this sets aside the views
+        // these decisions kept ([`Self::live_household_days`] does where one is), and a save made
+        // at this midnight holds none of them.
+        if self.resolved.is_empty() && !handles.is_empty() {
+            self.forget_views();
         }
     }
 

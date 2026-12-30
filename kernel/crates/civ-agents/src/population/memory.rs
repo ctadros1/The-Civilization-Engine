@@ -451,6 +451,7 @@ impl Population {
                     + tree(&self.contacts.years),
             ),
             ("ties", self.ties.heap_bytes()),
+            ("workshops by id", self.firm_index.heap_bytes()),
             ("unions", list(&self.unions)),
             (
                 "records of everyone",
@@ -480,7 +481,7 @@ mod tests {
     use crate::word::{Heard, Suspicion};
 
     /// The fields that hold heap and are in a row of the account.
-    const COUNTED: [&str; 30] = [
+    const COUNTED: [&str; 31] = [
         "people",
         "households",
         "records",
@@ -511,6 +512,7 @@ mod tests {
         "contacts",
         "consigned_flows",
         "kept_flows",
+        "firm_index",
     ];
 
     /// The fields that hold nothing beyond their own few bytes.

@@ -86,9 +86,7 @@ impl Population {
         } else {
             // Whose workshops offer them, from one reading of the workshops.
             let mut owners: Vec<PermanentId> = self
-                .firms
-                .iter()
-                .filter(|f| f.closed.is_none())
+                .open_firms()
                 .filter(|f| f.offers.iter().any(|o| of(usize::from(o.good))))
                 .map(|f| f.owner)
                 .collect();

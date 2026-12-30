@@ -79,12 +79,7 @@ impl Population {
     pub(super) fn close_travel_day(&mut self, ctx: &Ctx) {
         let yesterday = ctx.now.plus_minutes(-1);
         let year = yesterday.date().year;
-        let mut workshops: Vec<PermanentId> = self
-            .firms
-            .iter()
-            .filter(|f| f.closed.is_none())
-            .map(|f| f.owner)
-            .collect();
+        let mut workshops: Vec<PermanentId> = self.open_firms().map(|f| f.owner).collect();
         workshops.sort_unstable();
         workshops.dedup();
         let mut farms: Vec<PermanentId> = ctx.land.fields.iter().map(|f| f.household).collect();

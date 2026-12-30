@@ -1174,9 +1174,8 @@ impl Population {
         };
         self.households_in(s).any(|x| held(&x.stores))
             || self
-                .firms
-                .iter()
-                .any(|f| f.is_open() && f.settlement == Some(s) && held(&f.stores))
+                .open_firms()
+                .any(|f| f.settlement == Some(s) && held(&f.stores))
     }
 
     /// The observer's god tool (ADR-0008 §6): living person `person` comes to know technique `t`,

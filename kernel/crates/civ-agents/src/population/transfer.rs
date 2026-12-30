@@ -53,7 +53,7 @@ impl Population {
         if let Some(&hd) = self.hh_index.get(&id) {
             return Some(Holder::Household(hd));
         }
-        if let Some(i) = self.firms.iter().position(|f| f.id == id && f.is_open()) {
+        if let Some(i) = self.firm_at(id).filter(|&i| self.firms[i].is_open()) {
             return Some(Holder::Firm(i));
         }
         if let Some(i) = self.polities.iter().position(|p| p.id == id) {
@@ -80,9 +80,7 @@ impl Population {
         let settlement = match self.household(holder) {
             Some(x) => x.settlement,
             None => self
-                .firms
-                .iter()
-                .find(|f| f.id == holder)
+                .firm(holder)
                 .and_then(|f| self.household(f.owner))
                 .and_then(|x| x.settlement),
         }?;
@@ -150,12 +148,7 @@ impl Population {
         };
         let mut held: Vec<(PermanentId, f64)> = Vec::new();
         held.extend(self.households.iter().map(|(_, x)| (x.id, at(&x.stores))));
-        held.extend(
-            self.firms
-                .iter()
-                .filter(|f| f.is_open())
-                .map(|f| (f.id, at(&f.stores))),
-        );
+        held.extend(self.open_firms().map(|f| (f.id, at(&f.stores))));
         held.extend(self.polities.iter().map(|p| (p.id, at(&p.stores))));
         held.extend(self.factions.list.iter().map(|f| (f.id, at(&f.stores))));
         held.extend(self.agreements.dues.iter().map(|d| (d.id, at(&d.stores))));

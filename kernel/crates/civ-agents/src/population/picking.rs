@@ -193,9 +193,8 @@ impl Population {
             .filter(|x| x.settlement == Some(s) && x.id != hh.id)
             .flat_map(|x| x.offers.iter().copied())
             .chain(
-                self.firms
-                    .iter()
-                    .filter(|f| f.is_open() && f.settlement == Some(s) && f.owner != hh.id)
+                self.open_firms()
+                    .filter(|f| f.settlement == Some(s) && f.owner != hh.id)
                     .flat_map(|f| f.offers.iter().copied()),
             )
             .filter(|o| usize::from(o.good) == g && o.units > 0.0 && o.price > 0.0)

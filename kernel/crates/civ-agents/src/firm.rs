@@ -279,7 +279,7 @@ pub struct Firm {
     pub closed: Option<(SimTime, Exit)>,
     /// The goods it makes to sell, by index in the catalog's goods.
     pub lines: Vec<u16>,
-    /// What it holds, by good: its stock and what it was paid.
+    /// What it holds, by good: its stock and what it was paid. Empty once it has closed.
     pub stores: Vec<f64>,
     /// When its stores were last brought up to date.
     pub stores_at: SimTime,
@@ -291,7 +291,8 @@ pub struct Firm {
     pub wage: Option<WageOffer>,
     /// Its books.
     pub books: Books,
-    /// What became of its goods since the counters began (not saved).
+    /// What became of its goods since the counters began (not saved). Once it has closed they are
+    /// counted with those of all that is gone.
     pub flows: Flows,
     /// The most people seen working for it at once lately, owners and hired hands (slice O):
     /// what its building must hold.

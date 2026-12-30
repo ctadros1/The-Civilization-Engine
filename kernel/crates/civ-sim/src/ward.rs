@@ -28,6 +28,7 @@ classed! {
         resolution_next: own!(ReadByAll),
         reconcile_due: own!(ReadByAll),
         focus_policy: own!(ReadByAll),
+        followed: own!(ReadByAll),
         approximations: own!(ReadByAll),
         carry_seconds: own!(ReadByAll),
         content: own!(ReadByAll),

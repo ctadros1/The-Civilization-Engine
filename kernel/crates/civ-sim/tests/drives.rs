@@ -829,9 +829,14 @@ fn a_household_resolved_day_holds_a_wheel_to_its_day() {
     set(&mut sim, customer, &[("grain", 5000.0)]);
     let (iron, by) = (good(&sim, "iron"), activity(&sim, "forge_bar_by_hammer"));
     sim.with_ctx_for_tests(|pop, ctx| pop.resolving_for_tests(ctx, true));
-    // Sixteen hours at the stones at most, for a family that eats its flour as fast as it comes, and
-    // a crew's two shifts of ten hours.
-    for _ in 0..4 {
+    // At the stones for a family that eats its flour as fast as it comes, until less of the wheel's
+    // day is left than the crew's shift: a machine runs for one shift of ten hours, whatever its
+    // hands gave (slice B11a), and so here not for want of hands or hours, but of the wheel's.
+    let shift_h = sim.rules().people.firm.shift_h;
+    for _ in 0..24 {
+        if gave(&sim, owner, site) > kw * (DRIVE_HOURS - shift_h) {
+            break;
+        }
         set(&mut sim, customer, &[("flour", 0.0)]);
         sim.with_ctx_for_tests(|pop, ctx| pop.mill_grind_for_tests(ctx, hand, id, 240));
     }
@@ -839,14 +844,15 @@ fn a_household_resolved_day_holds_a_wheel_to_its_day() {
         sim.with_ctx_for_tests(|pop, ctx| pop.firm_make_for_tests(ctx, p, by, 600, works));
     }
     let ground = gave(&sim, owner, site);
-    assert!(ground > 0.0 && ground < kw * DRIVE_HOURS, "{ground}");
+    let most = kw * DRIVE_HOURS;
+    assert!(
+        ground > most - kw * shift_h && ground < most,
+        "some of the day is left, less than a shift: {ground} of {most} kWh"
+    );
     sim.with_ctx_for_tests(|pop, ctx| pop.resolving_for_tests(ctx, false));
     let made = sim.people().firm(works).expect("works").stores[iron];
     let given = gave(&sim, owner, site);
-    assert!(
-        (given - kw * DRIVE_HOURS).abs() < 1e-9,
-        "all of it: {given}"
-    );
+    assert!((given - most).abs() < 1e-9, "all of it: {given}");
     assert!((made - (given - ground)).abs() < 1e-9, "{made} kg");
 }
 

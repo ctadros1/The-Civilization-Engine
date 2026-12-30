@@ -129,29 +129,39 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          # Diagnostic (scratch, never merged): the weekly review after a town-wide gathering, before
-          # (de47a7e6) and after (71b230e2) a body's judgement is worked out once. Every section but
-          # meta must be equal. One world at a time, in turn, so that neither side is always first.
-          A="$RUNNER_TEMP/arc"; P="$RUNNER_TEMP/pair"; O="$RUNNER_TEMP/before"
-          mkdir -p "$A" "$P"; nproc; free -g | sed -n 2p; uptime
-          git worktree prune; git worktree add --detach "$O" de47a7e6
-          new="$PWD"
-          for side in before after; do
-            if [ "$side" = before ]; then cd "$O/kernel"; else cd "$new"; fi
-            CARGO_TARGET_DIR="$P/target-$side" cargo build --locked --release -p civ-sim --example bench_village
-            ls -d "$P/target-$side/release/deps/"libciv_agents-*.rlib; cp "$P/target-$side/release/examples/bench_village" "$P/$side"
-          done
-          sha256sum "$P/before" "$P/after"
-          one() { local n=$1 first=$2 second=$3; shift 3; for side in "$first" "$second"; do
-              { uptime; timeout 7200 "$P/$side" "$@" --digest 2>&1 || echo "NOT FINISHED: $?"; } > "$P/$n-$side.txt"; done
-            { grep -h "NOT FINISHED" "$P/$n-before.txt" "$P/$n-after.txt" || true
-              echo "sections before: $(grep -c '^digest' "$P/$n-before.txt")"
-              echo "digests that differ:"; diff <(grep '^digest' "$P/$n-before.txt") <(grep '^digest' "$P/$n-after.txt") || true
-              for side in before after; do echo "-- $side"; grep -v '^digest' "$P/$n-$side.txt" | tail -60; done; } > "$A/pair-$n.txt"; }
-          one villages before after --seed 3 --people 150 --groups 3 --size 1024 --household 2 --days 120 --window 30 --known --max --turnout
-          one town2000 after before --seed 2 --people 2000 --size 2048 --household 1 --days 90 --window 7 --known --max --turnout
-          one town10000 before after --seed 2 --people 10000 --size 2048 --household 1 --days 27 --window 1 --known --max --turnout
-          cd "$new"; git worktree remove --force "$O"
+          # Diagnostic (scratch, never merged): slices written without a compiler are built for the first time.
+          # Clippy with warnings denied, then the crates' own tests, then the scenes each slice touches.
+          # Read the EXIT lines, never the job's colour.
+          set +e; export CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0; SECONDS=0; all=20400
+          A="$RUNNER_TEMP/arc"; mkdir -p "$A"; W=$(mktemp -d "$RUNNER_TEMP/first.XXXXXX")
+          nproc; free -g | sed -n 2p; df -h "$RUNNER_TEMP" | tail -1; uptime
+          run() { # NAME COMMAND: its whole output kept, its end and its failures in the results
+            local name=$1 code=0 left=$(( all - SECONDS )); shift
+            if (( left < 120 )); then echo "EXIT $name not begun: no time left" | tee -a "$A/exits.txt"; return 0; fi
+            timeout -k 30 "$left" "$@" > "$W/$name.log" 2>&1 || code=$?
+            echo "EXIT $name $code; $SECONDS s in all; $(grep -h '^test result' "$W/$name.log" | tr '\n' ' ')" | tee -a "$A/exits.txt"
+            if (( code )); then { echo "##### $name"; grep -nE -A14 '^(error|warning)' "$W/$name.log" | head -400
+              grep -nE '\.\.\. FAILED|panicked at' -A6 "$W/$name.log" | head -300; tail -15 "$W/$name.log"; } > "$A/fail-$name.txt"; fi
+            return 0
+          }
+          slice() { # NAME REF SCENES...
+            local n=$1 at; at=$2; shift 2
+            git worktree add --detach "$W/$n" "$at"; echo "$n is $at" | tee -a "$A/exits.txt"
+            # One build folder: every file is made newer than the last build, or a slice takes the last one's crates.
+            find "$W/$n" -type f -not -name .git -exec touch {} +
+            pushd "$W/$n/kernel" > /dev/null; export CARGO_TARGET_DIR="$W/target"
+            run "$n-clippy" cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
+            run "$n-lib" cargo test --locked --profile simcheck --no-fail-fast -p civ-content -p civ-land -p civ-agents
+            run "$n-scenes" cargo test --locked --profile simcheck -p civ-sim --test scenes -- "$@"
+            echo "$n: civ-agents built $(cat "$W/$n"-*.log | grep -cE "(Compiling|Checking) civ-agents ") times, 3 wanted" | tee -a "$A/exits.txt"
+            popd > /dev/null; df -h "$RUNNER_TEMP" | tail -1
+          }
+          slice wants d363bf9125e75dc35534b1103c9cb571c68cffef wants:: worth:: inventions:: progress:: trying:: doors:: discovery:: lamps:: drives:: market:: best_way:: salvage:: made_of:: going_on_alike:: hiring:: firms:: fetch:: carrying:: ditches::
+          slice births ad5f356a9852e278ff321aba387926bc99f76abe births:: people:: discovery:: progress:: old_saves:: going_on_alike::
+          slice rows 877751363fe08e84553f367070750fda5b73b68b sleeping_rows:: giving_up:: ferry:: discovery:: diffusion:: metal:: mills:: salvage:: inventions:: wants::
+          slice claim 803e90ce7d7277003583d531ea35c04733386617 resolution:: people:: homes::
+          run claim-host cargo test --locked --manifest-path "$W/claim/kernel/Cargo.toml" --profile simcheck --no-fail-fast -p civ-host
+          slice drawn 2d3d8e26433cf52e8e774f8e478310bcbece5f91 resolution:: homes::
           for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()

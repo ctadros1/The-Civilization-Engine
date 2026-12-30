@@ -15167,7 +15167,7 @@ tests are written and not run. Numbers taken: save **244**, wire **1.128** (1.12
 - **`later:start/mill_town`**: three bands, the water wheel and the jointed frame known, no rotary quern, a mill to each,
   and grain in place of all but two weeks of the ready food. It names no homes; the table can, and a scene stands some.
 - **Any other world** founds its bands by the same steps in the same order as before; by reading, its digest differs in `meta` alone.
-- **Written with it:** scenes (`mill_town::`, seven), a test of what the validator refuses, unit tests, a counter of what
+- **Written with it:** scenes (`mill_town::`, six), a test of what the validator refuses, unit tests, a counter of what
   each household makes by a drive at home (`turned_out`, not saved), and `mill_town`, a program that lives it and reads it
   by the rule of §9. **To be expected:** about one settlement in four has a site, so a band is often told it has no mill,
   and a world of three may have none.

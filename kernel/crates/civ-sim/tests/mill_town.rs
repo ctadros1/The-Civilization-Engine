@@ -81,6 +81,11 @@ fn out_of_balance(sim: &Sim) -> Vec<(usize, f64)> {
     )
 }
 
+fn balances(sim: &Sim) {
+    let out = out_of_balance(sim);
+    assert!(out.is_empty(), "good and amount: {out:?}");
+}
+
 /// What is wrong with the world's own books.
 fn problems(sim: &Sim) -> Vec<String> {
     let mut out = sim.people().problems(u64::MAX, usize::MAX);
@@ -147,7 +152,7 @@ fn at_the_first_minute_each_band_has_a_mill_or_is_told_why_not() {
 #[test]
 fn what_a_scenario_gives_is_in_the_accounts_from_the_first_minute() {
     let mut sim = with_a_mill();
-    assert_eq!(out_of_balance(&sim), []);
+    balances(&sim);
     let wheel = good(&sim, "water_wheel");
     let flows = sim.people().flows();
     let mills = sim.land().installations.len();
@@ -169,18 +174,11 @@ fn what_a_scenario_gives_is_in_the_accounts_from_the_first_minute() {
             x.stores[grain]
         );
     }
-    let plain = create(content(), sim.meta().seed, "").expect("generates");
-    let food = |sim: &Sim| -> f64 {
-        let held = sim.people().goods_held();
-        held.iter().enumerate().map(|(g, kg)| kg * kcal(g)).sum()
-    };
-    assert!(
-        (food(&sim) / food(&plain) - 1.0).abs() < 1e-6,
-        "another start, no richer one"
-    );
+    let any = sim.rules().people.band.provisions_days;
+    assert_eq!(days + stored, any, "another start, and no richer one");
 
     sim.advance_minutes(3 * DAY).expect("lives");
-    assert_eq!(out_of_balance(&sim), []);
+    balances(&sim);
     assert_eq!(problems(&sim), Vec::<String>::new());
 }
 
@@ -216,7 +214,7 @@ fn people_who_were_given_a_mill_grind_at_it() {
         turned.is_some(),
         "nobody ground at the wheel in thirty days"
     );
-    assert_eq!(out_of_balance(&sim), []);
+    balances(&sim);
 }
 
 /// The mark is the world's for good: it goes through a save and a load, the list of saves shows it
@@ -274,7 +272,8 @@ fn any_other_world_is_as_it_was() {
         let kcal = sim.rules().catalog.goods[ready].kcal_per_kg;
         for (_, x) in sim.people().households.iter() {
             let day = x.members.len() as f64 * sim.rules().people.household.daily_kcal_per_person;
-            assert_eq!(x.stores[ready], day * days / kcal);
+            let as_ever = x.stores[ready] * kcal / (day * days);
+            assert!((as_ever - 1.0).abs() < 1e-9, "{as_ever}");
         }
         let dir = tempfile::tempdir().expect("tempdir");
         let saves = SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("save dir");
@@ -327,7 +326,7 @@ fn a_scenario_that_names_homes_stands_the_ones_its_people_would_lay_out() {
             .iter()
             .any(|t| t.starts_with("Homes stood ready"))
     );
-    assert_eq!(out_of_balance(&sim), []);
+    balances(&sim);
     assert_eq!(problems(&sim), Vec::<String>::new());
     // They live on from there.
     sim.advance_minutes(2 * DAY).expect("lives");

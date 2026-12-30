@@ -6,7 +6,7 @@
 use civ_agents::effects::{Per, Target, Verb};
 use civ_agents::params::{ActivityDef, Behavior, PowerSource, TechniqueDef};
 use civ_agents::person::{Household, Person};
-use civ_agents::population::{DriveBy, stores_now};
+use civ_agents::population::{DriveBy, MillWeighed, stores_now};
 use civ_core::PermanentId;
 use civ_schema::flatbuffers::{FlatBufferBuilder, ForwardsUOffset, Vector, WIPOffset};
 use civ_schema::wire;
@@ -496,7 +496,42 @@ fn household_rows(sim: &Sim, h: &Household) -> Vec<Row> {
     rows.extend(could_find_rows(sim, h));
     rows.extend(machines_row(&look::machines_of(sim, h.id)));
     rows.extend(drive_rows(sim, h.id));
+    rows.extend(mill_row(sim, h));
     rows
+}
+
+/// What came of household `h`'s last weighing of a mill of its own (slice B29), and why; nothing
+/// for one that never weighed any.
+fn mill_row(sim: &Sim, h: &Household) -> Option<Row> {
+    let seen = h.mill_seen?;
+    let ago = match sim.now().day_index() - seen.day {
+        0 => "today".to_owned(),
+        1 => "yesterday".to_owned(),
+        n => format!("{n} days ago"),
+    };
+    let (value, why) = match sim.people.mill_weighed.get(&h.id) {
+        Some(w) => {
+            let value = match w {
+                MillWeighed::Begun(_) => "worth building",
+                MillWeighed::Busy => "not weighed",
+                MillWeighed::TooSoon { .. } | MillWeighed::NoFigure => "it could not tell",
+                _ => "not worth building",
+            };
+            (value, format!("weighed {ago}: {w}"))
+        }
+        // What came of it is not saved.
+        None => (
+            "weighed before",
+            format!("last weighed {ago}; what came of it is not remembered"),
+        ),
+    };
+    Some(Row {
+        key: "mill.weighed".to_owned(),
+        label: "A mill of its own".to_owned(),
+        value: value.to_owned(),
+        why,
+        ..Row::default()
+    })
 }
 
 /// The rows of settlement `s`.

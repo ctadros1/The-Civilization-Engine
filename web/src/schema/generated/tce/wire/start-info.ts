@@ -70,8 +70,20 @@ addsLength():number {
   return offset ? this.bb!.__vector_len(this.bb_pos + offset) : 0;
 }
 
+scenarioMark():string|null
+scenarioMark(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+scenarioMark(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 14);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
+bands():number {
+  const offset = this.bb!.__offset(this.bb_pos, 16);
+  return offset ? this.bb!.readUint32(this.bb_pos + offset) : 0;
+}
+
 static startStartInfo(builder:flatbuffers.Builder) {
-  builder.startObject(5);
+  builder.startObject(7);
 }
 
 static addId(builder:flatbuffers.Builder, idOffset:flatbuffers.Offset) {
@@ -123,18 +135,28 @@ static startAddsVector(builder:flatbuffers.Builder, numElems:number) {
   builder.startVector(4, numElems, 4);
 }
 
+static addScenarioMark(builder:flatbuffers.Builder, scenarioMarkOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(5, scenarioMarkOffset, 0);
+}
+
+static addBands(builder:flatbuffers.Builder, bands:number) {
+  builder.addFieldInt32(6, bands, 0);
+}
+
 static endStartInfo(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createStartInfo(builder:flatbuffers.Builder, idOffset:flatbuffers.Offset, nameOffset:flatbuffers.Offset, descriptionOffset:flatbuffers.Offset, techniquesOffset:flatbuffers.Offset, addsOffset:flatbuffers.Offset):flatbuffers.Offset {
+static createStartInfo(builder:flatbuffers.Builder, idOffset:flatbuffers.Offset, nameOffset:flatbuffers.Offset, descriptionOffset:flatbuffers.Offset, techniquesOffset:flatbuffers.Offset, addsOffset:flatbuffers.Offset, scenarioMarkOffset:flatbuffers.Offset, bands:number):flatbuffers.Offset {
   StartInfo.startStartInfo(builder);
   StartInfo.addId(builder, idOffset);
   StartInfo.addName(builder, nameOffset);
   StartInfo.addDescription(builder, descriptionOffset);
   StartInfo.addTechniques(builder, techniquesOffset);
   StartInfo.addAdds(builder, addsOffset);
+  StartInfo.addScenarioMark(builder, scenarioMarkOffset);
+  StartInfo.addBands(builder, bands);
   return StartInfo.endStartInfo(builder);
 }
 }

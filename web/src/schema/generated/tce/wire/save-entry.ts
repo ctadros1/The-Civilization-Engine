@@ -116,8 +116,15 @@ fromSimMinute():bigint {
   return offset ? this.bb!.readInt64(this.bb_pos + offset) : BigInt('0');
 }
 
+scenarioMark():string|null
+scenarioMark(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+scenarioMark(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 36);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
 static startSaveEntry(builder:flatbuffers.Builder) {
-  builder.startObject(16);
+  builder.startObject(17);
 }
 
 static addFile(builder:flatbuffers.Builder, fileOffset:flatbuffers.Offset) {
@@ -184,12 +191,16 @@ static addFromSimMinute(builder:flatbuffers.Builder, fromSimMinute:bigint) {
   builder.addFieldInt64(15, fromSimMinute, BigInt('0'));
 }
 
+static addScenarioMark(builder:flatbuffers.Builder, scenarioMarkOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(16, scenarioMarkOffset, 0);
+}
+
 static endSaveEntry(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createSaveEntry(builder:flatbuffers.Builder, fileOffset:flatbuffers.Offset, worldNameOffset:flatbuffers.Offset, labelOffset:flatbuffers.Offset, kindOffset:flatbuffers.Offset, generation:bigint, createdUnixMs:bigint, simMinute:bigint, sizeBytes:bigint, compatible:boolean, contentChanged:boolean, noteOffset:flatbuffers.Offset, worldIdOffset:flatbuffers.Offset, branch:number, parentFolderOffset:flatbuffers.Offset, fromGeneration:bigint, fromSimMinute:bigint):flatbuffers.Offset {
+static createSaveEntry(builder:flatbuffers.Builder, fileOffset:flatbuffers.Offset, worldNameOffset:flatbuffers.Offset, labelOffset:flatbuffers.Offset, kindOffset:flatbuffers.Offset, generation:bigint, createdUnixMs:bigint, simMinute:bigint, sizeBytes:bigint, compatible:boolean, contentChanged:boolean, noteOffset:flatbuffers.Offset, worldIdOffset:flatbuffers.Offset, branch:number, parentFolderOffset:flatbuffers.Offset, fromGeneration:bigint, fromSimMinute:bigint, scenarioMarkOffset:flatbuffers.Offset):flatbuffers.Offset {
   SaveEntry.startSaveEntry(builder);
   SaveEntry.addFile(builder, fileOffset);
   SaveEntry.addWorldName(builder, worldNameOffset);
@@ -207,6 +218,7 @@ static createSaveEntry(builder:flatbuffers.Builder, fileOffset:flatbuffers.Offse
   SaveEntry.addParentFolder(builder, parentFolderOffset);
   SaveEntry.addFromGeneration(builder, fromGeneration);
   SaveEntry.addFromSimMinute(builder, fromSimMinute);
+  SaveEntry.addScenarioMark(builder, scenarioMarkOffset);
   return SaveEntry.endSaveEntry(builder);
 }
 }

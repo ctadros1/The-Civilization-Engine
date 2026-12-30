@@ -100,8 +100,9 @@ pub mod word;
 
 pub use floods::{FloodEpisode, Floods, HighWater, StormDamage, StormEpisode};
 pub use found::{
-    Founded, MAX_FOUNDING_GROUPS, MAX_SPAWN_FAMILIES, Spawned, WAVE_KNOWN_M, found_band,
-    found_bands, send_agitator, send_wave, spawn_families, spawn_family,
+    Founded, MAX_FOUNDING_GROUPS, MAX_SPAWN_FAMILIES, Spawned, WAVE_KNOWN_M, begin_bands,
+    found_band, found_bands, found_bands_waiting, send_agitator, send_wave, spawn_families,
+    spawn_family,
 };
 pub use history::{
     AgreementStep, Cause, ChronicleEvent, ChronicleKind, CoalitionStep, Conveyance, CrossingStep,

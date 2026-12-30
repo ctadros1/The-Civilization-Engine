@@ -289,6 +289,14 @@ impl Population {
         }
     }
 
+    /// Whether building `i` of household `household` carries its roof and what is kept in it on a
+    /// still day, as the daily weighing finds it.
+    pub(super) fn would_stand(&mut self, ctx: &mut Ctx, household: PermanentId, i: usize) -> bool {
+        let kept = self.kept_by(ctx, household, i);
+        let told = self.weigh(ctx, i, &kept, 0.0, 0);
+        told.is_none_or(|(fell, _)| fell.is_empty())
+    }
+
     /// Weighs building `i`, which holds `kept` of its household's goods, under the month's storm
     /// `storm` pascals and the snow lying on its roof: each group's state follows its wear and its
     /// margin. What gave way today, the gravest first, and the snow on its roof, pascals on its

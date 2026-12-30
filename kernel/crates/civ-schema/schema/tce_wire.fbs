@@ -171,6 +171,11 @@ table StartInfo {
   // What it adds, rendered by the kernel, one sentence each ("One founder in ten also knows
   // Smelting copper").
   adds: [string] (id: 4);
+  // Wire 1.128 (slice B10): the mark a world made with it carries (WorldInfo.scenario_mark), for a
+  // labelled scenario; absent for a start that is knowledge alone. A page lists scenarios apart.
+  scenario_mark: string (id: 5);
+  // Wire 1.128: the founding bands a scenario is meant for, which a page may fill in; 0 for none.
+  bands: uint (id: 6);
 }
 
 // Wire 1.123 (item 10; brief culture-priors.md): a culture a founding group may be created
@@ -338,6 +343,10 @@ table WorldInfo {
   // Wire 1.125 (breadth first B06): how fast things are found out there, in thousandths of the pace
   // the content sets. The observer may change it at any time (SetFindingPace).
   finding_pace: uint = 1000 (id: 25);
+  // Wire 1.128 (slice B10): what a world made from a labelled scenario says of itself wherever it
+  // is shown: that it was started with machines and buildings already in place, and is no
+  // evidence that a world would reach them. Absent for any other world.
+  scenario_mark: string (id: 26);
 }
 
 table Task {
@@ -1050,6 +1059,9 @@ table SaveEntry {
   parent_folder: string (id: 13);
   from_generation: ulong (id: 14);
   from_sim_minute: long (id: 15);
+  // Wire 1.128 (slice B10): the mark of a world made from a labelled scenario
+  // (WorldInfo.scenario_mark), absent for any other.
+  scenario_mark: string (id: 16);
 }
 
 table SaveList {

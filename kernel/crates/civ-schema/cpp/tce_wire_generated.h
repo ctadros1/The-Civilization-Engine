@@ -3641,7 +3641,9 @@ struct StartInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_NAME = 6,
     VT_DESCRIPTION = 8,
     VT_TECHNIQUES = 10,
-    VT_ADDS = 12
+    VT_ADDS = 12,
+    VT_SCENARIO_MARK = 14,
+    VT_BANDS = 16
   };
   const ::flatbuffers::String *id() const {
     return GetPointer<const ::flatbuffers::String *>(VT_ID);
@@ -3658,6 +3660,12 @@ struct StartInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *adds() const {
     return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>> *>(VT_ADDS);
   }
+  const ::flatbuffers::String *scenario_mark() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_SCENARIO_MARK);
+  }
+  uint32_t bands() const {
+    return GetField<uint32_t>(VT_BANDS, 0);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -3672,6 +3680,9 @@ struct StartInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_ADDS) &&
            verifier.VerifyVector(adds()) &&
            verifier.VerifyVectorOfStrings(adds()) &&
+           VerifyOffset(verifier, VT_SCENARIO_MARK) &&
+           verifier.VerifyString(scenario_mark()) &&
+           VerifyField<uint32_t>(verifier, VT_BANDS, 4) &&
            verifier.EndTable();
   }
 };
@@ -3695,6 +3706,12 @@ struct StartInfoBuilder {
   void add_adds(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> adds) {
     fbb_.AddOffset(StartInfo::VT_ADDS, adds);
   }
+  void add_scenario_mark(::flatbuffers::Offset<::flatbuffers::String> scenario_mark) {
+    fbb_.AddOffset(StartInfo::VT_SCENARIO_MARK, scenario_mark);
+  }
+  void add_bands(uint32_t bands) {
+    fbb_.AddElement<uint32_t>(StartInfo::VT_BANDS, bands, 0);
+  }
   explicit StartInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -3712,8 +3729,12 @@ inline ::flatbuffers::Offset<StartInfo> CreateStartInfo(
     ::flatbuffers::Offset<::flatbuffers::String> name = 0,
     ::flatbuffers::Offset<::flatbuffers::String> description = 0,
     ::flatbuffers::Offset<::flatbuffers::Vector<uint16_t>> techniques = 0,
-    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> adds = 0) {
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<::flatbuffers::String>>> adds = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> scenario_mark = 0,
+    uint32_t bands = 0) {
   StartInfoBuilder builder_(_fbb);
+  builder_.add_bands(bands);
+  builder_.add_scenario_mark(scenario_mark);
   builder_.add_adds(adds);
   builder_.add_techniques(techniques);
   builder_.add_description(description);
@@ -3733,19 +3754,24 @@ inline ::flatbuffers::Offset<StartInfo> CreateStartInfoDirect(
     const char *name = nullptr,
     const char *description = nullptr,
     const std::vector<uint16_t> *techniques = nullptr,
-    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *adds = nullptr) {
+    const std::vector<::flatbuffers::Offset<::flatbuffers::String>> *adds = nullptr,
+    const char *scenario_mark = nullptr,
+    uint32_t bands = 0) {
   auto id__ = id ? _fbb.CreateString(id) : 0;
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto description__ = description ? _fbb.CreateString(description) : 0;
   auto techniques__ = techniques ? _fbb.CreateVector<uint16_t>(*techniques) : 0;
   auto adds__ = adds ? _fbb.CreateVector<::flatbuffers::Offset<::flatbuffers::String>>(*adds) : 0;
+  auto scenario_mark__ = scenario_mark ? _fbb.CreateString(scenario_mark) : 0;
   return tce::wire::CreateStartInfo(
       _fbb,
       id__,
       name__,
       description__,
       techniques__,
-      adds__);
+      adds__,
+      scenario_mark__,
+      bands);
 }
 
 struct CultureInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -4786,7 +4812,8 @@ struct WorldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_REGIME_NAME = 48,
     VT_START_ID = 50,
     VT_START_NAME = 52,
-    VT_FINDING_PACE = 54
+    VT_FINDING_PACE = 54,
+    VT_SCENARIO_MARK = 56
   };
   const ::flatbuffers::String *world_id() const {
     return GetPointer<const ::flatbuffers::String *>(VT_WORLD_ID);
@@ -4866,6 +4893,9 @@ struct WorldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   uint32_t finding_pace() const {
     return GetField<uint32_t>(VT_FINDING_PACE, 1000);
   }
+  const ::flatbuffers::String *scenario_mark() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_SCENARIO_MARK);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -4902,6 +4932,8 @@ struct WorldInfo FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyOffset(verifier, VT_START_NAME) &&
            verifier.VerifyString(start_name()) &&
            VerifyField<uint32_t>(verifier, VT_FINDING_PACE, 4) &&
+           VerifyOffset(verifier, VT_SCENARIO_MARK) &&
+           verifier.VerifyString(scenario_mark()) &&
            verifier.EndTable();
   }
 };
@@ -4988,6 +5020,9 @@ struct WorldInfoBuilder {
   void add_finding_pace(uint32_t finding_pace) {
     fbb_.AddElement<uint32_t>(WorldInfo::VT_FINDING_PACE, finding_pace, 1000);
   }
+  void add_scenario_mark(::flatbuffers::Offset<::flatbuffers::String> scenario_mark) {
+    fbb_.AddOffset(WorldInfo::VT_SCENARIO_MARK, scenario_mark);
+  }
   explicit WorldInfoBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -5026,11 +5061,13 @@ inline ::flatbuffers::Offset<WorldInfo> CreateWorldInfo(
     ::flatbuffers::Offset<::flatbuffers::String> regime_name = 0,
     ::flatbuffers::Offset<::flatbuffers::String> start_id = 0,
     ::flatbuffers::Offset<::flatbuffers::String> start_name = 0,
-    uint32_t finding_pace = 1000) {
+    uint32_t finding_pace = 1000,
+    ::flatbuffers::Offset<::flatbuffers::String> scenario_mark = 0) {
   WorldInfoBuilder builder_(_fbb);
   builder_.add_created_unix_ms(created_unix_ms);
   builder_.add_generation(generation);
   builder_.add_seed(seed);
+  builder_.add_scenario_mark(scenario_mark);
   builder_.add_finding_pace(finding_pace);
   builder_.add_start_name(start_name);
   builder_.add_start_id(start_id);
@@ -5089,7 +5126,8 @@ inline ::flatbuffers::Offset<WorldInfo> CreateWorldInfoDirect(
     const char *regime_name = nullptr,
     const char *start_id = nullptr,
     const char *start_name = nullptr,
-    uint32_t finding_pace = 1000) {
+    uint32_t finding_pace = 1000,
+    const char *scenario_mark = nullptr) {
   auto world_id__ = world_id ? _fbb.CreateString(world_id) : 0;
   auto name__ = name ? _fbb.CreateString(name) : 0;
   auto preset_id__ = preset_id ? _fbb.CreateString(preset_id) : 0;
@@ -5097,6 +5135,7 @@ inline ::flatbuffers::Offset<WorldInfo> CreateWorldInfoDirect(
   auto regime_name__ = regime_name ? _fbb.CreateString(regime_name) : 0;
   auto start_id__ = start_id ? _fbb.CreateString(start_id) : 0;
   auto start_name__ = start_name ? _fbb.CreateString(start_name) : 0;
+  auto scenario_mark__ = scenario_mark ? _fbb.CreateString(scenario_mark) : 0;
   return tce::wire::CreateWorldInfo(
       _fbb,
       world_id__,
@@ -5124,7 +5163,8 @@ inline ::flatbuffers::Offset<WorldInfo> CreateWorldInfoDirect(
       regime_name__,
       start_id__,
       start_name__,
-      finding_pace);
+      finding_pace,
+      scenario_mark__);
 }
 
 struct Task FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -11149,7 +11189,8 @@ struct SaveEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_BRANCH = 28,
     VT_PARENT_FOLDER = 30,
     VT_FROM_GENERATION = 32,
-    VT_FROM_SIM_MINUTE = 34
+    VT_FROM_SIM_MINUTE = 34,
+    VT_SCENARIO_MARK = 36
   };
   const ::flatbuffers::String *file() const {
     return GetPointer<const ::flatbuffers::String *>(VT_FILE);
@@ -11199,6 +11240,9 @@ struct SaveEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   int64_t from_sim_minute() const {
     return GetField<int64_t>(VT_FROM_SIM_MINUTE, 0);
   }
+  const ::flatbuffers::String *scenario_mark() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_SCENARIO_MARK);
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -11225,6 +11269,8 @@ struct SaveEntry FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            verifier.VerifyString(parent_folder()) &&
            VerifyField<uint64_t>(verifier, VT_FROM_GENERATION, 8) &&
            VerifyField<int64_t>(verifier, VT_FROM_SIM_MINUTE, 8) &&
+           VerifyOffset(verifier, VT_SCENARIO_MARK) &&
+           verifier.VerifyString(scenario_mark()) &&
            verifier.EndTable();
   }
 };
@@ -11281,6 +11327,9 @@ struct SaveEntryBuilder {
   void add_from_sim_minute(int64_t from_sim_minute) {
     fbb_.AddElement<int64_t>(SaveEntry::VT_FROM_SIM_MINUTE, from_sim_minute, 0);
   }
+  void add_scenario_mark(::flatbuffers::Offset<::flatbuffers::String> scenario_mark) {
+    fbb_.AddOffset(SaveEntry::VT_SCENARIO_MARK, scenario_mark);
+  }
   explicit SaveEntryBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -11309,7 +11358,8 @@ inline ::flatbuffers::Offset<SaveEntry> CreateSaveEntry(
     uint32_t branch = 0,
     ::flatbuffers::Offset<::flatbuffers::String> parent_folder = 0,
     uint64_t from_generation = 0,
-    int64_t from_sim_minute = 0) {
+    int64_t from_sim_minute = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> scenario_mark = 0) {
   SaveEntryBuilder builder_(_fbb);
   builder_.add_from_sim_minute(from_sim_minute);
   builder_.add_from_generation(from_generation);
@@ -11317,6 +11367,7 @@ inline ::flatbuffers::Offset<SaveEntry> CreateSaveEntry(
   builder_.add_sim_minute(sim_minute);
   builder_.add_created_unix_ms(created_unix_ms);
   builder_.add_generation(generation);
+  builder_.add_scenario_mark(scenario_mark);
   builder_.add_parent_folder(parent_folder);
   builder_.add_branch(branch);
   builder_.add_world_id(world_id);
@@ -11352,7 +11403,8 @@ inline ::flatbuffers::Offset<SaveEntry> CreateSaveEntryDirect(
     uint32_t branch = 0,
     const char *parent_folder = nullptr,
     uint64_t from_generation = 0,
-    int64_t from_sim_minute = 0) {
+    int64_t from_sim_minute = 0,
+    const char *scenario_mark = nullptr) {
   auto file__ = file ? _fbb.CreateString(file) : 0;
   auto world_name__ = world_name ? _fbb.CreateString(world_name) : 0;
   auto label__ = label ? _fbb.CreateString(label) : 0;
@@ -11360,6 +11412,7 @@ inline ::flatbuffers::Offset<SaveEntry> CreateSaveEntryDirect(
   auto note__ = note ? _fbb.CreateString(note) : 0;
   auto world_id__ = world_id ? _fbb.CreateString(world_id) : 0;
   auto parent_folder__ = parent_folder ? _fbb.CreateString(parent_folder) : 0;
+  auto scenario_mark__ = scenario_mark ? _fbb.CreateString(scenario_mark) : 0;
   return tce::wire::CreateSaveEntry(
       _fbb,
       file__,
@@ -11377,7 +11430,8 @@ inline ::flatbuffers::Offset<SaveEntry> CreateSaveEntryDirect(
       branch,
       parent_folder__,
       from_generation,
-      from_sim_minute);
+      from_sim_minute,
+      scenario_mark__);
 }
 
 struct SaveList FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {

@@ -162,6 +162,12 @@ pub fn new_world(
     // Printed so that this world can be made again exactly (`--identity`).
     println!("identity {}", sim.meta().world_id_hex());
     let generated = started.elapsed();
+    if let Some(mark) = sim.scenario_mark() {
+        println!("{mark}");
+        for told in sim.told_in_place() {
+            println!("in place: {told}");
+        }
+    }
     if options.families > 0 {
         let people = sim.send_families_to_hearth(options.families);
         println!("{} families sent: {people} people came", options.families);
@@ -293,6 +299,9 @@ pub fn save_info(path: &Path, content: &ContentRegistry) -> anyhow::Result<()> {
         summary.world_name,
         hex(&info.world_id)
     );
+    if let Some(mark) = summary.scenario_mark {
+        println!("scenario    {mark}");
+    }
     println!("snapshot    {}", hex(&info.snapshot_id));
     println!(
         "parent      {}",

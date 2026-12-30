@@ -126,6 +126,7 @@ classed! {
         hearths_lit: own!(Count),
         mill_trips: own!(Count),
         practice: own!(Count),
+        turned_out: own!(Count),
         levels: own!(Place, "the hours of a craft; a move joins two places' at midnight"),
         mill_weighed: own!(Household, "told on its page; not saved"),
         ovens: own!(Count),

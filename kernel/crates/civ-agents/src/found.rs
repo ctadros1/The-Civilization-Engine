@@ -990,6 +990,34 @@ pub fn found_bands(
     ctx: &mut Ctx,
     sizes: &[u32],
 ) -> Result<Vec<Founded>, String> {
+    found(pop, ctx, sizes, true)
+}
+
+/// [`found_bands`], but nobody has decided what to do first: a labelled scenario's founders wait
+/// while what they find on the first day is set in place (slice B10). [`begin_bands`] starts them.
+pub fn found_bands_waiting(
+    pop: &mut Population,
+    ctx: &mut Ctx,
+    sizes: &[u32],
+) -> Result<Vec<Founded>, String> {
+    found(pop, ctx, sizes, false)
+}
+
+/// Everyone of `bands`, founded and waiting, decides what to do first, in the order founded.
+pub fn begin_bands(pop: &mut Population, ctx: &mut Ctx, bands: &[Founded]) {
+    for &id in bands.iter().flat_map(|b| &b.people) {
+        pop.begin(ctx, id);
+    }
+}
+
+/// The bands of [`found_bands`], whose people decide what to do first as each is settled where
+/// `begin` says so.
+fn found(
+    pop: &mut Population,
+    ctx: &mut Ctx,
+    sizes: &[u32],
+    begin: bool,
+) -> Result<Vec<Founded>, String> {
     let mut d = Draws(Rng64::from_key(&[
         ctx.seed,
         PURPOSE_BAND,
@@ -1002,7 +1030,7 @@ pub fn found_bands(
     Ok(sizes
         .iter()
         .zip(cells)
-        .map(|(&size, cell)| settle_band(pop, ctx, &mut d, cell, size))
+        .map(|(&size, cell)| settle_band(pop, ctx, &mut d, cell, size, begin))
         .collect())
 }
 
@@ -1039,14 +1067,15 @@ pub(crate) fn place_name(
 const NAME_TRIES: usize = 16;
 
 /// A founding band of `size` people camps at `cell`: their settlement is founded and named,
-/// their families placed around its hearth, the chronicle told, and everyone decides what to do
-/// first.
+/// their families placed around its hearth, the chronicle told, and, where `begin` says so,
+/// everyone decides what to do first.
 fn settle_band(
     pop: &mut Population,
     ctx: &mut Ctx,
     d: &mut Draws,
     cell: usize,
     size: u32,
+    begin: bool,
 ) -> Founded {
     let params = ctx.params;
     let now = ctx.now;
@@ -1128,8 +1157,10 @@ fn settle_band(
         0.0,
         name.clone(),
     );
-    for &id in &people {
-        pop.begin(ctx, id);
+    if begin {
+        for &id in &people {
+            pop.begin(ctx, id);
+        }
     }
     Founded {
         settlement,

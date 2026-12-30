@@ -119,6 +119,7 @@ pub fn world_info<'a>(
     let regime_name = fbb.create_string(&sim.regime().name);
     let start_id = fbb.create_string(&meta.start_id);
     let start_name = fbb.create_string(sim.start_name());
+    let scenario_mark = sim.scenario_mark().map(|m| fbb.create_string(m));
     wire::WorldInfo::create(
         fbb,
         &wire::WorldInfoArgs {
@@ -148,6 +149,7 @@ pub fn world_info<'a>(
             start_id: Some(start_id),
             start_name: Some(start_name),
             finding_pace: sim.finding_pace().thousandths(),
+            scenario_mark,
         },
     )
 }

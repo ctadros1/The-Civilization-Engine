@@ -482,6 +482,8 @@ pub struct SaveEntry {
     pub content_changed: bool,
     /// Why it cannot be loaded, or a remark.
     pub note: String,
+    /// What its world says of itself where it was made from a labelled scenario (wire 1.128).
+    pub scenario_mark: Option<&'static str>,
     /// The line it is on: 0 for the line its world began, `n` for branch `n` (wire 1.119).
     pub branch: u32,
     /// Where its branch left its parent line, from the branch's sidecar; `None` on the first line
@@ -1469,6 +1471,7 @@ pub fn save_list_response(entries: &[SaveEntry]) -> Vec<u8> {
             let note = fbb.create_string(&s.note);
             let world_id = fbb.create_string(&s.world_id);
             let parent_folder = s.left.as_ref().map(|l| fbb.create_string(&l.parent_folder));
+            let scenario_mark = s.scenario_mark.map(|m| fbb.create_string(m));
             wire::SaveEntry::create(
                 &mut fbb,
                 &wire::SaveEntryArgs {
@@ -1488,6 +1491,7 @@ pub fn save_list_response(entries: &[SaveEntry]) -> Vec<u8> {
                     parent_folder,
                     from_generation: s.left.as_ref().map_or(0, |l| l.from_generation),
                     from_sim_minute: s.left.as_ref().map_or(0, |l| l.from_sim_minute),
+                    scenario_mark,
                 },
             )
         })
@@ -2191,6 +2195,15 @@ mod tests {
             adds[4],
             "Those who know its smithing work bring smithing at 0.20 to 0.60"
         );
+        // A labelled scenario says so (wire 1.128), and how many bands it is meant for; a start that
+        // is knowledge alone says neither.
+        assert!(start.scenario_mark().is_none() && start.bands() == 0);
+        let town = starts
+            .iter()
+            .find(|s| s.id() == Some("later:start/mill_town"));
+        let town = town.expect("the mill town");
+        assert_eq!(town.scenario_mark(), Some(civ_sim::SCENARIO_MARK));
+        assert_eq!(town.bands(), 3);
         let cultures = welcome.cultures().expect("cultures");
         assert_eq!(cultures.len(), content.cultures.len());
         let culture = cultures.get(0);

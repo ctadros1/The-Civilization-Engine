@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use civ_agents::effects::{Per, Target, Verb};
 use civ_agents::params::Behavior;
 use civ_content::reach::beyond_finding;
-use civ_content::{ContentRegistry, LoadReport, load};
+use civ_content::{Bands, ContentRegistry, LoadReport, load};
 
 fn repo_content() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content")
@@ -5616,6 +5616,157 @@ fn load_both_as_if_live(
 
 fn load_both(later_files: &[(&str, &str)]) -> LoadReport {
     load_both_as_if_live(&[], later_files, &[])
+}
+
+const MILL_TOWN: &str = "start/mill_town.toml";
+
+/// Content API 258 (slice B10): a start with an `[equipped]` table is a labelled scenario. The
+/// mill town compiles to what its file says; and one that gives what does not exist, what nobody it
+/// brings could build or work, what the kernel cannot stand, or more food than any founders bring,
+/// is refused.
+#[test]
+fn a_scenario_gives_only_what_its_people_could_have_made_and_worked() {
+    let town = later(MILL_TOWN);
+    let content = registry(load_both(&[(MILL_TOWN, &town)]));
+    let def = content.start("later:start/mill_town");
+    let def = def.expect("the mill town");
+    let good = |id: &str| content.catalog.good_index(id).expect(id);
+    let technique = |id: &str| content.catalog.technique_index(id).expect(id);
+    assert_eq!(
+        def.founders,
+        [
+            (technique("core:technique/water_wheel"), 0.1),
+            (technique("core:technique/jointed_frame"), 0.1),
+        ]
+    );
+    let equipped = def.equipped.as_ref().expect("a scenario");
+    let all = Bands::default();
+    assert_eq!((equipped.bands, equipped.provisions_days), (3, Some(14.0)));
+    assert!(equipped.buildings.is_empty());
+    assert_eq!(
+        equipped.machines,
+        [(good("core:good/water_wheel"), all.clone())]
+    );
+    assert_eq!(
+        equipped.stores,
+        [(good("core:good/grain"), 531.0, all.clone())]
+    );
+    assert!(all.has(0) && all.has(7), "none named is all");
+    assert!(Bands(vec![2]).has(1) && !Bands(vec![2]).has(0));
+    // Any start that is knowledge alone is no scenario.
+    for path in ["start/kilns_and_copper.toml", "start/pulses.toml"] {
+        let one = registry(load_fixture(&[
+            ("worldgen/river_valley.toml", &real_preset()),
+            (path, &real(path)),
+        ]));
+        assert!(one.starts[0].equipped.is_none(), "{path}");
+    }
+
+    let wheel = "machines = [{ good = \"core:good/water_wheel\" }]";
+    let grain = "{ good = \"core:good/grain\", days = 531.0 }";
+    // Homes its people build may stand too, for the bands named.
+    let homes = "buildings = [{ program = \"core:building/hut\", bands = [1, 3] }]";
+    let body = town.replace(wheel, &format!("{homes}\n{wheel}"));
+    let housed = registry(load_both(&[(MILL_TOWN, &body)]));
+    let housed = housed.starts[0].equipped.clone().expect("a scenario");
+    assert_eq!(housed.buildings.len(), 1);
+    assert_eq!(housed.buildings[0].1, Bands(vec![1, 3]));
+
+    let building = |id: &str| format!("buildings = [{{ program = \"{id}\" }}]\n{wheel}");
+    let machine = |id: &str| wheel.replace("core:good/water_wheel", id);
+    let store = |id: &str| grain.replace("core:good/grain", id);
+    let twice = format!("{grain}, {grain}");
+    let far = "machines = [{ good = \"core:good/water_wheel\", bands = [4] }]";
+    let known = "  { technique = \"core:technique/water_wheel\", share = 0.1 },\n";
+    for (from, to, code, needle) in [
+        (
+            wheel,
+            building("core:building/mystery"),
+            "E2006",
+            "`equipped.buildings` refers to `core:building/mystery`",
+        ),
+        (
+            wheel,
+            building("core:building/granary"),
+            "E3001",
+            "only homes the people profile's people build",
+        ),
+        (
+            wheel,
+            machine("core:good/mystery"),
+            "E2006",
+            "`equipped.machines` refers to `core:good/mystery`",
+        ),
+        (
+            wheel,
+            machine("core:good/grain"),
+            "E3001",
+            "only a household's mill turned by falling water",
+        ),
+        (wheel, far.to_owned(), "E3001", "to a band past its 3"),
+        // The way of the wheel is what the start itself must give.
+        (
+            known,
+            String::new(),
+            "E3001",
+            "nobody the start brings knows how to work it",
+        ),
+        (
+            grain,
+            store("core:good/mystery"),
+            "E2006",
+            "`equipped.stores` refers to `core:good/mystery`",
+        ),
+        (
+            grain,
+            store("core:good/water_wheel"),
+            "E3001",
+            "it is not food",
+        ),
+        (
+            grain,
+            store("core:good/provisions"),
+            "E3001",
+            "`equipped.provisions_days` says how much",
+        ),
+        (grain, twice, "E3001", "it is named twice"),
+        (
+            "days = 531.0",
+            "days = 532.0".to_owned(),
+            "E3001",
+            "546 days of food in all, and founders bring 545",
+        ),
+        (
+            "days = 531.0",
+            "days = 0.0".to_owned(),
+            "E3001",
+            "must be above 0",
+        ),
+        (
+            "bands = 3\n",
+            "bands = 0\n".to_owned(),
+            "E3001",
+            "`equipped.bands` must be 1 to 30",
+        ),
+        (
+            "bands = 3\n",
+            "bands = 3\nfields = 2\n".to_owned(),
+            "E1001",
+            "fields",
+        ),
+    ] {
+        let body = town.replace(from, &to);
+        assert_ne!(body, town, "the fixture for {needle} changes the start");
+        let report = load_both(&[(MILL_TOWN, &body)]);
+        assert!(report.registry.is_none(), "{needle} is refused");
+        let said = &report.diagnostics;
+        assert!(
+            said.iter()
+                .any(|d| d.code == code && d.message.contains(needle)),
+            "{code} {needle}: {:#?}",
+            said.iter().map(ToString::to_string).collect::<Vec<_>>()
+        );
+    }
 }
 
 const SACK: &str = "invention/plaited_sack.toml";

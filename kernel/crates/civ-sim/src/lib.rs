@@ -13,6 +13,7 @@
 
 #![forbid(unsafe_code)]
 
+mod equip;
 mod focus;
 pub mod frames;
 pub mod labels;
@@ -127,6 +128,8 @@ pub struct NewWorld {
     pub cultures: Vec<String>,
 }
 
+pub use equip::SCENARIO_MARK;
+
 /// Who and what a world is. Fixed when the world is created.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorldMeta {
@@ -155,6 +158,9 @@ pub struct WorldMeta {
     /// settlement it founded and the culture's content id, in founding order. Provenance and the
     /// founders' first draws only; empty for a world whose groups drew as the content does.
     pub cultures: Vec<(civ_core::PermanentId, String)>,
+    /// Whether it was created from a labelled scenario (slice B10), with machines or homes already
+    /// in place: true for good, so that [`equip::SCENARIO_MARK`] stands wherever the world is shown.
+    pub equipped: bool,
 }
 
 impl WorldMeta {
@@ -679,6 +685,7 @@ impl Sim {
             regime_id,
             start_id: start.map(|s| s.id.clone()).unwrap_or_default(),
             cultures: Vec::new(),
+            equipped: start.is_some_and(|s| s.equipped.is_some()),
         };
         let tiebreak_seed = civ_core::rng::key(&[
             request.seed,
@@ -717,7 +724,7 @@ impl Sim {
         let mut placed = sizes.len();
         let mut settled = Vec::new();
         while placed > 0 {
-            match sim.found_bands(&sizes[..placed]) {
+            match sim.settle_bands(&sizes[..placed], !sim.meta.equipped) {
                 Ok(founded) if founded.len() == sizes.len() => {
                     if request.neighbours_known {
                         let day = sim.now().day_index();
@@ -762,6 +769,11 @@ impl Sim {
         // were before deposits existed (ADR-0010 §1).
         sim.land
             .place_deposits(&sim.map, &sim.rules.land, sim.meta.seed, &mut sim.ids);
+        // What a labelled scenario's bands find on the first day (slice B10): they decide what to do
+        // first only now that it is there.
+        if let Some(equipped) = start.and_then(|s| s.equipped.as_ref()) {
+            sim.equip(equipped, &settled);
+        }
         sim.name_founding(content);
         Ok(sim)
     }
@@ -808,6 +820,12 @@ impl Sim {
     /// Brings founding groups of `sizes` people to the world now, each a band of its own, their
     /// sites chosen together (ADR-0018 §6).
     pub fn found_bands(&mut self, sizes: &[u32]) -> Result<Vec<Founded>, String> {
+        self.settle_bands(sizes, true)
+    }
+
+    /// [`Sim::found_bands`], whose people decide what to do first only where `begin` says so: a
+    /// labelled scenario's wait for what they find in place ([`Sim::equip`]).
+    fn settle_bands(&mut self, sizes: &[u32], begin: bool) -> Result<Vec<Founded>, String> {
         let now = self.now();
         let approx = self.approximations_now();
         let mut pending = Vec::new();
@@ -826,7 +844,11 @@ impl Sim {
                 schedule: &mut pending,
                 approx,
             };
-            civ_agents::found_bands(&mut self.people, &mut ctx, sizes)
+            if begin {
+                civ_agents::found_bands(&mut self.people, &mut ctx, sizes)
+            } else {
+                civ_agents::found_bands_waiting(&mut self.people, &mut ctx, sizes)
+            }
         };
         for (at, event) in pending {
             // Agent events are never scheduled before the next minute.
@@ -1911,6 +1933,12 @@ impl Sim {
     /// calls a population's test hook; what it schedules is scheduled).
     #[doc(hidden)]
     pub fn with_ctx_for_tests<R>(&mut self, f: impl FnOnce(&mut Population, &mut Ctx) -> R) -> R {
+        self.with_ctx(f)
+    }
+
+    /// Runs `f` on the people with a context for now, as a day's events would; what it schedules
+    /// is scheduled.
+    fn with_ctx<R>(&mut self, f: impl FnOnce(&mut Population, &mut Ctx) -> R) -> R {
         let now = self.now();
         let approx = self.approximations_now();
         let mut pending = Vec::new();
@@ -2069,6 +2097,23 @@ impl Sim {
     /// Why the founding band of a new world could not settle, when it could not.
     pub fn founding_problem(&self) -> Option<&str> {
         self.founding_problem.as_deref()
+    }
+
+    /// What a world made from a labelled scenario says of itself wherever it is shown (slice B10);
+    /// `None` for any other.
+    pub fn scenario_mark(&self) -> Option<&'static str> {
+        equip::mark(self.meta.equipped)
+    }
+
+    /// What the founders of a labelled scenario found in place on the first day and what they were
+    /// not given, as the chronicle told it (slice B10); nothing for any other world.
+    pub fn told_in_place(&self) -> Vec<&str> {
+        self.people
+            .chronicle
+            .iter()
+            .filter(|e| e.kind == civ_agents::history::ChronicleKind::Equipped)
+            .map(|e| e.name.as_str())
+            .collect()
     }
 
     /// The name of the start the world was created with (wire 1.123); empty for none.

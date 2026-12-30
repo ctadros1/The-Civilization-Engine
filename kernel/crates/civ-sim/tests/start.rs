@@ -401,8 +401,8 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
     // 235 (the count, before a day's work of the drives was kept), 236 (that work, before
     // households' tallies), 237 (the tallies, before the crop of each harvest), 240 (that crop,
     // before laws and elections long over kept counts), 241 (the counts, before a day under way was
-    // kept) and 242 (that day, before what a place has practised was kept) of this world made
-    // without one: each loads, with no start, and is saved again at the current schema.
+    // kept), 242 (that day, before what a place has practised was kept) and 243 (that practice,
+    // before a world could be made from a labelled scenario) of this world made without one: each loads, with no start, and is saved again at the current schema.
     for version in [
         persist::SCHEMA_V225,
         persist::SCHEMA_V226,
@@ -419,6 +419,7 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
         persist::SCHEMA_V240,
         persist::SCHEMA_V241,
         persist::SCHEMA_V242,
+        persist::SCHEMA_V243,
     ] {
         info.schema_version = version;
         let old = tempfile::tempdir().expect("tempdir");
@@ -434,6 +435,7 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
         let mut loaded = persist::load(&path, content())
             .unwrap_or_else(|e| panic!("a {version} save loads: {e}"));
         assert!(loaded.meta().start_id.is_empty(), "schema {version}");
+        assert_eq!(loaded.scenario_mark(), None, "schema {version}");
         assert_eq!(loaded.rules().people, content().people.params);
         assert!(loaded.is_dirty(), "an older save is saved again");
         let resaved = persist::save(&mut loaded, &saves, SaveKind::Manual, "again").expect("saves");
@@ -448,7 +450,8 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
     // crowding calculation's, and loads above; 231 is ferry stage 2's holds, 232 a sewer's leaked
     // mass, 234 the rows people and households stand in, 235 the deposit rules laid, 236 a day's
     // work of the drives, 237 households' tallies, 240 the crop of each harvest, 241 laws and
-    // elections long over and 242 a day under way, and all load above.)
+    // elections long over, 242 a day under way and 243 what a place has practised, and all load
+    // above.)
     for version in persist::SCHEMA_CLAIMED_ELSEWHERE
         .into_iter()
         .chain([SAVE_SCHEMA_VERSION + 1, SAVE_SCHEMA_VERSION + 2])

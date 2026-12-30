@@ -139,7 +139,7 @@ use super::{
     SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
     SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, SCHEMA_V229, SCHEMA_V230, SCHEMA_V231,
     SCHEMA_V232, SCHEMA_V234, SCHEMA_V235, SCHEMA_V236, SCHEMA_V237, SCHEMA_V240, SCHEMA_V241,
-    SCHEMA_V242, finish, section, section_root, single_chunk, unreadable,
+    SCHEMA_V242, SCHEMA_V243, finish, section, section_root, single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
 
@@ -1005,7 +1005,7 @@ pub(super) fn decode<R: Read + Seek>(
         // them holds whole until its first yearly sweep; a day under way (242), none being in a save
         // without it; and what each place has practised of its crafts (243), nothing in a save
         // without it.
-        SCHEMA_V240 | SCHEMA_V241 | SCHEMA_V242 | SAVE_SCHEMA_VERSION => Schema::V240,
+        SCHEMA_V240 | SCHEMA_V241 | SCHEMA_V242 | SCHEMA_V243 | SAVE_SCHEMA_VERSION => Schema::V240,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -8931,6 +8931,7 @@ fn chronicle_code(kind: ChronicleKind) -> u16 {
         ChronicleKind::LeftBehind => 77,
         ChronicleKind::DepositRemoved => 78,
         ChronicleKind::DepositsGained => 79,
+        ChronicleKind::Equipped => 80,
     }
 }
 
@@ -9015,6 +9016,7 @@ fn chronicle_kind(code: u16) -> Option<ChronicleKind> {
         77 => Some(ChronicleKind::LeftBehind),
         78 => Some(ChronicleKind::DepositRemoved),
         79 => Some(ChronicleKind::DepositsGained),
+        80 => Some(ChronicleKind::Equipped),
         _ => None,
     }
 }
@@ -18129,7 +18131,9 @@ mod tests {
         assert_eq!(chronicle_kind(78), Some(ChronicleKind::DepositRemoved));
         assert_eq!(chronicle_code(ChronicleKind::DepositsGained), 79);
         assert_eq!(chronicle_kind(79), Some(ChronicleKind::DepositsGained));
-        assert_eq!(seen, 79, "codes 1 to 79, each read");
+        assert_eq!(chronicle_code(ChronicleKind::Equipped), 80);
+        assert_eq!(chronicle_kind(80), Some(ChronicleKind::Equipped));
+        assert_eq!(seen, 80, "codes 1 to 80, each read");
     }
 
     /// Each issue code a save may hold reads back as the kind written under it and no other, and

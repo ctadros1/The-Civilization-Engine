@@ -267,6 +267,7 @@ pub fn list_saves(root: &Path, content: &ContentRegistry) -> io::Result<Vec<Save
                 size_bytes: summary.file_len,
                 compatible: summary.compatible,
                 content_changed: summary.content_changed,
+                scenario_mark: summary.scenario_mark,
                 note: summary.note,
                 branch,
                 left: left.clone(),

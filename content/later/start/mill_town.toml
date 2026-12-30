@@ -1,0 +1,34 @@
+# A mill town: a labelled scenario (slice B10; content API 258), never the default. Approved by the
+# owner on 2026-12-23 so that a machine can be watched at work without waiting for a world to reach
+# one. Its world is marked for good: what it shows is not evidence that a world would come to it.
+# Three ordinary bands, not one large one, which has starved (docs/briefs/mill-and-scale-prep.md,
+# B10), and no more than live in detail together while the observer watches.
+# On the first day each band has one mill at the site a household would choose by low water, its race
+# dug and its wheel in its owner's keeping, where the ground gives one; where it does not, the
+# chronicle says so. Nothing is given after that day: the wheel, the race and the grain run down,
+# and such a town may fail.
+# Its founders know the wheel and the frame it is built of, and no rotary quern, though the wheel
+# asks one of whoever would find it: a founder who knows it brings the stones, which beat a weak
+# wheel. So the wheel stands against the saddle quern everyone has. Milling is not among its skills,
+# for every founder brings some.
+kind = "start"
+id = "later:start/mill_town"
+name = "Mill town"
+description = "Three bands who know the water mill. Each finds a mill standing by its river on the first day, where one would turn at low water, and brings grain to grind in place of most of its ready food."
+
+# NUDGE (2026-12-30): the shares, one founder in ten as in core:start/kilns_and_copper; no report
+# gives them. A band brings at least one knower of each.
+founders = [
+  { technique = "core:technique/water_wheel", share = 0.1 },
+  { technique = "core:technique/jointed_frame", share = 0.1 },
+]
+
+[equipped]
+bands = 3
+# NUDGE (2026-12-30): two weeks of food that needs no grinding, in place of 545 days of it, to set up
+# house in. Flour is wanted only while ready food falls short of a few days', so people who hold more
+# grind nothing until it is eaten.
+provisions_days = 14.0
+machines = [{ good = "core:good/water_wheel" }]
+# The rest of the 545 days any founders bring, as grain of the same energy.
+stores = [{ good = "core:good/grain", days = 531.0 }]

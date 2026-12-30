@@ -59,6 +59,7 @@ mod duties;
 mod elections;
 mod enclosures;
 mod engines;
+mod equipping;
 mod faction;
 mod ferry;
 mod fire;
@@ -126,10 +127,11 @@ pub use contagion::{HANDLED_SWEEP_M2_PER_H, HandledProbe};
 pub use crime::TakeProbe;
 pub use day_queue::{LAST_DUE_MIN, SavedCrew, SavedDay};
 pub use destructor::{REFUSE, engine_evening_kg};
+pub use equipping::NoHome;
 pub use fire::softening;
 pub use founding::FoundParts;
 pub use letting_go::names_kept_days;
-pub use mills::{MillReckoning, MillTrips, MillWeighed};
+pub use mills::{GivenMill, MillReckoning, MillTrips, MillWeighed, household_mills};
 pub use payments::Burden;
 pub use picking::PickPlace;
 pub use polity::{SitPools, Sitters, periodic_turn};
@@ -1026,6 +1028,10 @@ pub struct Population {
     /// Trips with grain to neighbours' mills, on days lived by the clock and by household
     /// (counters, not saved; slice B29).
     pub mill_trips: [MillTrips; 2],
+    /// Kilograms of its first output each household has made at home by each recipe that a drive
+    /// turns, flour ground at its own mill among them, by household and recipe (counters, not
+    /// saved; slice B10's reading). Grinding sat at a neighbour's mill is counted in `mill_trips`.
+    pub turned_out: BTreeMap<(PermanentId, usize), f64>,
     /// Minutes of hands' work put into what was made by each technique at each settlement, by
     /// settlement and technique (counters, not saved; slice B14a's reading). Grinding sat at a
     /// neighbour's mill is counted in `mill_trips`.
@@ -9531,6 +9537,10 @@ impl Population {
             self.order.lamp_first_lit = lit;
         }
         self.settle_session(ctx, household, recipe, &session, turned);
+        if let (Some(ri), true) = (def.recipe, recipe.kwh_per_unit > 0.0 && turned > 0.0) {
+            let kg = turned * recipe.outputs.first().map_or(0.0, |o| o.1);
+            *self.turned_out.entry((household, ri)).or_default() += kg;
+        }
         let practised = make::practice_min(goods, recipe, turned, speed);
         self.practised(ctx.catalog, household, recipe, practised);
         if let (true, Some(who)) = (!made.is_empty(), who) {

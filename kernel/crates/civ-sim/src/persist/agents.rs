@@ -17741,7 +17741,7 @@ mod tests {
         // Nobody could change crop before schema 240.
         let steady_only = encode_fields(std::slice::from_ref(&steady), &rules);
         let older = decode_fields(&steady_only, &rules, Schema::V234, 9).expect("loads");
-        assert_eq!(older, [steady.clone()]);
+        assert_eq!(older, std::slice::from_ref(&steady));
         assert!(matches!(
             decode_fields(&bytes, &rules, Schema::V234, 9),
             Err(LoadError::Malformed(_))

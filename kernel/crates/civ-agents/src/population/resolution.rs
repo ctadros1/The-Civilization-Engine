@@ -1708,6 +1708,50 @@ mod tests {
         assert_eq!(wanted(&[0.0], &[60.0], &[many], 360.0), None);
     }
 
+    /// Where nothing is wanted past its bound, a part is shared as it was before the time past one was
+    /// given to the others, to the bit: such a day is lived as it always was.
+    #[test]
+    fn a_part_with_nothing_past_its_bound_is_shared_as_it_was_to_the_bit() {
+        let caps = [1.0, f64::INFINITY, 1.0, f64::INFINITY, f64::INFINITY];
+        let lengths = [61.3, 187.7, 240.1, 30.0, 95.9];
+        for n in 1..200_u32 {
+            let raw = [0.7, 3.1, 0.3, 5.9, 1.7].map(|w: f64| (w * f64::from(n)).sin().abs() + 0.05);
+            let sum: f64 = raw.iter().sum();
+            let probs = raw.map(|w| w / sum);
+            // Short enough for no option had once to be wanted twice.
+            let waking = 29.0 + 0.37 * f64::from(n % 80);
+            let per: f64 = lengths.iter().zip(&probs).map(|(t, p)| p * t).sum();
+            let before = probs.map(|p| waking * p / per);
+            assert!(before[0] <= 1.0 && before[2] <= 1.0, "the premise");
+            let want = wanted(&probs, &lengths, &caps, waking).expect("some");
+            let bits = |of: &[f64]| of.iter().map(|w| w.to_bits()).collect::<Vec<_>>();
+            assert_eq!(bits(&want), bits(&before), "{n}");
+        }
+    }
+
+    /// A claim beside an hour much wanted is wanted more once the hour leaves its time, and is still
+    /// laid once at most: drawn as often as it is then wanted, and for certain once it is wanted
+    /// whole.
+    #[test]
+    fn a_claim_wanted_more_for_the_time_another_leaves_is_still_drawn_once() {
+        let (probs, lengths) = ([0.8, 0.1, 0.1], [60.0; 3]);
+        let caps = [1.0, 1.0, f64::INFINITY];
+        // Of two hours and a half it was wanted a quarter of a time.
+        let want = wanted(&probs, &lengths, &caps, 150.0).expect("some");
+        assert!((want[1] - 0.75).abs() < 1e-12, "{want:?}");
+        assert_eq!(
+            (claims_laid(want[1], 0.74), claims_laid(want[1], 0.76)),
+            (1, 0)
+        );
+        // Of six hours, past its own bound, and what it leaves goes on to the last.
+        let want = wanted(&probs, &lengths, &caps, 360.0).expect("some");
+        assert_eq!(want[1], 1.0);
+        assert!((want[2] - 4.0).abs() < 1e-12, "{want:?}");
+        for u in [0.0, 0.5, 0.999] {
+            assert_eq!(claims_laid(want[1], u), 1);
+        }
+    }
+
     #[test]
     fn a_shared_behaviours_company_is_the_hearths_the_households_or_none_as_a_step_keeps_it() {
         // The company a household-resolved day keeps for a behaviour's work is the company

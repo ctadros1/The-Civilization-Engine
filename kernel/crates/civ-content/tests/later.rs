@@ -93,6 +93,10 @@ const NEVER: &[(&str, &str)] = &[
         "ten families take some 4 kg of new bar a year; it wants a smithy that sells bar",
     ),
     (
+        "later:good/metal_lathe",
+        "ten families want some 4 kg of machine parts a year; it wants a shop that sells machines",
+    ),
+    (
         "later:good/printing_press",
         "ten reading homes take two books a year; it wants a shop that sells to hundreds",
     ),
@@ -537,6 +541,10 @@ struct Year {
     /// Kilograms of cloth it wears out, a garment on each of them and a blanket over every two: as
     /// much thread goes into it.
     cloth_kg: f64,
+    /// Clothes it wears out, sewn for each of them in place of garments and blankets.
+    sewn: f64,
+    /// Kilograms of machine parts a sewing machine of its own takes, over the years it lasts.
+    parts_kg: f64,
     /// Books it wears out, if it can read: as many as leave it wanting no more.
     books: f64,
 }
@@ -584,6 +592,12 @@ impl Year {
             iron_kg: bar("hoe", hoe_h) + bar("sickle", reap_h) + bar("axe", axe_h),
             haul_kg: wood + TIMBER_KG + grain_kg * 2.0,
             light_h: lamp_h.min(EVENING_H * DAYS),
+            sewn: FAMILY / years_of_use(c.goods[good("later:good/sewn_clothes")].half_life_days),
+            parts_kg: {
+                let machine = good("later:good/sewing_machine");
+                let made = c.recipes.iter().find(|r| r.outputs[0].0 == machine);
+                made.expect("it is made").inputs[0].1 / MOST_YEARS
+            },
             books: {
                 let g = good("later:good/book");
                 let mut of = c.effects.of(g).filter(|e| e.verb == Verb::Serve);
@@ -773,6 +787,16 @@ fn use_of(id: &str) -> Option<Use> {
             of: "later:good/cloth",
             before: &["later:good/frame_loom"],
             a_year: |y| y.cloth_kg,
+        },
+        "later:good/sewing_machine" => Use::Makes {
+            of: "later:good/sewn_clothes",
+            before: &["later:good/sewing_machine"],
+            a_year: |y| y.sewn,
+        },
+        "later:good/metal_lathe" => Use::Makes {
+            of: "later:good/machine_parts",
+            before: &["later:good/metal_lathe"],
+            a_year: |y| y.parts_kg,
         },
         "later:good/printing_press" => Use::Makes {
             of: "later:good/book",
@@ -1550,8 +1574,10 @@ const HELD: &[(&str, [f64; 6])] = &[
     ("later:good/book",                [    5.0,     0.43,     15.1,      15.2,  1_000.0,     0.0]),
     ("later:good/frame_loom",          [  100.0,     80.0,    107.0,     107.0, 10_000.0,     0.0]),
     ("later:good/garment",             [    3.0,     0.71,     20.4,      20.5,  1_000.0,     0.0]),
+    ("later:good/metal_lathe",         [  400.0,    170.0,    878.0,   2_140.0, 20_000.0,     0.0]),
     ("later:good/printing_press",      [7_500.0,    340.0,  7_900.0,   8_910.0, 40_000.0,     0.0]),
-    ("later:good/sewn_clothes",        [   10.0,     0.82,     30.3,      30.3,  1_000.0,     0.0]),
+    ("later:good/sewing_machine",      [   40.0,     18.0,    155.0,     409.0, 10_000.0,     0.0]),
+    ("later:good/sewn_clothes",        [    3.0,     0.82,     23.3,      23.4,  1_000.0,     0.0]),
     ("later:good/soap",                [    1.0,     1.45,     6.32,      6.32,  1_000.0,     0.0]),
     ("later:good/spectacles",          [   12.0,     0.11,     12.4,      12.4,  1_000.0,     0.0]),
     ("later:good/spinning_jenny",      [  400.0,     63.0,    433.0,     509.0, 10_000.0,     0.0]),

@@ -1,0 +1,46 @@
+# Pieces of iron filed until they fit one another and move: spindles, cams, screws, small wheels. A
+# forge makes an edge; a machine asks for faces that meet (research 07-07 §5.4, IN05: "precision
+# metalwork" before a sewing machine; 07-05 §2.3: simple forged tools at 2 to 10 hours a kilogram).
+#
+# Ten hours a kilogram is the top of that range. NUDGE (slice B07): that it holds for filed parts, and
+# that a fifth of the bar is lost as filings, as the research has nothing on fitting.
+#
+# Machines are made of them. Found by those who forge iron tools. Nobody arrives with it.
+kind = "invention"
+id = "later:invention/machine_parts"
+
+[technique]
+id = "later:technique/metal_fitting"
+name = "Fitting metal"
+can = "file iron into parts that fit and move together"
+domain = "later:skill/machining"
+requires = [["core:technique/forging"]]
+tried_in = [
+  "core:activity/forge_iron_axe",
+  "core:activity/forge_iron_hoe",
+  "core:activity/forge_iron_sickle",
+]
+needs = ["core:good/iron"]
+e50_h = 80000.0                  # an authoring prior
+learn_h = 300.0                  # as forging
+upbringing = true
+
+[technique.answers]
+spoilage = []
+
+[[good]]
+id = "later:good/machine_parts"
+name = "Machine parts"
+purpose = "material"
+half_life_days = 0.0
+
+[[recipe]]
+id = "later:recipe/file_parts"
+name = "File machine parts"
+doing = "filing machine parts"
+unit_h = 10.0
+inputs = [{ good = "core:good/iron", amount = 1.25 }]
+outputs = [{ good = "later:good/machine_parts", amount = 1.0 }]
+
+[recipe.work]
+par = 2.8

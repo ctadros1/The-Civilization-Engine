@@ -1,0 +1,69 @@
+# A lathe that turns iron against a held tool, worked by a treadle and a heavy wheel: a machine that
+# makes the parts of machines.
+#
+# The research knows only the wood lathe (07-07 §5.3, WO04: a turning support for the work and cutting
+# tools) and names machine tools without figures (07-13 §5, C07), so all of it is an authoring prior.
+# NUDGE (slice B07): 400 hours of building and fitting, as a jenny's, on 120 kg of timber and 50 of iron;
+# 20,000 hours of turning before its bearings are past mending; and parts in a quarter of the hours the
+# file takes, for as much iron.
+#
+# It cuts the hours of parts and of nothing else. A core machine is made by the one way its own craft
+# has: a second way by lathe would let one who can turn build an engine they never heard of. So it pays
+# a shop that sells what is made of parts, and no home that wants one sewing machine in twenty years.
+#
+# Found by those who fit metal and know wheels. Nobody arrives with it.
+kind = "invention"
+id = "later:invention/metal_lathe"
+
+[technique]
+id = "later:technique/metal_turning"
+name = "Turning metal"
+can = "build a lathe and turn iron parts on it"
+domain = "later:skill/machining"
+requires = [["later:technique/metal_fitting", "core:technique/wheel_and_axle"]]
+tried_in = ["later:activity/file_parts"]
+needs = ["core:good/iron", "core:good/timber"]
+e50_h = 200000.0
+learn_h = 300.0
+upbringing = true
+
+[technique.answers]
+spoilage = []
+activities = ["later:activity/file_parts"]
+
+[[good]]
+id = "later:good/metal_lathe"
+name = "Metal lathe"
+purpose = "tool"
+half_life_days = 0.0
+
+[good.tool]
+life_h = 20000.0
+per_worker = 0.1
+fixed = true
+
+[[recipe]]
+id = "later:recipe/build_metal_lathe"
+name = "Build a metal lathe"
+doing = "building a lathe"
+unit_h = 400.0
+inputs = [
+  { good = "core:good/timber", amount = 120.0 },
+  { good = "core:good/iron", amount = 50.0 },
+]
+outputs = [{ good = "later:good/metal_lathe", amount = 1.0 }]
+
+[recipe.work]
+par = 2.8
+
+[[recipe]]
+id = "later:recipe/turn_parts"
+name = "Turn machine parts"
+doing = "turning machine parts"
+unit_h = 2.5
+tools = ["later:good/metal_lathe"]
+inputs = [{ good = "core:good/iron", amount = 1.25 }]
+outputs = [{ good = "later:good/machine_parts", amount = 1.0 }]
+
+[recipe.work]
+par = 3.0

@@ -196,10 +196,10 @@ impl Year<'_, '_> {
 impl Population {
     /// Leaves household `hh`, holding `stores`, wanting no tool it lacks that only serves to make
     /// what meets its wants ([`only_for_wants`]), unless what it goes through in a year of it
-    /// ([`Year::uses`]) would win back the tool's cost over the years it lasts, against the best way
-    /// at hand without it. One whose product nobody at home has a use for is not wanted at all; one
-    /// that makes what nothing else at hand does, and is used, and one it can put no figure on are
-    /// wanted as before. Read last, when the goods that meet its wants are known.
+    /// ([`Year::uses`]) would win back the tool's cost over the years it lasts, against the best
+    /// way at hand without it. One whose product nobody at home has a use for is not wanted at all;
+    /// one that makes what nothing else at hand does, and is used, and one it can put no figure on
+    /// are wanted as before. Read last, when the goods that meet its wants are known.
     pub(super) fn cap_wants_by_the_year(
         &self,
         ctx: &Ctx,

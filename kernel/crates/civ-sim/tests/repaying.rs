@@ -1,7 +1,7 @@
 //! Machines that only make what people want to have (slice B07): one is wanted where a year of what
-//! the household goes through would win back its cost, made by those who know how, and worked by those
-//! who hold it, in either kind of day. And the comforts of the same slice, made and held by those who
-//! know how. What a good for a want is worth at all is `wants.rs`.
+//! the household goes through would win back its cost, made by those who know how, and worked by
+//! those who hold it, in either kind of day. And the comforts of the same slice, made and held by
+//! those who know how. What a good for a want is worth at all is `wants.rs`.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -17,7 +17,8 @@ use civ_sim::{NewWorld, Sim};
 /// What spinning and weaving by hand take knowing.
 const CRAFTS: [&str; 3] = ["cordage", "hand_spinning", "weaving"];
 
-/// A machine, what working it takes knowing beside [`CRAFTS`], and the recipe worked with it.
+/// A machine, what making and working it takes knowing beside [`CRAFTS`], and the recipe worked
+/// with it.
 struct Machine {
     tool: &'static str,
     knowing: &'static [&'static str],
@@ -39,6 +40,11 @@ const MACHINES: &[Machine] = &[
         tool: "frame_loom",
         knowing: &["frame_loom"],
         work: "weave_on_a_frame",
+    },
+    Machine {
+        tool: "sewing_machine",
+        knowing: &["tailoring", "metal_fitting", "sewing_machine"],
+        work: "sew_on_a_machine",
     },
     Machine {
         tool: "printing_press",
@@ -75,6 +81,19 @@ fn quick() -> ContentRegistry {
     }
     c.people.params.knowledge.trying.curious_share = 0.0;
     c
+}
+
+/// Whatever later recipe asks for iron asks for timber, which any family can fetch and so put a
+/// cost on.
+fn of_timber(c: &mut ContentRegistry) {
+    let (iron, timber) = (good("core:good/iron"), good("core:good/timber"));
+    for r in &mut c.catalog.recipes {
+        if r.id.starts_with("later:") {
+            for i in r.inputs.iter_mut().filter(|i| i.0 == iron) {
+                i.0 = timber;
+            }
+        }
+    }
 }
 
 /// A band of thirty a day after it settled.
@@ -208,8 +227,8 @@ fn worked(sim: &Sim, h: PermanentId) -> BTreeSet<usize> {
         .collect()
 }
 
-/// Whether the largest household wants a `tool`, knowing how to make one and `knowing` beside, if one
-/// took `hours` to make of timber alone, with food for `days`.
+/// Whether the largest household wants a `tool`, knowing how to make one and `knowing` beside, if
+/// one took `hours` to make of timber alone, with food for `days`.
 fn wanted(tool: &str, knowing: &[&str], hours: f64, days: f64) -> bool {
     let mut c = content().clone();
     let (g, timber) = (later(tool), good("core:good/timber"));
@@ -219,10 +238,12 @@ fn wanted(tool: &str, knowing: &[&str], hours: f64, days: f64) -> bool {
             r.inputs.retain(|i| i.0 == timber);
         }
     }
+    of_timber(&mut c);
     let mut sim = world(&c);
     let (h, grown) = a_household(&sim);
-    let m = MACHINES.iter().find(|m| m.tool == tool);
-    teach(&mut sim, &grown, m.expect("a machine").knowing);
+    for m in MACHINES.iter().filter(|m| m.tool == tool) {
+        teach(&mut sim, &grown, m.knowing);
+    }
     teach(&mut sim, &grown, knowing);
     feed(&mut sim, h, days);
     let costs = sim.with_ctx_for_tests(|pop, ctx| pop.own_costs_for_tests(ctx, h));
@@ -239,16 +260,64 @@ fn a_machine_is_wanted_for_what_a_year_of_what_it_makes_would_save() {
     // nothing to wear.
     assert!(!wanted("spinning_wheel", spin, 40.0, 800.0));
     assert!(!wanted("spinning_wheel", weave, 40.0, 30.0));
-    // One that took more work than a family's thread takes in a lifetime is not wanted at all, though
-    // each kilogram would still be spun on it in fewer hours.
+    // One that took more work than a family's thread takes in a lifetime is not wanted at all,
+    // though each kilogram would still be spun on it in fewer hours.
     assert!(!wanted("spinning_wheel", weave, 20_000.0, 800.0));
     assert!(wanted("spinning_jenny", weave, 40.0, 800.0));
     assert!(!wanted("spinning_jenny", weave, 20_000.0, 800.0));
     assert!(wanted("frame_loom", weave, 40.0, 800.0));
     assert!(!wanted("frame_loom", weave, 20_000.0, 800.0));
+    assert!(wanted("sewing_machine", weave, 40.0, 800.0));
+    assert!(!wanted("sewing_machine", weave, 20_000.0, 800.0));
     // One home reads four books in fifteen years: it wants no press at what a press takes.
     assert!(wanted("printing_press", &[], 40.0, 800.0));
     assert!(!wanted("printing_press", &[], 7_500.0, 800.0));
+}
+
+/// What it takes to make parts on a lathe, and to have a machine to make of them.
+const TURNING: [&str; 4] = [
+    "tailoring",
+    "metal_fitting",
+    "metal_turning",
+    "sewing_machine",
+];
+
+#[test]
+fn a_lathe_is_wanted_for_no_more_than_the_parts_it_would_turn() {
+    // A home has parts to make for one sewing machine in twenty years, a few hours' saving a year.
+    let sew = [&CRAFTS[..], &TURNING[..]].concat();
+    assert!(!wanted("metal_lathe", &sew, 400.0, 800.0));
+    // Those who have nothing to make of parts want none, however cheap.
+    assert!(!wanted("metal_lathe", &TURNING[1..3], 10.0, 800.0));
+}
+
+#[test]
+fn the_parts_of_a_machine_are_turned_by_those_who_hold_a_lathe() {
+    let mut c = quick();
+    of_timber(&mut c);
+    // A sewing machine cheap enough that one home wants it: what is made for it is asked here.
+    let machine = &mut c.catalog.recipes[recipe("make_sewing_machine")];
+    machine.unit_h *= 0.1;
+    machine.inputs = vec![(later("machine_parts"), 3.0)];
+    c.people.params.knowledge.w_try = 0.0;
+    c.people.params.knowledge.trying.w_least = 0.0;
+    for resolved in [false, true] {
+        let mut sim = world(&c);
+        let (h, grown) = a_household(&sim);
+        teach(&mut sim, &grown, &CRAFTS);
+        teach(&mut sim, &grown, &TURNING);
+        feed(&mut sim, h, 800.0);
+        let (timber, lathe) = (good("core:good/timber"), later("metal_lathe"));
+        set(&mut sim, h, &[(timber, 200.0), (lathe, 1.0)]);
+        // They have cloth to sew: a home with none would spin and weave first.
+        set(&mut sim, h, &[(later("cloth"), 20.0), (later("yarn"), 5.0)]);
+        if resolved {
+            by_household(&mut sim);
+        }
+        let at = activity("turn_parts");
+        let used = live(&mut sim, 60, |sim| worked(sim, h).contains(&at));
+        assert!(used, "no parts turned, by household: {resolved}");
+    }
 }
 
 #[test]
@@ -262,8 +331,8 @@ fn a_family_goes_through_as_much_thread_as_it_wears_out() {
     };
     assert_eq!(a_year(&mut sim, 800.0), 0.0, "they can make nothing of it");
     teach(&mut sim, &grown, &CRAFTS);
-    // Between half and one kilogram of cloth each, a garment and a share of a blanket (research 07-07
-    // §3: half to two garments a year).
+    // Between half and one kilogram of cloth each, a garment and a share of a blanket (research
+    // 07-07 §3: half to two garments a year).
     let safe = a_year(&mut sim, 800.0);
     assert!((0.2 * people..=people).contains(&safe), "{safe} kg");
     assert_eq!(a_year(&mut sim, 30.0), 0.0, "they are short of food");
@@ -321,8 +390,8 @@ fn each_machine_is_worked_by_those_who_hold_it() {
     }
 }
 
-/// A comfort, what making it takes knowing, and what its makers have at home: of what it is made of,
-/// and of what that is made of.
+/// A comfort, what making it takes knowing, and what its makers have at home: of what it is made
+/// of, and of what that is made of.
 struct Comfort {
     good: &'static str,
     knowing: &'static [&'static str],

@@ -884,6 +884,13 @@ impl Population {
             if !self.parked(h) {
                 continue;
             }
+            // Of a day spread over the clock, whoever was parked or born since its midnight has
+            // lived by the minute until then, and does not live that part twice.
+            let since = self.living_at.is_some()
+                && self.people.get(h).is_some_and(|p| p.needs_at > midnight);
+            if since {
+                continue;
+            }
             // The night, asleep to sunrise, among the household as a night's sleep is
             // (the day before was settled at its own company, set when it was lived).
             // They wake with the sleep pressure the night leaves, as a Detailed sleeper

@@ -77,8 +77,10 @@ pub const SAVE_ENGINE_TAG: [u8; 8] = *b"TCE\0\0\0\0\0";
 /// household's life went to, season by season, and the pace of finding (slice B06). 240: a field
 /// may change crop, and each harvest it remembers keeps the crop it was of (slice B20b). 241: laws
 /// over long ago stand in a list of their own, and they and elections long over keep counts in
-/// place of the names no rule asks for (slice L10). 238 and 239 are other work's and refused here.
-pub const SAVE_SCHEMA_VERSION: u32 = 241;
+/// place of the names no rule asks for (slice L10). 243: what each settlement has practised of the
+/// crafts whose work gets better with it, and what waits for the next midnight to change that (slice
+/// B14a). 238, 239 and 242 are other work's and refused here.
+pub const SAVE_SCHEMA_VERSION: u32 = 243;
 /// File extension of save generations.
 pub const SAVE_EXTENSION: &str = "tcesave";
 

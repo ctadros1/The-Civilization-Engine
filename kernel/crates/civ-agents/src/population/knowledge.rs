@@ -866,6 +866,7 @@ impl Population {
             }
         }
         for (t, who) in lost {
+            self.practice_lost(catalog, s, t);
             let aware = residents
                 .iter()
                 .filter_map(|id| self.person(*id))
@@ -970,6 +971,7 @@ impl Population {
         if left == to || people.is_empty() {
             return;
         }
+        self.practice_moved(ctx.catalog, people, left, to);
         if check {
             let gone: Vec<(PermanentId, Vec<Know>)> = people
                 .iter()

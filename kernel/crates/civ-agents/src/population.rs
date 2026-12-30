@@ -1016,6 +1016,9 @@ pub struct Population {
     /// settlement and technique (counters, not saved; slice B14a's reading). Grinding sat at a
     /// neighbour's mill is counted in `mill_trips`.
     pub practice: BTreeMap<(PermanentId, u16), u64>,
+    /// What each settlement has practised of the crafts whose work gets better with it, and what
+    /// waits for the next midnight to change it (slice B14a; schema 243).
+    pub levels: crate::better::Levels,
     /// Households' waits for an oven and the keep holding back its fuel (counters, not saved;
     /// `docs/briefs/cooking-fuel.md` §3.6 (a)'s count).
     pub ovens: OvenCount,
@@ -9314,7 +9317,7 @@ impl Population {
             units = units.min(kg / per);
             let struck = self.strike(ctx, pi, &mint, units);
             let practised = make::practice_min(goods, recipe, struck, speed);
-            self.practised(household, recipe, practised);
+            self.practised(ctx.catalog, household, recipe, practised);
             if let Some(x) = self
                 .hh_index
                 .get(&household)
@@ -9510,7 +9513,7 @@ impl Population {
         }
         self.settle_session(ctx, household, recipe, &session, turned);
         let practised = make::practice_min(goods, recipe, turned, speed);
-        self.practised(household, recipe, practised);
+        self.practised(ctx.catalog, household, recipe, practised);
         if let (true, Some(who)) = (!made.is_empty(), who) {
             self.food_made(ctx, who, household, &made, hours);
         }
@@ -11122,6 +11125,10 @@ impl Population {
         // Gas is lit at dusk where mains are laid (M10b slice DY).
         self.schedule_gas(ctx);
         laps::lap("schedule_gas");
+        // What each place has practised changes here and nowhere else (slice B14a): before anyone
+        // weighs what a thing costs them today.
+        self.levels_day();
+        laps::lap("levels_day");
         // Households see their options afresh each day (ADR-0011 §4), and a leisure block that
         // runs past midnight ends in a decision made afresh: nobody decides between midnight's
         // day of work and the day's first event, so a save there loses nothing.

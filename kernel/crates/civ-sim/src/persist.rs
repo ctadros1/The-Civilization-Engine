@@ -635,6 +635,9 @@ pub const SCHEMA_V237: u32 = 237;
 /// counts in place of the names no rule asks for (schema 241, slice L10): a save of 240 or earlier
 /// holds them all, and lets them go at its first yearly sweep, not on loading.
 pub const SCHEMA_V240: u32 = 240;
+/// Laws and elections long over kept as counts, before what a place has practised of a craft was
+/// kept (schema 243, slice B14a): no place of a save of 241 or earlier has practised anything yet.
+pub const SCHEMA_V241: u32 = 241;
 
 /// Schema numbers this build does not read.
 #[derive(Clone, Copy, Debug)]
@@ -662,9 +665,10 @@ impl IntoIterator for Claimed {
 /// Schema numbers claimed on 2026-12-16 by partial sowing and the crowding calculation before they
 /// were renumbered (partial sowing is 229 here, the crowding calculation 230 and the ferry's hold
 /// 231), and 233, which iron ore in the ground was built as and never released with (it is 235
-/// here), and 238 and 239, taken on 2026-12-30 by work not in this build: a save of one is
+/// here), and 238, 239 and 242, taken on 2026-12-30 by work not in this build: a save of one is
 /// refused, never guessed at. Every number past [`SAVE_SCHEMA_VERSION`] is refused too.
-pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed = Claimed(&[223..=224, 233..=233, 238..=239]);
+pub const SCHEMA_CLAIMED_ELSEWHERE: Claimed =
+    Claimed(&[223..=224, 233..=233, 238..=239, 242..=242]);
 
 /// Section: identity and provenance.
 pub const SECTION_META: SectionTag = SectionTag::new("meta");
@@ -1493,7 +1497,7 @@ fn check_compatible(info: &SnapshotInfo) -> Result<(), LoadError> {
              {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V226}, {SCHEMA_V227}, {SCHEMA_V228}, \
              {SCHEMA_V229}, {SCHEMA_V230}, {SCHEMA_V231}, {SCHEMA_V232}, \
              {SCHEMA_V234}, {SCHEMA_V235}, {SCHEMA_V236}, {SCHEMA_V237}, \
-             {SCHEMA_V240} and {SAVE_SCHEMA_VERSION}",
+             {SCHEMA_V240}, {SCHEMA_V241} and {SAVE_SCHEMA_VERSION}",
             info.schema_version
         )));
     }

@@ -857,7 +857,7 @@ impl Population {
         if put_in {
             self.turn_works(ctx, (id, owner), recipe, &session, turned, &worth);
             let practised = make::practice_min(&ctx.catalog.goods, recipe, turned, speed);
-            self.practised(owner, recipe, practised);
+            self.practised(ctx.catalog, owner, recipe, practised);
         }
         // Its stations do the work they can and wear on its books; the owners' tools do the rest.
         // They wear by the hours they ran, a machine's once however many hands were at it.

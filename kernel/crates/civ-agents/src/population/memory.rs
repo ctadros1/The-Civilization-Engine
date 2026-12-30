@@ -293,6 +293,7 @@ impl Population {
             "teaching, trying, records and finds",
             &[
                 "trying",
+                "levels",
                 "knowledge",
                 "enrolments",
                 "taught",

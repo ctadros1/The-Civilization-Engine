@@ -26,8 +26,15 @@ impl Population {
 
     /// `minutes` of hands' work of household `h`, or of a workshop of its, went into what a
     /// session of `recipe` made: practice, at its settlement, of the technique the recipe is
-    /// worked by, and of no other.
-    pub(super) fn practised(&mut self, h: PermanentId, recipe: &RecipeDef, minutes: u32) {
+    /// worked by, and of no other. Every craft's is counted for the reading; one whose work gets
+    /// better with it is kept for the midnight.
+    pub(super) fn practised(
+        &mut self,
+        catalog: &Catalog,
+        h: PermanentId,
+        recipe: &RecipeDef,
+        minutes: u32,
+    ) {
         if minutes == 0 {
             return;
         }
@@ -39,5 +46,62 @@ impl Population {
         };
         let kept = self.practice.entry((place, technique as u16)).or_default();
         *kept += u64::from(minutes);
+        if gets_better(catalog, technique) {
+            let kept = self.levels.today.entry((place, technique as u16));
+            *kept.or_default() += u64::from(minutes);
+        }
     }
+
+    /// `people` have come to live in settlement `to` from settlement `left`: those of them who
+    /// know a craft the old place has practised are counted, to bring a part of it at midnight.
+    pub(super) fn practice_moved(
+        &mut self,
+        catalog: &Catalog,
+        people: &[PermanentId],
+        left: PermanentId,
+        to: PermanentId,
+    ) {
+        for t in (0..catalog.techniques.len()).filter(|&t| gets_better(catalog, t)) {
+            if !self.levels.rows.contains_key(&(left, t as u16)) {
+                continue;
+            }
+            let known = people.iter().filter_map(|&id| self.person(id));
+            let n = known.filter(|p| p.knows(t)).count() as u32;
+            if n > 0 {
+                *self.levels.moved.entry((left, to, t as u16)).or_default() += n;
+            }
+        }
+    }
+
+    /// Nobody in settlement `s` knows technique `t` any more: what it practised goes at midnight.
+    pub(super) fn practice_lost(&mut self, catalog: &Catalog, s: PermanentId, t: usize) {
+        if gets_better(catalog, t) {
+            self.levels.lost.insert((s, t as u16));
+        }
+    }
+
+    /// The day's practice, losses and moves join what each place has practised
+    /// ([`better::Levels::midnight`]): once a midnight, when every day lived by household is over
+    /// and before anybody weighs anything of the new one.
+    pub(super) fn levels_day(&mut self) {
+        let mut levels = std::mem::take(&mut self.levels);
+        levels.midnight(&|s, t| self.knowers_in(s, usize::from(t)));
+        self.levels = levels;
+    }
+
+    /// How many people who live in settlement `s` know technique `t`.
+    fn knowers_in(&self, s: PermanentId, t: usize) -> u32 {
+        self.households_in(s)
+            .flat_map(|x| &x.members)
+            .filter(|&&m| self.person(m).is_some_and(|p| p.knows(t)))
+            .count() as u32
+    }
+}
+
+/// Whether technique `t` says its recipes' work gets better with a place's practice.
+fn gets_better(catalog: &Catalog, t: usize) -> bool {
+    catalog
+        .techniques
+        .get(t)
+        .is_some_and(|d| d.better.is_some())
 }

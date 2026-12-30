@@ -1,5 +1,11 @@
 //! How fast hands work: the one place a person's skill and what their place has become good at
-//! are put together (slice B14a, `docs/briefs/wave-h-prep.md`).
+//! are put together, and how a place becomes good at it (slice B14a,
+//! `docs/briefs/wave-h-prep.md`).
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use civ_core::PermanentId;
+use civ_core::time::DAYS_PER_YEAR;
 
 use crate::params::{SkillDef, interpolate};
 
@@ -11,6 +17,93 @@ use crate::params::{SkillDef, interpolate};
 /// `NUDGE:` a third less than what practice alone leaves in the content (0.75), so that a design
 /// has something left to bring; the reading that moves it is hours a unit of practised masters.
 pub const LEAST_HOURS: f64 = 0.6;
+
+/// Years in which the hours a place has practised a craft fade by half when nobody adds to them.
+/// `NUDGE:` research 07-02 §5.4 finds that forgetting is possible and no rate that holds across
+/// crafts. Shorter than a working life, so that the place does not keep what nobody practises;
+/// longer than a lean year. The reading that moves it: how many years a craft goes unpractised at
+/// a place and is taken up again (`civ-host arc`).
+pub const FADE_HALF_YEARS: f64 = 10.0;
+
+/// Fewer hours than this are none, and the place's row is let go.
+/// `NUDGE:` six minutes' practice, so that a world that runs for ever keeps no row for ever; it
+/// moves if rows of old crafts are ever a burden to a save.
+pub const LEAST_KEPT_H: f64 = 0.1;
+
+/// The most of a place's hours that those who leave it bring to another, however many of its
+/// knowers they are: the rest stays with the kilns, the ground and the people it was done among.
+pub const MOST_CARRIED: f64 = 0.5;
+
+/// What is left of a place's hours of practice after a day.
+pub fn fade_a_day() -> f64 {
+    0.5f64.powf(1.0 / (FADE_HALF_YEARS * DAYS_PER_YEAR as f64))
+}
+
+/// The share of a place's hours that `moved` of its people who know the craft bring with them,
+/// where `there` of them knew it before anybody went, the movers among them: their own share of
+/// the knowers, and no more than [`MOST_CARRIED`].
+pub fn carried(moved: u32, there: u32) -> f64 {
+    (f64::from(moved) / f64::from(there.max(moved).max(1))).min(MOST_CARRIED)
+}
+
+/// What the places of the world have practised, by settlement and technique: only of techniques
+/// that say their work gets better with it ([`crate::params::Better`]).
+///
+/// A row changes at one point of the midnight only ([`Self::midnight`]), so nobody's day depends
+/// on whose came first. What happens between two such points waits, and is saved with the world.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Levels {
+    /// Hours of practice, faded: what the place's people work by.
+    pub rows: BTreeMap<(PermanentId, u16), f64>,
+    /// Minutes of practice since the last midnight's point.
+    pub today: BTreeMap<(PermanentId, u16), u64>,
+    /// Crafts whose last knower at the place died or left since then.
+    pub lost: BTreeSet<(PermanentId, u16)>,
+    /// People who know a craft and moved since then: from, to, the technique, and how many.
+    pub moved: BTreeMap<(PermanentId, PermanentId, u16), u32>,
+}
+
+impl Levels {
+    /// The one point of the midnight at which a place's hours change. What movers bring is read
+    /// from the hours as they stood; every row fades by the day and takes its practice; what the
+    /// last knower took away goes; and the place they came to has the larger of its own hours and
+    /// those brought, never the sum. `knowers(settlement, technique)` counts who knows it there
+    /// now, and is asked only of places somebody left.
+    pub fn midnight(&mut self, knowers: &dyn Fn(PermanentId, u16) -> u32) {
+        let moved = std::mem::take(&mut self.moved);
+        let mut left: BTreeMap<(PermanentId, u16), u32> = BTreeMap::new();
+        for (&(from, _, t), &n) in &moved {
+            *left.entry((from, t)).or_default() += n;
+        }
+        let mut brought: BTreeMap<(PermanentId, u16), f64> = BTreeMap::new();
+        for (&(from, to, t), &n) in &moved {
+            let Some(&hours) = self.rows.get(&(from, t)) else {
+                continue;
+            };
+            let there = left[&(from, t)] + knowers(from, t);
+            let row = brought.entry((to, t)).or_default();
+            *row = row.max(hours * carried(n, there));
+        }
+        let fade = fade_a_day();
+        for hours in self.rows.values_mut() {
+            *hours *= fade;
+        }
+        for (key, minutes) in std::mem::take(&mut self.today) {
+            *self.rows.entry(key).or_default() += minutes as f64 / 60.0;
+        }
+        for (s, t) in std::mem::take(&mut self.lost) {
+            // Somebody may have come back to it, or brought it again, the same day.
+            if knowers(s, t) == 0 {
+                self.rows.remove(&(s, t));
+            }
+        }
+        for (key, hours) in brought {
+            let row = self.rows.entry(key).or_default();
+            *row = row.max(hours);
+        }
+        self.rows.retain(|_, hours| *hours >= LEAST_KEPT_H);
+    }
+}
 
 /// Work done an hour against a recipe's rates by one whose level in its `skill` is `level`, where
 /// it takes `hours_share` of the hours it first took: their own speed by that skill, over that
@@ -35,6 +128,87 @@ mod tests {
             quality: vec![(0.0, 1.0)],
             founder_level: [0.0, 0.0],
         }
+    }
+
+    fn id(n: u64) -> PermanentId {
+        PermanentId::from_raw(n).expect("not 0")
+    }
+
+    #[test]
+    fn a_craft_left_alone_fades_to_half_in_ten_years_and_at_last_is_gone() {
+        let key = (id(1), 7);
+        let mut levels = Levels::default();
+        levels.today.insert(key, 60_000);
+        levels.midnight(&|_, _| 1);
+        assert_eq!(levels.rows[&key], 1_000.0, "a day's practice counts whole");
+        assert!(levels.today.is_empty());
+        for _ in 0..10 * DAYS_PER_YEAR {
+            levels.midnight(&|_, _| 1);
+        }
+        assert!((levels.rows[&key] - 500.0).abs() < 1e-6);
+        // A thousand hours are under a tenth of one in thirteen halvings and a bit, not before.
+        for _ in 0..120 * DAYS_PER_YEAR {
+            levels.midnight(&|_, _| 1);
+        }
+        assert!(levels.rows.contains_key(&key));
+        for _ in 0..10 * DAYS_PER_YEAR {
+            levels.midnight(&|_, _| 1);
+        }
+        assert_eq!(levels, Levels::default(), "nothing is kept for ever");
+    }
+
+    #[test]
+    fn movers_carry_their_share_of_the_knowers_and_half_at_most() {
+        assert_eq!(carried(1, 10), 0.1);
+        assert_eq!(carried(2, 10), 0.2);
+        assert_eq!(carried(5, 10), 0.5);
+        assert_eq!(carried(10, 10), 0.5);
+        assert_eq!(carried(0, 0), 0.0);
+
+        let (old, new, third) = (id(1), id(2), id(3));
+        let fade = fade_a_day();
+        let after = |moved: &[(PermanentId, u32)], had: f64, stay: u32| {
+            let mut levels = Levels::default();
+            levels.rows.insert((old, 7), 1_000.0);
+            levels.rows.insert((new, 7), had);
+            for &(to, n) in moved {
+                levels.moved.insert((old, to, 7), n);
+            }
+            levels.midnight(&|s, _| if s == old { stay } else { 0 });
+            assert!(levels.moved.is_empty());
+            levels.rows
+        };
+        // Two of ten bring a fifth; four of ten twice as much; the old place keeps all of its own.
+        let two = after(&[(new, 2)], 1.0, 8);
+        assert_eq!(two[&(new, 7)], 200.0);
+        assert_eq!(two[&(old, 7)], 1_000.0 * fade);
+        assert_eq!(after(&[(new, 4)], 1.0, 6)[&(new, 7)], 400.0);
+        // The whole place going brings half.
+        assert_eq!(after(&[(new, 10)], 1.0, 0)[&(new, 7)], 500.0);
+        // Where they went two ways the same day, each has its own share of all who knew it.
+        let ways = after(&[(new, 2), (third, 3)], 1.0, 5);
+        assert_eq!((ways[&(new, 7)], ways[&(third, 7)]), (200.0, 300.0));
+        // A place that has more of its own keeps that, and gets no sum.
+        assert_eq!(after(&[(new, 2)], 600.0, 8)[&(new, 7)], 600.0 * fade);
+    }
+
+    #[test]
+    fn what_the_last_knower_took_away_goes_and_a_part_of_it_comes_with_them() {
+        let (old, new) = (id(1), id(2));
+        let mut levels = Levels::default();
+        levels.rows.insert((old, 7), 1_000.0);
+        levels.lost.insert((old, 7));
+        levels.moved.insert((old, new, 7), 1);
+        let mut kept = levels.clone();
+        levels.midnight(&|s, _| u32::from(s == new));
+        assert_eq!(levels.rows, BTreeMap::from([((new, 7), 500.0)]));
+        // Somebody there again before midnight: the place has not forgotten.
+        kept.moved.clear();
+        kept.midnight(&|_, _| 1);
+        assert_eq!(
+            kept.rows,
+            BTreeMap::from([((old, 7), 1_000.0 * fade_a_day())])
+        );
     }
 
     #[test]

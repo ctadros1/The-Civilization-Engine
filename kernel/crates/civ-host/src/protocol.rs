@@ -392,6 +392,7 @@ impl Request {
                 | Request::Plague { .. }
                 | Request::Drought { .. }
                 | Request::ForceClimate { .. }
+                | Request::SetFindingPace(_)
                 | Request::SetFire { .. }
                 | Request::RaiseRiver { .. }
                 | Request::SendStorm { .. }

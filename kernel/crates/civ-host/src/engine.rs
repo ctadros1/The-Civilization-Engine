@@ -31,7 +31,7 @@ use std::time::{Duration, Instant};
 
 use civ_core::SimTime;
 
-use civ_agents::knowledge::Pace;
+use civ_agents::knowledge::Pace as FindingPace;
 use civ_content::ContentRegistry;
 use civ_schema::{SAVE_EXTENSION, wire};
 use civ_sim::frames::kept::Kept;
@@ -1035,7 +1035,7 @@ impl Engine {
         self.next_task
     }
 
-    fn start_new_world(&mut self, request: NewWorld, pace: Pace) -> Reply {
+    fn start_new_world(&mut self, request: NewWorld, pace: FindingPace) -> Reply {
         if let Some(busy) = self.busy() {
             return busy;
         }
@@ -2008,7 +2008,7 @@ impl Engine {
     }
 
     /// The observer sets how fast things are found out from now on (wire 1.125).
-    fn set_finding_pace(&mut self, pace: Pace) -> Reply {
+    fn set_finding_pace(&mut self, pace: FindingPace) -> Reply {
         if let Some(busy) = self.busy() {
             return busy;
         }
@@ -2565,7 +2565,7 @@ mod tests {
                     cultures: Vec::new(),
                     regime_id: String::new(),
                 },
-                Pace::ONE,
+                FindingPace::ONE,
             ));
             assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
             self.finish_task();
@@ -5108,26 +5108,26 @@ mod tests {
             regime_id: String::new(),
         };
         assert_eq!(
-            error_code(&h.ask(Request::NewWorld(new_world.clone(), Pace::ONE))),
+            error_code(&h.ask(Request::NewWorld(new_world.clone(), FindingPace::ONE))),
             Some(wire::ErrorCode::BadRequest)
         );
         new_world.size_cells = 256;
         new_world.preset_id = "core:worldgen/nowhere".to_owned();
         assert_eq!(
-            error_code(&h.ask(Request::NewWorld(new_world.clone(), Pace::ONE))),
+            error_code(&h.ask(Request::NewWorld(new_world.clone(), FindingPace::ONE))),
             Some(wire::ErrorCode::BadRequest)
         );
         new_world.preset_id = PRESET.to_owned();
         new_world.regime_id = "core:regime/nobody".to_owned();
         assert_eq!(
-            error_code(&h.ask(Request::NewWorld(new_world.clone(), Pace::ONE))),
+            error_code(&h.ask(Request::NewWorld(new_world.clone(), FindingPace::ONE))),
             Some(wire::ErrorCode::BadRequest)
         );
         new_world.regime_id = "core:regime/village".to_owned();
         // A start or culture the content lacks, or more cultures than groups, is refused with
         // the reason (item 10), never made as a world without it.
         new_world.start_id = "core:start/nowhere".to_owned();
-        let refused = h.ask(Request::NewWorld(new_world.clone(), Pace::ONE));
+        let refused = h.ask(Request::NewWorld(new_world.clone(), FindingPace::ONE));
         assert_eq!(error_code(&refused), Some(wire::ErrorCode::BadRequest));
         assert!(
             matches!(&refused, Reply::Error(_, why) if why.contains("no start `core:start/nowhere`")),
@@ -5136,7 +5136,7 @@ mod tests {
         new_world.start_id = "core:start/kilns_and_copper".to_owned();
         new_world.cultures = vec![String::new(), "core:culture/nowhere".to_owned()];
         new_world.neighbours = vec![30];
-        let refused = h.ask(Request::NewWorld(new_world.clone(), Pace::ONE));
+        let refused = h.ask(Request::NewWorld(new_world.clone(), FindingPace::ONE));
         assert!(
             matches!(&refused, Reply::Error(wire::ErrorCode::BadRequest, why)
                 if why.contains("no culture `core:culture/nowhere`")),
@@ -5147,7 +5147,7 @@ mod tests {
             String::new(),
             "core:culture/households_first".to_owned(),
         ];
-        let refused = h.ask(Request::NewWorld(new_world.clone(), Pace::ONE));
+        let refused = h.ask(Request::NewWorld(new_world.clone(), FindingPace::ONE));
         assert!(
             matches!(&refused, Reply::Error(wire::ErrorCode::BadRequest, why)
                 if why.contains("3 cultures were named for 2 founding groups")),
@@ -5155,11 +5155,11 @@ mod tests {
         );
         new_world.cultures = vec![String::new(), "core:culture/households_first".to_owned()];
         assert!(matches!(
-            h.ask(Request::NewWorld(new_world.clone(), Pace::ONE)),
+            h.ask(Request::NewWorld(new_world.clone(), FindingPace::ONE)),
             Reply::Response(_)
         ));
         assert_eq!(
-            error_code(&h.ask(Request::NewWorld(new_world, Pace::ONE))),
+            error_code(&h.ask(Request::NewWorld(new_world, FindingPace::ONE))),
             Some(wire::ErrorCode::Busy)
         );
         h.finish_task();
@@ -5189,7 +5189,7 @@ mod tests {
                     cultures: Vec::new(),
                     regime_id: String::new(),
                 },
-                Pace::ONE
+                FindingPace::ONE
             )),
             Reply::Response(_)
         ));

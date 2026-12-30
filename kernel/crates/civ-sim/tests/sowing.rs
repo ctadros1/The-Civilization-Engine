@@ -291,6 +291,10 @@ fn hours_at_the_fields_are_heard_as_the_engine_counts_them() {
     for resolved in [false, true] {
         let lived = [true, false].map(|listened| {
             let mut sim = load();
+            // Left alone, every field of this world is sown and tended before day 120, and nobody
+            // works at one in these days: a field a third sown gives its household work there.
+            let (_, id) = farm(&sim);
+            part_sown(&mut sim, id, 0.3, 119, false);
             if resolved {
                 let settlement = sim
                     .people()

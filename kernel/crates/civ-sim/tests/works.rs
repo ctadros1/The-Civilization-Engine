@@ -277,6 +277,55 @@ fn a_works_whose_machine_wants_a_crew_hires_for_a_shift_from_its_bell() {
     assert_eq!((wage.bell_min, wage.shift_min), (0, 0));
 }
 
+/// Slice B14a: what a works asks for its iron falls with the hours its place has come to need, and
+/// what it pays for an hour does not, for each hour makes more.
+#[test]
+fn a_works_in_a_practised_place_pays_an_hour_no_less() {
+    let mut sim = new_world(3);
+    let (owner, _, firm) = a_hammer_works(&mut sim, false);
+    teach_iron(&mut sim, owner);
+    ask_for_iron(&mut sim, owner, 50.0);
+    let iron = good(&sim, "core:good/iron");
+    // Forged by hand only: the water hammer is a craft of its own, with practice of its own.
+    let hammer = sim
+        .rules()
+        .catalog
+        .technique_index("core:technique/water_hammer")
+        .expect("the hammer");
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        p.knows.retain(|k| usize::from(k.technique) != hammer);
+    }
+    let look = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| {
+            let cost = pop.own_costs_for_tests(ctx, owner)[iron];
+            let wage = pop.plan_wage_for_tests(ctx, firm, iron);
+            (cost.expect("they can forge it"), wage.expect("it hires"))
+        })
+    };
+    let (first, before) = look(&mut sim);
+    let place = sim
+        .people()
+        .household(owner)
+        .and_then(|h| h.settlement)
+        .expect("a settlement");
+    let forging = sim
+        .rules()
+        .catalog
+        .technique_index("core:technique/forging")
+        .expect("forging") as u16;
+    let rows = &mut sim.people_mut_for_tests().levels.rows;
+    rows.insert((place, forging), 3_000.0);
+    let (then, after) = look(&mut sim);
+    assert_eq!(before.activity, after.activity, "forged by hand in both");
+    assert!(then < first, "a bar costs {then} hours, and cost {first}");
+    assert!(
+        after.hour_h >= before.hour_h,
+        "an hour is paid {} hours' worth, and was paid {}",
+        after.hour_h,
+        before.hour_h
+    );
+}
+
 #[test]
 fn a_bell_is_saved_and_loaded() {
     let mut sim = new_world(3);

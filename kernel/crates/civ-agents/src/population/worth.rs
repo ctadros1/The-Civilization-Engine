@@ -288,8 +288,9 @@ impl Population {
     /// members ([`make::tool_wants_for`]), a machine only where it could stand and pay
     /// ([`Self::cap_power_wants`]), no tool that costs more than it saves
     /// ([`Self::cap_unpaid_wants`]), a light worth its fuel, and the goods that meet its wants
-    /// ([`Self::add_served_wants`]). `knows` the techniques anyone in it knows, `costs` its own
-    /// costs of each good.
+    /// ([`Self::add_served_wants`]), with no machine to make those that a year's making would not
+    /// repay ([`Self::cap_wants_by_the_year`]). `knows` the techniques anyone in it knows, `costs`
+    /// its own costs of each good.
     pub(super) fn household_wants(
         &self,
         ctx: &Ctx,
@@ -312,6 +313,7 @@ impl Population {
             self.add_light_wants(ctx, hh, knows, costs, &mut wants);
         }
         self.add_served_wants(ctx, hh, stores, knows, costs, &mut wants);
+        self.cap_wants_by_the_year(ctx, hh, stores, knows, costs, &mut wants);
         wants
     }
 

@@ -146,6 +146,7 @@ pub use reapers::{FieldHire, HARVEST_BID_PER_DAY};
 mod memory;
 mod register;
 mod relations;
+mod repays;
 mod residence;
 mod resolution;
 mod rules;

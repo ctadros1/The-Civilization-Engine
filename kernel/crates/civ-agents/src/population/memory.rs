@@ -253,6 +253,7 @@ impl Population {
                 "known_pruned",
                 "wants",
                 "want_banks",
+                "mill_weighed",
             ],
         ),
         (

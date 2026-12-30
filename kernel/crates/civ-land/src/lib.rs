@@ -967,6 +967,14 @@ impl Land {
             .flow_factor(&params.water, self.climatology.surplus_mm_per_day)
     }
 
+    /// The rivers' flow against their mean in the leanest month of a middling year of the
+    /// landscape's weather ([`Water::low_flow_share`]; slice B29): what a wheel is lived with.
+    pub fn low_flow_share(&self, params: &LandParams) -> f64 {
+        let c = &self.climatology;
+        self.water
+            .low_flow_share(&params.water, c.surplus_mm_per_day, &c.years_surplus_mm)
+    }
+
     /// The water table's head under terrain cell `cell` of a map `map_width` cells wide, metres,
     /// and the rate a well's column of radius `radius_m` there refills toward it a day, over a
     /// radius of influence `influence_m` (M6a slice AY, ADR-0021 §3).

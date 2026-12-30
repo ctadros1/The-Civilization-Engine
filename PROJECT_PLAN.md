@@ -15102,6 +15102,26 @@ can stop, wired").
   passed the limit: the world is paused and can be saved, but neither the message nor the save says one
   event is missing.
 
+**What a mill is worth (2026-12-30, on `claude/what-a-mill-is-worth`, from `d0a80ae9`; slice B29's steps 3 and 4 of
+[breadth-first-slices.md](docs/briefs/breadth-first-slices.md), called B29b). Written without a compiler, not yet
+built or run;** what is said below is by reading. No new save, wire or content number.
+- **The site** is weighed at low water: the leanest calendar month of a middling year of the landscape's own weather, run
+  through its own ground water (`Land::low_flow_share`, worked out once a world). A lake or the sea is as high as its
+  water. Every length of race is weighed, each at the digging it really asks through the ground as it lies, with a low
+  weir for its pond; the race that leaves its owner most is dug, and by those hours.
+- **The worth** is by B17's cost rule: the owner's own flour, from the hours their tallies hold; then, in what is left of the
+  wheel's day, the neighbours who would come by the rule their own trip is weighed by, which the two now share
+  (`decide::mill_trip_h`). Not counted: who has a mill, has one as near (turning, being dug, or an engine's), has nobody
+  of an age to go, or would gain nothing after the walk, the wait and the toll.
+- **Why none was built** is a row of the household's page ("A mill of its own") and a row of `civ-host arc`, by what decided it.
+- **Lives change** only where somebody knows a way of making by falling water. Elsewhere the digest should differ from
+  `d0a80ae9` in `meta` alone; that is the first thing to read.
+- **Scenes** (`mills::`): one builds for its own flour alone; one builds since neighbours would come, and alone does not;
+  neighbours who would not come are not counted; a stream near dry in late summer turns no mill; a lake is taken at its
+  surface. Four older scenes were changed openly to the new way of reading flour.
+- **The reading** by the rule of §9: `mill_worth` (an example). **Must be run first:** clippy, the lib tests of civ-land
+  and civ-agents, the scenes, the digests.
+
 ---
 
 ## 8. Risks and open questions
@@ -21723,3 +21743,21 @@ One line each. Don't re-litigate without a reason written next to the entry.
   *The settlement's page says it in words* ("Become good at: ..., 19 % fewer hours"), through the rows of facts there are already: no new wire number.
   *Crafts passing between families (B19) meets it* in the technique files, where `codified` and `[better]` are both added and both stay; in `memory.rs` and `ward.rs`, a line each; in the fields of `Population`; and wherever a `TechniqueDef` is written out, which needs `better: None`. The rules do not meet: B19 says who comes to know a craft, this how long its work takes where they live. After joining, a place with more knowers practises more, so B19's reading is taken again.
   *Added to the deepen-later list:* the page of a technique saying where it is done best; the count of blows at the mint, which adds to a place's practice and has no scene of its own; a power station's or gasworks' hours; the forecast of a day's striking, which still reckons at the first hours.
+- **What a mill is worth, decided before it is built (2026-12-30; breadth-first slice B29, steps 3 and 4; `docs/briefs/breadth-first-slices.md` B29, `docs/briefs/mill-and-scale-prep.md`, the survey's entry of 2026-12-25 above; branch `claude/what-a-mill-is-worth` from `d0a80ae9`):** Decided by Claude under standing owner authority (2026-12-30).
+  1. **A site is weighed at low flow.** Its power is what its reach gives in the leanest calendar month of a middling year, taken for the whole year. The years are ten of the landscape's own weather (NUDGE: ten, about what people remember), run through the world's own ground water from its settled state; the rivers' future is never read. *Reason:* a mill is lived with in August, and the survey found the leanest month at 0.13 of the mean. The simpler reckoning that finds the bankfull flow gives the ground's share back evenly and would call it half; it is not used.
+  2. **A race costs the digging it really asks, in the choice and in the work.** Its brim falls evenly from the intake; each stretch is dug, or banked up, as a ditch so much deeper, and a low weir as high as the race is deep goes across the river at the intake, for its pond. Its people then work those hours. *Reason:* the old rule charged 1,100 hours where the survey found 52,000, and a choice weighed by one figure and worked by another is a false promise.
+  3. **Any length of race is weighed, and the one that leaves most is dug.** Half a metre stays only as the least fall a wheel turns by; what decides is the power. *Reason:* the longest race is what power alone picks, and nearly always the wrong one.
+  4. **A lake, or the sea, is as high as its water.** Its bed counts only for what is banked up from it. *Reason:* a bed read for water is a fall that is not there.
+  5. **The flour wanted is what its people live on.** The grain their hands have ground and pounded lately, from the hours in their saved tallies, as a year's, and never more than they could eat. *Reason:* what a household had made since its last count began again at every load, which cost it a year's review; and the survey's families ate about half their food as flour, so every calorie would double the mill.
+  6. **What the wheel spares is reckoned by the one cost rule of slice B17,** with the hours a unit waits on the wheel; a wheel no faster than its stones by hand spares nothing. Each thing a wheel makes is weighed apart, and the best of them is what is built for.
+  7. **Neighbours count only as they would come,** by the rule that sends them: the same load, the same pace, the same toll, the same walk there and back and the same tiredness as when one of them weighs the trip. None is counted who has a mill, or has one no farther off, whether it turns or is being dug, or for whom the walk is too long. The owner's own flour comes first, and custom only up to what is left of the wheel's low-water day. *Reason:* no mill is built for tolls nobody pays.
+  8. **The toll is worth what flour costs the owner by the wheel:** its grain, and little more. *Reason:* the owner no longer grinds by hand, so toll flour spares it no quern.
+  9. **Why a household built none is said on its page,** in words with the figures weighed, and counted for the long readings. Kept from one review to the next and not saved; after a load the page says when a mill was last weighed and that why is not kept.
+  10. **No new save, wire or content number.** The saved count of a review now holds the flour wanted a year instead of all ever made; an old save's is written over at the next review, and nothing is decided from it.
+  11. **A race's people dig by the figure it was chosen by** (added while building). What an hour of its digging is worth is the mill's gain over its years, its keeping taken off, by the hours of race and wheel together. *Reason:* the field ditch's figure knows nothing of a mill, and people would have dug by one worth and chosen by another.
+  12. **Ninety days of tallies are enough to read a year's grinding from** (NUDGE; it was 180 days between two counts). *Reason:* the tallies hold a season or two and never more, and a household asked early in a season must still have an answer; fewer days would read a few weeks for a year. New households are told so on their page and are no one's customers until then.
+  *The rule, written before anything was run.* First step (`run.sh` of this slice): clippy, the library's tests and the mill, ditch, drive and household-day scenes; a paired digest against `d0a80ae9` in worlds where nobody knows a water way, which must be equal but for `meta`; then `mill_worth`, which lives worlds of the survey's own kind (river valley, seeds 1 to 10 with four bands of the default size) for two years, teaches one person in each home the wheel, reads every home's answer without building, then lets the reviews build and lives two years more.
+  - **It works** if a site is found worth building in between one settlement in fifty and one in three (the survey: 7 % for one family alone and a further 16 % with toll, against saddle querns); if over the mills dug in time, all together, the toll that came is at least half of what was counted on; and if most refusals name water, digging or custom and not a missing figure.
+  - **It does nothing** if no settlement of the ten worlds builds, while the survey's method finds sites there: then the first reason in the counts is looked into before anything is changed, and no value is moved to bring a mill sooner.
+  - **It does harm** if the toll that came is under a fifth of what was counted on; if a household leaves its fields or goes hungry digging (more members hungry in households with a race under way than in the others of their settlement, over the same days, by more than a tenth of them); or if a review takes longer than two seconds. Between works and harm it is read as unproved, kept, and written so.
+  - Later, and not in the first step: the arc at pace 1 and 10 on several seeds, for who found each step, who learned it, which sites were weighed and why refused. No mill in most settlements is right, not a fault.

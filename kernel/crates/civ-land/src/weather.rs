@@ -72,6 +72,10 @@ pub const CLIMATOLOGY_YEARS: usize = 300;
 /// The recurrence of a river's bankfull flow, years: the median of forty gauged sites (research
 /// 03-02 §2.1, "1.01–9.7; median 1.4"), taken for every reach.
 pub const BANKFULL_RECURRENCE_YEARS: f64 = 1.4;
+/// Whole years of the landscape's surplus kept day by day, to say how low its rivers fall
+/// ([`crate::Water::low_flow_share`]; slice B29). NUDGE: ten, about what people remember of a
+/// stream; no report gives it.
+pub const LOW_FLOW_YEARS: usize = 10;
 
 /// The months' names, January first, for the kernel's words.
 pub const MONTH_NAMES: [&str; 12] = [
@@ -447,6 +451,9 @@ pub struct Climatology {
     /// comes once in [`BANKFULL_RECURRENCE_YEARS`], of the climatology's years routed through the
     /// landscape's runoff store with the ground's share as an even base flow.
     pub bankfull_flow_factor: f64,
+    /// The first [`LOW_FLOW_YEARS`] of the climatology's years, what the reference soil could not
+    /// hold on each day, mm (slice B29).
+    pub years_surplus_mm: Vec<f64>,
 }
 
 /// The flow, against the mean, that the year's highest reaches once in
@@ -641,6 +648,7 @@ impl Climatology {
             surplus_mm_per_day: 0.0,
             fuel_moisture_mean: 0.0,
             bankfull_flow_factor: 1.0,
+            years_surplus_mm: Vec::new(),
         };
         c.measure(params, water, landscape);
         c
@@ -708,6 +716,9 @@ impl Climatology {
         self.surplus_mm_per_day = surplus / (years * DAYS_PER_YEAR) as f64;
         self.bankfull_flow_factor =
             bankfull_flow_factor(&surpluses, self.surplus_mm_per_day, routing);
+        surpluses.truncate(LOW_FLOW_YEARS * DAYS_PER_YEAR as usize);
+        surpluses.shrink_to_fit();
+        self.years_surplus_mm = surpluses;
         self.fuel_moisture_mean = fuel / (years * DAYS_PER_YEAR) as f64;
         for r in w.months.iter().filter(|r| r.year > 1) {
             let m = usize::from(r.month);

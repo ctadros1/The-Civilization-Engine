@@ -23,7 +23,7 @@ use civ_agents::ledger::WageKind;
 use civ_agents::market::month_of;
 use civ_agents::params::{Behavior, GoodDef, GoodUse, PowerSource};
 use civ_agents::person::{Flow, Flows};
-use civ_agents::population::{CLAIMS, Dealt, MillTrips, WISHES, cell_of};
+use civ_agents::population::{CLAIMS, Dealt, MillTrips, MillWeighed, WISHES, cell_of};
 use civ_content::ContentRegistry;
 use civ_core::time::{MINUTES_PER_DAY, MINUTES_PER_YEAR};
 use civ_core::{PermanentId, SimTime};
@@ -332,6 +332,9 @@ pub struct Row {
     pub domains: Vec<Domain>,
     /// Machines and lines standing, by kind.
     pub installations: BTreeMap<String, u64>,
+    /// What came of each household's last weighing of a mill of its own, by what decided it
+    /// ([`MillWeighed::name`]); one that knows no water way never weighs one.
+    pub mills_weighed: BTreeMap<String, u64>,
     pub workshops: Workshops,
     /// Ground that could be broken for a field within a field's walk of a lived-in settlement's
     /// hearth, hectares, whether or not something stands on it: gaps between fields and homes
@@ -772,6 +775,16 @@ fn workable(sim: &Sim) -> f64 {
     cells.len() as f64 * f64::from(map.cell_size_m).powi(2) / 10_000.0
 }
 
+/// How many households' last weighing of a mill of their own came to each answer (slice B29).
+fn mills_weighed(sim: &Sim) -> BTreeMap<String, u64> {
+    let mut out = BTreeMap::new();
+    let weighed = sim.people().mill_weighed.values();
+    for why in weighed.map(MillWeighed::name) {
+        *out.entry(why.to_owned()).or_default() += 1;
+    }
+    out
+}
+
 /// Machines and lines standing, by kind: installations by falling water whose headrace is dug,
 /// engines set at pits, every engine, dynamo, lift and telegraph instrument held, vehicles that go
 /// by an engine, and lines, mains, wires and hookups that are whole.
@@ -944,6 +957,7 @@ fn row(sim: &Sim, year: u32, counts: &Counts, since: Option<Since>) -> Row {
             })
             .collect(),
         installations: installations(sim),
+        mills_weighed: mills_weighed(sim),
         workshops: workshops(sim),
         workable_ha: workable(sim),
         on_anothers_ground: on_anothers_ground(&sim.land().fields),
@@ -1208,6 +1222,10 @@ pub fn row_words(r: &Row) -> String {
     line(
         "installations",
         listed(r.installations.iter().map(|(k, n)| format!("{k} {n}"))),
+    );
+    line(
+        "mills weighed, by what decided it",
+        listed(r.mills_weighed.iter().map(|(k, n)| format!("{k} {n}"))),
     );
     let w = &r.workshops;
     line(
@@ -1650,6 +1668,23 @@ mod tests {
         assert!(words.contains("farming, share of work hours: 55.0 %"));
         assert!(words.contains("found: Kilns (2, the first anywhere), Looms (1)"));
         assert!(words.contains("field work 1.50 over 10 h; workshops none hired"));
+    }
+
+    /// Slice B29: why no mill was built is counted, household by household, by its last weighing.
+    #[test]
+    fn why_mills_were_not_built_is_counted_by_what_decided_it() {
+        let mut sim = world();
+        assert!(mills_weighed(&sim).is_empty());
+        let weighed = &mut sim.people_mut_for_tests().mill_weighed;
+        weighed.insert(pid(1), MillWeighed::NoFall);
+        weighed.insert(pid(2), MillWeighed::LittleWater { kw: 0.1 });
+        weighed.insert(pid(3), MillWeighed::LittleWater { kw: 0.2 });
+        let now = Counts::of(&sim);
+        let row = row(&sim, 2, &now, None);
+        let want = [("little water".to_owned(), 2), ("no fall".to_owned(), 1)];
+        assert_eq!(row.mills_weighed, BTreeMap::from(want));
+        let words = "mills weighed, by what decided it: little water 2, no fall 1";
+        assert!(row_words(&row).contains(words));
     }
 
     #[test]

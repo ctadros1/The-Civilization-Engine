@@ -1,19 +1,26 @@
 //! Water mills set by choice (M10a slice DR, third part; ADR-0033 §5-6): a household whose people
-//! know the water mill and ground flour by hand last year weighs the hours a wheel would save
+//! know the water mill and have lately ground flour by hand weighs the hours a wheel would save
 //! against digging a headrace and building the wheel, sets one where a race along a reach near
 //! home leaves the wheel a fall, digs the race as a ditch is dug, and only then grinds cheaper;
-//! the count it weighs from is saved; and a household that knows no water way never weighs one.
+//! when it weighed one is saved; and a household that knows no water way never weighs one.
+//! What a mill is worth (breadth first, slice B29) is reckoned at low water, by the flour its
+//! owner's people grind and by the toll of the neighbours who would come.
 //! A household near a neighbour's working mill carries its grain there and grinds it for a toll
 //! (the fourth part), and weighs a mill of its own against that. It does so however its days are
 //! lived, and for no longer than it gains by (breadth first, slice B29).
 
 use civ_agents::ledger::Channel;
-use civ_agents::person::{Flow, MillSeen, Step, Target};
-use civ_agents::population::{DRIVE_HOURS, DriveBy, DriveDay, MillTrips};
+use civ_agents::person::{Step, Target};
+use civ_agents::population::{
+    DRIVE_HOURS, DriveBy, DriveDay, MillReckoning, MillTrips, MillWeighed,
+};
+use civ_agents::tallies::{LOOK_DAYS, Season, Tallies, season_of};
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_land::earth::EarthKind;
+use civ_sim::frames::facts::rows;
 use civ_sim::{NewWorld, Sim, persist};
+use civ_world::{Lake, WATER_LAKE, WATER_RIVER};
 use commons_persist::{SaveDir, SaveKind};
 use std::{path::Path, sync::OnceLock};
 
@@ -80,42 +87,489 @@ fn grown(sim: &Sim) -> Vec<(PermanentId, PermanentId)> {
         .collect()
 }
 
+/// `who` comes to know the ways named, but those they know already.
+fn learn(sim: &mut Sim, who: PermanentId, ways: &[&str]) {
+    for t in ways {
+        let t = format!("core:technique/{t}");
+        let i = sim.rules().catalog.technique_index(&t).expect(&t);
+        if !sim.people().person(who).is_some_and(|p| p.knows(i)) {
+            sim.introduce_technique(who, &t, false).expect("introduced");
+        }
+    }
+}
+
+/// The water mill and the ways it is come to by.
+const MILL_WAYS: [&str; 3] = ["rotary_quern", "jointed_frame", "water_wheel"];
+
+/// The looks, a week apart, that a year's grinding is read from: ninety days and one more.
+const LOOKS: u16 = 13;
+
+/// Leaves `household` with `hours` of grinding by hand and no other work in its memory, over
+/// `looks` weeks.
+fn ground(sim: &mut Sim, household: PermanentId, hours: f32, looks: u16) {
+    let season = season_of(sim.now().day_index());
+    let mut kinds = sim.rules().catalog.activities.iter();
+    let by = kinds.position(|a| a.id == "core:activity/grind_grain");
+    let by = by.expect("grinding by hand") as u16;
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == household {
+            x.tallies = Tallies {
+                season,
+                now: Season {
+                    hours: vec![(by, hours)],
+                    looks,
+                    ..Season::default()
+                },
+                last: Season::default(),
+            };
+        }
+    }
+}
+
+/// Every household's people but `household`'s ground for `hours` hours lately.
+fn others_ground(sim: &mut Sim, household: PermanentId, hours: f32) {
+    for (h, _) in grown(sim) {
+        if h != household {
+            ground(sim, h, hours, LOOKS);
+        }
+    }
+}
+
+/// So many hours over the looks that they would eat no more flour than those make: a year's flour
+/// is reckoned at what they could eat.
+const ALL_THEY_EAT: f32 = 1000.0;
+
+/// What `household`, one of whose people knows the water mill, finds when it weighs one now.
+fn weighs(sim: &mut Sim, household: PermanentId) -> MillWeighed {
+    sim.with_ctx_for_tests(|pop, ctx| pop.weigh_mill_for_tests(ctx, household))
+        .expect("it knows the way")
+}
+
+/// The mill `household` reckons when it weighs one now.
+fn reckoned(sim: &mut Sim, household: PermanentId) -> MillReckoning {
+    let w = weighs(sim, household);
+    *w.reckoning().unwrap_or_else(|| panic!("no mill: {w}"))
+}
+
+/// `household`, by a fall it could use, has ground so much lately as makes `kg` a year, whatever its
+/// people's pace.
+fn grinds(sim: &mut Sim, household: PermanentId, kg: f64) {
+    let few = 20.0;
+    ground(sim, household, few, LOOKS);
+    let read = reckoned(sim, household).own_kg;
+    ground(sim, household, (f64::from(few) * kg / read) as f32, LOOKS);
+}
+
+/// Every river carries `m3s` over a mean year.
+fn carry(sim: &mut Sim, m3s: f32) {
+    for r in &mut sim.map_mut_for_tests().reaches {
+        r.discharge_m3s = m3s;
+    }
+}
+
+/// Makes the ground level about every river and lake but for a fall of two metres in a river near
+/// the home of `household`, whose people know the water mill, where it would set one as it is now:
+/// with all the flour it can eat ground by hand and plenty of water. The river's reach and the first
+/// of its cells below the fall; `None` where no such place would do. Only weighed, never lived: the
+/// rest of the world keeps the ground it was made with.
+fn a_fall_for(sim: &mut Sim, household: PermanentId) -> Option<(usize, usize)> {
+    let x = sim.people().household(household)?;
+    let (home, settlement) = (x.home, x.settlement?);
+    let hearth = hearth(sim, settlement);
+    ground(sim, household, ALL_THEY_EAT, LOOKS);
+    let map = sim.map().clone();
+    let far = |c: u32, p: (f32, f32)| {
+        let at = |v: u32| (v as f32 + 0.5) * map.cell_size_m;
+        (at(c % map.width) - p.0).hypot(at(c / map.width) - p.1)
+    };
+    // Clear of the hearth, so that another mill may stand there.
+    let mut near = Vec::new();
+    for (r, reach) in map.reaches.iter().enumerate() {
+        for (i, &c) in reach.cells.iter().enumerate().skip(1) {
+            let river = map.water[c as usize] == WATER_RIVER;
+            if river && far(c, home) < 350.0 && far(c, hearth) > 80.0 {
+                near.push((far(c, home), r, i));
+            }
+        }
+    }
+    near.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (_, r, i) in near {
+        let level = sim.map_mut_for_tests();
+        level.elevation.fill(100.0);
+        for lake in &mut level.lakes {
+            lake.level_m = 100.0;
+        }
+        for reach in &mut level.reaches {
+            (reach.discharge_m3s, reach.width_m) = (2.0, 4.0);
+        }
+        for &c in &map.reaches[r].cells[i..] {
+            level.elevation[c as usize] = 98.0;
+        }
+        if matches!(weighs(sim, household), MillWeighed::Begun(_)) {
+            return Some((r, i));
+        }
+    }
+    None
+}
+
+/// Where settlement `s` has its hearth.
+fn hearth(sim: &Sim, s: PermanentId) -> (f32, f32) {
+    let s = sim.land().settlements.iter().find(|x| x.id == s);
+    s.expect("a settlement").hearth_m
+}
+
+/// A village on level ground, all of whose homes know the water mill, by a river that falls two
+/// metres near one of them ([`a_fall_for`]): the world, that household, one of its people, and the
+/// fall. It has ground all it can eat and its neighbours nothing, and it rains alike every day.
+struct ByAFall {
+    sim: Sim,
+    household: PermanentId,
+    who: PermanentId,
+    fall: (usize, usize),
+    /// The world's water before anybody asked how low the rivers fall, which is worked out once.
+    unasked: civ_land::Water,
+}
+
+fn by_a_fall() -> ByAFall {
+    let mut sim = village();
+    let unasked = sim.land().water.clone();
+    let mut most = grown(&sim);
+    for &(_, who) in &most {
+        learn(&mut sim, who, &["water_wheel"]);
+    }
+    rain(&mut sim, |_| true);
+    let mouths = |sim: &Sim, h| sim.people().household(h).expect("one").members.len();
+    most.sort_by_key(|&(h, _)| std::cmp::Reverse(mouths(&sim, h)));
+    for (household, who) in most {
+        others_ground(&mut sim, household, 0.0);
+        if let Some(fall) = a_fall_for(&mut sim, household) {
+            return ByAFall {
+                sim,
+                household,
+                who,
+                fall,
+                unasked,
+            };
+        }
+    }
+    panic!("no home here has a river near it")
+}
+
+/// The landscape's years leave over the same water a year as they did, but all of it on the days
+/// of the year that `wet` says, alike.
+fn rain(sim: &mut Sim, wet: impl Fn(i64) -> bool) {
+    let year = civ_core::time::DAYS_PER_YEAR;
+    let days = (0..year).filter(|&d| wet(d)).count() as f64;
+    let c = &mut sim.land_mut_for_tests().climatology;
+    let each = c.surplus_mm_per_day * year as f64 / days;
+    c.years_surplus_mm = (0..10 * year)
+        .map(|d| if wet(d % year) { each } else { 0.0 })
+        .collect();
+}
+
+/// The hours a year that keeping a mill asks.
+const KEEPING_H: f64 = 100.0;
+
+/// The hours `r` leaves its owner over `years` years.
+fn left_h(r: &MillReckoning, years: f64) -> f64 {
+    (r.gain_h - KEEPING_H) * years - r.dig_h - r.wheel_h
+}
+
+fn review(sim: &mut Sim, household: PermanentId) {
+    sim.with_ctx_for_tests(|pop, ctx| pop.review_mill_for_tests(ctx, household));
+}
+
+/// Slice B29: a household whose neighbours grind nothing builds for its own flour alone, where that
+/// pays for the race, the wheel and the mill's keeping; its page says so, and its people dig by what
+/// they built for.
+#[test]
+fn a_household_builds_a_mill_for_its_own_flour_alone_where_that_pays() {
+    let ByAFall {
+        mut sim,
+        household: h,
+        ..
+    } = by_a_fall();
+    let years = sim.rules().people.ditches.life_years;
+    let r = reckoned(&mut sim, h);
+    assert_eq!((r.homes, r.custom_kg, r.toll_kg()), (0, 0.0, 0.0), "{r}");
+    assert!(r.own_kg > 0.0 && r.gain_h > KEEPING_H, "{r}");
+    assert!(left_h(&r, years) > 0.0, "{r}");
+    // A race of a few cells is as good as a long one.
+    assert!(r.race_m < 100.0 && r.head_m > 1.5 && r.head_m <= 2.0, "{r}");
+    // Its people eat no more than so much.
+    let mouths = sim.people().household(h).expect("one").members.len() as f64;
+    let p = &sim.rules().people.household;
+    let kcal = sim.rules().catalog.goods[good(&sim, "flour")].kcal_per_kg;
+    let eaten = mouths * p.daily_kcal_per_person * 365.0 / kcal;
+    assert!(
+        (r.own_kg - eaten).abs() < 1e-6,
+        "{} of {eaten} kg",
+        r.own_kg
+    );
+
+    let told = |sim: &Sim| {
+        let all = rows(sim, civ_schema::wire::FactSubject::Household, h.get()).expect("rows");
+        all.into_iter().find(|r| r.key == "mill.weighed")
+    };
+    assert_eq!(told(&sim), None, "it has not weighed one for itself");
+    review(&mut sim, h);
+    let set = &sim.land().installations;
+    assert_eq!(set.iter().map(|i| i.owner).collect::<Vec<_>>(), [h]);
+    assert_eq!(set[0].head_m, r.head_m);
+    let row = told(&sim).expect("a row");
+    assert_eq!(row.value, "worth building");
+    assert!(row.why.contains("kW at low water"), "{}", row.why);
+    // Each hour they dig, or build the wheel, spares so many over its years.
+    let worth = f64::from(sim.people().household(h).expect("one").ditch_worth);
+    let of_all = (r.gain_h - KEEPING_H) * years / (r.dig_h + r.wheel_h);
+    assert!((worth / of_all - 1.0).abs() < 1e-6, "{worth} of {of_all}");
+    assert!(worth > 1.0);
+}
+
+/// Slice B29: a household whose own flour falls short of paying for a mill builds none, and builds
+/// one once its neighbours have grain they would bring to it.
+#[test]
+fn a_household_builds_a_mill_since_its_neighbours_would_come() {
+    let ByAFall {
+        mut sim,
+        household: h,
+        ..
+    } = by_a_fall();
+    let years = sim.rules().people.ditches.life_years;
+    // A tenth less than its own flour would have to be to pay for it.
+    let r = reckoned(&mut sim, h);
+    let pays = (KEEPING_H + (r.dig_h + r.wheel_h) / years) * r.own_kg / r.gain_h;
+    assert!(pays < r.own_kg, "{pays} kg would pay for it: {r}");
+    grinds(&mut sim, h, 0.9 * pays);
+    let alone = weighs(&mut sim, h);
+    assert!(
+        matches!(
+            alone,
+            MillWeighed::NotWorth(_) | MillWeighed::LittleCustom(_)
+        ),
+        "{alone}"
+    );
+    let alone = *alone.reckoning().expect("one");
+    assert!(left_h(&alone, years) < 0.0 && alone.homes == 0, "{alone}");
+    review(&mut sim, h);
+    assert!(sim.land().installations.is_empty(), "its own is too little");
+
+    others_ground(&mut sim, h, ALL_THEY_EAT);
+    let served = weighs(&mut sim, h);
+    assert!(matches!(served, MillWeighed::Begun(_)), "{served}");
+    let served = *served.reckoning().expect("one");
+    assert!(served.homes > 0 && served.homes as usize <= grown(&sim).len());
+    assert!((served.own_kg - alone.own_kg).abs() < 1e-6, "{served}");
+    assert!((served.toll_kg() - served.custom_kg / 16.0).abs() < 1e-9);
+    assert!(served.gain_h > alone.gain_h, "{served}, not {alone}");
+    review(&mut sim, h);
+    let set = &sim.land().installations;
+    assert_eq!(set.iter().map(|i| i.owner).collect::<Vec<_>>(), [h]);
+}
+
+/// Slice B29: no mill is built for tolls nobody pays. Neighbours who would not come are not counted:
+/// where another's mill is nearer them, though its race is still to dig; where the walk is too long;
+/// and where the toll and the wait at a weak wheel leave them no better off than their own stones,
+/// though its owner, who pays no toll, still would be.
+#[test]
+fn neighbours_who_would_not_come_to_a_mill_are_not_counted() {
+    let ByAFall {
+        mut sim,
+        household: h,
+        ..
+    } = by_a_fall();
+    others_ground(&mut sim, h, ALL_THEY_EAT);
+    // Everybody grinds as well as the best of its people: a neighbour much slower at the quern
+    // would still gain by a wheel too weak to spare its owner anything.
+    let milling = sim.rules().catalog.skill_index("core:skill/milling");
+    let milling = milling.expect("a skill");
+    let its = sim.people().people.iter().filter(|(_, p)| p.household == h);
+    let best = its.map(|(_, p)| p.skill(milling)).fold(0.0, f64::max);
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        p.set_skill(milling, best);
+    }
+    let all = reckoned(&mut sim, h);
+    assert!(all.homes > 0 && all.custom_kg > 0.0, "{all}");
+    let nobody = |r: MillReckoning, why: &str| {
+        assert_eq!((r.homes, r.custom_kg), (0, 0.0), "{why}: {r}");
+        assert!((r.own_kg - all.own_kg).abs() < 1e-6, "its own is its own");
+        assert!(r.gain_h < all.gain_h, "{r}, not {all}");
+    };
+
+    // Another household's, at the hearth every one of them walks from.
+    let s = sim.people().household(h).expect("one").settlement;
+    let s = s.expect("a village");
+    let mut others = grown(&sim).into_iter().map(|(o, _)| o);
+    let other = others.find(|&o| o != h).expect("a neighbour");
+    wheel_of(&mut sim, other, 0.5);
+    let at = hearth(&sim, s);
+    let mills = &mut sim.land_mut_for_tests().installations;
+    mills.last_mut().expect("it").at = [f64::from(at.0), f64::from(at.1)];
+    nobody(reckoned(&mut sim, h), "a mill nearer them");
+    sim.land_mut_for_tests().installations.clear();
+    assert_eq!(reckoned(&mut sim, h), all, "as before");
+
+    // Their hearth as far away as the ground allows.
+    let map = sim.map().clone();
+    let home = sim.people().household(h).expect("one").home;
+    let middle = |c: usize| {
+        let at = |v: usize| (v as f32 + 0.5) * map.cell_size_m;
+        (at(c % map.width as usize), at(c / map.width as usize))
+    };
+    let far = |c: usize| {
+        let p = middle(c);
+        (p.0 - home.0).hypot(p.1 - home.1)
+    };
+    let away = (0..map.elevation.len())
+        .filter(|&c| sim.nav().walkable(c))
+        .max_by(|&a, &b| far(a).total_cmp(&far(b)))
+        .expect("ground to walk");
+    assert!(
+        far(away) > 3800.0,
+        "{} m, over three quarters of an hour",
+        far(away)
+    );
+    let moved = middle(away);
+    let to = |sim: &mut Sim, at: (f32, f32)| {
+        let places = &mut sim.land_mut_for_tests().settlements;
+        places.iter_mut().find(|x| x.id == s).expect("it").hearth_m = at;
+    };
+    to(&mut sim, moved);
+    nobody(reckoned(&mut sim, h), "too far");
+    to(&mut sim, at);
+    assert_eq!(reckoned(&mut sim, h).homes, all.homes, "back again");
+
+    // Less and less water, until nobody would come and its owner's people still would.
+    let mut m3s = 2.0;
+    let weak = loop {
+        m3s *= 0.9;
+        carry(&mut sim, m3s);
+        let r = reckoned(&mut sim, h);
+        if r.homes == 0 {
+            break r;
+        }
+    };
+    assert!(weak.kw > 0.0 && weak.kw < all.kw, "{weak}");
+    nobody(weak, "a toll and a wait above their own grinding");
+}
+
+/// Slice B29: a site is weighed by the water its wheel is lived with. By a stream that runs alike
+/// all year a household builds; by one that carries as much in a year, all of it in spring, and is
+/// near dry in late summer, it does not, for all that the stream runs stronger in spring.
+#[test]
+fn a_stream_strong_in_spring_and_near_dry_in_late_summer_turns_no_mill() {
+    let ByAFall {
+        mut sim,
+        household: h,
+        unasked,
+        ..
+    } = by_a_fall();
+    // The least water, by fifths, it would build by were it as much in every month.
+    let mut m3s = 2.0;
+    loop {
+        carry(&mut sim, m3s * 0.8);
+        if !matches!(weighs(&mut sim, h), MillWeighed::Begun(_)) {
+            break;
+        }
+        m3s *= 0.8;
+    }
+    carry(&mut sim, m3s);
+    let even = weighs(&mut sim, h);
+    assert!(matches!(even, MillWeighed::Begun(_)), "{even}");
+    let kw = |w: &MillWeighed| match w {
+        MillWeighed::LittleWater { kw } => *kw,
+        w => w.reckoning().unwrap_or_else(|| panic!("no mill: {w}")).kw,
+    };
+    let share = |sim: &Sim| sim.land().low_flow_share(&sim.rules().land);
+    let steady = share(&sim);
+    let fed_in = |sim: &mut Sim, wet: &dyn Fn(i64) -> bool| {
+        rain(sim, wet);
+        sim.land_mut_for_tests().water = unasked.clone();
+    };
+    // March to the end of May.
+    fed_in(&mut sim, &|d| (59..151).contains(&d));
+    let low = share(&sim);
+    assert!(low > 0.0 && low < 0.8 * steady, "{low}, not {steady}");
+    let dry = weighs(&mut sim, h);
+    assert!(!matches!(dry, MillWeighed::Begun(_)), "{dry}");
+    assert!(
+        (kw(&dry) / kw(&even) - low / steady).abs() < 0.02,
+        "by its low water: {dry}, not {even}"
+    );
+    review(&mut sim, h);
+    assert!(sim.land().installations.is_empty(), "near dry, none");
+    fed_in(&mut sim, &|_| true);
+    review(&mut sim, h);
+    assert_eq!(sim.land().installations.len(), 1, "alike all year, one");
+}
+
+/// Slice B29: where a river runs into a lake its water falls to the lake's surface, not to its bed: a
+/// lake that stands level with the river turns no wheel however deep it is, and one that stands
+/// two metres lower gives two metres of fall.
+#[test]
+fn a_lake_beside_the_site_is_taken_at_its_surface_and_never_at_its_bed() {
+    let ByAFall {
+        mut sim,
+        household: h,
+        fall: (r, i),
+        ..
+    } = by_a_fall();
+    let was = reckoned(&mut sim, h);
+    let stands = |sim: &mut Sim, level_m: f32| {
+        let map = sim.map_mut_for_tests();
+        let id = map.lakes.len() as u32 + 1;
+        let under = map.reaches[r].cells[i..].to_vec();
+        for &c in &under {
+            let c = c as usize;
+            (map.water[c], map.lake_id[c], map.elevation[c]) = (WATER_LAKE, id, 90.0);
+        }
+        map.lakes.push(Lake {
+            id,
+            level_m,
+            spill_m: level_m,
+            closed: false,
+            cell_count: under.len() as u32,
+            area_m2: 64.0 * under.len() as f64,
+            volume_m3: 640.0 * under.len() as f64,
+            catchment_m2: 64.0 * under.len() as f64,
+            outlet_cell: None,
+            centroid_m: (0.0, 0.0),
+        });
+    };
+    stands(&mut sim, 100.0);
+    let level = weighs(&mut sim, h);
+    assert_eq!(level, MillWeighed::NoFall, "{level}");
+    stands(&mut sim, 98.0);
+    let lower = reckoned(&mut sim, h);
+    assert!(
+        lower.head_m > 1.5 && lower.head_m <= 2.0,
+        "{lower}, and by the river {was}"
+    );
+}
+
 #[test]
 fn a_household_that_grinds_by_hand_sets_a_mill_where_a_race_falls_and_turns_it_once_dug() {
     let mut sim = village();
     let (flour, wheel) = (good(&sim, "flour"), good(&sim, "water_wheel"));
     let households = grown(&sim);
     assert!(!households.is_empty());
+    let lived_on = sim.map().clone();
     // A household that knows no water way does not weigh one, nor count for it.
     let (h0, _) = households[0];
     sim.with_ctx_for_tests(|pop, ctx| pop.review_mill_for_tests(ctx, h0));
     assert!(sim.people().household(h0).expect("h").mill_seen.is_none());
     assert!(sim.land().installations.is_empty());
-    // Every household's grown member learns the water mill; each ground 600 kg of flour by hand
-    // in the year since its last count.
+    // Every household's grown member learns the water mill, and each has lately ground by hand all
+    // the flour it eats; near one of their homes the river falls.
     for &(_, who) in &households {
-        for t in [
-            "core:technique/rotary_quern",
-            "core:technique/jointed_frame",
-            "core:technique/water_wheel",
-        ] {
-            // What they came to know in the village's forty days they keep.
-            let i = sim.rules().catalog.technique_index(t).expect(t);
-            if sim.people().person(who).is_some_and(|p| p.knows(i)) {
-                continue;
-            }
-            sim.introduce_technique(who, t, false).expect("introduced");
-        }
+        learn(&mut sim, who, &MILL_WAYS);
     }
-    let today = sim.now().day_index();
-    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
-        let made = x.flows.get(Flow::Made, flour);
-        x.flows.add(Flow::Made, flour, 600.0);
-        x.mill_seen = Some(MillSeen {
-            day: today - 365,
-            kg: made,
-        });
-    }
+    others_ground(&mut sim, h0, ALL_THEY_EAT);
+    ground(&mut sim, h0, ALL_THEY_EAT, LOOKS);
+    let falls = households
+        .iter()
+        .any(|&(h, _)| a_fall_for(&mut sim, h).is_some());
+    assert!(falls, "a river near a home");
     let before: Vec<_> = households
         .iter()
         .map(|&(h, _)| {
@@ -200,7 +654,9 @@ fn a_household_that_grinds_by_hand_sets_a_mill_where_a_race_falls_and_turns_it_o
         after[flour].expect("flour has a cost"),
     );
     assert!(now < was, "flour at {now} h/kg against {was} by hand");
-    // Saved and loaded, the counts and the mills are as they were, to the byte.
+    // Saved and loaded, the weighings and the mills are as they were, to the byte: on the ground the
+    // world was made with.
+    sim.map_mut_for_tests().clone_from(&lived_on);
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
     let saves = SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
     let saved = persist::save(&mut sim, &saves, SaveKind::Manual, "mill").expect("saves");
@@ -356,69 +812,40 @@ fn a_household_grinds_at_a_neighbours_mill_for_its_toll_and_builds_none_of_its_o
     assert!((o1[flour] - o0[flour] - made / 16.0).abs() < 1e-6);
     // The owner's wheel wore by the hours it turned.
     assert!(o1[wheel] < o0[wheel]);
-    // A customer that knows the mill and grinds 600 kg a year weighs its own against the toll
-    // and, with a working mill this near, sets none.
-    for t in [
-        "core:technique/rotary_quern",
-        "core:technique/jointed_frame",
-        "core:technique/water_wheel",
-    ] {
-        sim.introduce_technique(carrier, t, false)
-            .expect("introduced");
-    }
-    let today = sim.now().day_index();
-    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
-        if x.id == customer {
-            let made = x.flows.get(Flow::Made, flour);
-            x.flows.add(Flow::Made, flour, 600.0);
-            x.mill_seen = Some(MillSeen {
-                day: today - 365,
-                kg: made,
-            });
-        }
-    }
-    sim.with_ctx_for_tests(|pop, ctx| pop.review_mill_for_tests(ctx, customer));
+    // A customer that knows the mill and grinds 400 kg a year, by a fall of its own, would build for
+    // that and for its neighbours' tolls; with a working mill nearer them all it weighs its own
+    // against the toll there, and sets none.
+    learn(&mut sim, carrier, &MILL_WAYS);
+    others_ground(&mut sim, customer, ALL_THEY_EAT);
+    let mut theirs = sim.land_mut_for_tests().installations.remove(0);
+    a_fall_for(&mut sim, customer).expect("a river near its home");
+    grinds(&mut sim, customer, 400.0);
+    let without = weighs(&mut sim, customer);
+    assert!(matches!(without, MillWeighed::Begun(_)), "{without}");
+    let s = sim.people().household(customer).expect("one").settlement;
+    let at = hearth(&sim, s.expect("a village"));
+    theirs.at = [f64::from(at.0), f64::from(at.1)];
+    sim.land_mut_for_tests().installations.push(theirs);
+    review(&mut sim, customer);
     assert_eq!(sim.land().installations.len(), 1, "no second mill");
+    let why = sim.people().mill_weighed[&customer];
+    assert!(matches!(why, MillWeighed::Neighbour(_)), "{why}");
 }
 
-/// Coverage (backlog E; M10a slice DR, third part): a household weighs a mill on a year's making
-/// read between two counts at least 180 days apart: a count fewer days back is only taken anew
-/// and sets no mill, nor does one with nothing made since it; one a year back with 600 kg ground
-/// since sets one where a site serves; and a household that owns a mill sets no second.
+/// Coverage (backlog E; M10a slice DR, third part; slice B29): a household weighs a mill on a year's
+/// grinding read from what it remembers of at least ninety days: one that remembers fewer sets no
+/// mill however much it ground in them, nor does one that ground nothing; one that ground all it
+/// eats sets one where a site serves; and a household that owns a mill sets no second.
 #[test]
-fn a_mill_is_weighed_on_a_year_read_between_counts_and_one_household_sets_one() {
-    let mut sim = village();
-    let flour = good(&sim, "flour");
-    let households = grown(&sim);
-    for &(_, who) in &households {
-        for t in [
-            "core:technique/rotary_quern",
-            "core:technique/jointed_frame",
-            "core:technique/water_wheel",
-        ] {
-            let i = sim.rules().catalog.technique_index(t).expect(t);
-            if sim.people().person(who).is_some_and(|p| p.knows(i)) {
-                continue;
-            }
-            sim.introduce_technique(who, t, false).expect("introduced");
-        }
-    }
+fn a_mill_is_weighed_on_ninety_days_of_grinding_and_one_household_sets_one() {
+    let ByAFall {
+        mut sim,
+        household: h,
+        who,
+        ..
+    } = by_a_fall();
+    learn(&mut sim, who, &MILL_WAYS);
     let today = sim.now().day_index();
-    let count = |sim: &mut Sim, h: PermanentId, days_back: i64, ground: f64| {
-        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
-            if x.id == h {
-                let made = x.flows.get(Flow::Made, flour);
-                x.flows.add(Flow::Made, flour, ground);
-                x.mill_seen = Some(MillSeen {
-                    day: today - days_back,
-                    kg: made,
-                });
-            }
-        }
-    };
-    let review = |sim: &mut Sim, h: PermanentId| {
-        sim.with_ctx_for_tests(|pop, ctx| pop.review_mill_for_tests(ctx, h));
-    };
     let mills_of = |sim: &Sim, h: PermanentId| {
         sim.land()
             .installations
@@ -426,45 +853,38 @@ fn a_mill_is_weighed_on_a_year_read_between_counts_and_one_household_sets_one() 
             .filter(|i| i.owner == h)
             .count()
     };
-    // The household of the first test's kind that sets one when its year is read.
-    let mut setter = None;
-    for &(h, _) in &households {
-        // A count a hundred days back: taken anew, no mill.
-        count(&mut sim, h, 100, 600.0);
-        review(&mut sim, h);
-        assert_eq!(mills_of(&sim, h), 0, "too few days between counts");
-        let seen = sim
-            .people()
-            .household(h)
-            .expect("h")
-            .mill_seen
-            .expect("counted");
-        assert_eq!(seen.day, today, "taken anew");
-        assert_eq!(
-            seen.kg,
-            sim.people()
-                .household(h)
-                .expect("h")
-                .flows
-                .get(Flow::Made, flour)
-        );
-        // A year back, nothing ground since: no mill.
-        count(&mut sim, h, 365, 0.0);
-        review(&mut sim, h);
-        assert_eq!(mills_of(&sim, h), 0, "nothing made, nothing saved");
-        // A year back, 600 kg ground since.
-        count(&mut sim, h, 365, 600.0);
-        review(&mut sim, h);
-        if mills_of(&sim, h) == 1 {
-            setter = Some(h);
-            break;
-        }
+    let seen = |sim: &Sim, h: PermanentId| {
+        let x = sim.people().household(h).expect("h");
+        x.mill_seen.expect("weighed")
+    };
+    for (o, _) in grown(&sim) {
+        // Twelve weeks remembered.
+        ground(&mut sim, o, ALL_THEY_EAT, LOOKS - 1);
+        review(&mut sim, o);
+        assert_eq!(mills_of(&sim, o), 0, "too few days remembered");
+        assert_eq!((seen(&sim, o).day, seen(&sim, o).kg), (today, 0.0));
+        let days = LOOK_DAYS * i64::from(LOOKS - 1);
+        let why = sim.people().mill_weighed[&o];
+        assert_eq!(why, MillWeighed::TooSoon { days }, "{why}");
+        // A week more, and nothing ground in it all.
+        ground(&mut sim, o, 0.0, LOOKS);
+        review(&mut sim, o);
+        assert_eq!(mills_of(&sim, o), 0, "nothing made, nothing saved");
+        let why = sim.people().mill_weighed[&o];
+        assert_eq!(why, MillWeighed::NothingGround, "{why}");
     }
-    let h = setter.expect("a household that sets a mill, as the first test finds");
+    // As much ground as it eats, and by its neighbours.
+    others_ground(&mut sim, h, ALL_THEY_EAT);
+    ground(&mut sim, h, ALL_THEY_EAT, LOOKS);
+    review(&mut sim, h);
+    assert_eq!(mills_of(&sim, h), 1, "a household that sets a mill");
+    assert_eq!(seen(&sim, h).day, today);
+    assert!(seen(&sim, h).kg > 0.0);
     // Owning one, it sets no second, however much it grinds.
-    count(&mut sim, h, 365, 6000.0);
+    ground(&mut sim, h, 10.0 * ALL_THEY_EAT, LOOKS);
     review(&mut sim, h);
     assert_eq!(mills_of(&sim, h), 1, "one to a household");
+    assert_eq!(sim.people().mill_weighed[&h], MillWeighed::Busy);
 }
 
 /// Coverage (backlog E; M10a slice DR, fourth part): a neighbour's mill is one to grind at only
@@ -540,51 +960,33 @@ fn a_neighbours_mill_is_seen_only_with_its_wheel_and_by_one_with_grain() {
 fn a_household_beside_an_engine_that_grinds_for_a_toll_sets_no_mill_at_its_review() {
     /// The kernel's purpose tag for the day of the year a household weighs a mill.
     const PURPOSE_MILL_REVIEW: u64 = 0x6d69_6c6c_7276_7631;
+    // The wheel alone, by the observer's hand, so that a household pays for a mill by its own flour:
+    // its neighbours have ground none, so none of theirs is counted on.
     let teach = |sim: &mut Sim| {
         for (_, who) in grown(sim) {
-            for t in [
-                "core:technique/rotary_quern",
-                "core:technique/jointed_frame",
-                "core:technique/water_wheel",
-            ] {
-                let i = sim.rules().catalog.technique_index(t).expect(t);
-                if !sim.people().person(who).is_some_and(|p| p.knows(i)) {
-                    sim.introduce_technique(who, t, false).expect("introduced");
-                }
-            }
+            learn(sim, who, &["water_wheel"]);
         }
     };
-    let ground_a_year = |sim: &mut Sim, h: PermanentId| {
-        let (flour, today) = (good(sim, "flour"), sim.now().day_index());
-        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
-            if x.id == h {
-                let made = x.flows.get(Flow::Made, flour);
-                x.flows.add(Flow::Made, flour, 600.0);
-                x.mill_seen = Some(MillSeen {
-                    day: today - 365,
-                    kg: made,
-                });
-            }
+    let would_set = |sim: &mut Sim, h: PermanentId| {
+        others_ground(sim, h, 0.0);
+        a_fall_for(sim, h).is_some() && {
+            grinds(sim, h, 500.0);
+            matches!(weighs(sim, h), MillWeighed::Begun(_))
         }
     };
     // Of the households that would set a mill, the one whose day of the year comes first.
     let mut sim = village();
     teach(&mut sim);
     let today = sim.now().day_index();
-    for (h, _) in grown(&sim) {
-        ground_a_year(&mut sim, h);
-        sim.with_ctx_for_tests(|pop, ctx| pop.review_mill_for_tests(ctx, h));
-    }
     let wait = |h: PermanentId| {
         let due = civ_core::Rng64::from_key(&[3, PURPOSE_MILL_REVIEW, h.get()]).next_u64() % 365;
         (due as i64 - today - 1).rem_euclid(365) + 1
     };
-    let (days, h) = sim
-        .land()
-        .installations
-        .iter()
-        .map(|i| (wait(i.owner), i.owner))
-        .min()
+    let mut due: Vec<_> = grown(&sim).iter().map(|&(h, _)| (wait(h), h)).collect();
+    due.sort_unstable();
+    let (days, h) = due
+        .into_iter()
+        .find(|&(_, h)| would_set(&mut sim, h))
         .expect("a household that would set a mill");
     let set_by_review = |gas: f64| {
         let mut sim = village();
@@ -608,7 +1010,8 @@ fn a_household_beside_an_engine_that_grinds_for_a_toll_sets_no_mill_at_its_revie
                 x.stores[fuel] = gas;
             }
         }
-        ground_a_year(&mut sim, h);
+        // The ground is made level for that last minute alone.
+        assert!(would_set(&mut sim, h), "with no mill open yet it would");
         sim.advance_minutes(1).expect("past midnight");
         let seen = sim.people().household(h).expect("h").mill_seen;
         assert_eq!(
@@ -618,6 +1021,9 @@ fn a_household_beside_an_engine_that_grinds_for_a_toll_sets_no_mill_at_its_revie
         );
         let opened = sim.people().drive_days.get(&neighbour);
         assert_eq!(opened.is_some_and(|d| d.mill), gas > 0.0);
+        let why = sim.people().mill_weighed[&h];
+        let beside = matches!(why, MillWeighed::Neighbour(_));
+        assert_eq!(beside, gas > 0.0, "{why}");
         sim.land().installations.iter().any(|i| i.owner == h)
     };
     assert!(set_by_review(0.0), "with no mill near, it sets its own");

@@ -963,6 +963,65 @@ struct Site {
     full: bool,
 }
 
+/// Minutes a session of `def` at a site lasts with `room` minutes for it and `left` of work left
+/// there: as long as they allow within the authored range, a shorter one only to finish the work.
+fn session_minutes(def: &ActivityDef, room: f64, left: f64) -> f64 {
+    room.min(f64::from(def.max_minutes))
+        .min(left)
+        .max(f64::from(def.min_minutes).min(left))
+        .max(1.0)
+}
+
+/// What a session of `hours` at a site is weighed by, points: the work, at `pace`, each hour of it
+/// worth `saves_per_hour`; the walk there and back, `walk_min` minutes each way; and the effort,
+/// for one of `sleep_pressure`.
+fn site_points(
+    def: &ActivityDef,
+    w: &DecisionParams,
+    (hours, pace): (f64, f64),
+    saves_per_hour: f64,
+    walk_min: f64,
+    sleep_pressure: f64,
+) -> [f64; 3] {
+    let walk = if walk_min > 0.5 {
+        -w.w_walk_hour * 2.0 * walk_min / 60.0
+    } else {
+        0.0
+    };
+    [
+        w.w_walk_hour * hours * pace * saves_per_hour,
+        walk,
+        -w.w_effort * (def.par - 1.0).max(0.0) * hours * sleep_pressure,
+    ]
+}
+
+/// What a trip to a neighbour's mill leaves whoever takes it, hours of work, and the hours they
+/// sit there, by the very rule their decision weighs it by ([`Behavior::Mill`]) with the whole of
+/// a day's light before them: a mill `walk_min` minutes away, `left_h` hours of grinding wanted
+/// there, each worth `saves_per_hour`, for one of `sleep_pressure`. `None` where nobody would walk
+/// so far (slice B29).
+pub(crate) fn mill_trip_h(
+    def: &ActivityDef,
+    w: &DecisionParams,
+    walk_min: f64,
+    (left_h, saves_per_hour): (f64, f64),
+    sleep_pressure: f64,
+) -> Option<(f64, f64)> {
+    if walk_min > f64::from(def.max_walk_minutes) || w.w_walk_hour <= 0.0 {
+        return None;
+    }
+    let hours = session_minutes(def, f64::INFINITY, left_h * 60.0) / 60.0;
+    let points = site_points(
+        def,
+        w,
+        (hours, 1.0),
+        saves_per_hour,
+        walk_min,
+        sleep_pressure,
+    );
+    Some((points.iter().sum::<f64>() / w.w_walk_hour, hours))
+}
+
 /// A session of work at `site` for activity `def` (M5c slice AW, M6a slice AY): as long as
 /// daylight allows within the authored range, a shorter session only to finish it; each hour of a
 /// capable adult's work worth the walking it saves the household (`reason`), and, while a share
@@ -992,32 +1051,21 @@ fn session_at_site(
     }
     let pace = (f.capacity * def.rate).max(0.05);
     let left = site.left_h * 60.0 / pace;
-    let minutes = room
-        .min(f64::from(def.max_minutes))
-        .min(left)
-        .max(f64::from(def.min_minutes).min(left))
-        .max(1.0);
-    let hours = minutes / 60.0;
-    term(
-        terms,
-        reason,
-        w.w_walk_hour * hours * pace * site.saves_per_hour,
+    let minutes = session_minutes(def, room, left);
+    let [work, walk, effort] = site_points(
+        def,
+        w,
+        (minutes / 60.0, pace),
+        site.saves_per_hour,
+        site.walk_min,
+        f.sleep_pressure,
     );
+    term(terms, reason, work);
     if site.duty > 0.0 {
         term(terms, Reason::PublicWork, site.duty);
     }
-    if site.walk_min > 0.5 {
-        term(
-            terms,
-            Reason::Walking,
-            -w.w_walk_hour * 2.0 * site.walk_min / 60.0,
-        );
-    }
-    term(
-        terms,
-        Reason::Effort,
-        -w.w_effort * (def.par - 1.0).max(0.0) * hours * f.sleep_pressure,
-    );
+    term(terms, Reason::Walking, walk);
+    term(terms, Reason::Effort, effort);
     Ok(vec![
         Step::Walk { to: site.at },
         Step::Work {

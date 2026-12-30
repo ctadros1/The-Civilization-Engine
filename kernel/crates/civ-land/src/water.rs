@@ -17,9 +17,13 @@
 //!
 //! Volumes are cubic metres, heads and elevations metres above the map's datum, time in days.
 
+use std::sync::OnceLock;
+
 use civ_core::rng::Rng64;
+use civ_core::time::DAYS_PER_YEAR;
 use civ_world::{WATER_LAKE, WATER_LAND, WATER_OCEAN, WorldMap};
 
+use crate::weather::month_of;
 use crate::{HabitatRule, Patches};
 
 /// Purpose tag for the aquifer's draws.
@@ -37,6 +41,21 @@ const SETTLE_TOLERANCE_M: f64 = 1e-5;
 
 /// Settling stops after this many sweeps whatever is left.
 const SETTLE_SWEEPS: u32 = 50_000;
+
+/// How high terrain cell `cell` stands to one who looks at it, metres: a lake's surface, the
+/// sea's, and elsewhere the ground or the river on it. Never a lake's bed.
+pub fn surface_m(map: &WorldMap, cell: usize) -> f64 {
+    let ground = map.elevation.get(cell).map_or(0.0, |&z| f64::from(z));
+    match map.water.get(cell) {
+        Some(&WATER_OCEAN) => f64::from(map.sea_level_m),
+        Some(&WATER_LAKE) => map
+            .lake_id
+            .get(cell)
+            .and_then(|&id| map.lakes.get((id as usize).checked_sub(1)?))
+            .map_or(ground, |l| f64::from(l.level_m)),
+        _ => ground,
+    }
+}
 
 /// One unit of ground the aquifer lies in, by the habitats over it (ADR-0021 §2).
 #[derive(Clone, Debug, PartialEq)]
@@ -227,18 +246,9 @@ impl Aquifer {
                         seep[p] = Some((i as u32, z));
                     }
                 }
-                w => {
+                _ => {
                     water_cells[p] += 1;
-                    let level = match w {
-                        WATER_OCEAN => f64::from(map.sea_level_m),
-                        WATER_LAKE => map
-                            .lake_id
-                            .get(i)
-                            .and_then(|&id| map.lakes.get((id as usize).checked_sub(1)?))
-                            .map_or(f64::from(z), |l| f64::from(l.level_m)),
-                        _ => f64::from(z),
-                    };
-                    stage_sum[p] += level;
+                    stage_sum[p] += surface_m(map, i);
                 }
             }
         }
@@ -407,6 +417,9 @@ pub struct Water {
     pub last_surplus_mm: f64,
     /// Scratch for a sub-step's inflows. Neither saved nor compared.
     scratch: Vec<f64>,
+    /// [`Water::low_flow_share`], once somebody has asked. Neither saved nor compared: it follows
+    /// from the ground and the landscape's weather, whatever day it is asked on.
+    low: OnceLock<f64>,
 }
 
 impl PartialEq for Water {
@@ -433,6 +446,7 @@ impl Water {
             runoff_mm: 0.0,
             last_surplus_mm: 0.0,
             scratch: Vec::new(),
+            low: OnceLock::new(),
         }
     }
 
@@ -588,6 +602,51 @@ impl Water {
         }
     }
 
+    /// The flow, against the mean, of the leanest month of a middling year (slice B29): what
+    /// `surpluses`, whole years of the landscape's daily surplus, mm, of mean `mean_surplus_mm`,
+    /// send down the rivers through this ground from where the mean settles it, a year lived first
+    /// to leave the mean behind. The world's own water is neither moved nor read, so a world
+    /// loaded says what the world it was saved from did. Worked out once, for whoever asks first:
+    /// years of the map's ground water, a second or so on the largest map. 1 with no surplus, or no
+    /// whole year, to reckon by.
+    pub fn low_flow_share(
+        &self,
+        params: &WaterParams,
+        mean_surplus_mm: f64,
+        surpluses: &[f64],
+    ) -> f64 {
+        let year = DAYS_PER_YEAR as usize;
+        if mean_surplus_mm <= 0.0 || surpluses.len() < year {
+            return 1.0;
+        }
+        *self.low.get_or_init(|| {
+            let mut water = Water {
+                aquifer: self.aquifer.clone(),
+                ..Water::default()
+            };
+            water.settle(params, mean_surplus_mm);
+            for &mm in &surpluses[..year] {
+                water.day(params, mm);
+            }
+            let mut leanest: Vec<f64> = surpluses
+                .chunks_exact(year)
+                .map(|days| {
+                    let mut months = [(0.0f64, 0.0f64); 12];
+                    for (d, &mm) in days.iter().enumerate() {
+                        water.day(params, mm);
+                        let (sum, n) = &mut months[month_of(d as i64)];
+                        *sum += water.flow_factor(params, mean_surplus_mm);
+                        *n += 1.0;
+                    }
+                    let means = months.iter().filter(|m| m.1 > 0.0).map(|m| m.0 / m.1);
+                    means.fold(f64::INFINITY, f64::min)
+                })
+                .collect();
+            leanest.sort_by(f64::total_cmp);
+            (leanest[(leanest.len() - 1) / 2] + leanest[leanest.len() / 2]) / 2.0
+        })
+    }
+
     /// The head under patch `p`, metres, if the aquifer has heads.
     pub fn head(&self, p: usize) -> Option<f64> {
         self.heads.get(p).copied()
@@ -740,7 +799,57 @@ mod tests {
             runoff_mm: 0.0,
             last_surplus_mm: 0.0,
             scratch: Vec::new(),
+            low: OnceLock::new(),
         }
+    }
+
+    /// Ten years of `rain(day of the year)` millimetres of surplus.
+    fn ten_years(rain: impl Fn(i64) -> f64) -> Vec<f64> {
+        (0..10 * DAYS_PER_YEAR)
+            .map(|d| rain(d % DAYS_PER_YEAR))
+            .collect()
+    }
+
+    /// Slice B29: a stream strong in spring and near dry in late summer is weighed at its low
+    /// flow, not at its mean, and the asking moves no water.
+    #[test]
+    fn the_leanest_month_of_a_stream_fed_in_spring_is_far_below_one_fed_all_year() {
+        let ground = |p: usize| 30.0 - 2.0 * (p % 6) as f32;
+        let river: Vec<(usize, f64)> = (0..5).map(|y| (y * 6 + 5, 18.0)).collect();
+        let settled = || {
+            let mut w = water(aquifer(6, 5, 20.0, 0.15, ground, &river), Vec::new());
+            w.settle(&params(0.5), 1.0);
+            w
+        };
+        let p = params(0.5);
+        let even = settled();
+        let of_even = even.low_flow_share(&p, 1.0, &ten_years(|_| 1.0));
+        assert!(
+            (of_even - 1.0).abs() < 1e-2,
+            "even rain, even flow: {of_even}"
+        );
+        // The same water a year, all of it in ninety days of spring.
+        let spring = |d: i64| {
+            let wet = (60..150).contains(&d);
+            if wet {
+                DAYS_PER_YEAR as f64 / 90.0
+            } else {
+                0.0
+            }
+        };
+        let fed = settled();
+        let low = fed.low_flow_share(&p, 1.0, &ten_years(spring));
+        assert!(low > 0.0 && low < 0.5 * of_even, "{low} against {of_even}");
+        assert!(fed == settled(), "the asking moved the water");
+        // It is the landscape's, not the day's: asked in a flood it says the same.
+        let mut later = settled();
+        for _ in 0..20 {
+            later.day(&p, 30.0);
+        }
+        assert_eq!(later.low_flow_share(&p, 1.0, &ten_years(spring)), low);
+        // With nothing to reckon by, the mean.
+        assert_eq!(settled().low_flow_share(&p, 0.0, &ten_years(spring)), 1.0);
+        assert_eq!(settled().low_flow_share(&p, 1.0, &[]), 1.0);
     }
 
     #[test]

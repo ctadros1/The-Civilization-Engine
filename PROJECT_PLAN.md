@@ -21281,3 +21281,65 @@ One line each. Don't re-litigate without a reason written next to the entry.
   **What may be said.** If the lines hold: "the household day no longer lays two fields on one piece of ground", and with the draw "and lays the claims it wants". "The founding hunger is mended" may be said only if L falls by a third or more (to 411 or fewer at the old figure). By the readers' slope of about 0.5 points per 0.01 ha, .01 to .02 ha a head in year 1 and .01 in year 2 would save about 30 to 45 of 616, which is inside chance and cannot be claimed.
 
   **Last gate:** Gate C on both fixtures, BASE and the side taken. No row may leave its tolerance that is inside it on BASE. A lone red on the coast's inequality is read again with ten lives, as decided above.
+- **Time past a once-a-day limit is counted, and given back to the day (2026-12-30; ADR-0032, amended; `claude/time-past-the-limit`, on `claude/claims-drawn`):** Decided by Claude under standing owner authority (2026-12-30). **This is a mend of a fault. It is not a remedy for the founding hunger, which stays open:** the first spring is still the largest single gap, 53 hours of field work a head in March and April of year 1. The rule below was written before any run of either step; nothing had been compiled when it was written.
+  - *Shown, in the code and in the ledgers of the claims run (seeds 2 and 3, bands of 50 and 125).* In a part of a day lived by household an option had once a day was held to one repetition, and what it was wanted for beyond that was given to nobody. In July to September 55 of the 81 hours a head lived in no block went so; about 39 more were wanted and not lived. Sleep, walking, seed, labour and weather do not explain them.
+  - *Shown, in the code only.* Time freed by a finished field task is passed on down the part's list, which stands in the order of the activities' names, so preparing ground comes before reaping, sowing and threshing and never gets their time. That rule is the owner's (2026-12-23) and is not changed here. How much it costs is not known.
+  - *Only supposed.* That the time cut is nearly all "trying something new" and mostly by daylight (by elimination: wants were counted after the cut, not before); that the field would have had 3 to 6 hours a head a month of it; how the time wanted and lost parts into rounding and finished tasks (reckoned from the pattern of the months). The readings are there to tell.
+  - *The readings (step 1).* By month and part of the day: the time cut at the limit by behaviour and what each would have had of it, shared among the rest; the time wanted and not lived, by what took it; the field tasks that ended, what went unused, and whether preparing stood earlier in the list; and how often preparing was open and scored at or below nought. Counters beside those of claims: nothing people do reads them and they are not saved.
+  - *The mend (step 2).* It was found from another side too, by a scene of slice B29 at the mill, and is the one of `claude/batch-1230a` (5f199c8c), taken as it is there. *Reason:* one fault is mended once.
+  - *Looked at and not taken.* Handing a shortened option's repetition to another option would spend the same time twice. Weighing the day more often, a bonus for autumn ground, seed or press rules and gifts to founders are not proposed.
+  - *A question for the owner, only if step 1 calls for it:* may minutes freed by a finished field task go to any block of the same part, preparing among them?
+
+  **The rule beforehand.** "Commit 1" is the readings, "commit 2" the mend.
+
+  Written before any run. Household day against 2d3d8e26, own hours a head unless said, each world printed apart. Anything between the two columns is "not shown", and the lines do not move afterwards.
+
+  **STEP 1:** commit 1, the same four worlds
+
+  | Figure | It has worked | It is wrong |
+  |---|---|---|
+  | Worlds against 2d3d8e26 | identical but for wall seconds | any difference |
+  | Parts of the time wanted and lost | add up to the ledger's loss within 1 h a month | more than 3 h a month left over |
+  | Trying's share of the time cut, Jul-Sep (55 h) | 80 % or more, and most of it morning or afternoon | under 50 %: the cause is misread, stop |
+  | Field hours the cut would have given, Jul-Sep | 8 h or more: commit 2 is also worth its cost to the field | under 4 h: it may still go in as a plain mend, and must be called that |
+  | Field time freed by finished tasks and unused, April y1 | 7 h or more, half of it with preparing earlier in the list: put the question to the owner | under 3 h: drop that question |
+
+  **STEP 2:** commit 2, the same four worlds. This asks whether the code does what is written, not whether it helps
+
+  | Figure (now) | It has worked | It is wrong |
+  |---|---|---|
+  | Time cut at the limit, a month (17 to 19 h in Jul-Sep) | 1 h or less | above 4 h |
+  | Hours in no block, Jul-Sep (80.8; 28 expected) | 35 or less | above 50 |
+  | Lived over to share (.927 Aug, .922 Sep, .942 Oct) | .95 or more in each | under .94 in any, or above 1.02 in any month of the year |
+  | Field minutes added inside `shares` | within a quarter of what step 1 reckoned | less than half of it, or more than double |
+  | Minute-lived worlds | identical but for wall seconds | any difference |
+
+  Field hours over the season, and ground sown in these four worlds, are printed but NOT judged. Changes not aimed at autumn moved those hours by -9 to +30 in single worlds, and this one is expected to add 9 to 18 over three months. Four worlds cannot tell that from chance.
+
+  **STEP 3:** harm, the seven founding worlds of run 51677503220 with and without commit 2, four years
+
+  | Figure | No harm shown | It is wrong, hold it |
+  |---|---|---|
+  | Ground sown, years 1 and 2, mean | down by no more than .005 ha a head | either year down more than .010, or any world down more than .04 |
+  | Ground lapsed on 5 May | no more than .010 ha a head above | more than .010 above |
+  | Households without a roof on 1 November, pooled | no more than 5 points above | more than 5 points above |
+  | Food in store on 1 April of year 2, mean | no more than 5 days lower | more than 12 days lower |
+  | Deaths under five, and all deaths, pooled | no more than a tenth above | more than a fifth above |
+  | Hunger deaths, years 2 to 4, pooled | no more than a tenth above | more than a fifth above |
+
+  Between a tenth and a fifth above, the seven are lived again under one more identity.
+
+  **STEP 4:** a grown world
+
+  | Figure | It may go in | It may not |
+  |---|---|---|
+  | Gate C, both fixtures, with and without | no row leaves its tolerance that is inside without it | any row does |
+  | One fifty-year dashboard pair, places lived by household | no grade falls | any green falls to red |
+
+  **WHAT MAY BE SAID.** If step 2 holds: "the household day no longer throws away the time beyond a once-a-day option". "Hunger is mended" may be said only if hunger deaths fall by a third or more, and that is not expected.
+
+  **ON "AUTUMN MATTERS LITTLE".** Now: ground held and broken is .023 ha a head behind the minute day at the end of June and .029 at the end of April of year 2. In step 3, read the same two dates.
+
+  | Figure | The claim stands | The claim is wrong |
+  |---|---|---|
+  | Rise in ground held between those dates, with commit 2 less without, mean of seven | under .005 ha a head | above .015: open the autumn again |

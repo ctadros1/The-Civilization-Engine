@@ -298,6 +298,9 @@ struct GetFactsBuilder;
 struct GetProgress;
 struct GetProgressBuilder;
 
+struct GetPeople;
+struct GetPeopleBuilder;
+
 struct Query;
 struct QueryBuilder;
 
@@ -705,6 +708,12 @@ struct PlaceRowBuilder;
 
 struct Progress;
 struct ProgressBuilder;
+
+struct HomeBrief;
+struct HomeBriefBuilder;
+
+struct PeopleInView;
+struct PeopleInViewBuilder;
 
 struct Response;
 struct ResponseBuilder;
@@ -1298,11 +1307,12 @@ enum class QueryBody : uint8_t {
   GetQuake = 34,
   GetFacts = 35,
   GetProgress = 36,
+  GetPeople = 37,
   MIN = NONE,
-  MAX = GetProgress
+  MAX = GetPeople
 };
 
-inline const QueryBody (&EnumValuesQueryBody())[37] {
+inline const QueryBody (&EnumValuesQueryBody())[38] {
   static const QueryBody values[] = {
     QueryBody::NONE,
     QueryBody::GetRaster,
@@ -1340,13 +1350,14 @@ inline const QueryBody (&EnumValuesQueryBody())[37] {
     QueryBody::GetLand,
     QueryBody::GetQuake,
     QueryBody::GetFacts,
-    QueryBody::GetProgress
+    QueryBody::GetProgress,
+    QueryBody::GetPeople
   };
   return values;
 }
 
 inline const char * const *EnumNamesQueryBody() {
-  static const char * const names[38] = {
+  static const char * const names[39] = {
     "NONE",
     "GetRaster",
     "GetHydrography",
@@ -1384,13 +1395,14 @@ inline const char * const *EnumNamesQueryBody() {
     "GetQuake",
     "GetFacts",
     "GetProgress",
+    "GetPeople",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameQueryBody(QueryBody e) {
-  if (::flatbuffers::IsOutRange(e, QueryBody::NONE, QueryBody::GetProgress)) return "";
+  if (::flatbuffers::IsOutRange(e, QueryBody::NONE, QueryBody::GetPeople)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesQueryBody()[index];
 }
@@ -1541,6 +1553,10 @@ template<> struct QueryBodyTraits<tce::wire::GetFacts> {
 
 template<> struct QueryBodyTraits<tce::wire::GetProgress> {
   static const QueryBody enum_value = QueryBody::GetProgress;
+};
+
+template<> struct QueryBodyTraits<tce::wire::GetPeople> {
+  static const QueryBody enum_value = QueryBody::GetPeople;
 };
 
 template <bool B = false>
@@ -1821,11 +1837,12 @@ enum class ResponseBody : uint8_t {
   QuakeInfo = 35,
   Facts = 36,
   Progress = 37,
+  PeopleInView = 38,
   MIN = NONE,
-  MAX = Progress
+  MAX = PeopleInView
 };
 
-inline const ResponseBody (&EnumValuesResponseBody())[38] {
+inline const ResponseBody (&EnumValuesResponseBody())[39] {
   static const ResponseBody values[] = {
     ResponseBody::NONE,
     ResponseBody::Ack,
@@ -1864,13 +1881,14 @@ inline const ResponseBody (&EnumValuesResponseBody())[38] {
     ResponseBody::Land,
     ResponseBody::QuakeInfo,
     ResponseBody::Facts,
-    ResponseBody::Progress
+    ResponseBody::Progress,
+    ResponseBody::PeopleInView
   };
   return values;
 }
 
 inline const char * const *EnumNamesResponseBody() {
-  static const char * const names[39] = {
+  static const char * const names[40] = {
     "NONE",
     "Ack",
     "RasterTile",
@@ -1909,13 +1927,14 @@ inline const char * const *EnumNamesResponseBody() {
     "QuakeInfo",
     "Facts",
     "Progress",
+    "PeopleInView",
     nullptr
   };
   return names;
 }
 
 inline const char *EnumNameResponseBody(ResponseBody e) {
-  if (::flatbuffers::IsOutRange(e, ResponseBody::NONE, ResponseBody::Progress)) return "";
+  if (::flatbuffers::IsOutRange(e, ResponseBody::NONE, ResponseBody::PeopleInView)) return "";
   const size_t index = static_cast<size_t>(e);
   return EnumNamesResponseBody()[index];
 }
@@ -2070,6 +2089,10 @@ template<> struct ResponseBodyTraits<tce::wire::Facts> {
 
 template<> struct ResponseBodyTraits<tce::wire::Progress> {
   static const ResponseBody enum_value = ResponseBody::Progress;
+};
+
+template<> struct ResponseBodyTraits<tce::wire::PeopleInView> {
+  static const ResponseBody enum_value = ResponseBody::PeopleInView;
 };
 
 template <bool B = false>
@@ -5971,7 +5994,9 @@ struct Snapshot FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
     VT_VEHICLES_REV = 52,
     VT_PLANS_REV = 54,
     VT_LAND_REV = 56,
-    VT_PACE = 58
+    VT_PACE = 58,
+    VT_LIVING = 60,
+    VT_PEOPLE_SAMPLED = 62
   };
   const tce::wire::WorldInfo *world() const {
     return GetPointer<const tce::wire::WorldInfo *>(VT_WORLD);
@@ -6057,6 +6082,12 @@ struct Snapshot FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   const tce::wire::Pace *pace() const {
     return GetPointer<const tce::wire::Pace *>(VT_PACE);
   }
+  uint32_t living() const {
+    return GetField<uint32_t>(VT_LIVING, 0);
+  }
+  bool people_sampled() const {
+    return GetField<uint8_t>(VT_PEOPLE_SAMPLED, 0) != 0;
+  }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
     return VerifyTableStart(verifier) &&
@@ -6100,6 +6131,8 @@ struct Snapshot FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
            VerifyField<uint64_t>(verifier, VT_LAND_REV, 8) &&
            VerifyOffset(verifier, VT_PACE) &&
            verifier.VerifyTable(pace()) &&
+           VerifyField<uint32_t>(verifier, VT_LIVING, 4) &&
+           VerifyField<uint8_t>(verifier, VT_PEOPLE_SAMPLED, 1) &&
            verifier.EndTable();
   }
 };
@@ -6192,6 +6225,12 @@ struct SnapshotBuilder {
   void add_pace(::flatbuffers::Offset<tce::wire::Pace> pace) {
     fbb_.AddOffset(Snapshot::VT_PACE, pace);
   }
+  void add_living(uint32_t living) {
+    fbb_.AddElement<uint32_t>(Snapshot::VT_LIVING, living, 0);
+  }
+  void add_people_sampled(bool people_sampled) {
+    fbb_.AddElement<uint8_t>(Snapshot::VT_PEOPLE_SAMPLED, static_cast<uint8_t>(people_sampled), 0);
+  }
   explicit SnapshotBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
         : fbb_(_fbb) {
     start_ = fbb_.StartTable();
@@ -6232,7 +6271,9 @@ inline ::flatbuffers::Offset<Snapshot> CreateSnapshot(
     uint64_t vehicles_rev = 0,
     uint64_t plans_rev = 0,
     uint64_t land_rev = 0,
-    ::flatbuffers::Offset<tce::wire::Pace> pace = 0) {
+    ::flatbuffers::Offset<tce::wire::Pace> pace = 0,
+    uint32_t living = 0,
+    bool people_sampled = false) {
   SnapshotBuilder builder_(_fbb);
   builder_.add_land_rev(land_rev);
   builder_.add_plans_rev(plans_rev);
@@ -6253,6 +6294,7 @@ inline ::flatbuffers::Offset<Snapshot> CreateSnapshot(
   builder_.add_fields_rev(fields_rev);
   builder_.add_chronicle_head(chronicle_head);
   builder_.add_last_autosave_unix_ms(last_autosave_unix_ms);
+  builder_.add_living(living);
   builder_.add_pace(pace);
   builder_.add_bands(bands);
   builder_.add_settlements(settlements);
@@ -6262,6 +6304,7 @@ inline ::flatbuffers::Offset<Snapshot> CreateSnapshot(
   builder_.add_task(task);
   builder_.add_clock(clock);
   builder_.add_world(world);
+  builder_.add_people_sampled(people_sampled);
   return builder_.Finish();
 }
 
@@ -6299,7 +6342,9 @@ inline ::flatbuffers::Offset<Snapshot> CreateSnapshotDirect(
     uint64_t vehicles_rev = 0,
     uint64_t plans_rev = 0,
     uint64_t land_rev = 0,
-    ::flatbuffers::Offset<tce::wire::Pace> pace = 0) {
+    ::flatbuffers::Offset<tce::wire::Pace> pace = 0,
+    uint32_t living = 0,
+    bool people_sampled = false) {
   auto last_error__ = last_error ? _fbb.CreateString(last_error) : 0;
   auto people__ = people ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::PersonBrief>>(*people) : 0;
   auto settlements__ = settlements ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::SettlementBrief>>(*settlements) : 0;
@@ -6333,7 +6378,9 @@ inline ::flatbuffers::Offset<Snapshot> CreateSnapshotDirect(
       vehicles_rev,
       plans_rev,
       land_rev,
-      pace);
+      pace,
+      living,
+      people_sampled);
 }
 
 struct Event FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
@@ -10290,6 +10337,114 @@ struct GetProgress::Traits {
   static auto constexpr Create = CreateGetProgress;
 };
 
+struct GetPeople FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef GetPeopleBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_FROM = 4,
+    VT_TO = 6,
+    VT_IDS = 8,
+    VT_HOUSEHOLDS = 10,
+    VT_LIMIT = 12
+  };
+  const tce::wire::Vec2 *from() const {
+    return GetStruct<const tce::wire::Vec2 *>(VT_FROM);
+  }
+  const tce::wire::Vec2 *to() const {
+    return GetStruct<const tce::wire::Vec2 *>(VT_TO);
+  }
+  const ::flatbuffers::Vector<uint64_t> *ids() const {
+    return GetPointer<const ::flatbuffers::Vector<uint64_t> *>(VT_IDS);
+  }
+  const ::flatbuffers::Vector<uint64_t> *households() const {
+    return GetPointer<const ::flatbuffers::Vector<uint64_t> *>(VT_HOUSEHOLDS);
+  }
+  uint32_t limit() const {
+    return GetField<uint32_t>(VT_LIMIT, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<tce::wire::Vec2>(verifier, VT_FROM, 4) &&
+           VerifyField<tce::wire::Vec2>(verifier, VT_TO, 4) &&
+           VerifyOffset(verifier, VT_IDS) &&
+           verifier.VerifyVector(ids()) &&
+           VerifyOffset(verifier, VT_HOUSEHOLDS) &&
+           verifier.VerifyVector(households()) &&
+           VerifyField<uint32_t>(verifier, VT_LIMIT, 4) &&
+           verifier.EndTable();
+  }
+};
+
+struct GetPeopleBuilder {
+  typedef GetPeople Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_from(const tce::wire::Vec2 *from) {
+    fbb_.AddStruct(GetPeople::VT_FROM, from);
+  }
+  void add_to(const tce::wire::Vec2 *to) {
+    fbb_.AddStruct(GetPeople::VT_TO, to);
+  }
+  void add_ids(::flatbuffers::Offset<::flatbuffers::Vector<uint64_t>> ids) {
+    fbb_.AddOffset(GetPeople::VT_IDS, ids);
+  }
+  void add_households(::flatbuffers::Offset<::flatbuffers::Vector<uint64_t>> households) {
+    fbb_.AddOffset(GetPeople::VT_HOUSEHOLDS, households);
+  }
+  void add_limit(uint32_t limit) {
+    fbb_.AddElement<uint32_t>(GetPeople::VT_LIMIT, limit, 0);
+  }
+  explicit GetPeopleBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<GetPeople> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<GetPeople>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<GetPeople> CreateGetPeople(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const tce::wire::Vec2 *from = nullptr,
+    const tce::wire::Vec2 *to = nullptr,
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint64_t>> ids = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<uint64_t>> households = 0,
+    uint32_t limit = 0) {
+  GetPeopleBuilder builder_(_fbb);
+  builder_.add_limit(limit);
+  builder_.add_households(households);
+  builder_.add_ids(ids);
+  builder_.add_to(to);
+  builder_.add_from(from);
+  return builder_.Finish();
+}
+
+struct GetPeople::Traits {
+  using type = GetPeople;
+  static auto constexpr Create = CreateGetPeople;
+};
+
+inline ::flatbuffers::Offset<GetPeople> CreateGetPeopleDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const tce::wire::Vec2 *from = nullptr,
+    const tce::wire::Vec2 *to = nullptr,
+    const std::vector<uint64_t> *ids = nullptr,
+    const std::vector<uint64_t> *households = nullptr,
+    uint32_t limit = 0) {
+  auto ids__ = ids ? _fbb.CreateVector<uint64_t>(*ids) : 0;
+  auto households__ = households ? _fbb.CreateVector<uint64_t>(*households) : 0;
+  return tce::wire::CreateGetPeople(
+      _fbb,
+      from,
+      to,
+      ids__,
+      households__,
+      limit);
+}
+
 struct Query FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef QueryBuilder Builder;
   struct Traits;
@@ -10411,6 +10566,9 @@ struct Query FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   const tce::wire::GetProgress *body_as_GetProgress() const {
     return body_type() == tce::wire::QueryBody::GetProgress ? static_cast<const tce::wire::GetProgress *>(body()) : nullptr;
+  }
+  const tce::wire::GetPeople *body_as_GetPeople() const {
+    return body_type() == tce::wire::QueryBody::GetPeople ? static_cast<const tce::wire::GetPeople *>(body()) : nullptr;
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -10564,6 +10722,10 @@ template<> inline const tce::wire::GetFacts *Query::body_as<tce::wire::GetFacts>
 
 template<> inline const tce::wire::GetProgress *Query::body_as<tce::wire::GetProgress>() const {
   return body_as_GetProgress();
+}
+
+template<> inline const tce::wire::GetPeople *Query::body_as<tce::wire::GetPeople>() const {
+  return body_as_GetPeople();
 }
 
 struct QueryBuilder {
@@ -30153,6 +30315,222 @@ inline ::flatbuffers::Offset<Progress> CreateProgressDirect(
       scenario__);
 }
 
+struct HomeBrief FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef HomeBriefBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_HOUSEHOLD = 4,
+    VT_LIVING = 6,
+    VT_ELDEST = 8
+  };
+  uint64_t household() const {
+    return GetField<uint64_t>(VT_HOUSEHOLD, 0);
+  }
+  uint32_t living() const {
+    return GetField<uint32_t>(VT_LIVING, 0);
+  }
+  uint64_t eldest() const {
+    return GetField<uint64_t>(VT_ELDEST, 0);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyField<uint64_t>(verifier, VT_HOUSEHOLD, 8) &&
+           VerifyField<uint32_t>(verifier, VT_LIVING, 4) &&
+           VerifyField<uint64_t>(verifier, VT_ELDEST, 8) &&
+           verifier.EndTable();
+  }
+};
+
+struct HomeBriefBuilder {
+  typedef HomeBrief Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_household(uint64_t household) {
+    fbb_.AddElement<uint64_t>(HomeBrief::VT_HOUSEHOLD, household, 0);
+  }
+  void add_living(uint32_t living) {
+    fbb_.AddElement<uint32_t>(HomeBrief::VT_LIVING, living, 0);
+  }
+  void add_eldest(uint64_t eldest) {
+    fbb_.AddElement<uint64_t>(HomeBrief::VT_ELDEST, eldest, 0);
+  }
+  explicit HomeBriefBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<HomeBrief> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<HomeBrief>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<HomeBrief> CreateHomeBrief(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    uint64_t household = 0,
+    uint32_t living = 0,
+    uint64_t eldest = 0) {
+  HomeBriefBuilder builder_(_fbb);
+  builder_.add_eldest(eldest);
+  builder_.add_household(household);
+  builder_.add_living(living);
+  return builder_.Finish();
+}
+
+struct HomeBrief::Traits {
+  using type = HomeBrief;
+  static auto constexpr Create = CreateHomeBrief;
+};
+
+struct PeopleInView FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
+  typedef PeopleInViewBuilder Builder;
+  struct Traits;
+  enum FlatBuffersVTableOffset FLATBUFFERS_VTABLE_UNDERLYING_TYPE {
+    VT_PEOPLE = 4,
+    VT_IN_VIEW = 6,
+    VT_SHOWN = 8,
+    VT_LIVING = 10,
+    VT_MINUTE = 12,
+    VT_EPOCH = 14,
+    VT_WORLD_ID = 16,
+    VT_HOMES = 18
+  };
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PersonBrief>> *people() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PersonBrief>> *>(VT_PEOPLE);
+  }
+  uint32_t in_view() const {
+    return GetField<uint32_t>(VT_IN_VIEW, 0);
+  }
+  uint32_t shown() const {
+    return GetField<uint32_t>(VT_SHOWN, 0);
+  }
+  uint32_t living() const {
+    return GetField<uint32_t>(VT_LIVING, 0);
+  }
+  int64_t minute() const {
+    return GetField<int64_t>(VT_MINUTE, 0);
+  }
+  uint32_t epoch() const {
+    return GetField<uint32_t>(VT_EPOCH, 0);
+  }
+  const ::flatbuffers::String *world_id() const {
+    return GetPointer<const ::flatbuffers::String *>(VT_WORLD_ID);
+  }
+  const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::HomeBrief>> *homes() const {
+    return GetPointer<const ::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::HomeBrief>> *>(VT_HOMES);
+  }
+  template <bool B = false>
+  bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
+    return VerifyTableStart(verifier) &&
+           VerifyOffset(verifier, VT_PEOPLE) &&
+           verifier.VerifyVector(people()) &&
+           verifier.VerifyVectorOfTables(people()) &&
+           VerifyField<uint32_t>(verifier, VT_IN_VIEW, 4) &&
+           VerifyField<uint32_t>(verifier, VT_SHOWN, 4) &&
+           VerifyField<uint32_t>(verifier, VT_LIVING, 4) &&
+           VerifyField<int64_t>(verifier, VT_MINUTE, 8) &&
+           VerifyField<uint32_t>(verifier, VT_EPOCH, 4) &&
+           VerifyOffset(verifier, VT_WORLD_ID) &&
+           verifier.VerifyString(world_id()) &&
+           VerifyOffset(verifier, VT_HOMES) &&
+           verifier.VerifyVector(homes()) &&
+           verifier.VerifyVectorOfTables(homes()) &&
+           verifier.EndTable();
+  }
+};
+
+struct PeopleInViewBuilder {
+  typedef PeopleInView Table;
+  ::flatbuffers::FlatBufferBuilder &fbb_;
+  ::flatbuffers::uoffset_t start_;
+  void add_people(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PersonBrief>>> people) {
+    fbb_.AddOffset(PeopleInView::VT_PEOPLE, people);
+  }
+  void add_in_view(uint32_t in_view) {
+    fbb_.AddElement<uint32_t>(PeopleInView::VT_IN_VIEW, in_view, 0);
+  }
+  void add_shown(uint32_t shown) {
+    fbb_.AddElement<uint32_t>(PeopleInView::VT_SHOWN, shown, 0);
+  }
+  void add_living(uint32_t living) {
+    fbb_.AddElement<uint32_t>(PeopleInView::VT_LIVING, living, 0);
+  }
+  void add_minute(int64_t minute) {
+    fbb_.AddElement<int64_t>(PeopleInView::VT_MINUTE, minute, 0);
+  }
+  void add_epoch(uint32_t epoch) {
+    fbb_.AddElement<uint32_t>(PeopleInView::VT_EPOCH, epoch, 0);
+  }
+  void add_world_id(::flatbuffers::Offset<::flatbuffers::String> world_id) {
+    fbb_.AddOffset(PeopleInView::VT_WORLD_ID, world_id);
+  }
+  void add_homes(::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::HomeBrief>>> homes) {
+    fbb_.AddOffset(PeopleInView::VT_HOMES, homes);
+  }
+  explicit PeopleInViewBuilder(::flatbuffers::FlatBufferBuilder &_fbb)
+        : fbb_(_fbb) {
+    start_ = fbb_.StartTable();
+  }
+  ::flatbuffers::Offset<PeopleInView> Finish() {
+    const auto end = fbb_.EndTable(start_);
+    auto o = ::flatbuffers::Offset<PeopleInView>(end);
+    return o;
+  }
+};
+
+inline ::flatbuffers::Offset<PeopleInView> CreatePeopleInView(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::PersonBrief>>> people = 0,
+    uint32_t in_view = 0,
+    uint32_t shown = 0,
+    uint32_t living = 0,
+    int64_t minute = 0,
+    uint32_t epoch = 0,
+    ::flatbuffers::Offset<::flatbuffers::String> world_id = 0,
+    ::flatbuffers::Offset<::flatbuffers::Vector<::flatbuffers::Offset<tce::wire::HomeBrief>>> homes = 0) {
+  PeopleInViewBuilder builder_(_fbb);
+  builder_.add_minute(minute);
+  builder_.add_homes(homes);
+  builder_.add_world_id(world_id);
+  builder_.add_epoch(epoch);
+  builder_.add_living(living);
+  builder_.add_shown(shown);
+  builder_.add_in_view(in_view);
+  builder_.add_people(people);
+  return builder_.Finish();
+}
+
+struct PeopleInView::Traits {
+  using type = PeopleInView;
+  static auto constexpr Create = CreatePeopleInView;
+};
+
+inline ::flatbuffers::Offset<PeopleInView> CreatePeopleInViewDirect(
+    ::flatbuffers::FlatBufferBuilder &_fbb,
+    const std::vector<::flatbuffers::Offset<tce::wire::PersonBrief>> *people = nullptr,
+    uint32_t in_view = 0,
+    uint32_t shown = 0,
+    uint32_t living = 0,
+    int64_t minute = 0,
+    uint32_t epoch = 0,
+    const char *world_id = nullptr,
+    const std::vector<::flatbuffers::Offset<tce::wire::HomeBrief>> *homes = nullptr) {
+  auto people__ = people ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::PersonBrief>>(*people) : 0;
+  auto world_id__ = world_id ? _fbb.CreateString(world_id) : 0;
+  auto homes__ = homes ? _fbb.CreateVector<::flatbuffers::Offset<tce::wire::HomeBrief>>(*homes) : 0;
+  return tce::wire::CreatePeopleInView(
+      _fbb,
+      people__,
+      in_view,
+      shown,
+      living,
+      minute,
+      epoch,
+      world_id__,
+      homes__);
+}
+
 struct Response FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   typedef ResponseBuilder Builder;
   struct Traits;
@@ -30277,6 +30655,9 @@ struct Response FLATBUFFERS_FINAL_CLASS : private ::flatbuffers::Table {
   }
   const tce::wire::Progress *body_as_Progress() const {
     return body_type() == tce::wire::ResponseBody::Progress ? static_cast<const tce::wire::Progress *>(body()) : nullptr;
+  }
+  const tce::wire::PeopleInView *body_as_PeopleInView() const {
+    return body_type() == tce::wire::ResponseBody::PeopleInView ? static_cast<const tce::wire::PeopleInView *>(body()) : nullptr;
   }
   template <bool B = false>
   bool Verify(::flatbuffers::VerifierTemplate<B> &verifier) const {
@@ -30434,6 +30815,10 @@ template<> inline const tce::wire::Facts *Response::body_as<tce::wire::Facts>() 
 
 template<> inline const tce::wire::Progress *Response::body_as<tce::wire::Progress>() const {
   return body_as_Progress();
+}
+
+template<> inline const tce::wire::PeopleInView *Response::body_as<tce::wire::PeopleInView>() const {
+  return body_as_PeopleInView();
 }
 
 struct ResponseBuilder {
@@ -30819,6 +31204,10 @@ inline bool VerifyQueryBody(::flatbuffers::VerifierTemplate<B> &verifier, const 
       auto ptr = reinterpret_cast<const tce::wire::GetProgress *>(obj);
       return verifier.VerifyTable(ptr);
     }
+    case QueryBody::GetPeople: {
+      auto ptr = reinterpret_cast<const tce::wire::GetPeople *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
     default: return true;
   }
 }
@@ -30988,6 +31377,10 @@ inline bool VerifyResponseBody(::flatbuffers::VerifierTemplate<B> &verifier, con
     }
     case ResponseBody::Progress: {
       auto ptr = reinterpret_cast<const tce::wire::Progress *>(obj);
+      return verifier.VerifyTable(ptr);
+    }
+    case ResponseBody::PeopleInView: {
+      auto ptr = reinterpret_cast<const tce::wire::PeopleInView *>(obj);
       return verifier.VerifyTable(ptr);
     }
     default: return true;

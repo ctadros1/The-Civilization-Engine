@@ -1035,10 +1035,10 @@ impl ::flatbuffers::SimpleToVerifyInSlice for FactSubject {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_QUERY_BODY: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_QUERY_BODY: u8 = 36;
+pub const ENUM_MAX_QUERY_BODY: u8 = 37;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_QUERY_BODY: [QueryBody; 37] = [
+pub const ENUM_VALUES_QUERY_BODY: [QueryBody; 38] = [
   QueryBody::NONE,
   QueryBody::GetRaster,
   QueryBody::GetHydrography,
@@ -1076,6 +1076,7 @@ pub const ENUM_VALUES_QUERY_BODY: [QueryBody; 37] = [
   QueryBody::GetQuake,
   QueryBody::GetFacts,
   QueryBody::GetProgress,
+  QueryBody::GetPeople,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
@@ -1120,9 +1121,10 @@ impl QueryBody {
   pub const GetQuake: Self = Self(34);
   pub const GetFacts: Self = Self(35);
   pub const GetProgress: Self = Self(36);
+  pub const GetPeople: Self = Self(37);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 36;
+  pub const ENUM_MAX: u8 = 37;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::NONE,
     Self::GetRaster,
@@ -1161,6 +1163,7 @@ impl QueryBody {
     Self::GetQuake,
     Self::GetFacts,
     Self::GetProgress,
+    Self::GetPeople,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -1202,6 +1205,7 @@ impl QueryBody {
       Self::GetQuake => Some("GetQuake"),
       Self::GetFacts => Some("GetFacts"),
       Self::GetProgress => Some("GetProgress"),
+      Self::GetPeople => Some("GetPeople"),
       _ => None,
     }
   }
@@ -1837,10 +1841,10 @@ impl ::flatbuffers::SimpleToVerifyInSlice for Origin {}
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 pub const ENUM_MIN_RESPONSE_BODY: u8 = 0;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
-pub const ENUM_MAX_RESPONSE_BODY: u8 = 37;
+pub const ENUM_MAX_RESPONSE_BODY: u8 = 38;
 #[deprecated(since = "2.0.0", note = "Use associated constants instead. This will no longer be generated in 2021.")]
 #[allow(non_camel_case_types)]
-pub const ENUM_VALUES_RESPONSE_BODY: [ResponseBody; 38] = [
+pub const ENUM_VALUES_RESPONSE_BODY: [ResponseBody; 39] = [
   ResponseBody::NONE,
   ResponseBody::Ack,
   ResponseBody::RasterTile,
@@ -1879,6 +1883,7 @@ pub const ENUM_VALUES_RESPONSE_BODY: [ResponseBody; 38] = [
   ResponseBody::QuakeInfo,
   ResponseBody::Facts,
   ResponseBody::Progress,
+  ResponseBody::PeopleInView,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
@@ -1924,9 +1929,10 @@ impl ResponseBody {
   pub const QuakeInfo: Self = Self(35);
   pub const Facts: Self = Self(36);
   pub const Progress: Self = Self(37);
+  pub const PeopleInView: Self = Self(38);
 
   pub const ENUM_MIN: u8 = 0;
-  pub const ENUM_MAX: u8 = 37;
+  pub const ENUM_MAX: u8 = 38;
   pub const ENUM_VALUES: &'static [Self] = &[
     Self::NONE,
     Self::Ack,
@@ -1966,6 +1972,7 @@ impl ResponseBody {
     Self::QuakeInfo,
     Self::Facts,
     Self::Progress,
+    Self::PeopleInView,
   ];
   /// Returns the variant's name or "" if unknown.
   pub fn variant_name(self) -> Option<&'static str> {
@@ -2008,6 +2015,7 @@ impl ResponseBody {
       Self::QuakeInfo => Some("QuakeInfo"),
       Self::Facts => Some("Facts"),
       Self::Progress => Some("Progress"),
+      Self::PeopleInView => Some("PeopleInView"),
       _ => None,
     }
   }
@@ -9302,6 +9310,8 @@ impl<'a> Snapshot<'a> {
   pub const VT_PLANS_REV: ::flatbuffers::VOffsetT = 54;
   pub const VT_LAND_REV: ::flatbuffers::VOffsetT = 56;
   pub const VT_PACE: ::flatbuffers::VOffsetT = 58;
+  pub const VT_LIVING: ::flatbuffers::VOffsetT = 60;
+  pub const VT_PEOPLE_SAMPLED: ::flatbuffers::VOffsetT = 62;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -9332,6 +9342,7 @@ impl<'a> Snapshot<'a> {
     builder.add_fields_rev(args.fields_rev);
     builder.add_chronicle_head(args.chronicle_head);
     builder.add_last_autosave_unix_ms(args.last_autosave_unix_ms);
+    builder.add_living(args.living);
     if let Some(x) = args.pace { builder.add_pace(x); }
     if let Some(x) = args.bands { builder.add_bands(x); }
     if let Some(x) = args.settlements { builder.add_settlements(x); }
@@ -9341,6 +9352,7 @@ impl<'a> Snapshot<'a> {
     if let Some(x) = args.task { builder.add_task(x); }
     if let Some(x) = args.clock { builder.add_clock(x); }
     if let Some(x) = args.world { builder.add_world(x); }
+    builder.add_people_sampled(args.people_sampled);
     builder.finish()
   }
 
@@ -9541,6 +9553,20 @@ impl<'a> Snapshot<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<Pace>>(Snapshot::VT_PACE, None)}
   }
+  #[inline]
+  pub fn living(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(Snapshot::VT_LIVING, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn people_sampled(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(Snapshot::VT_PEOPLE_SAMPLED, Some(false)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Snapshot<'_> {
@@ -9577,6 +9603,8 @@ impl ::flatbuffers::Verifiable for Snapshot<'_> {
      .visit_field::<u64>("plans_rev", Self::VT_PLANS_REV, false)?
      .visit_field::<u64>("land_rev", Self::VT_LAND_REV, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<Pace>>("pace", Self::VT_PACE, false)?
+     .visit_field::<u32>("living", Self::VT_LIVING, false)?
+     .visit_field::<bool>("people_sampled", Self::VT_PEOPLE_SAMPLED, false)?
      .finish();
     Ok(())
   }
@@ -9610,6 +9638,8 @@ pub struct SnapshotArgs<'a> {
     pub plans_rev: u64,
     pub land_rev: u64,
     pub pace: Option<::flatbuffers::WIPOffset<Pace<'a>>>,
+    pub living: u32,
+    pub people_sampled: bool,
 }
 impl<'a> Default for SnapshotArgs<'a> {
   #[inline]
@@ -9643,6 +9673,8 @@ impl<'a> Default for SnapshotArgs<'a> {
       plans_rev: 0,
       land_rev: 0,
       pace: None,
+      living: 0,
+      people_sampled: false,
     }
   }
 }
@@ -9765,6 +9797,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> SnapshotBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<Pace>>(Snapshot::VT_PACE, pace);
   }
   #[inline]
+  pub fn add_living(&mut self, living: u32) {
+    self.fbb_.push_slot::<u32>(Snapshot::VT_LIVING, living, 0);
+  }
+  #[inline]
+  pub fn add_people_sampled(&mut self, people_sampled: bool) {
+    self.fbb_.push_slot::<bool>(Snapshot::VT_PEOPLE_SAMPLED, people_sampled, false);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> SnapshotBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     SnapshotBuilder {
@@ -9810,6 +9850,8 @@ impl ::core::fmt::Debug for Snapshot<'_> {
       ds.field("plans_rev", &self.plans_rev());
       ds.field("land_rev", &self.land_rev());
       ds.field("pace", &self.pace());
+      ds.field("living", &self.living());
+      ds.field("people_sampled", &self.people_sampled());
       ds.finish()
   }
 }
@@ -17560,6 +17602,170 @@ impl ::core::fmt::Debug for GetProgress<'_> {
       ds.finish()
   }
 }
+pub enum GetPeopleOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct GetPeople<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for GetPeople<'a> {
+  type Inner = GetPeople<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> GetPeople<'a> {
+  pub const VT_FROM: ::flatbuffers::VOffsetT = 4;
+  pub const VT_TO: ::flatbuffers::VOffsetT = 6;
+  pub const VT_IDS: ::flatbuffers::VOffsetT = 8;
+  pub const VT_HOUSEHOLDS: ::flatbuffers::VOffsetT = 10;
+  pub const VT_LIMIT: ::flatbuffers::VOffsetT = 12;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    GetPeople { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args GetPeopleArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<GetPeople<'bldr>> {
+    let mut builder = GetPeopleBuilder::new(_fbb);
+    builder.add_limit(args.limit);
+    if let Some(x) = args.households { builder.add_households(x); }
+    if let Some(x) = args.ids { builder.add_ids(x); }
+    if let Some(x) = args.to { builder.add_to(x); }
+    if let Some(x) = args.from { builder.add_from(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn from(&self) -> Option<&'a Vec2> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<Vec2>(GetPeople::VT_FROM, None)}
+  }
+  #[inline]
+  pub fn to(&self) -> Option<&'a Vec2> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<Vec2>(GetPeople::VT_TO, None)}
+  }
+  #[inline]
+  pub fn ids(&self) -> Option<::flatbuffers::Vector<'a, u64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u64>>>(GetPeople::VT_IDS, None)}
+  }
+  #[inline]
+  pub fn households(&self) -> Option<::flatbuffers::Vector<'a, u64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u64>>>(GetPeople::VT_HOUSEHOLDS, None)}
+  }
+  #[inline]
+  pub fn limit(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(GetPeople::VT_LIMIT, Some(0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for GetPeople<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<Vec2>("from", Self::VT_FROM, false)?
+     .visit_field::<Vec2>("to", Self::VT_TO, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("ids", Self::VT_IDS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("households", Self::VT_HOUSEHOLDS, false)?
+     .visit_field::<u32>("limit", Self::VT_LIMIT, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct GetPeopleArgs<'a> {
+    pub from: Option<&'a Vec2>,
+    pub to: Option<&'a Vec2>,
+    pub ids: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
+    pub households: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
+    pub limit: u32,
+}
+impl<'a> Default for GetPeopleArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    GetPeopleArgs {
+      from: None,
+      to: None,
+      ids: None,
+      households: None,
+      limit: 0,
+    }
+  }
+}
+
+pub struct GetPeopleBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> GetPeopleBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_from(&mut self, from: &Vec2) {
+    self.fbb_.push_slot_always::<&Vec2>(GetPeople::VT_FROM, from);
+  }
+  #[inline]
+  pub fn add_to(&mut self, to: &Vec2) {
+    self.fbb_.push_slot_always::<&Vec2>(GetPeople::VT_TO, to);
+  }
+  #[inline]
+  pub fn add_ids(&mut self, ids: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(GetPeople::VT_IDS, ids);
+  }
+  #[inline]
+  pub fn add_households(&mut self, households: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(GetPeople::VT_HOUSEHOLDS, households);
+  }
+  #[inline]
+  pub fn add_limit(&mut self, limit: u32) {
+    self.fbb_.push_slot::<u32>(GetPeople::VT_LIMIT, limit, 0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> GetPeopleBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    GetPeopleBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<GetPeople<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for GetPeople<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("GetPeople");
+      ds.field("from", &self.from());
+      ds.field("to", &self.to());
+      ds.field("ids", &self.ids());
+      ds.field("households", &self.households());
+      ds.field("limit", &self.limit());
+      ds.finish()
+  }
+}
 pub enum QueryOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -18149,6 +18355,21 @@ impl<'a> Query<'a> {
     }
   }
 
+  #[inline]
+  #[allow(non_snake_case)]
+  pub fn body_as_get_people(&self) -> Option<GetPeople<'a>> {
+    if self.body_type() == QueryBody::GetPeople {
+      self.body().map(|t| {
+       // Safety:
+       // Created from a valid Table for this object
+       // Which contains a valid union in this slot
+       unsafe { GetPeople::init_from_table(t) }
+     })
+    } else {
+      None
+    }
+  }
+
 }
 
 impl ::flatbuffers::Verifiable for Query<'_> {
@@ -18195,6 +18416,7 @@ impl ::flatbuffers::Verifiable for Query<'_> {
           QueryBody::GetQuake => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<GetQuake>>("QueryBody::GetQuake", pos),
           QueryBody::GetFacts => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<GetFacts>>("QueryBody::GetFacts", pos),
           QueryBody::GetProgress => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<GetProgress>>("QueryBody::GetProgress", pos),
+          QueryBody::GetPeople => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<GetPeople>>("QueryBody::GetPeople", pos),
           _ => Ok(()),
         }
      })?
@@ -18496,6 +18718,13 @@ impl ::core::fmt::Debug for Query<'_> {
         },
         QueryBody::GetProgress => {
           if let Some(x) = self.body_as_get_progress() {
+            ds.field("body", &x)
+          } else {
+            ds.field("body", &"InvalidFlatbuffer: Union discriminant does not match value.")
+          }
+        },
+        QueryBody::GetPeople => {
+          if let Some(x) = self.body_as_get_people() {
             ds.field("body", &x)
           } else {
             ds.field("body", &"InvalidFlatbuffer: Union discriminant does not match value.")
@@ -47293,6 +47522,351 @@ impl ::core::fmt::Debug for Progress<'_> {
       ds.finish()
   }
 }
+pub enum HomeBriefOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct HomeBrief<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for HomeBrief<'a> {
+  type Inner = HomeBrief<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> HomeBrief<'a> {
+  pub const VT_HOUSEHOLD: ::flatbuffers::VOffsetT = 4;
+  pub const VT_LIVING: ::flatbuffers::VOffsetT = 6;
+  pub const VT_ELDEST: ::flatbuffers::VOffsetT = 8;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    HomeBrief { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args HomeBriefArgs
+  ) -> ::flatbuffers::WIPOffset<HomeBrief<'bldr>> {
+    let mut builder = HomeBriefBuilder::new(_fbb);
+    builder.add_eldest(args.eldest);
+    builder.add_household(args.household);
+    builder.add_living(args.living);
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn household(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(HomeBrief::VT_HOUSEHOLD, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn living(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(HomeBrief::VT_LIVING, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn eldest(&self) -> u64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u64>(HomeBrief::VT_ELDEST, Some(0)).unwrap()}
+  }
+}
+
+impl ::flatbuffers::Verifiable for HomeBrief<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<u64>("household", Self::VT_HOUSEHOLD, false)?
+     .visit_field::<u32>("living", Self::VT_LIVING, false)?
+     .visit_field::<u64>("eldest", Self::VT_ELDEST, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct HomeBriefArgs {
+    pub household: u64,
+    pub living: u32,
+    pub eldest: u64,
+}
+impl<'a> Default for HomeBriefArgs {
+  #[inline]
+  fn default() -> Self {
+    HomeBriefArgs {
+      household: 0,
+      living: 0,
+      eldest: 0,
+    }
+  }
+}
+
+pub struct HomeBriefBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> HomeBriefBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_household(&mut self, household: u64) {
+    self.fbb_.push_slot::<u64>(HomeBrief::VT_HOUSEHOLD, household, 0);
+  }
+  #[inline]
+  pub fn add_living(&mut self, living: u32) {
+    self.fbb_.push_slot::<u32>(HomeBrief::VT_LIVING, living, 0);
+  }
+  #[inline]
+  pub fn add_eldest(&mut self, eldest: u64) {
+    self.fbb_.push_slot::<u64>(HomeBrief::VT_ELDEST, eldest, 0);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> HomeBriefBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    HomeBriefBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<HomeBrief<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for HomeBrief<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("HomeBrief");
+      ds.field("household", &self.household());
+      ds.field("living", &self.living());
+      ds.field("eldest", &self.eldest());
+      ds.finish()
+  }
+}
+pub enum PeopleInViewOffset {}
+#[derive(Copy, Clone, PartialEq)]
+
+pub struct PeopleInView<'a> {
+  pub _tab: ::flatbuffers::Table<'a>,
+}
+
+impl<'a> ::flatbuffers::Follow<'a> for PeopleInView<'a> {
+  type Inner = PeopleInView<'a>;
+  #[inline]
+  unsafe fn follow(buf: &'a [u8], loc: usize) -> Self::Inner {
+    Self { _tab: unsafe { ::flatbuffers::Table::new(buf, loc) } }
+  }
+}
+
+impl<'a> PeopleInView<'a> {
+  pub const VT_PEOPLE: ::flatbuffers::VOffsetT = 4;
+  pub const VT_IN_VIEW: ::flatbuffers::VOffsetT = 6;
+  pub const VT_SHOWN: ::flatbuffers::VOffsetT = 8;
+  pub const VT_LIVING: ::flatbuffers::VOffsetT = 10;
+  pub const VT_MINUTE: ::flatbuffers::VOffsetT = 12;
+  pub const VT_EPOCH: ::flatbuffers::VOffsetT = 14;
+  pub const VT_WORLD_ID: ::flatbuffers::VOffsetT = 16;
+  pub const VT_HOMES: ::flatbuffers::VOffsetT = 18;
+
+  #[inline]
+  pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
+    PeopleInView { _tab: table }
+  }
+  #[allow(unused_mut)]
+  pub fn create<'bldr: 'args, 'args: 'mut_bldr, 'mut_bldr, A: ::flatbuffers::Allocator + 'bldr>(
+    _fbb: &'mut_bldr mut ::flatbuffers::FlatBufferBuilder<'bldr, A>,
+    args: &'args PeopleInViewArgs<'args>
+  ) -> ::flatbuffers::WIPOffset<PeopleInView<'bldr>> {
+    let mut builder = PeopleInViewBuilder::new(_fbb);
+    builder.add_minute(args.minute);
+    if let Some(x) = args.homes { builder.add_homes(x); }
+    if let Some(x) = args.world_id { builder.add_world_id(x); }
+    builder.add_epoch(args.epoch);
+    builder.add_living(args.living);
+    builder.add_shown(args.shown);
+    builder.add_in_view(args.in_view);
+    if let Some(x) = args.people { builder.add_people(x); }
+    builder.finish()
+  }
+
+
+  #[inline]
+  pub fn people(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PersonBrief<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PersonBrief>>>>(PeopleInView::VT_PEOPLE, None)}
+  }
+  #[inline]
+  pub fn in_view(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(PeopleInView::VT_IN_VIEW, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn shown(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(PeopleInView::VT_SHOWN, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn living(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(PeopleInView::VT_LIVING, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn minute(&self) -> i64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<i64>(PeopleInView::VT_MINUTE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn epoch(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(PeopleInView::VT_EPOCH, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn world_id(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(PeopleInView::VT_WORLD_ID, None)}
+  }
+  #[inline]
+  pub fn homes(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<HomeBrief<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<HomeBrief>>>>(PeopleInView::VT_HOMES, None)}
+  }
+}
+
+impl ::flatbuffers::Verifiable for PeopleInView<'_> {
+  #[inline]
+  fn run_verifier(
+    v: &mut ::flatbuffers::Verifier, pos: usize
+  ) -> Result<(), ::flatbuffers::InvalidFlatbuffer> {
+    v.visit_table(pos)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<PersonBrief>>>>("people", Self::VT_PEOPLE, false)?
+     .visit_field::<u32>("in_view", Self::VT_IN_VIEW, false)?
+     .visit_field::<u32>("shown", Self::VT_SHOWN, false)?
+     .visit_field::<u32>("living", Self::VT_LIVING, false)?
+     .visit_field::<i64>("minute", Self::VT_MINUTE, false)?
+     .visit_field::<u32>("epoch", Self::VT_EPOCH, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("world_id", Self::VT_WORLD_ID, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<HomeBrief>>>>("homes", Self::VT_HOMES, false)?
+     .finish();
+    Ok(())
+  }
+}
+pub struct PeopleInViewArgs<'a> {
+    pub people: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<PersonBrief<'a>>>>>,
+    pub in_view: u32,
+    pub shown: u32,
+    pub living: u32,
+    pub minute: i64,
+    pub epoch: u32,
+    pub world_id: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub homes: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<HomeBrief<'a>>>>>,
+}
+impl<'a> Default for PeopleInViewArgs<'a> {
+  #[inline]
+  fn default() -> Self {
+    PeopleInViewArgs {
+      people: None,
+      in_view: 0,
+      shown: 0,
+      living: 0,
+      minute: 0,
+      epoch: 0,
+      world_id: None,
+      homes: None,
+    }
+  }
+}
+
+pub struct PeopleInViewBuilder<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> {
+  fbb_: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>,
+  start_: ::flatbuffers::WIPOffset<::flatbuffers::TableUnfinishedWIPOffset>,
+}
+impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> PeopleInViewBuilder<'a, 'b, A> {
+  #[inline]
+  pub fn add_people(&mut self, people: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<PersonBrief<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PeopleInView::VT_PEOPLE, people);
+  }
+  #[inline]
+  pub fn add_in_view(&mut self, in_view: u32) {
+    self.fbb_.push_slot::<u32>(PeopleInView::VT_IN_VIEW, in_view, 0);
+  }
+  #[inline]
+  pub fn add_shown(&mut self, shown: u32) {
+    self.fbb_.push_slot::<u32>(PeopleInView::VT_SHOWN, shown, 0);
+  }
+  #[inline]
+  pub fn add_living(&mut self, living: u32) {
+    self.fbb_.push_slot::<u32>(PeopleInView::VT_LIVING, living, 0);
+  }
+  #[inline]
+  pub fn add_minute(&mut self, minute: i64) {
+    self.fbb_.push_slot::<i64>(PeopleInView::VT_MINUTE, minute, 0);
+  }
+  #[inline]
+  pub fn add_epoch(&mut self, epoch: u32) {
+    self.fbb_.push_slot::<u32>(PeopleInView::VT_EPOCH, epoch, 0);
+  }
+  #[inline]
+  pub fn add_world_id(&mut self, world_id: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PeopleInView::VT_WORLD_ID, world_id);
+  }
+  #[inline]
+  pub fn add_homes(&mut self, homes: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<HomeBrief<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PeopleInView::VT_HOMES, homes);
+  }
+  #[inline]
+  pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> PeopleInViewBuilder<'a, 'b, A> {
+    let start = _fbb.start_table();
+    PeopleInViewBuilder {
+      fbb_: _fbb,
+      start_: start,
+    }
+  }
+  #[inline]
+  pub fn finish(self) -> ::flatbuffers::WIPOffset<PeopleInView<'a>> {
+    let o = self.fbb_.end_table(self.start_);
+    ::flatbuffers::WIPOffset::new(o.value())
+  }
+}
+
+impl ::core::fmt::Debug for PeopleInView<'_> {
+  fn fmt(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+    let mut ds = f.debug_struct("PeopleInView");
+      ds.field("people", &self.people());
+      ds.field("in_view", &self.in_view());
+      ds.field("shown", &self.shown());
+      ds.field("living", &self.living());
+      ds.field("minute", &self.minute());
+      ds.field("epoch", &self.epoch());
+      ds.field("world_id", &self.world_id());
+      ds.field("homes", &self.homes());
+      ds.finish()
+  }
+}
 pub enum ResponseOffset {}
 #[derive(Copy, Clone, PartialEq)]
 
@@ -47897,6 +48471,21 @@ impl<'a> Response<'a> {
     }
   }
 
+  #[inline]
+  #[allow(non_snake_case)]
+  pub fn body_as_people_in_view(&self) -> Option<PeopleInView<'a>> {
+    if self.body_type() == ResponseBody::PeopleInView {
+      self.body().map(|t| {
+       // Safety:
+       // Created from a valid Table for this object
+       // Which contains a valid union in this slot
+       unsafe { PeopleInView::init_from_table(t) }
+     })
+    } else {
+      None
+    }
+  }
+
 }
 
 impl ::flatbuffers::Verifiable for Response<'_> {
@@ -47944,6 +48533,7 @@ impl ::flatbuffers::Verifiable for Response<'_> {
           ResponseBody::QuakeInfo => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<QuakeInfo>>("ResponseBody::QuakeInfo", pos),
           ResponseBody::Facts => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<Facts>>("ResponseBody::Facts", pos),
           ResponseBody::Progress => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<Progress>>("ResponseBody::Progress", pos),
+          ResponseBody::PeopleInView => v.verify_union_variant::<::flatbuffers::ForwardsUOffset<PeopleInView>>("ResponseBody::PeopleInView", pos),
           _ => Ok(()),
         }
      })?
@@ -48252,6 +48842,13 @@ impl ::core::fmt::Debug for Response<'_> {
         },
         ResponseBody::Progress => {
           if let Some(x) = self.body_as_progress() {
+            ds.field("body", &x)
+          } else {
+            ds.field("body", &"InvalidFlatbuffer: Union discriminant does not match value.")
+          }
+        },
+        ResponseBody::PeopleInView => {
+          if let Some(x) = self.body_as_people_in_view() {
             ds.field("body", &x)
           } else {
             ds.field("body", &"InvalidFlatbuffer: Union discriminant does not match value.")

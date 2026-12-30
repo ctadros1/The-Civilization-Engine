@@ -526,6 +526,12 @@ table Snapshot {
   // a Detailed speed; none while paused, at an Accelerated speed or Max, and while running ahead,
   // where no such pace is promised.
   pace: Pace (id: 27);
+  // Wire 1.127 (live scale, slice L08): everybody living, whoever `people` lists.
+  living: uint (id: 28);
+  // Wire 1.127: `people` is a sample of them, drawn by their ids and the same from one snapshot to
+  // the next. Only on a connection that has asked for the people in its view (GetPeople): any other
+  // is told of everybody, as ever.
+  people_sampled: bool (id: 29);
 }
 
 // ---- Events: ordered log -------------------------------------------------------------------
@@ -970,7 +976,24 @@ table GetFacts {
 // Wire 1.124: what the world has found, uses and lost.
 table GetProgress {}
 
-union QueryBody { GetRaster, GetHydrography, ListSaves, GetTrips, GetPerson, GetChronicle, GetFields, GetBuildings, GetPaths, GetMarkets, GetFirms, GetFirm, GetWealth, GetKnowledge, GetDeposits, GetEarthworks, GetWeather, GetStanding, GetGovernment, GetOrder, GetCrossings, GetWater, GetIncidents, GetIncident, GetOutbreak, GetCoverage, GetConflagration, GetFlood, GetStorm, GetWays, GetVehicles, GetPlans, GetLand, GetQuake, GetFacts, GetProgress }
+// Wire 1.127 (live scale, slice L08): the people of a rectangle of the map, and those asked for by
+// name, as the last snapshot has them. The host answers from that snapshot's own rows and never
+// asks the world again, so it answers in the middle of a long midnight too. A connection that has
+// asked once gets snapshots whose `people` are a sample, where the living are many.
+table GetPeople {
+  // The rectangle's corners, metres from the map's north-west corner, its edges in it. Without
+  // both, nobody is asked for by where they are.
+  from: Vec2 (id: 0);
+  to: Vec2 (id: 1);
+  // People told of wherever they are, such as the one followed. At most 256.
+  ids: [ulong] (id: 2);
+  // Households asked after (`PeopleInView.homes`). At most 256.
+  households: [ulong] (id: 3);
+  // Most people of the rectangle to send: 0, or more than 10,000, is 10,000.
+  limit: uint (id: 4);
+}
+
+union QueryBody { GetRaster, GetHydrography, ListSaves, GetTrips, GetPerson, GetChronicle, GetFields, GetBuildings, GetPaths, GetMarkets, GetFirms, GetFirm, GetWealth, GetKnowledge, GetDeposits, GetEarthworks, GetWeather, GetStanding, GetGovernment, GetOrder, GetCrossings, GetWater, GetIncidents, GetIncident, GetOutbreak, GetCoverage, GetConflagration, GetFlood, GetStorm, GetWays, GetVehicles, GetPlans, GetLand, GetQuake, GetFacts, GetProgress, GetPeople }
 
 table Query {
   body: QueryBody (id: 1);
@@ -3494,7 +3517,36 @@ table Progress {
   scenario: string (id: 6);
 }
 
-union ResponseBody { Ack, RasterTile, Hydrography, SaveList, Trips, PersonInfo, Chronicle, Fields, Buildings, Paths, Markets, Firms, FirmInfo, Wealth, Knowledge, Deposits, Earthworks, WeatherReport, Standing, Government, Order, Crossings, Water, Incidents, IncidentInfo, OutbreakInfo, Coverage, ConflagrationInfo, FloodInfo, StormInfo, Ways, Vehicles, Plans, Land, QuakeInfo, Facts, Progress }
+// Wire 1.127: a household asked after.
+table HomeBrief {
+  household: ulong (id: 0);
+  // How many of it are living.
+  living: uint (id: 1);
+  // The eldest of them, the lowest id among equals (0 = nobody of it lives).
+  eldest: ulong (id: 2);
+}
+
+// Wire 1.127 (live scale, slice L08): the answer to GetPeople, from one snapshot's rows.
+table PeopleInView {
+  // In the order of their ids: those of the rectangle, or where they are more than `limit` a sample
+  // of them drawn by their ids, and those asked for by id. Nobody twice; the dead and the unknown
+  // are left out.
+  people: [PersonBrief] (id: 0);
+  // Everybody in the rectangle, sent or not, and how many of them are sent.
+  in_view: uint (id: 1);
+  shown: uint (id: 2);
+  // Everybody living, wherever they are.
+  living: uint (id: 3);
+  // The minute the rows are of: during a long midnight, the one the clock stopped at.
+  minute: long (id: 4);
+  // The world they are of: its epoch, as in the frame of its snapshots, and WorldInfo.world_id.
+  epoch: uint (id: 5);
+  world_id: string (id: 6);
+  // The households asked after, in the order asked.
+  homes: [HomeBrief] (id: 7);
+}
+
+union ResponseBody { Ack, RasterTile, Hydrography, SaveList, Trips, PersonInfo, Chronicle, Fields, Buildings, Paths, Markets, Firms, FirmInfo, Wealth, Knowledge, Deposits, Earthworks, WeatherReport, Standing, Government, Order, Crossings, Water, Incidents, IncidentInfo, OutbreakInfo, Coverage, ConflagrationInfo, FloodInfo, StormInfo, Ways, Vehicles, Plans, Land, QuakeInfo, Facts, Progress, PeopleInView }
 
 table Response {
   body: ResponseBody (id: 1);

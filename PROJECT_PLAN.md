@@ -15264,6 +15264,27 @@ refused), the wire **1.126**, the content API **257** (256 is other work's).
   place of 1,000 people or more; the ignored year of spread days; L01's full workloads and a pause timed from a real
   viewer; for the batch the chain, Gate C and a paired dashboard. L06's long proof waits for a switch in the host.
 
+**Slice B12, first batch: goods and word between places in skipped time (2026-12-30, on `claude/skipped-links`, from
+`78a771bd`). Written without compiling: nothing was built, and no test, scene or world of it was run.** Off, and nothing
+turns it on. Save **245** (added only; 244 is other work's and refused). No wire number and no content number: no content changed.
+- **What it does, once it is on:** a member of a household whose day is lived at once may go on foot to another place and be home
+  the same day: to sit at its hearth, to buy at a seller's door, or to carry a payment owed. It is their own weighed choice, at most one
+  a day. Minutes, effort and lost company are paid when it is drawn. The far end is lived after every place's day, by
+  id, whole or spread over the clock, and can be saved between two.
+- **What passes:** at a hearth, everything company talks of already (prices, places, crafts, quarrels, gatherings); at a door, goods
+  against goods or coin by the exchange there is. All of it crosses in one function, `live_journey`
+  (`population/journeys.rs`), which names both places.
+- **A bound:** with it on, a household holds 48 prices of elsewhere and tells 16 in a meeting.
+- **Scenes** (`civ-sim/tests/journeys.rs`): set and unset, the days are as ever; one place's grain pays for a sickle from the next, and not
+  without journeys; a price and a craft are heard of in the next place, and not without; the books balance over a day and over a save
+  between two journeys; the same world whole or spread, 25 days; the bound; a place lived by the minute is visited.
+- **Meets B08** (the making of what is short) in `market.rs`, `plan_errand`: one line more, by which a household whose day
+  has journeys weighs the walk alone. Both sides stay.
+- **Owed, in this order:** a compiler; clippy, the crates' tests and the scenes; digests with the switch off against `78a771bd`,
+  equal but for `meta` and what `dayqueue` says of a day under way; then the paired reading by the rule in §9 (`links_between`, an example);
+  then Gate C with it on. **Left of B12:** vehicles, boats and rides; `tell`; grain to a mill in another place; a
+  switch in the host.
+
 ---
 
 ## 8. Risks and open questions
@@ -21931,3 +21952,30 @@ One line each. Don't re-litigate without a reason written next to the entry.
   12. **Crafts wanted alike are asked for in the order of a draw for each, by household, day and the craft's content id.** *Reason:* a review found content's order choosing which answer to a trouble every household learnt, the fault mended for trying in B06 (15); the key by content id lets a technique be added without moving another's draw.
   13. **Letters for a paid office come after the crafts a household wants, beside one where it could send a second learner, and else only where no craft was to be had.** *Reason:* they came after a craft before too, but only a good bought twice asked for one; now many things do, and each would have put letters off for a year. A household that can send but one learner still sends them for the craft it needs.
   14. **A fee is weighed when the lesson is asked for, and owed whole at midnight, even out of the days of food the household tries to keep.** *Reason:* the day's meals come between, and the teacher has given the hours; at most it eats into those days by one day's lessons, and the next lesson waits.
+- **Goods and word between places in skipped time (2026-12-30; breadth-first slice B12, first batch; `docs/briefs/breadth-first-slices.md`, `docs/briefs/wave-d-prep.md`; [ADR-0032](decisions/0032-resolution-per-settlement.md), amended the same day; branch `claude/skipped-links` from `78a771bd`; nothing was compiled or run):** Decided by Claude under standing owner authority (2026-12-30).
+  1. **No new model, and no number of trips for a pair of places.** A member's own weighed trips are lived as journeys. *Reason:* a rate for each pair would write how often places meet, which is what a world is to show.
+  2. **Each trip on foot is wanted as often as the hours of a part of the day would hold it, one at most, and one keyed draw decides.** *Reason:* it is the share the household day gives any other thing that is done once; a trip cannot be done by a fraction.
+  3. **One journey a day for a person, and one to buy for a household.** *Reason:* nobody is in two places, and by the minute too one of a household goes at a time.
+  4. **Minutes, effort and lost company are paid when it is drawn; the company found is added after.** *Reason:* the rest of the day is shared out of what is left, so no hour is lived twice.
+  5. **A long journey takes its minutes from the parts of the day after it, into the evening.** *Reason:* whoever visits by the minute walks home in the dark as well; a trip that would not end within the day is none.
+  6. **The far ends come after every place's day, one at a time, by the person's id.** *Reason:* a household's day then asks nothing of the whole world, and the order does not depend on places, speed or the view. *Coarse:* where a seller has little, lower ids find it.
+  7. **Between 22:01 and 23:50 where days are spread** (`NUDGE:` any window after the last household and before midnight would do). *Reason:* the whole world and the spread one must agree by 23:59.
+  8. **One function names both places, and calls what a trip by the minute calls.** *Reason:* two ways to trade or to talk would drift apart; goods and coin move only through `transfer`.
+  9. **Word first, and goods on foot after.** *Reason:* each stands by itself, and word alone moves no stores.
+  10. **On foot only: a household whose day has journeys plans its errands by the walk alone.** *Reason:* an errand planned by boat or cart would never be run, and would keep the household from the one that could.
+  11. **`NUDGE:` a household holds 48 prices of elsewhere (`REPORTS_HELD`) and tells 16 in a meeting (`REPORTS_TOLD`), the latest, and only while journeys are open.** *Reason:* without a bound every household comes to hold every good of every market; a dozen goods in four markets, and an evening's talk of prices, are guesses. Off, both are as before, so that lives are.
+  12. **The switch belongs to the run and is never saved; the journeys of a day under way are** (save 245). *Reason:* they are paid for already, and a loaded world would else have lost the hours and not made the trip.
+  13. **Whoever has died, moved or lives by the minute by then does not go; a seller gone or a payment no longer theirs ends the trip. Each is counted.** *Reason:* things change between the draw and the far end; a count says if it is often.
+  14. **A saved journey from a place to itself, out of order, twice for one person or for no known activity is refused.** *Reason:* none can come of a sound save.
+  15. **ADR-0032 is amended; no new ADR is opened.** *Reason:* it is that decision's own list of what is not taken.
+
+  **The rule, written before any run.** *First, the digests.* With the switch off, three worlds of the bench (by the minute, ten bands, by household) against `78a771bd`: equal but for `meta`. If not: a fault, and the slice does not land.
+  *The reading* (`links_between`; `run.sh` of this slice). Ten bands of 60 who know of one another, on several seeds, live 60 days by the minute; then 120 days four ways: by the minute; by the minute with the events of an instant drawn in another order, for what chance does; by household as now; by household with journeys. Counted are visits, purchases and trips for nothing between places, in a thousand days of a person's life. Only seeds lived all four ways count. The program prints each line as it holds, fails or cannot be read:
+  1. Without journeys nobody goes (but from a place held by the minute). 2. The books balance every day. 3. No household holds more than 48 prices. 4. At least 95 in 100 who set out come there. 5. A journey takes between 0.8 and 1.25 of the minutes it was charged.
+  6. and 7. **Visits, and purchases, are as often as by the minute: between half and twice the mean of the two worlds by the minute.** With fewer than 30 in either of those, or the two more than 1.5 times apart, nothing is said of that kind, and longer worlds are owed. Beyond a quarter or four times it is read as a fault. Between, the cause is looked for first: trips by boat, cart or ride that journeys leave out, one trip a day, the drawing in parts. **No weight and no number of a decision is moved to bring it nearer.**
+  8. A day with journeys costs at most 1.25 times one without.
+  *It may be proposed on* only if every line holds, and then only with Gate C read with it on. If a line cannot be read it stays off. How many live, and what is found or sold, are printed and decide nothing: 120 days say nothing of them.
+
+  *Supposed, and not shown:* that people away for a day are few enough for the far hearth's company to be right without knowing who sits there at that hour; and that a visit's talk, held once for the whole visit, passes about what the same visit does by the minute. *Known to be coarse:* two visitors to a place do not meet there; someone by the minute who visits a place lived by household may meet a person who is away that day; whoever sees the far place sees all its buildings at once, and nobody at work; who set out in the morning cannot in the afternoon.
+
+  *Later:* vehicles, boats and rides on journeys; `tell`, which the press and the radio wait for; grain to a mill in another place; a switch in the host and in the observer; a line on a person's page saying where they have been.

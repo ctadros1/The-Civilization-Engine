@@ -556,3 +556,40 @@ at 23:59, never at a midnight: whole, the day beginning is lived by then, and sp
 - **Unchanged:** every world as it runs today; worlds wholly by the minute; Gate C and its
   tolerances. §5 still governs the default. Before the switch is on by default for any world, a paired
   run with one place by the minute, Gate C, and a town's worst hold are to be read (L06's proof).
+
+## Amendment (2026-12-30, breadth-first slice B12): journeys to other places
+
+§2 lists `Visit`, `Fetch` beyond the settlement and `Carry` as never taken by a day lived by household.
+Once most of a world is lived that way, no word, price, craft or load passes between its places. A switch,
+**off unless set** and set nowhere yet (`Sim::set_household_journeys`), makes those three **journeys**.
+With it off, nothing above changes. `Band` and the fire behaviours stay not taken.
+
+- **Whether.** At the start of each part of their day a member weighs the trips on foot they would
+  weigh by the minute, beside what the part's hours are shared among. Each is wanted as often as those
+  hours would hold it, one time at most, and one draw, keyed by the person, the day and the part, says
+  which if any. One journey a day, and one a household to buy. No number of trips is written anywhere.
+- **What it costs** is taken when it is drawn: the minutes there and back by the household's travel
+  field at their own pace, and of the work, out of that part of the day and those after it; the effort
+  of a walk; and the company they go without.
+- **The far end is queued,** and lived once every place's day is: whole, at the end of that midnight's
+  days; spread, between 22:01 and 23:50. One at a time, by the person's id, so the order is the same both
+  ways. By 23:59 the two worlds are one, as for the rest of the day.
+- **One function names both places** (`Population::live_journey`). The person walks there by the
+  route, does what someone come by the minute does, by the same functions, walks home and is parked.
+  Goods and coin pass only through `transfer`, from one party's stores into another's, and are never
+  on the road. The day's shares, which other work may one day plan side by side, stay within one place.
+- **§4's sentence** "a household-resolved fetch within reach of its settlement is a block whose goods are
+  in its stores when applied" is replaced: it is a journey, its block in the day shown and its goods in the
+  stores once its far end is lived. A Detailed place is journeyed to as any other. Its people meet the visitor
+  in talk and trade, and their own day is not moved by it.
+- **Saved** (save 245, added only): the journeys of a day under way, and how many are done. A
+  world loaded finishes that day's, and has none after it unless the switch is set again.
+- **A bound on word.** While journeys are open a household holds at most 48 reports of prices elsewhere, the
+  latest, and tells 16 in a meeting. Without journeys both are as they were.
+- **What differs from a day by the minute,** besides §2's own differences: boats, carts and rides carry
+  nobody on a journey, so what is weighed for them is the walk alone; the far company is the people of the place who
+  are not on a journey themselves, not those at the hearth that minute, and two visitors do not
+  meet; whoever was sent for a good finds what is left after the lower ids; a journey that takes longer
+  than reckoned is counted, not cut short.
+- **Before the switch is on for any world,** the paired reading of PROJECT_PLAN.md §9 (2026-12-30, "Goods
+  and word between places in skipped time") is owed, and Gate C.

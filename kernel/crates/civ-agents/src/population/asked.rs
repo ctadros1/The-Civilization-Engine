@@ -202,7 +202,10 @@ impl Population {
             .filter(|&(p, _)| held(p) > 0.0 && !asks.iter().any(|a| a.good == p))
             .filter_map(|(p, &keep)| {
                 let d = goods.get(p)?;
-                let least = if d.tool.is_some() {
+                // A purchase takes money of any weight: a little coin is many hours.
+                let least = if d.money.is_some() {
+                    0.0
+                } else if d.tool.is_some() {
                     MIN_OFFER_TOOL
                 } else {
                     MIN_OFFER_KG

@@ -901,6 +901,7 @@ pub struct Population {
     /// within [`Self::live_household_days`] only, never saved.
     alongside: knowledge::Alongside,
     /// Whether a household-resolved day is being lived: a household its own, or a place its close.
+    /// Light by gas or the wire is not counted then, whatever hour of the day it is lived at (L06).
     resolving: bool,
     /// Per workshop, who worked for it on its household-resolved days ([`Self::hands_in_a_day`]):
     /// for the record, never read by the simulation, never saved.
@@ -5804,22 +5805,19 @@ impl Population {
             evening,
             until_sunrise_min: until_sunrise as f64,
             // Light for the evening: the lamp's fuel, or the burners' gas lit until they go out
-            // (M10b slice DY).
-            lamp_min: lamp_of(goods, &stores)
-                .map_or(0.0, |l| l.3)
-                .max(
-                    ctx.land
-                        .gas
-                        .lit_until(hh_id, now.minutes())
-                        .map_or(0.0, |u| (u - now.minutes()) as f64),
-                )
-                // Or the wire's light, served for the evening (M11a).
-                .max(
-                    ctx.land
-                        .wires
-                        .lit_until(hh_id, now.minutes())
-                        .map_or(0.0, |u| (u - now.minutes()) as f64),
-                ),
+            // (M10b slice DY), or the wire's light, served for the evening (M11a). A day lived by
+            // household counts on neither, as the evening it plans for is not yet lit (L06).
+            lamp_min: lamp_of(goods, &stores).map_or(0.0, |l| l.3).max(
+                [
+                    ctx.land.gas.lit_until(hh_id, now.minutes()),
+                    ctx.land.wires.lit_until(hh_id, now.minutes()),
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|_| !self.resolving)
+                .map(|u| (u - now.minutes()) as f64)
+                .fold(0.0, f64::max),
+            ),
             food_days: stock / kcal_day.max(1.0),
             food_target_days: params.household.food_target_days,
             food_outlook_days,
@@ -9164,7 +9162,7 @@ impl Population {
     /// Whether a lamp burns for work at household `household`'s home at `now` (M10b slice DU):
     /// it holds a whole lamp and its fuel, or its burners are lit by gas (M10b slice DY) or its
     /// home by the wire (M11a) on `land`, it is dark, and one of its members awake at home is at
-    /// work kept to daylight.
+    /// work kept to daylight. While a day is lived by household, only the lamp counts.
     pub fn lamp_lit_home(
         &self,
         catalog: &crate::params::Catalog,
@@ -9179,8 +9177,9 @@ impl Population {
         let t = now.minutes() as f64;
         dark_at(params, now)
             && (lamp_of(&catalog.goods, &x.stores).is_some()
-                || land.gas.lit(household, now.minutes())
-                || land.wires.lit(household, now.minutes()))
+                || (!self.resolving
+                    && (land.gas.lit(household, now.minutes())
+                        || land.wires.lit(household, now.minutes()))))
             && x.members.iter().any(|&m| {
                 self.person(m).is_some_and(|q| {
                     let at = q.position_at(t);
@@ -9414,7 +9413,10 @@ impl Population {
                     None => (now, minutes),
                 };
                 let dark_h = dark_minutes(params, end, lit_min) / 60.0;
+                // Nor by either's light in a day lived by household, before its evening is lit or
+                // not (L06): it burns its own lamp, as its weighing found.
                 if dark_h > 0.0
+                    && !self.resolving
                     && (ctx.land.gas.lit(household, end.minutes() - 1)
                         || ctx.land.wires.lit(household, end.minutes() - 1))
                 {

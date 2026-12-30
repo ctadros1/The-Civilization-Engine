@@ -187,9 +187,53 @@ fn a_household_resolved_day_burns_tallow_only_for_making_after_dark() {
     sim.advance_to_midnight().expect("advances");
     let settlements: Vec<_> = sim.land().settlements.iter().map(|s| s.id).collect();
     sim.set_household_resolved(settlements);
+    burns_tallow_only_for_making_after_dark(&mut sim);
+}
+
+/// A day lived by household counts on no light by gas or the wire, as nobody knows at its midnight
+/// whether its evening will be served: whoever makes something after dark burns their own tallow,
+/// though their home's wire is live. So a day lived later than its midnight, once some homes have
+/// been lit, is the day it would have been.
+#[test]
+fn a_household_resolved_day_counts_no_light_by_the_wire() {
+    use civ_land::wire::{Cause, Hookup};
+    let mut sim = world();
+    sim.advance_minutes(2 * 1440).expect("advances");
+    sim.advance_to_midnight().expect("advances");
+    let settlements: Vec<_> = sim.land().settlements.iter().map(|s| s.id).collect();
+    sim.set_household_resolved(settlements);
+    let until = sim.now().plus_minutes(30 * 1440).minutes();
+    let homes: Vec<(PermanentId, PermanentId)> = sim
+        .land()
+        .buildings
+        .iter()
+        .map(|b| (b.id, b.household))
+        .collect();
+    let line = sim.allocate_id_for_tests();
+    for (building, household) in homes {
+        sim.land_mut_for_tests().wires.hookups.push(Hookup {
+            building,
+            household,
+            line,
+            ask_kw: 0.3,
+            cut_off: false,
+            lit_until: until,
+            cause: Cause::Served,
+            asked: 1,
+            served: 1,
+        });
+    }
+    let dark = burns_tallow_only_for_making_after_dark(&mut sim);
+    assert!(dark > 0, "nobody made anything after dark");
+}
+
+/// Lives days of `sim`, every place of which is lived by household, with a lamp and tallow in every
+/// home, until one had making by daylight: each day each household's tallow burned is its making
+/// after dark. The minutes made after dark in all.
+fn burns_tallow_only_for_making_after_dark(sim: &mut Sim) -> i64 {
     let (lamp, tallow) = (
-        index(&sim, "core:good/fat_lamp"),
-        index(&sim, "core:good/tallow"),
+        index(sim, "core:good/fat_lamp"),
+        index(sim, "core:good/tallow"),
     );
     for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
         x.stores[lamp] = 1.0;
@@ -197,7 +241,7 @@ fn a_household_resolved_day_burns_tallow_only_for_making_after_dark() {
     }
     // Day by day, the tallow burned is the making after dark, until a day has had making by
     // daylight too to tell the two apart.
-    let (mut lit_day, mut checked) = (0i64, 0usize);
+    let (mut lit_day, mut checked, mut all_dark) = (0i64, 0usize, 0i64);
     for _ in 0..5 {
         let before: Vec<(PermanentId, f64)> = sim
             .people()
@@ -243,6 +287,7 @@ fn a_household_resolved_day_burns_tallow_only_for_making_after_dark() {
                 (burned - expected).abs() <= 0.002 + 0.1 * expected,
                 "household {id:?} burned {burned} kg for {dark} minutes after dark"
             );
+            all_dark += dark;
             checked += 1;
         }
         if lit_day > 0 {
@@ -254,6 +299,7 @@ fn a_household_resolved_day_burns_tallow_only_for_making_after_dark() {
         lit_day > 0,
         "nobody made anything by daylight to tell the two apart"
     );
+    all_dark
 }
 
 /// Sight in the dark (M10b slice DU; ADR-0034 §9): someone awake 20 m from a store sees a taking

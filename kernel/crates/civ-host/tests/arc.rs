@@ -13,6 +13,7 @@ use civ_agents::params::{Behavior, GoodUse};
 use civ_agents::person::{Flow, Flows};
 use civ_agents::population::cell_of;
 use civ_content::ContentRegistry;
+use civ_core::PermanentId;
 use civ_core::time::{MINUTES_PER_DAY, MINUTES_PER_YEAR, SimTime};
 use civ_host::arc::{self, ArcOptions};
 use civ_schema::SAVE_EXTENSION;
@@ -116,6 +117,18 @@ fn near(a: f64, b: f64) -> bool {
 
 fn number(v: &Value) -> f64 {
     v.as_f64().unwrap_or_else(|| panic!("{v} is no number"))
+}
+
+/// Hours of work on the books of every workshop, all told.
+fn booked_h(sim: &Sim) -> BTreeMap<PermanentId, f64> {
+    let firms = sim.people().firms.iter();
+    firms
+        .map(|f| {
+            let months = f.books.months.iter();
+            let h = months.map(|m| f64::from(m.owner_h) + f64::from(m.hired_h));
+            (f.id, h.sum())
+        })
+        .collect()
 }
 
 /// Ground under each crop, summed over the fields as they stand.
@@ -293,13 +306,34 @@ fn a_skip_lived_under_the_command_is_the_skip_lived_without_it_and_its_rows_are_
     // What the world had counted when the first row was read: the rows tell what came after.
     let mut counted = vec![Counted::of(&plain)];
     let mut most_sown = [0.0f64; 2];
+    // Whoever works at a workshop on a day lived by household is counted there that day (B11a).
+    let (mut booked, mut worked_days) = (booked_h(&plain), 0);
     for most in &mut most_sown {
         for _ in 0..MINUTES_PER_YEAR / MINUTES_PER_DAY {
             plain.advance_minutes(MINUTES_PER_DAY).expect("advances");
             *most = most.max(sown_ha(&plain));
+            let (now, today) = (booked_h(&plain), plain.now().day_index());
+            for (id, h) in &now {
+                if h - booked.get(id).unwrap_or(&0.0) > 1e-3 {
+                    worked_days += 1;
+                    assert!(
+                        plain.people().hands_in_a_day(*id, today) > 0,
+                        "{h} h booked"
+                    );
+                }
+            }
+            booked = now;
         }
         counted.push(Counted::of(&plain));
     }
+    assert!(worked_days > 0, "nobody worked at a workshop");
+    let today = plain.now().day_index();
+    let open = plain.people().firms.iter().filter(|f| f.is_open());
+    let most_in_a_day = open
+        .map(|f| plain.people().hands_in_a_day(f.id, today))
+        .max()
+        .unwrap_or(0);
+    println!("{worked_days} workshop days, {most_in_a_day} at most in the last sixty days");
     plain.end_skip(restore);
     assert_eq!(seen.now(), plain.now());
     let (a, b) = (digests(&mut seen), digests(&mut plain));
@@ -323,6 +357,11 @@ fn a_skip_lived_under_the_command_is_the_skip_lived_without_it_and_its_rows_are_
     assert_eq!(years, [Some(0), Some(1), Some(2)]);
     assert!(rows[0]["since"].is_null(), "nothing lived yet");
     let last = &rows[2];
+    // Lived by household, nobody was seen at a workshop at once, but in a day.
+    let shops = &last["workshops"];
+    assert!(shops["most_at_once"].is_null(), "{shops}");
+    let told = shops["most_in_a_day"][0].as_u64().unwrap_or(0);
+    assert_eq!(told, u64::from(most_in_a_day));
     let people = plain.people();
     assert_eq!(last["people"], people.living());
     let residents: Vec<u32> = plain

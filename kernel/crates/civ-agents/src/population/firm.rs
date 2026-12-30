@@ -9,7 +9,7 @@ use civ_land::PlotUse;
 
 use super::{Ctx, Population, cell_of, home_hearth, stores_now};
 use crate::decide::{JobOption, TradeWorth};
-use crate::firm::{BookKind, Entry, Exit, Firm, WageOffer};
+use crate::firm::{AT_ONCE_DAYS, BookKind, Entry, Exit, Firm, WageOffer};
 use crate::history::ChronicleKind;
 use crate::ledger::{Channel, Leg, WageKind};
 use crate::make;
@@ -26,7 +26,54 @@ pub(crate) struct HeldSession {
     minutes: u32,
 }
 
+/// A held session set in the day of its machine: the machine and the crew it wants, and the
+/// minutes after the bell at which the hand began and ended, within the shift (slice B11a).
+struct Stint {
+    machine: (usize, u8),
+    begun: i64,
+    end: i64,
+    held: HeldSession,
+}
+
+/// Who worked for a workshop on the last household-resolved day anybody did, and the most
+/// different people on one such day lately, with that day (slice B11a). For the record.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DayHands {
+    day: i64,
+    hands: Vec<Handle<Person>>,
+    most: usize,
+    most_day: i64,
+}
+
+impl DayHands {
+    /// `who` worked for it on `day`. Its most is kept as [`Firm::saw_at_once`] keeps its own.
+    fn worked(&mut self, who: Handle<Person>, day: i64) {
+        if self.day != day {
+            self.day = day;
+            self.hands.clear();
+        }
+        if !self.hands.contains(&who) {
+            self.hands.push(who);
+        }
+        let n = self.hands.len();
+        if n >= self.most || day.saturating_sub(self.most_day) > AT_ONCE_DAYS {
+            self.most = n;
+            self.most_day = day;
+        }
+    }
+}
+
 impl Population {
+    /// The most different people who worked for firm `id` on one household-resolved day of the
+    /// [`AT_ONCE_DAYS`] to `day`, 0 where nobody did. Such a day has no hours and each lives it
+    /// alone, so how many were there at once ([`Firm::at_once`]) is not known of it.
+    pub fn hands_in_a_day(&self, id: PermanentId, day: i64) -> u8 {
+        self.day_hands
+            .get(&id)
+            .filter(|d| day.saturating_sub(d.most_day) <= AT_ONCE_DAYS)
+            .map_or(0, |d| u8::try_from(d.most).unwrap_or(u8::MAX))
+    }
+
     /// A firm, open or closed.
     pub fn firm(&self, id: PermanentId) -> Option<&Firm> {
         self.firms.iter().find(|f| f.id == id)
@@ -205,8 +252,8 @@ impl Population {
     }
 
     /// Workshop `id`'s stations for `tools` worn by `hours` of its work, each tool's work done by
-    /// the longest-lived of its stations in use, as [`make::wear`] does a household's; the wear
-    /// is a cost on its books at what the station is worth to its owners.
+    /// the longest-lived of its stations in use ([`wears`]), as [`make::wear`] does a
+    /// household's; the wear is a cost on its books at what the station is worth to its owners.
     pub(super) fn wear_stations(
         &mut self,
         ctx: &Ctx,
@@ -226,7 +273,7 @@ impl Population {
         for &t in tools {
             let held = |g: usize| f.stores.get(g).copied().unwrap_or(0.0);
             let Some((g, life)) = make::serving(goods, t)
-                .filter(|&g| is_fixed(goods, g) && make::in_use(goods, g, held(g)) > 1e-9)
+                .filter(|&g| is_fixed(goods, g) && wears(goods, g, held(g)))
                 .filter_map(|g| Some((g, goods.get(g)?.tool.as_ref()?.life_h)))
                 .filter(|&(_, life)| life > 0.0)
                 .max_by(|a, b| a.1.total_cmp(&b.1).then(b.0.cmp(&a.0)))
@@ -393,36 +440,66 @@ impl Population {
     }
 
     /// Runs the machines of the sessions held in a household-resolved day (M10a slice DT;
-    /// ADR-0032 §2, crews met in aggregate): for each works and way, if as many different hands
-    /// as its machine wants worked it, it runs once for their summed minutes over its crew, at
-    /// the first hand's speed, as one shift of them together would; else it stood idle.
+    /// ADR-0032 §2, crews met in aggregate), by the rule of a day lived by the minute
+    /// ([`make::machine_minutes`]; slice B11a). Such a day has no hours, so every hand is taken to
+    /// begin at the bell and to work its own sessions one after another, to the shift's end: hands
+    /// who would have followed each other through a day at one machine are at it together here, and
+    /// one who gave a shift in each half of the day (each half is weighed for itself) is at the
+    /// machine for one. All they gave is on the books, as they are paid for it.
     pub(super) fn run_held_crews(&mut self, ctx: &mut Ctx) {
         let held = std::mem::take(&mut self.crew_held);
-        let mut done: Vec<(PermanentId, &str)> = Vec::new();
-        for s in &held {
-            if done.contains(&(s.works, s.def.id.as_str())) {
+        let catalog = ctx.catalog;
+        let mut stints: Vec<Stint> = Vec::with_capacity(held.len());
+        let todays = crew_shift(ctx).1;
+        for s in held {
+            let recipe = s.def.recipe.and_then(|r| catalog.recipes.get(r));
+            let Some(machine) = recipe.and_then(|r| make::machine_of(&catalog.goods, r)) else {
                 continue;
-            }
-            done.push((s.works, s.def.id.as_str()));
-            let same: Vec<&HeldSession> = held
+            };
+            let own = stints.iter().filter(|x| x.held.who == s.who);
+            let begun = own.map(|x| x.end).max().unwrap_or(0);
+            // The shift it hires for, or with nobody hired the one it would.
+            let hires = self.firm(s.works).and_then(|f| f.wage);
+            let shift = hires.map_or(0, |w| w.shift_min);
+            let shift = i64::from(if shift > 0 { shift } else { todays });
+            stints.push(Stint {
+                machine,
+                begun,
+                end: (begun + i64::from(s.minutes)).min(shift),
+                held: s,
+            });
+        }
+        // As they end, those who end together as they were held.
+        stints.sort_by_key(|x| x.end);
+        for (i, x) in stints.iter().enumerate() {
+            let works = x.held.works;
+            let still: Vec<i64> = stints[i + 1..]
                 .iter()
-                .filter(|x| x.works == s.works && x.def.id == s.def.id)
+                .filter(|y| {
+                    y.held.works == works
+                        && y.machine == x.machine
+                        && y.held.who != x.held.who
+                        && y.begun < x.end
+                })
+                .map(|y| y.begun)
                 .collect();
-            let mut hands: Vec<Handle<Person>> = same.iter().map(|x| x.who).collect();
+            let (tool, crew) = x.machine;
+            let machines = self.machines_standing(&catalog.goods, works, tool);
+            let ran = make::machine_minutes(x.begun, &still, x.end, crew, machines);
+            let mut hands: Vec<Handle<Person>> = stints
+                .iter()
+                .filter(|y| y.held.works == works)
+                .map(|y| y.held.who)
+                .collect();
             hands.sort_unstable();
             hands.dedup();
-            let crew = s
-                .def
-                .recipe
-                .and_then(|r| ctx.catalog.recipes.get(r))
-                .map_or(1, |r| super::crew_of(&ctx.catalog.goods, r));
-            if hands.len() < usize::from(crew) {
-                continue;
-            }
-            let minutes: u32 = same.iter().map(|x| x.minutes).sum::<u32>() / u32::from(crew);
-            self.crew_run = true;
-            self.firm_make(ctx, s.who, &s.def, minutes, s.works);
-            self.crew_run = false;
+            self.firm_session(
+                ctx,
+                x.held.who,
+                &x.held.def,
+                (x.held.minutes, ran, hands.len()),
+                works,
+            );
         }
     }
 
@@ -436,43 +513,85 @@ impl Population {
         }
     }
 
-    /// Whether the session of person `h` now ending had the crew of `crew` its machine wants
-    /// (M10a slice DT; ADR-0033 §8): the others at the same work, for the same works or at the
-    /// same household's, who were at it when this session began and are still, are with this
-    /// person at least `crew`. A hand who came later, or left before the end, does not count.
-    pub(super) fn crewed(&self, ctx: &Ctx, h: Handle<Person>, crew: u8) -> bool {
-        if crew <= 1 {
-            return true;
+    /// How many machines `tool`, wanting a crew, `works` has standing to be worked: those in its
+    /// stores, or if it has none its owners'. One worn below whole in its shift is worked to the
+    /// shift's end, so a machine counts while no more than a tenth of it is worn away, and there is
+    /// always the one its hands are at.
+    fn machines_standing(
+        &self,
+        goods: &[crate::params::GoodDef],
+        works: PermanentId,
+        tool: usize,
+    ) -> usize {
+        let standing = |stores: &[f64]| -> usize {
+            make::serving(goods, tool)
+                .filter(|&g| is_fixed(goods, g))
+                .map(|g| (stores.get(g).copied().unwrap_or(0.0).max(0.0) + 0.1).floor() as usize)
+                .sum()
+        };
+        let Some(f) = self.firm(works) else {
+            return 1;
+        };
+        let owners = || self.household(f.owner).map_or(0, |x| standing(&x.stores));
+        match standing(&f.stores) {
+            0 => owners().max(1),
+            n => n,
         }
+    }
+
+    /// The machine wanting a crew that person `q`'s work is at (M10a slice DT): its activity's, or
+    /// for a hired hand that of the work its works hires for.
+    fn machine_at(&self, ctx: &Ctx, q: &Person) -> Option<usize> {
+        let of = |def: usize| {
+            let r = ctx.catalog.activities.get(def)?.recipe?;
+            make::machine_of(&ctx.catalog.goods, ctx.catalog.recipes.get(r)?).map(|(t, _)| t)
+        };
+        let def = usize::from(q.act.def);
+        match (ctx.catalog.activities.get(def)?.behavior, q.act.target) {
+            (Behavior::Make, _) => of(def),
+            (Behavior::Hire, Target::Firm(id)) => of(usize::from(self.firm(id)?.wage?.activity)),
+            _ => None,
+        }
+    }
+
+    /// Of the `minutes` person `h` has now been at `recipe`, for `works` or at home, those its
+    /// machine's running answers for (slice B11a; [`make::machine_minutes`]): a machine that wants
+    /// a crew runs while it has one, once however many hands are near it (M10a slice DT; ADR-0033
+    /// §8). All of them where one hand works alone.
+    ///
+    /// The others at it are those in a step of work at the same machine, for the same works or at
+    /// the same household's.
+    pub(super) fn machine_ran(
+        &self,
+        ctx: &Ctx,
+        h: Handle<Person>,
+        recipe: &crate::params::RecipeDef,
+        minutes: u32,
+        works: Option<PermanentId>,
+    ) -> u32 {
+        let goods = &ctx.catalog.goods;
+        let Some((tool, crew)) = make::machine_of(goods, recipe) else {
+            return minutes;
+        };
         let Some(p) = self.people.get(h) else {
-            return false;
+            return 0;
         };
-        let at_work = |q: &Person| {
-            matches!(
-                q.act.steps.get(usize::from(q.act.step)),
-                Some(Step::Work { .. })
-            )
+        let same = |q: &Person| match works {
+            Some(id) => q.act.target == Target::Firm(id) && self.machine_at(ctx, q) == Some(tool),
+            None => q.household == p.household && q.act.def == p.act.def,
         };
-        let same = |q: &Person| match p.act.target {
-            // At a works, everyone making or hired for it, owners and hands alike.
-            Target::Firm(_) => {
-                q.act.target == p.act.target
-                    && ctx
-                        .catalog
-                        .activities
-                        .get(usize::from(q.act.def))
-                        .is_some_and(|a| matches!(a.behavior, Behavior::Make | Behavior::Hire))
-            }
-            _ => q.household == p.household && q.act.def == p.act.def,
-        };
-        let others = self
+        let others: Vec<i64> = self
             .people
             .iter()
             .filter(|&(k, q)| {
-                k != h && same(q) && at_work(q) && q.act.step_started <= p.act.step_started
+                let step = q.act.steps.get(usize::from(q.act.step));
+                k != h && matches!(step, Some(Step::Work { .. })) && same(q)
             })
-            .count();
-        others + 1 >= usize::from(crew)
+            .map(|(_, q)| q.act.step_started.minutes())
+            .collect();
+        let machines = works.map_or(1, |id| self.machines_standing(goods, id, tool));
+        let begun = p.act.step_started.minutes();
+        make::machine_minutes(begun, &others, begun + i64::from(minutes), crew, machines)
     }
 
     /// Brings a firm's stores up to now, under its owners' roof when they have one.
@@ -511,6 +630,41 @@ impl Population {
         minutes: u32,
         id: PermanentId,
     ) {
+        let Some(recipe) = def.recipe.and_then(|r| ctx.catalog.recipes.get(r)) else {
+            return;
+        };
+        if self.resolving && self.firm(id).is_some_and(Firm::is_open) {
+            let day = ctx.now.day_index();
+            self.day_hands.entry(id).or_default().worked(h, day);
+        }
+        // In a household-resolved day the session at a machine wanting a crew is held, and the
+        // machine run once the settlement's day is lived (ADR-0032 §2).
+        if self.resolving && make::machine_of(&ctx.catalog.goods, recipe).is_some() {
+            self.crew_held.push(HeldSession {
+                works: id,
+                def: def.clone(),
+                who: h,
+                minutes,
+            });
+            return;
+        }
+        let ran = self.machine_ran(ctx, h, recipe, minutes, Some(id));
+        // Who works for it at once, this person among them (still at the work).
+        let at_once = self.working_for(ctx, id);
+        self.firm_session(ctx, h, def, (minutes, ran, at_once), id);
+    }
+
+    /// [`Self::firm_make`], once it is known how long what it is worked with ran: of the
+    /// `minutes` person `h` gave, `ran` make, take power and wear its tools, and all are work on
+    /// the works' books and practice of the hand's own (slice B11a). `at_once` worked there.
+    fn firm_session(
+        &mut self,
+        ctx: &mut Ctx,
+        h: Handle<Person>,
+        def: &ActivityDef,
+        (minutes, ran, at_once): (u32, u32, usize),
+        id: PermanentId,
+    ) {
         let (now, params) = (ctx.now, ctx.params);
         let Some(recipe) = def.recipe.and_then(|r| ctx.catalog.recipes.get(r)) else {
             return;
@@ -524,8 +678,6 @@ impl Population {
         };
         let hired = p.household != owner;
         let who = p.id;
-        // Who works for it at once, this person among them (still at the work).
-        let at_once = self.working_for(ctx, id);
         let skill = recipe
             .skill
             .and_then(|k| ctx.catalog.skills.get(k).map(|s| (k, s)));
@@ -535,27 +687,12 @@ impl Population {
             * def.rate;
         let quality = skill.map_or(1.0, |(_, s)| interpolate(&s.quality, level));
         let hours = f64::from(minutes) / 60.0;
-        let mut units = make::units_in(recipe, f64::from(minutes), speed);
+        let ran_h = f64::from(ran) / 60.0;
+        let mut units = make::units_in(recipe, f64::from(ran), speed);
         // A powered recipe makes no more than its drives deliver over the session (M10a slice DR;
         // ADR-0033 §5; B17): its own, and its owners', as their tools.
-        let session = self.session_at(ctx, id, recipe, hours, units);
+        let session = self.session_at(ctx, id, recipe, ran_h, units);
         units = session.units;
-        // A machine runs only while its crew is at it (M10a slice DT; ADR-0033 §8): a missing
-        // hand idles it. In a household-resolved day the session is held, and the day's crew is
-        // counted once the settlement's day is lived (ADR-0032 §2).
-        let crew = super::crew_of(&ctx.catalog.goods, recipe);
-        if crew > 1 && self.resolving && !self.crew_run {
-            self.crew_held.push(HeldSession {
-                works: id,
-                def: def.clone(),
-                who: h,
-                minutes,
-            });
-            return;
-        }
-        if !self.crew_run && !self.crewed(ctx, h, crew) {
-            units = 0.0;
-        }
         // What the recipe takes from the owners' stores for what can be made in the time (never
         // the seed: a workshop's work is not hunger's), and what it gives.
         let goods = &ctx.catalog.goods;
@@ -715,15 +852,20 @@ impl Population {
             self.turn_works(ctx, (id, owner), recipe, &session, turned, &worth);
         }
         // Its stations do the work they can and wear on its books; the owners' tools do the rest.
+        // They wear by the hours they ran, a machine's once however many hands were at it.
         let goods = &ctx.catalog.goods;
-        let (stations, theirs): (Vec<usize>, Vec<usize>) = session
-            .worn(goods, recipe)
-            .iter()
-            .partition(|&&t| self.station_for(goods, id, t) >= crate::decide::MIN_TOOL);
+        let (stations, theirs): (Vec<usize>, Vec<usize>) =
+            session.worn(goods, recipe).iter().partition(|&&t| {
+                let whole = self.station_for(goods, id, t) >= crate::decide::MIN_TOOL;
+                whole
+                    || self
+                        .firm(id)
+                        .is_some_and(|f| machine_worked(goods, t, &f.stores))
+            });
         if !stations.is_empty() {
-            self.wear_stations(ctx, id, &stations, hours);
+            self.wear_stations(ctx, id, &stations, ran_h);
         }
-        self.wear_tools(ctx, owner, &theirs, hours);
+        self.wear_tools(ctx, owner, &theirs, ran_h);
         if let (Some((k, s)), Some(p)) = (skill, self.people.get_mut(h)) {
             let next = s.practised(p.skill(k), hours);
             p.set_skill(k, next);
@@ -980,7 +1122,7 @@ impl Population {
                 .is_none_or(|t| owner.is_some_and(|x| self.household_knows(&x.members, t)))
         };
         let machine = |r: &crate::params::RecipeDef| {
-            super::crew_of(goods, r) > 1
+            make::crew_of(goods, r) > 1
                 && knows(r)
                 && r.tools.iter().all(|&t| {
                     goods[t].tool.as_ref().is_none_or(|x| x.crew <= 1)
@@ -1002,7 +1144,7 @@ impl Population {
         let ready = |r: &crate::params::RecipeDef| {
             let held = |g: usize| owner_stores.get(g).copied().unwrap_or(0.0);
             knows(r)
-                && (super::crew_of(goods, r) <= 1 || machine(r))
+                && (make::crew_of(goods, r) <= 1 || machine(r))
                 && r.tools.iter().all(|&t| {
                     make::tools_for(goods, t, &held) >= crate::decide::MIN_TOOL
                         || self.station_for(goods, f.id, t) >= crate::decide::MIN_TOOL
@@ -1029,7 +1171,7 @@ impl Population {
             .or_else(|| {
                 ways()
                     .map(|(i, _, r)| (i, r))
-                    .find(|&(_, r)| super::crew_of(goods, r) <= 1)
+                    .find(|&(_, r)| make::crew_of(goods, r) <= 1)
             })
             .or_else(|| ways().map(|(i, _, r)| (i, r)).next())?;
         if recipe.unit_h <= 0.0 {
@@ -1041,7 +1183,9 @@ impl Population {
             .iter()
             .map(|&(g, a)| a * costs.get(g).copied().flatten().unwrap_or(0.0))
             .sum();
-        let adds = (ask - inputs) / recipe.unit_h;
+        // An hour of any hand's, all of a machine's crew at a unit (B11a).
+        let hands_h = make::hands_h(goods, recipe);
+        let adds = (ask - inputs) / hands_h;
         if adds <= 0.0 {
             return None;
         }
@@ -1090,21 +1234,13 @@ impl Population {
                     .then(b.0.cmp(&a.0))
             })?;
         let per_hour = hour_h / cost;
-        let hours = (wanted * recipe.unit_h)
+        let hours = (wanted * hands_h)
             .min(fp.max_hire_hours)
             .min(have / per_hour);
         // A works whose machines want a crew rings a bell at sunrise and hires for its shift, by
         // daylight (M10a slice DT; ADR-0033 §8).
-        let (bell_min, shift_min) = if super::crew_of(&catalog.goods, recipe) > 1 {
-            let sun = crate::needs::daylight(
-                params.latitude_deg,
-                civ_land::day_of_year(ctx.now.day_index()),
-            );
-            let bell = sun.0.clamp(0, 1439);
-            let shift = ((fp.shift_h * 60.0).round() as i64)
-                .min(sun.1 - bell)
-                .max(0);
-            (bell as u16, shift as u16)
+        let (bell_min, shift_min) = if make::crew_of(&catalog.goods, recipe) > 1 {
+            crew_shift(ctx)
         } else {
             (0, 0)
         };
@@ -1700,4 +1836,33 @@ fn is_fixed(goods: &[crate::params::GoodDef], g: usize) -> bool {
         .get(g)
         .and_then(|d| d.tool.as_ref())
         .is_some_and(|t| t.fixed)
+}
+
+/// The bell of a works whose machines want a crew and its shift, minutes, by today's daylight: from
+/// sunrise for the content's hours, and no later than sunset (M10a slice DT; ADR-0033 §8).
+fn crew_shift(ctx: &Ctx) -> (u16, u16) {
+    let sun = crate::needs::daylight(
+        ctx.params.latitude_deg,
+        civ_land::day_of_year(ctx.now.day_index()),
+    );
+    let bell = sun.0.clamp(0, 1439);
+    let shift = ((ctx.params.firm.shift_h * 60.0).round() as i64)
+        .min(sun.1 - bell)
+        .max(0);
+    (bell as u16, shift as u16)
+}
+
+/// Whether `held` of fixed tool `g` wears by a works' work: while it is in use, and a machine that
+/// wants a crew for as long as there is any of it, for the shift that wore it below whole works on
+/// at it (it is out of use to whoever would next set to work there).
+fn wears(goods: &[crate::params::GoodDef], g: usize, held: f64) -> bool {
+    let crewed = goods[g].tool.as_ref().is_some_and(|t| t.crew > 1);
+    make::in_use(goods, g, held) > 1e-9 || (crewed && held > 1e-9)
+}
+
+/// Whether tool `t` is a machine wanting a crew that `stores` hold any of.
+fn machine_worked(goods: &[crate::params::GoodDef], t: usize, stores: &[f64]) -> bool {
+    goods[t].tool.as_ref().is_some_and(|d| d.crew > 1)
+        && make::serving(goods, t)
+            .any(|g| is_fixed(goods, g) && stores.get(g).is_some_and(|&kg| wears(goods, g, kg)))
 }

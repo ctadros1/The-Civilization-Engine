@@ -514,7 +514,7 @@ mod tests {
     ];
 
     /// The fields that hold nothing beyond their own few bytes.
-    const HOLD_NOTHING: [&str; 32] = [
+    const HOLD_NOTHING: [&str; 31] = [
         "next_trip",
         "settled_stale",
         "routes_rev",
@@ -524,7 +524,6 @@ mod tests {
         "planning",
         "enact_span",
         "resolving",
-        "crew_run",
         "day_blocks_day",
         "fields_indexed",
         "buildings_indexed",

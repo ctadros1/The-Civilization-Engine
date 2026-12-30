@@ -480,6 +480,57 @@ pub fn dynamo_shaft_kw(goods: &[GoodDef], stores: &[f64], current_kw: f64) -> f6
     shaft
 }
 
+/// The machine recipe `recipe` is worked at that wants a crew (M10a slice DT; ADR-0033 §8): of its
+/// tools, the one that wants the most hands at it together, and how many. `None` for a recipe of
+/// tools one hand works.
+pub fn machine_of(goods: &[GoodDef], recipe: &RecipeDef) -> Option<(usize, u8)> {
+    recipe
+        .tools
+        .iter()
+        .filter_map(|&t| Some((t, goods.get(t)?.tool.as_ref()?.crew)))
+        .filter(|&(_, crew)| crew > 1)
+        .max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0)))
+}
+
+/// The hands recipe `recipe` takes at it together: its machine's crew ([`machine_of`]), or one.
+pub fn crew_of(goods: &[GoodDef], recipe: &RecipeDef) -> u8 {
+    machine_of(goods, recipe).map_or(1, |(_, crew)| crew)
+}
+
+/// Hours of hands' work a unit of recipe `recipe` takes at a middling pace (slice B11a): its
+/// `unit_h` is the hours it is worked, a machine's by the clock, and every hand of the crew gives
+/// them. A works' wage, its work to be done and what a unit costs are all reckoned from this.
+pub fn hands_h(goods: &[GoodDef], recipe: &RecipeDef) -> f64 {
+    recipe.unit_h * f64::from(crew_of(goods, recipe))
+}
+
+/// Minutes that `machines` machines, each wanting `crew` hands, have run by minute `end`, of the
+/// hands still at them then, who began at `begun`: each runs from the minute the last hand of its
+/// crew came, and hands beyond the crews of them all run nothing.
+fn run_min(mut begun: Vec<i64>, end: i64, crew: usize, machines: usize) -> i64 {
+    begun.sort_unstable();
+    (1..=machines)
+        .map_while(|k| begun.get(k * crew - 1))
+        .map(|&from| (end - from).max(0))
+        .sum()
+}
+
+/// Minutes of `machines` machines' running that a hand's stint answers for as it ends at minute
+/// `end` (slice B11a): what they have run of all the hands at them now, less what they have run of
+/// the others, who answer for that as they end. This hand began at `begun`, the others still there
+/// at `others`.
+///
+/// So however many come and whenever each goes, their stints together answer once for every minute
+/// a machine had its crew, and never for more than it stood there. Of eight who work one shift at
+/// a machine of four, the fifth to leave answers for the shift, and the rest for nothing.
+pub fn machine_minutes(begun: i64, others: &[i64], end: i64, crew: u8, machines: usize) -> u32 {
+    let (crew, machines) = (usize::from(crew.max(1)), machines.max(1));
+    let mut all = others.to_vec();
+    all.push(begun);
+    let ran = run_min(all, end, crew, machines) - run_min(others.to_vec(), end, crew, machines);
+    u32::try_from(ran.max(0)).unwrap_or(u32::MAX)
+}
+
 /// Hours of use a standard tool of `g` lasts (0 for no tool).
 pub fn life_of(goods: &[GoodDef], g: usize) -> f64 {
     goods
@@ -853,6 +904,79 @@ pub fn wear(
 mod tests {
     use super::*;
     use crate::params::{Eaten, GoodUse, ToolDef};
+
+    /// Minutes in which `machines` machines had crews of `crew` among `stints` (each from its
+    /// first minute to before its last), counted minute by minute.
+    fn crewed_minutes(stints: &[(i64, i64)], crew: usize, machines: usize) -> i64 {
+        let last = stints.iter().map(|s| s.1).max().unwrap_or(0);
+        (0..last)
+            .map(|m| {
+                let there = stints.iter().filter(|s| s.0 <= m && m < s.1).count();
+                (there / crew).min(machines) as i64
+            })
+            .sum()
+    }
+
+    #[test]
+    fn stints_at_a_machine_answer_once_for_every_minute_it_had_its_crew() {
+        // Hands who come and go as they like (breadth-first slice B11a), against a count of every
+        // minute. A plain congruential sequence gives the comings and goings.
+        let mut x: u64 = 7;
+        let mut next = |below: u64| {
+            x = x.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (x >> 33) % below
+        };
+        let (mut ran, mut idle) = (0, 0);
+        for _ in 0..2_000 {
+            let hands = 1 + next(12) as usize;
+            let crew = 1 + next(4) as usize;
+            let machines = 1 + next(3) as usize;
+            let mut stints: Vec<(i64, i64)> = (0..hands)
+                .map(|_| {
+                    let from = next(60) as i64;
+                    (from, from + 1 + next(90) as i64)
+                })
+                .collect();
+            stints.sort_by_key(|s| s.1);
+            let mut sum = 0;
+            for (i, &(begun, end)) in stints.iter().enumerate() {
+                let still: Vec<i64> = stints[i + 1..].iter().map(|s| s.0).collect();
+                let ran = machine_minutes(begun, &still, end, crew as u8, machines);
+                assert!(
+                    i64::from(ran) <= end - begun,
+                    "more than the hand's own stint"
+                );
+                sum += i64::from(ran);
+            }
+            let counted = crewed_minutes(&stints, crew, machines);
+            assert_eq!(sum, counted, "{stints:?} at {machines} machines of {crew}");
+            if counted > 0 {
+                ran += 1;
+            } else {
+                idle += 1;
+            }
+        }
+        assert!(ran > 500 && idle > 100, "{ran} ran and {idle} idle");
+    }
+
+    #[test]
+    fn a_crowd_at_one_machine_of_four_runs_it_for_one_shift() {
+        for hands in 1..=8 {
+            let runs: Vec<u32> = (0..hands)
+                .map(|i| machine_minutes(0, &vec![0; hands - 1 - i], 600, 4, 1))
+                .collect();
+            let whole = if hands < 4 { 0 } else { 600 };
+            assert_eq!(runs.iter().sum::<u32>(), whole, "{hands} hands: {runs:?}");
+        }
+        // Two shifts of four, one after the other, are the hours of both.
+        let first: u32 = (0..4)
+            .map(|i| machine_minutes(0, &[vec![0; 3 - i], vec![600; 4]].concat(), 600, 4, 1))
+            .sum();
+        let second: u32 = (0..4)
+            .map(|i| machine_minutes(600, &vec![600; 3 - i], 1_200, 4, 1))
+            .sum();
+        assert_eq!((first, second), (600, 600));
+    }
 
     #[test]
     fn a_dynamo_turns_its_share_of_the_shaft_into_current_up_to_its_rating() {

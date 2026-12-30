@@ -687,7 +687,7 @@ fn powered_ways(catalog: &crate::params::Catalog) -> Vec<PoweredWay> {
         .recipes
         .iter()
         .enumerate()
-        .filter(|(_, r)| r.kwh_per_unit > 0.0 && super::crew_of(&catalog.goods, r) <= 1)
+        .filter(|(_, r)| r.kwh_per_unit > 0.0 && crate::make::crew_of(&catalog.goods, r) <= 1)
         .filter_map(|(i, r)| {
             r.tools.iter().find_map(|&t| {
                 let power = catalog.goods.get(t)?.power?;

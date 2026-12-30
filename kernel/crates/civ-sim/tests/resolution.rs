@@ -257,6 +257,49 @@ fn a_save_at_the_midnight_a_place_is_brought_back_at_max_lives_on_as_if_never_sa
     }
 }
 
+/// The ways are surveyed as a month begins, and whoever lives by the minute walks its first day on
+/// the ways so surveyed. A place that lives its days by household lives that day behind the survey
+/// too: the survey finds the ground of the month that ended, whichever way the day is lived.
+#[test]
+fn a_months_first_household_day_is_lived_after_its_ways_are_surveyed() {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let mut sim = two_settlements();
+    while sim.now().plus_minutes(MINUTES_PER_DAY).date().day != 1 {
+        sim.advance_to_midnight().expect("advances");
+    }
+    sim.advance_minutes(MINUTES_PER_DAY / 2).expect("advances");
+    let noon = save(&mut sim, dir.path(), "a month's last noon");
+    let (mut detailed, mut resolved) = (load(&noon), load(&noon));
+    let places: Vec<PermanentId> = resolved.land().settlements.iter().map(|s| s.id).collect();
+    resolved.set_household_resolved(places.iter().copied());
+    for world in [&mut detailed, &mut resolved] {
+        world.advance_to_midnight().expect("advances");
+        assert_eq!(world.now().date().day, 1);
+        assert_eq!(world.land().wear.surveyed(), world.now().day_index());
+    }
+    assert_eq!(resolved.household_resolved().len(), places.len());
+    let surveyed = |world: &Sim| -> Vec<(u32, Vec<u8>, Vec<u64>)> {
+        world
+            .land()
+            .wear
+            .surveyed_tiles()
+            .map(|(tile, wear, trail)| (tile, wear.to_vec(), trail.to_vec()))
+            .collect()
+    };
+    assert!(
+        surveyed(&detailed) == surveyed(&resolved),
+        "the survey found the new day's walking"
+    );
+    // The first day was lived at that midnight all the same, and its walking wore the ground.
+    let worn = |world: &Sim| {
+        world
+            .land()
+            .wear
+            .current(world.now().day_index(), &world.rules().land.paths)
+    };
+    assert!(worn(&detailed) != worn(&resolved), "nobody walked");
+}
+
 #[test]
 fn a_loaded_world_not_set_again_takes_up_its_day_at_once() {
     let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");

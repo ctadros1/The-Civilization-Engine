@@ -1039,8 +1039,8 @@ impl Population {
                             let mut runs: Vec<(u32, (f32, f32))> =
                                 vec![(0, work_place(cand, hh.home))];
                             for k in 0..reps_of {
-                                // Nor is new ground marked out over a home begun on it since
-                                // it was weighed: the parts after this one weigh it afresh.
+                                // New ground a home was begun on since it was weighed is not
+                                // marked out: the parts after this one weigh it afresh.
                                 let taken = doing.scored.target == Target::NewField
                                     && part.site.is_some_and(|s| built_on(&ctx.land.plots, s));
                                 if taken || task_done(ctx, &doing) {
@@ -1170,7 +1170,12 @@ impl Population {
                         company.push((m, minutes, sessions));
                     }
                     self.enacted_works = None;
-                    blocks.push(night(turn_in, MINUTES_PER_DAY));
+                    // They sleep where home is now: a first home begun today has moved it.
+                    let bed = self.household(id).map_or(hh.home, |x| x.home);
+                    blocks.push(DayBlock {
+                        at: bed,
+                        ..night(turn_in, MINUTES_PER_DAY)
+                    });
                     self.day_blocks.insert(m, blocks);
                     relating.push((h, away, at_hearth, (MINUTES_PER_DAY - sunrise) as f64));
                     let awake = (MINUTES_PER_DAY - sunrise).max(1) as f64;

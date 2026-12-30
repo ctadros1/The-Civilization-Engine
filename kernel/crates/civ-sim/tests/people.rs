@@ -2562,6 +2562,21 @@ fn a_hired_hand_does_no_field_work_on_a_wet_day() {
         wet.is_none_or(|task| !task.turns_soil()),
         "on a wet day it offers no work that turns the soil: {wet:?}"
     );
+    // Whoever was out on its ground since before the hour the scene makes wet puts the work down,
+    // as nobody would have taken it up on a day wet from its first minute.
+    let out: Vec<PermanentId> = sim
+        .people()
+        .people
+        .iter()
+        .filter(|(_, p)| {
+            matches!(p.act.target, civ_agents::person::Target::Field(f) if fields.contains(&f))
+        })
+        .map(|(_, p)| p.id)
+        .collect();
+    for id in out {
+        sim.people_mut_for_tests().restart(id);
+        sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, id));
+    }
     // Through the rest of the day, wet throughout, nobody works its ground for hire.
     let worked = |sim: &Sim| -> f64 {
         sim.land()

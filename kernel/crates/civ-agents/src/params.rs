@@ -872,6 +872,17 @@ impl Answers {
     }
 }
 
+/// How the way of working a technique's recipes gets better with a place's practice (slice B14a;
+/// content API 257): the hours its hands need fall from the first toward `least_hours` of them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Better {
+    /// Hours of practice in one place that bring it half of the way.
+    pub half_h: f64,
+    /// The share of the first hours that endless practice would leave, at least
+    /// [`crate::better::LEAST_HOURS`] and under 1.
+    pub least_hours: f64,
+}
+
 /// A technique: a practical capability people know, learn and can lose (ADR-0008 §1). What it
 /// gates is named by the work: recipes, activities and building programs name the technique
 /// they need.
@@ -919,6 +930,9 @@ pub struct TechniqueDef {
     /// The share of its chances of a child a couple who know it escape while they are wholly minded
     /// to wait (slice B13a; content API 252); 0 for what has nothing to do with it.
     pub spares_births: f64,
+    /// How its recipes' work gets better with a place's practice; none by default, and a place
+    /// then becomes no better at it however long it works.
+    pub better: Option<Better>,
 }
 
 /// The authored activities, goods and crops.

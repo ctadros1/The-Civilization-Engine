@@ -639,6 +639,9 @@ pub const SCHEMA_V240: u32 = 240;
 /// over the clock (schema 242, `docs/briefs/live-scale.md` L06): the days of a save of 241 or
 /// earlier were lived whole at their midnights, and it loads with none under way.
 pub const SCHEMA_V241: u32 = 241;
+/// The day under way kept as far as it is lived, before what a place has practised of a craft was
+/// kept (schema 243, slice B14a): no place of a save of 242 or earlier has practised anything yet.
+pub const SCHEMA_V242: u32 = 242;
 
 /// Schema numbers this build does not read.
 #[derive(Clone, Copy, Debug)]
@@ -1507,7 +1510,7 @@ fn check_compatible(info: &SnapshotInfo) -> Result<(), LoadError> {
              {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V226}, {SCHEMA_V227}, {SCHEMA_V228}, \
              {SCHEMA_V229}, {SCHEMA_V230}, {SCHEMA_V231}, {SCHEMA_V232}, \
              {SCHEMA_V234}, {SCHEMA_V235}, {SCHEMA_V236}, {SCHEMA_V237}, \
-             {SCHEMA_V240}, {SCHEMA_V241} and {SAVE_SCHEMA_VERSION}",
+             {SCHEMA_V240}, {SCHEMA_V241}, {SCHEMA_V242} and {SAVE_SCHEMA_VERSION}",
             info.schema_version
         )));
     }

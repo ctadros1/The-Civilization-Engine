@@ -400,9 +400,9 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
     // people and households stand in), 234 (the rows, before the deposit rules laid were counted)
     // 235 (the count, before a day's work of the drives was kept), 236 (that work, before
     // households' tallies), 237 (the tallies, before the crop of each harvest), 240 (that crop,
-    // before laws and elections long over kept counts) and 241 (the counts, before a day under way
-    // was kept) of this world made without one: each loads, with no start, and is saved again at
-    // the current schema.
+    // before laws and elections long over kept counts), 241 (the counts, before a day under way was
+    // kept) and 242 (that day, before what a place has practised was kept) of this world made
+    // without one: each loads, with no start, and is saved again at the current schema.
     for version in [
         persist::SCHEMA_V225,
         persist::SCHEMA_V226,
@@ -418,6 +418,7 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
         persist::SCHEMA_V237,
         persist::SCHEMA_V240,
         persist::SCHEMA_V241,
+        persist::SCHEMA_V242,
     ] {
         info.schema_version = version;
         let old = tempfile::tempdir().expect("tempdir");
@@ -446,8 +447,8 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
     // is refused. (230, the number this start held before it was taken as 227, is now the
     // crowding calculation's, and loads above; 231 is ferry stage 2's holds, 232 a sewer's leaked
     // mass, 234 the rows people and households stand in, 235 the deposit rules laid, 236 a day's
-    // work of the drives, 237 households' tallies, 240 the crop of each harvest and 241 laws and
-    // elections long over, and all load above.)
+    // work of the drives, 237 households' tallies, 240 the crop of each harvest, 241 laws and
+    // elections long over and 242 a day under way, and all load above.)
     for version in persist::SCHEMA_CLAIMED_ELSEWHERE
         .into_iter()
         .chain([SAVE_SCHEMA_VERSION + 1, SAVE_SCHEMA_VERSION + 2])

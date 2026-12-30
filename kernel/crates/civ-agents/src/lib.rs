@@ -28,6 +28,7 @@
 #![forbid(unsafe_code)]
 
 pub mod agreements;
+pub mod better;
 pub mod bridge;
 pub mod build;
 pub mod caution;

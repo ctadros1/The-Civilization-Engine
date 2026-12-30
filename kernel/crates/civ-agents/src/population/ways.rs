@@ -107,8 +107,9 @@ impl<'a, 'c> Ways<'a, 'c> {
             .map(skill)
             .reduce(f64::max)?;
         let catalog = self.ctx.catalog;
+        let speed = self.pop.pace_at(catalog, self.hh.settlement, r, level);
         let Some(s) = r.skill.and_then(|k| catalog.skills.get(k)) else {
-            return Some((1.0, 1.0));
+            return Some((speed, 1.0));
         };
         let tool = r
             .outputs
@@ -120,7 +121,7 @@ impl<'a, 'c> Ways<'a, 'c> {
         } else {
             1.0
         };
-        Some((interpolate(&s.speed, level).max(1e-6), quality.max(1e-6)))
+        Some((speed.max(1e-6), quality.max(1e-6)))
     }
 
     /// The pace of [`Self::pace`] alone.
@@ -323,10 +324,8 @@ impl Ways<'_, '_> {
             .iter()
             .find(|&&(o, _)| o == g)
             .map_or(0.0, |&(_, a)| a);
-        let speed = r
-            .skill
-            .and_then(|k| Some(interpolate(&catalog.skills.get(k)?.speed, p.skill(k))))
-            .unwrap_or(1.0)
+        let level = r.skill.map_or(0.0, |k| p.skill(k));
+        let speed = self.pop.pace_at(catalog, self.hh.settlement, r, level)
             * hands.capacity
             * a.rate
             * super::worth::work_factor(catalog, self.stores, a);

@@ -467,6 +467,7 @@ mod tests {
             group: 3,
             codified: 0.0,
             spares_births: 0.0,
+            better: None,
         };
         Catalog {
             activities: vec![activity("sow", 10.0, 0), activity("weave", 12.0, 1)],

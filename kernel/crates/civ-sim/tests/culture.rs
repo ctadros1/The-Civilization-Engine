@@ -536,8 +536,8 @@ fn a_save_from_before_cultures_loads_as_a_world_without_one() {
     // (2026-12-18); it loads, as do 230 (the crowding calculation's two slots of an impression),
     // 232 (a sewer's leaked mass), 234 (the rows people and households stand in), 235 (the
     // deposit rules laid), 236 (a day's work of the drives), 237 (households' tallies), 240 (the
-    // crop of each harvest) and 241 (laws and elections long over), and a world made without
-    // cultures has none at any.
+    // crop of each harvest), 241 (laws and elections long over) and 242 (a day under way), and a
+    // world made without cultures has none at any.
     for version in [
         persist::SCHEMA_V230,
         persist::SCHEMA_V231,
@@ -548,6 +548,7 @@ fn a_save_from_before_cultures_loads_as_a_world_without_one() {
         persist::SCHEMA_V237,
         persist::SCHEMA_V240,
         persist::SCHEMA_V241,
+        persist::SCHEMA_V242,
         SAVE_SCHEMA_VERSION,
     ] {
         info.schema_version = version;

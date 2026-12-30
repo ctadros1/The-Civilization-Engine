@@ -647,6 +647,17 @@ pub fn minutes_for(recipe: &RecipeDef, units: f64, speed: f64) -> f64 {
     (recipe.session_h + units.max(0.0) * recipe.unit_h) * 60.0 / speed.max(1e-6)
 }
 
+/// Whole minutes of hands' work put into the `units` a session of `recipe` really made at
+/// `speed`, every hand of a machine's crew giving its own: the practice there was in it (slice
+/// B14a). None where nothing was made, so an empty session is practice of nothing, and what was
+/// lacked is not made up by the hours sat there.
+pub fn practice_min(goods: &[GoodDef], recipe: &RecipeDef, units: f64, speed: f64) -> u32 {
+    if units.is_nan() || units <= 0.0 {
+        return 0;
+    }
+    (minutes_for(recipe, units, speed) * f64::from(crew_of(goods, recipe))).round() as u32
+}
+
 /// Works `units` of `recipe` on `stores`: takes its inputs (goods kept back for an input only
 /// when `reserve_ok`, beyond `protected`) and gives its outputs, tools made worth `quality`
 /// standard tools each. Returns the units actually made, no more than the inputs allowed.
@@ -1353,6 +1364,26 @@ mod tests {
             skill: None,
             technique: None,
         }
+    }
+
+    #[test]
+    fn practice_is_the_hours_of_every_hand_in_what_was_made() {
+        let mut goods = goods();
+        let mut r = recipe("bake", 3, vec![(2, 1.0)], 0.5);
+        r.session_h = 1.0;
+        r.tools = vec![6];
+        // An hour to begin and four units of half an hour each: three hours at a middling pace,
+        // half of that at twice it.
+        assert_eq!(practice_min(&goods, &r, 4.0, 1.0), 180);
+        assert_eq!(practice_min(&goods, &r, 4.0, 2.0), 90);
+        // Nothing made is no practice, the hour to begin included.
+        assert_eq!(practice_min(&goods, &r, 0.0, 1.0), 0);
+        assert_eq!(practice_min(&goods, &r, f64::NAN, 1.0), 0);
+        // Four at one machine each give its hours.
+        if let Some(tool) = &mut goods[6].tool {
+            tool.crew = 4;
+        }
+        assert_eq!(practice_min(&goods, &r, 4.0, 1.0), 720);
     }
 
     /// Stone (0), an axe (1, 200 hours) and a copper axe (2, 600 hours) serving for it.

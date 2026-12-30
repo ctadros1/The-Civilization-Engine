@@ -165,6 +165,24 @@ impl From<MillTrips> for Milling {
     }
 }
 
+/// Hands' work put into what one settlement made by one technique (slice B14a's reading).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Practised {
+    pub settlement: String,
+    pub craft: String,
+    pub hours_a_year: f64,
+}
+
+/// What one settlement has practised of a craft whose work gets better with it, and the share of
+/// its first hours that work takes there now (slice B14a).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Learnt {
+    pub settlement: String,
+    pub craft: String,
+    pub hours: f64,
+    pub hours_share: f64,
+}
+
 /// One kind of claim (new ground, a home, a workshop) in the days lived by household, by how much
 /// of one a part of a day wanted ([`WISHES`]).
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -250,6 +268,12 @@ pub struct Since {
     pub food: Food,
     /// Grain taken to neighbours' mills.
     pub milling: Milling,
+    /// Hours a year of hands' work put into what was made by each technique at each settlement,
+    /// those with any, by settlement and technique.
+    pub practised: Vec<Practised>,
+    /// What each settlement has practised of the crafts whose work gets better with it, as it
+    /// stands, by settlement and technique.
+    pub learnt: Vec<Learnt>,
     /// Of the days lived by household: claims wanted and dealt, fields laid, and the hours their
     /// blocks took of those there were to share.
     pub claims: Vec<Claims>,
@@ -533,6 +557,8 @@ struct Counts {
     field_paid_kg: f64,
     /// Trips to neighbours' mills, on days lived either way.
     milling: MillTrips,
+    /// Minutes of hands' work in what was made, by settlement and technique.
+    practice: BTreeMap<(PermanentId, u16), u64>,
 }
 
 impl Counts {
@@ -567,6 +593,7 @@ impl Counts {
             field_hire_h: field.clone().map(|a| a.paid_h).sum(),
             field_paid_kg: field.map(|a| a.paid).sum(),
             milling: people.mill_trips[0].and(&people.mill_trips[1]),
+            practice: people.practice.clone(),
         }
     }
 }
@@ -797,6 +824,50 @@ fn installations(sim: &Sim) -> BTreeMap<String, u64> {
     out
 }
 
+/// Hours a year, over `years`, of hands' work put into what each settlement made by each technique
+/// between `before` and `now`.
+fn practised(sim: &Sim, before: &Counts, now: &Counts, years: u32) -> Vec<Practised> {
+    let techniques = &sim.rules().catalog.techniques;
+    let settlements = &sim.land().settlements;
+    now.practice
+        .iter()
+        .map(|(key, &minutes)| {
+            let then = before.practice.get(key).copied().unwrap_or(0);
+            (key, minutes.saturating_sub(then))
+        })
+        .filter(|&(_, minutes)| minutes > 0)
+        .map(|(&(place, technique), minutes)| Practised {
+            settlement: name_of(settlements, place),
+            craft: techniques[usize::from(technique)].name.clone(),
+            hours_a_year: minutes as f64 / 60.0 / f64::from(years.max(1)),
+        })
+        .collect()
+}
+
+fn name_of(settlements: &[civ_land::Settlement], place: PermanentId) -> String {
+    settlements
+        .iter()
+        .find(|s| s.id == place)
+        .map_or_else(|| place.to_string(), |s| s.name.clone())
+}
+
+/// What each settlement has practised of its crafts, and what that has taken off their hours.
+fn learnt(sim: &Sim) -> Vec<Learnt> {
+    let catalog = &sim.rules().catalog;
+    let people = sim.people();
+    people
+        .levels
+        .rows
+        .iter()
+        .map(|(&(place, technique), &hours)| Learnt {
+            settlement: name_of(&sim.land().settlements, place),
+            craft: catalog.techniques[usize::from(technique)].name.clone(),
+            hours,
+            hours_share: people.hours_share(catalog, place, usize::from(technique)),
+        })
+        .collect()
+}
+
 /// The open workshops of `sim` by line, the most hands at one, and the work they have open.
 fn workshops(sim: &Sim) -> Workshops {
     let goods = &sim.rules().catalog.goods;
@@ -1009,6 +1080,8 @@ fn since(
             eaten_kcal_head_day: per(eaten_mcal * 1e6, days.person_days),
         },
         milling: now.milling.since(&before.milling).into(),
+        practised: practised(sim, before, now, years),
+        learnt: learnt(sim),
         claims: claims(dealt_before, dealt),
         fields_laid: dealt.laid - dealt_before.laid,
         lived_h: (dealt.lived - dealt_before.lived) / 60.0,
@@ -1216,6 +1289,14 @@ pub fn row_words(r: &Row) -> String {
         or_dash(&|x| x.milling.words.clone()),
     );
     line(
+        "practice, hours of work a year in what each place made",
+        or_dash(&|x| practised_words(&x.practised)),
+    );
+    line(
+        "what a craft's work takes of its first hours where it has been practised",
+        or_dash(&|x| learnt_words(&x.learnt)),
+    );
+    line(
         "food, Mcal",
         or_dash(&|x| {
             let f = &x.food;
@@ -1298,6 +1379,33 @@ fn claims_words(claims: &[Claims], laid: u32) -> String {
         return none();
     }
     format!("{}; fields laid {laid}", words.join("; "))
+}
+
+/// Practice by settlement, then by craft.
+fn practised_words(practised: &[Practised]) -> String {
+    let mut by: BTreeMap<&str, BTreeMap<String, f64>> = BTreeMap::new();
+    for p in practised {
+        let crafts = by.entry(&p.settlement).or_default();
+        *crafts.entry(p.craft.clone()).or_default() += p.hours_a_year;
+    }
+    if by.is_empty() {
+        return none();
+    }
+    let places = by
+        .iter()
+        .map(|(place, crafts)| format!("{place}: {}", amounts(crafts)));
+    places.collect::<Vec<_>>().join("; ")
+}
+
+fn learnt_words(learnt: &[Learnt]) -> String {
+    if learnt.is_empty() {
+        return none();
+    }
+    let rows = learnt.iter().map(|l| {
+        let (share, hours) = (percent(Some(l.hours_share)), l.hours);
+        format!("{} {}: {share} after {hours:.0} h", l.settlement, l.craft)
+    });
+    rows.collect::<Vec<_>>().join("; ")
 }
 
 fn shared(s: &Shared) -> String {
@@ -1621,6 +1729,71 @@ mod tests {
         let (s, _) = after(&sim, &before, &traded);
         let kcal = sim.rules().catalog.goods[grain].kcal_per_kg;
         assert!(close(s.food_bought_mcal, 25.0 * kcal / 1e6), "{s:?}");
+    }
+
+    #[test]
+    fn practice_is_told_in_hours_a_year_by_settlement_and_craft() {
+        let mut sim = world();
+        let settlements = &sim.land().settlements;
+        let (home, name) = (settlements[0].id, settlements[0].name.clone());
+        let techniques = &sim.rules().catalog.techniques;
+        let craft = |id: &str| {
+            let t = techniques.iter().position(|t| t.id == id).expect(id);
+            (t as u16, techniques[t].name.clone())
+        };
+        let (firing, bricks) = craft("core:technique/firing");
+        let (lime, burning) = craft("core:technique/lime_burning");
+        let (_, forging) = craft("core:technique/forging");
+        let work = |sim: &mut Sim, technique: u16, hours: u64| {
+            let practice = &mut sim.people_mut_for_tests().practice;
+            *practice.entry((home, technique)).or_default() += hours * 60;
+        };
+        // What came before the row before is not this row's.
+        work(&mut sim, firing, 500);
+        work(&mut sim, lime, 40);
+        let before = Counts::of(&sim);
+        let traded = Traded::from(&sim);
+        let (nothing, words) = after(&sim, &before, &traded);
+        assert_eq!(nothing.practised, Vec::new());
+        assert!(words.contains("in what each place made: none"), "{words}");
+        // Told over the two years of the row.
+        work(&mut sim, firing, 90);
+        work(&mut sim, lime, 7);
+        let (s, words) = after(&sim, &before, &traded);
+        let told: BTreeMap<&str, f64> = s
+            .practised
+            .iter()
+            .map(|p| (p.craft.as_str(), p.hours_a_year))
+            .collect();
+        assert_eq!(
+            told,
+            BTreeMap::from([(bricks.as_str(), 45.0), (burning.as_str(), 3.5)])
+        );
+        assert!(s.practised.iter().all(|p| p.settlement == name));
+        assert!(words.contains(&format!("{bricks} 45")), "{words}");
+        assert!(words.contains(&format!("{burning} 3.5")), "{words}");
+        assert!(!told.contains_key(forging.as_str()));
+        // And what a place has become good at, by the share of its first hours the work takes.
+        assert!(
+            s.learnt.is_empty() && words.contains("been practised: none"),
+            "{words}"
+        );
+        let half = techniques_better(&sim, firing);
+        let levels = &mut sim.people_mut_for_tests().levels;
+        levels.rows.insert((home, firing), half);
+        let (s, words) = after(&sim, &before, &traded);
+        assert_eq!(s.learnt.len(), 1);
+        assert_eq!((s.learnt[0].hours, s.learnt[0].hours_share), (half, 0.875));
+        assert!(
+            words.contains(&format!("{name} {bricks}: 87.5 %")),
+            "{words}"
+        );
+    }
+
+    /// The hours of practice that bring a place half of the way at technique `t`.
+    fn techniques_better(sim: &Sim, t: u16) -> f64 {
+        let def = &sim.rules().catalog.techniques[usize::from(t)];
+        def.better.expect("it gets better").half_h
     }
 
     #[test]

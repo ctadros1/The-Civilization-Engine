@@ -41,6 +41,7 @@ use crate::person::{
 };
 
 mod apart;
+mod better;
 mod boating;
 mod bottlenecks;
 mod cases;
@@ -1025,6 +1026,13 @@ pub struct Population {
     /// Trips with grain to neighbours' mills, on days lived by the clock and by household
     /// (counters, not saved; slice B29).
     pub mill_trips: [MillTrips; 2],
+    /// Minutes of hands' work put into what was made by each technique at each settlement, by
+    /// settlement and technique (counters, not saved; slice B14a's reading). Grinding sat at a
+    /// neighbour's mill is counted in `mill_trips`.
+    pub practice: BTreeMap<(PermanentId, u16), u64>,
+    /// What each settlement has practised of the crafts whose work gets better with it, and what
+    /// waits for the next midnight to change it (slice B14a; schema 243).
+    pub levels: crate::better::Levels,
     /// Households' waits for an oven and the keep holding back its fuel (counters, not saved;
     /// `docs/briefs/cooking-fuel.md` §3.6 (a)'s count).
     pub ovens: OvenCount,
@@ -6875,10 +6883,7 @@ impl Population {
                 (Some(k), Some(p)) => p.skill(k),
                 _ => 0.0,
             };
-            let speed = r
-                .skill
-                .and_then(|k| catalog.skills.get(k))
-                .map_or(1.0, |k| interpolate(&k.speed, level))
+            let speed = self.pace_at(catalog, hh.settlement, r, level)
                 * capacity
                 * a.rate
                 * worth::work_factor(catalog, &stores, a);
@@ -9291,7 +9296,8 @@ impl Population {
             .skill
             .and_then(|k| ctx.catalog.skills.get(k).map(|s| (k, s)));
         let level = skill.map_or(0.0, |(k, _)| p.skill(k));
-        let speed = skill.map_or(1.0, |(_, s)| interpolate(&s.speed, level))
+        let place = self.household(household).and_then(|x| x.settlement);
+        let speed = self.pace_at(ctx.catalog, place, recipe, level)
             * interpolate(&params.capacity_by_age, p.age_years(now))
             * def.rate
             * self.work_factor_of(ctx, household, def);
@@ -9325,7 +9331,9 @@ impl Population {
             };
             let per = recipe.inputs.first().map_or(1.0, |i| i.1).max(1e-9);
             units = units.min(kg / per);
-            self.strike(ctx, pi, &mint, units);
+            let struck = self.strike(ctx, pi, &mint, units);
+            let practised = make::practice_min(goods, recipe, struck, speed);
+            self.practised(ctx.catalog, household, recipe, practised);
             if let Some(x) = self
                 .hh_index
                 .get(&household)
@@ -9520,6 +9528,8 @@ impl Population {
             self.order.lamp_first_lit = lit;
         }
         self.settle_session(ctx, household, recipe, &session, turned);
+        let practised = make::practice_min(goods, recipe, turned, speed);
+        self.practised(ctx.catalog, household, recipe, practised);
         if let (true, Some(who)) = (!made.is_empty(), who) {
             self.food_made(ctx, who, household, &made, hours);
         }
@@ -11131,6 +11141,10 @@ impl Population {
         // Gas is lit at dusk where mains are laid (M10b slice DY).
         self.schedule_gas(ctx);
         laps::lap("schedule_gas");
+        // What each place has practised changes here and nowhere else (slice B14a): before anyone
+        // weighs what a thing costs them today.
+        self.levels_day();
+        laps::lap("levels_day");
         // Households see their options afresh each day (ADR-0011 §4), and a leisure block that
         // runs past midnight ends in a decision made afresh: nobody decides between midnight's
         // day of work and the day's first event, so a save there loses nothing.

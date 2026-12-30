@@ -6,6 +6,7 @@
 use civ_core::time::DAYS_PER_YEAR;
 use civ_land::{CropParams, ResourceParams};
 
+use crate::better;
 use crate::make::hands_h;
 use crate::params::{Catalog, RecipeDef, interpolate};
 use crate::person::KnownPatch;
@@ -197,7 +198,12 @@ pub fn own_costs(
     gathered: &[Option<f64>],
     grown: &[Option<f64>],
 ) -> Vec<Option<f64>> {
-    own_costs_turned(catalog, level, &|| None, gathered, grown)
+    let pace = |r: &RecipeDef| {
+        let level = level(r)?;
+        let skill = r.skill.and_then(|k| catalog.skills.get(k));
+        Some((level, better::pace(skill, level, 1.0)))
+    };
+    own_costs_turned(catalog, &pace, &|| None, gathered, grown)
 }
 
 /// What stands in a wheel's place where a household has no falling water (slice B17).
@@ -213,10 +219,11 @@ pub struct Turned {
 }
 
 /// [`own_costs`] of a household whose powered ways are turned by `turned`, or for `None` by a
-/// wheel: asked only once it knows such a way.
+/// wheel: asked only once it knows such a way. `pace(recipe)` gives the level it is made at and
+/// the work done an hour at that level where the household lives ([`better::pace`]).
 pub fn own_costs_turned(
     catalog: &Catalog,
-    level: &dyn Fn(&RecipeDef) -> Option<f64>,
+    pace: &dyn Fn(&RecipeDef) -> Option<(f64, f64)>,
     turned: &dyn Fn() -> Option<Turned>,
     gathered: &[Option<f64>],
     grown: &[Option<f64>],
@@ -250,21 +257,18 @@ pub fn own_costs_turned(
             };
             // A recipe nobody in the household knows is no way for it to get a good
             // (ADR-0008 §1).
-            let pace = *paces[ri].get_or_insert_with(|| {
-                let level = level(r)?;
-                let skill = r.skill.and_then(|k| catalog.skills.get(k).map(|s| (k, s)));
-                let speed = skill
-                    .map_or(1.0, |(_, s)| interpolate(&s.speed, level))
-                    .max(1e-6);
+            let worked = *paces[ri].get_or_insert_with(|| {
+                let (level, speed) = pace(r)?;
+                let speed = speed.max(1e-6);
                 let made_tool = catalog.goods.get(out).is_some_and(|g| g.tool.is_some());
-                let quality = match skill {
-                    Some((_, s)) if made_tool => interpolate(&s.quality, level).max(1e-6),
+                let quality = match r.skill.and_then(|k| catalog.skills.get(k)) {
+                    Some(s) if made_tool => interpolate(&s.quality, level).max(1e-6),
                     _ => 1.0,
                 };
                 let hands = hands_h(&catalog.goods, r) / speed;
                 Some((r.unit_h / speed, hands, quality))
             });
-            let Some((work, hands, quality)) = pace else {
+            let Some((work, hands, quality)) = worked else {
                 continue;
             };
             let mut hours = Some(hands);

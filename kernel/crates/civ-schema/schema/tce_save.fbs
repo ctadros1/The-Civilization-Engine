@@ -4990,3 +4990,42 @@ table DayQueueSave {
   techniques: [string] (id: 12);
   alongside: [HoursAlongsideSave] (id: 13);
 }
+
+// Section "levels" (schema 243; breadth first, slice B14a): what each settlement has practised of
+// the crafts whose work gets better with it, and what waits for the next midnight to change it.
+// Absent before: no place of a save of 242 or earlier has practised anything yet.
+struct LevelSave {
+  settlement: ulong;
+  // Hours of practice, faded, as they stood after the last midnight.
+  hours: double;
+  technique: ushort;
+}
+
+// Minutes of practice since that midnight.
+struct PractisedSave {
+  settlement: ulong;
+  minutes: ulong;
+  technique: ushort;
+}
+
+// A craft whose last knower there died or left since.
+struct CraftLostSave {
+  settlement: ulong;
+  technique: ushort;
+}
+
+// People who know a craft and moved from one settlement to another since.
+struct CraftMovedSave {
+  left: ulong;
+  to: ulong;
+  people: uint;
+  technique: ushort;
+}
+
+table LevelsSave {
+  techniques: [string] (id: 0);
+  rows: [LevelSave] (id: 1);
+  today: [PractisedSave] (id: 2);
+  lost: [CraftLostSave] (id: 3);
+  moved: [CraftMovedSave] (id: 4);
+}

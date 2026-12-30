@@ -125,6 +125,8 @@ classed! {
         water_draws: own!(Count),
         hearths_lit: own!(Count),
         mill_trips: own!(Count),
+        practice: own!(Count),
+        levels: own!(Place, "the hours of a craft; a move joins two places' at midnight"),
         ovens: own!(Count),
         vehicles_left: own!(Count),
         handled_probe: own!(Count),

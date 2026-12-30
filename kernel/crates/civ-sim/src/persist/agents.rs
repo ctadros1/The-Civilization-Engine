@@ -70,6 +70,7 @@
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::{Read, Seek};
 
+use civ_agents::better::Levels;
 use civ_agents::caution::{FireTrust, Trust};
 use civ_agents::condition;
 use civ_agents::firm::{BookKind, Books, Entry as BookEntryOf, Exit, Firm, Statement, WageOffer};
@@ -138,7 +139,7 @@ use super::{
     SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
     SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, SCHEMA_V229, SCHEMA_V230, SCHEMA_V231,
     SCHEMA_V232, SCHEMA_V234, SCHEMA_V235, SCHEMA_V236, SCHEMA_V237, SCHEMA_V240, SCHEMA_V241,
-    finish, section, section_root, single_chunk, unreadable,
+    SCHEMA_V242, finish, section, section_root, single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
 
@@ -245,6 +246,9 @@ pub const SECTION_DRIVES: SectionTag = SectionTag::new("drives");
 /// Section: the day lived by household and spread over the clock, as far as it is lived (schema
 /// 242, `docs/briefs/live-scale.md` L06).
 pub const SECTION_DAY_QUEUE: SectionTag = SectionTag::new("dayqueue");
+/// Section: what each settlement has practised of its crafts (schema 243; breadth first, slice
+/// B14a).
+pub const SECTION_LEVELS: SectionTag = SectionTag::new("levels");
 
 /// Activity index meaning "an activity the loaded content no longer has" (receipts only).
 pub const UNKNOWN_ACTIVITY: u16 = u16::MAX;
@@ -360,6 +364,11 @@ pub(super) fn encode(sim: &Sim) -> Vec<SectionData> {
             SECTION_DAY_QUEUE,
             0,
             encode_day_queue(&sim.people, rules, sim.now(), &activities, &techniques),
+        ),
+        section(
+            SECTION_LEVELS,
+            0,
+            encode_levels(&sim.people.levels, &techniques),
         ),
         section(SECTION_WAYS, 0, encode_ways(&sim.land)),
         section(SECTION_BOATS, 0, encode_boats(&sim.land.boats, &sim.rules)),
@@ -993,9 +1002,10 @@ pub(super) fn decode<R: Read + Seek>(
         // tallies (237), none counted in a save without them.
         SCHEMA_V234 | SCHEMA_V235 | SCHEMA_V236 | SCHEMA_V237 => Schema::V234,
         // And the laws and elections over long ago without their names (241), which a save without
-        // them holds whole until its first yearly sweep; and a day under way (242), none being in a
-        // save without it.
-        SCHEMA_V240 | SCHEMA_V241 | SAVE_SCHEMA_VERSION => Schema::V240,
+        // them holds whole until its first yearly sweep; a day under way (242), none being in a save
+        // without it; and what each place has practised of its crafts (243), nothing in a save
+        // without it.
+        SCHEMA_V240 | SCHEMA_V241 | SCHEMA_V242 | SAVE_SCHEMA_VERSION => Schema::V240,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -1167,6 +1177,10 @@ pub(super) fn decode<R: Read + Seek>(
         if let Some(day) = decode_day_queue(&bytes, rules, now)? {
             people.restore_day(day, &rules.catalog);
         }
+    }
+    // What each place has practised of its crafts (schema 243): nothing in older saves.
+    if reader.has_section(SECTION_LEVELS) {
+        people.levels = decode_levels(&single_chunk(reader, SECTION_LEVELS)?, rules)?;
     }
     // Earthworks (schema 20); before them nobody had changed the ground.
     if schema >= Schema::V20 {
@@ -6088,6 +6102,98 @@ fn decode_day_queue(
         crews,
         alongside,
     }))
+}
+
+fn encode_levels(levels: &Levels, techniques: &[&str]) -> Vec<u8> {
+    let mut fbb = FlatBufferBuilder::new();
+    let dictionary = strings(&mut fbb, techniques);
+    let rows: Vec<_> = levels
+        .rows
+        .iter()
+        .map(|(&(s, t), &hours)| save::LevelSave::new(s.get(), hours, t))
+        .collect();
+    let rows = fbb.create_vector(&rows);
+    let today: Vec<_> = levels
+        .today
+        .iter()
+        .map(|(&(s, t), &minutes)| save::PractisedSave::new(s.get(), minutes, t))
+        .collect();
+    let today = fbb.create_vector(&today);
+    let lost: Vec<_> = levels
+        .lost
+        .iter()
+        .map(|&(s, t)| save::CraftLostSave::new(s.get(), t))
+        .collect();
+    let lost = fbb.create_vector(&lost);
+    let moved: Vec<_> = levels
+        .moved
+        .iter()
+        .map(|(&(left, to, t), &n)| save::CraftMovedSave::new(left.get(), to.get(), n, t))
+        .collect();
+    let moved = fbb.create_vector(&moved);
+    let root = save::LevelsSave::create(
+        &mut fbb,
+        &save::LevelsSaveArgs {
+            techniques: Some(dictionary),
+            rows: Some(rows),
+            today: Some(today),
+            lost: Some(lost),
+            moved: Some(moved),
+        },
+    );
+    finish(fbb, root)
+}
+
+/// What each settlement has practised of its crafts, and what waits for the next midnight. A
+/// technique the loaded content no longer has is dropped.
+fn decode_levels(bytes: &[u8], rules: &Rules) -> Result<Levels, LoadError> {
+    let root =
+        section_root::<save::LevelsSave>(bytes).map_err(|e| unreadable(SECTION_LEVELS, &e))?;
+    let techniques: Vec<Option<u16>> = read_strings(root.techniques())
+        .iter()
+        .map(|id| rules.catalog.technique_index(id).map(|t| t as u16))
+        .collect();
+    let technique = |t: u16| {
+        techniques.get(usize::from(t)).copied().ok_or_else(|| {
+            LoadError::Malformed(format!(
+                "a place's practice names technique {t} of {}",
+                techniques.len()
+            ))
+        })
+    };
+    let place = |raw: u64| required(raw, "a place's practice");
+    let mut levels = Levels::default();
+    for x in root.rows().iter().flatten() {
+        let hours = x.hours();
+        if !(hours.is_finite() && hours >= 0.0) {
+            return Err(LoadError::Malformed(format!(
+                "a place has practised a craft for {hours} hours"
+            )));
+        }
+        let s = place(x.settlement())?;
+        if let Some(t) = technique(x.technique())? {
+            levels.rows.insert((s, t), hours);
+        }
+    }
+    for x in root.today().iter().flatten() {
+        let s = place(x.settlement())?;
+        if let Some(t) = technique(x.technique())? {
+            levels.today.insert((s, t), x.minutes());
+        }
+    }
+    for x in root.lost().iter().flatten() {
+        let s = place(x.settlement())?;
+        if let Some(t) = technique(x.technique())? {
+            levels.lost.insert((s, t));
+        }
+    }
+    for x in root.moved().iter().flatten() {
+        let (left, to) = (place(x.left())?, place(x.to())?);
+        if let Some(t) = technique(x.technique())? {
+            levels.moved.insert((left, to, t), x.people());
+        }
+    }
+    Ok(levels)
 }
 
 /// `list` seated in the rows it was saved in. Refused unless every one of `list` has exactly one

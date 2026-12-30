@@ -28,3 +28,11 @@ upbringing = true
 spoilage = []
 # Going without tools that last. (slice B30)
 goods = ["core:good/axe", "core:good/hoe", "core:good/sickle"]
+
+# Its work gets better with a place's practice (slice B14a). NUDGE: both numbers are judged, by the
+# reasons in PROJECT_PLAN.md section 9 (2026-12-30): research 07-12 section 2.3 puts learning at 2
+# to 10 % off an input for each doubling of the work done, and gives no hours. `half_h` moves by
+# the practice a year `civ-host arc` prints, `least_hours` if hours a unit fall outside those bounds.
+[better]
+half_h = 1000.0
+least_hours = 0.75

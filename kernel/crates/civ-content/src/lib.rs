@@ -63,7 +63,7 @@ pub use start::StartDef;
 /// Version of the authoring format this build understands.
 pub const CONTENT_SCHEMA: u32 = 1;
 /// Version of the kernel's content API (which kinds and meanings exist).
-pub const KERNEL_CONTENT_API: u32 = 255;
+pub const KERNEL_CONTENT_API: u32 = 257;
 /// The base pack. It names no other pack's ids (E2007), and the rules for what a pack adds (E3009
 /// to E3011) are only reported for it ([`reach::Reach`]).
 pub const CORE_PACK: &str = "core";
@@ -2372,6 +2372,21 @@ fn knowledge_problems(
                 None,
                 format!(
                     "technique `{}` gates no work: no recipe, activity, building program, bridge, vehicle or well system names it, nor any disease as a treatment, nor any law as what its sponsor must know, nor does it prevent deaths in childbirth or let a couple put off a birth, nor does a technique that does need it",
+                    def.id
+                ),
+            );
+        }
+    }
+    // What gets better with practice is the work of recipes (slice B14a): said of a technique no
+    // recipe names, it would do nothing, and nobody would hear of it.
+    for (t, def) in catalog.techniques.iter().enumerate() {
+        if def.better.is_some() && !catalog.recipes.iter().any(|r| r.technique == Some(t)) {
+            c.push(
+                "E3001",
+                &rel_of(&def.id),
+                None,
+                format!(
+                    "`better` is how the work of recipes gets better with practice, and no recipe names `{}`",
                     def.id
                 ),
             );

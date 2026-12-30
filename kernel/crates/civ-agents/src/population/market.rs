@@ -741,7 +741,11 @@ impl Population {
             &half_life,
         );
         let by = || turned().flatten();
-        let mut costs = value::own_costs_turned(catalog, &level, &by, &gathered, &grown);
+        let pace = |r: &RecipeDef| {
+            let level = level(r)?;
+            Some((level, self.pace_at(catalog, hh.settlement, r, level)))
+        };
+        let mut costs = value::own_costs_turned(catalog, &pace, &by, &gathered, &grown);
         self.price_food_by_energy((catalog, params, land_params), hh, &mut costs);
         costs
     }

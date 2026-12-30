@@ -623,6 +623,10 @@ fn a_household_with_goods_to_spare_builds_a_larger_hut_than_it_needs() {
 #[test]
 fn a_household_grown_rich_builds_a_larger_home_beside_its_old_one_and_moves_in() {
     let mut sim = new_world(3, 0);
+    // Nobody finds jointed framing for themselves, by trying or at their building (slice B06):
+    // a household that did put its new wealth into a granary first, and the scene is of homes.
+    let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
+    (k.w_try, k.trying.w_least, k.experiment_share) = (0.0, 0.0, 0.0);
     let rules = sim.rules().clone();
     let hut = &rules.catalog.buildings[rules.people.build.programs[0]];
     let good = |id: &str| {

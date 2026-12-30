@@ -135,9 +135,7 @@ pub fn snapshot(sim: &Sim) -> Value {
         .collect();
     let now = sim.now();
     let people: Vec<_> = sim.people().people.iter().take(8000).map(|(_,p)| {
-        // Exactly the same household-resolution position rule as frames::people::person_briefs.
-        let (x,y) = sim.people().day_block(p.id, now)
-            .map_or_else(|| p.position_at(now.minutes() as f64), |b| b.at);
+        let ((x, y), _) = crate::frames::view::placed(sim, p);
         json!({"id":p.id.get().to_string(),"x":x,"y":y,"name":p.given.chars().take(80).collect::<String>()})
     }).collect();
     json!({"version":1,"sampled_at":SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs_f64(),

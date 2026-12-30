@@ -8,6 +8,9 @@
 //!   of work, and every message waiting is answered between two slices. The world may stand part
 //!   way through a minute there: it is read and shown so, but saved, replaced and changed by the
 //!   observer only once that minute is over (at an Accelerated speed, the day).
+//! - A snapshot is made as the world's own facts and one plain row for each person. Its payloads
+//!   and the people of a viewer's rectangle are made of those by the connections, off this thread
+//!   ([`SnapshotOut`]), so another viewer costs the engine nothing.
 //! - Connections say when they come and go ([`Channels::watch`]). While nobody watches, no snapshot
 //!   is made, but for an Accelerated world's midnights; whoever comes is shown the present, or part
 //!   way through an Accelerated day its last midnight.
@@ -35,6 +38,7 @@ use civ_agents::knowledge::Pace as FindingPace;
 use civ_content::ContentRegistry;
 use civ_schema::{SAVE_EXTENSION, wire};
 use civ_sim::frames::kept::Kept;
+use civ_sim::frames::view::{self, PeopleQuery};
 use civ_sim::{Advance, Mode, NewWorld, Sim, SimError, frames, persist};
 use civ_world::GenError;
 use commons_persist::{SaveDir, SaveKind};
@@ -42,7 +46,7 @@ use tokio::sync::{broadcast, oneshot, watch};
 
 use crate::pace::Pace;
 use crate::protocol::{
-    self, EventRecord, PaceView, RecoveryOffer, Request, SnapshotParts, TaskView,
+    self, EventRecord, PaceView, RecoveryOffer, Request, SnapshotBody, SnapshotParts, TaskView,
 };
 use crate::session::{self, PathError, SessionMarker};
 
@@ -161,8 +165,32 @@ pub struct SnapshotOut {
     pub epoch: u32,
     /// Simulation time, minutes.
     pub sim_time: i64,
-    /// The `Snapshot` payload.
-    pub payload: Vec<u8>,
+    /// What it tells, its payload yet to be made.
+    pub body: SnapshotBody,
+}
+
+impl SnapshotOut {
+    /// The `Snapshot` payload for one who watches. Its list of people is cut to a sample, where
+    /// many live, only for whoever asks for the people in their view.
+    pub fn payload(&self, asks_for_views: bool) -> &[u8] {
+        if asks_for_views {
+            self.body.sampled()
+        } else {
+            self.body.whole()
+        }
+    }
+
+    /// The answer to a `GetPeople`, from this snapshot's rows: of its minute and its world,
+    /// whatever the engine is doing. A connection answers so without troubling the engine.
+    pub fn people_in_view(&self, query: &PeopleQuery) -> Reply {
+        match self.body.people() {
+            None => no_world(),
+            Some(rows) => match view::people_in_view(rows, self.epoch, query) {
+                Ok(payload) => Reply::Response(payload),
+                Err(e) => Reply::Error(wire::ErrorCode::BadRequest, e.to_string()),
+            },
+        }
+    }
 }
 
 /// Where the engine stands, whoever watches: the latest snapshot may be from long before.
@@ -515,7 +543,7 @@ impl Engine {
         let (snapshot_tx, snapshot_rx) = watch::channel(Arc::new(SnapshotOut {
             epoch: 0,
             sim_time: 0,
-            payload: protocol::snapshot_payload(&SnapshotParts::default(), &mut Kept::default()),
+            body: protocol::snapshot_body(&SnapshotParts::default(), &mut Kept::default()),
         }));
         let (events_tx, _) = broadcast::channel(256);
         let mut engine = Engine {
@@ -792,6 +820,10 @@ impl Engine {
                 None => no_world(),
                 Some(w) => Reply::Response(frames::hydrography_response(w.sim.map(), tolerance_m)),
             },
+            Request::GetPeople(query) => {
+                let latest = Arc::clone(&self.snapshot_rx.borrow());
+                latest.people_in_view(&query)
+            }
             Request::GetTrips { ids } => match &self.world {
                 None => no_world(),
                 Some(w) => match frames::people::trips_response(&w.sim, &ids) {
@@ -2467,12 +2499,12 @@ impl Engine {
                 .filter(|_| self.run_ahead.is_none())
                 .and_then(World::pace_view),
         };
-        let payload = protocol::snapshot_payload(&parts, &mut self.kept);
+        let body = protocol::snapshot_body(&parts, &mut self.kept);
         let sim_time = world.map_or(0, |w| w.sim.now().minutes());
         self.snapshot_tx.send_replace(Arc::new(SnapshotOut {
             epoch: self.epoch,
             sim_time,
-            payload,
+            body,
         }));
         self.changed = false;
         self.urgent = false;
@@ -2823,7 +2855,7 @@ mod tests {
         let said = |h: &mut Harness| {
             h.engine.publish();
             let out = Arc::clone(&h.engine.snapshot_rx.borrow());
-            flatbuffers::root::<wire::Snapshot>(&out.payload)
+            flatbuffers::root::<wire::Snapshot>(out.payload(false))
                 .expect("decodes")
                 .pace()
                 .map(|p| (p.words().unwrap_or_default().to_owned(), p.owed_seconds()))
@@ -2910,6 +2942,96 @@ mod tests {
         h.publish_time();
         assert_eq!(h.engine.snapshot_rx.borrow().sim_time, h.minute());
         assert!(h.minute() > midnight + ACCELERATED_CHUNK_MINUTES);
+    }
+
+    /// What an answer about the people in view tells: their ids, how many are in view, the minute
+    /// and the epoch.
+    fn in_view(reply: Reply) -> (Vec<u64>, u32, i64, u32) {
+        let Reply::Response(payload) = reply else {
+            panic!("no answer: {reply:?}");
+        };
+        let response = flatbuffers::root::<wire::Response>(&payload).expect("decodes");
+        let answer = response.body_as_people_in_view().expect("people");
+        (
+            answer.people().iter().flatten().map(|p| p.id()).collect(),
+            answer.in_view(),
+            answer.minute(),
+            answer.epoch(),
+        )
+    }
+
+    /// The whole map asked for (live-scale slice L08).
+    fn everywhere() -> PeopleQuery {
+        PeopleQuery {
+            view: Some(view::Rect {
+                from: (0.0, 0.0),
+                to: (1e6, 1e6),
+            }),
+            ..PeopleQuery::default()
+        }
+    }
+
+    #[test]
+    fn a_view_asked_for_during_a_midnight_is_answered_from_the_last_rows_with_their_minute() {
+        let mut h = Harness::new(None, None);
+        // Nobody to tell of: refused as every other question of no world.
+        let nothing = Arc::clone(&h.engine.snapshot_rx.borrow());
+        assert_eq!(
+            error_code(&nothing.people_in_view(&everywhere())),
+            Some(wire::ErrorCode::NoWorld)
+        );
+        h.create("In view");
+        h.engine.changed = true;
+        h.publish_time();
+        let (shown_at, everybody) = (h.minute(), h.sim().people().living());
+        // The world lives on through a midnight, and nothing is published in it. The reader's own
+        // end of the channel is all a connection has: it answers without the engine.
+        let reader = h.engine.snapshot_rx.clone();
+        h.sim_mut().set_paused(false);
+        h.sim_mut().advance_to_midnight().expect("advances");
+        assert!(h.minute() > shown_at);
+        let latest = Arc::clone(&reader.borrow());
+        let (ids, n, minute, epoch) = in_view(latest.people_in_view(&everywhere()));
+        assert_eq!((ids.len(), n as usize), (everybody, everybody));
+        assert_eq!(minute, shown_at, "the minute the rows are of");
+        assert_eq!(latest.sim_time, shown_at);
+        assert_eq!(epoch, h.engine.epoch);
+        // Asked itself, the engine gives the same.
+        let same = in_view(h.ask(Request::GetPeople(everywhere())));
+        assert_eq!(same, (ids, n, minute, epoch));
+    }
+
+    #[test]
+    fn a_second_viewer_costs_the_engine_no_walk() {
+        let mut h = Harness::new(None, None);
+        h.create("Two look");
+        let publish = |h: &mut Harness| {
+            h.sim_mut().advance_minutes(1).expect("advances");
+            h.engine.changed = true;
+            h.publish_time();
+        };
+        publish(&mut h);
+        let walks = h.engine.kept.walks();
+        // Two who watch, each asking of several views and each sent a snapshot, whole and cut.
+        let (one, two) = (h.engine.snapshot_rx.clone(), h.engine.snapshot_rx.clone());
+        for reader in [&one, &two] {
+            let latest = Arc::clone(&reader.borrow());
+            for _ in 0..5 {
+                in_view(latest.people_in_view(&everywhere()));
+            }
+            assert!(!latest.payload(false).is_empty());
+            assert!(!latest.payload(true).is_empty());
+        }
+        assert_eq!(h.engine.kept.walks(), walks, "nobody was walked for them");
+        // The payload is made once, whoever reads it.
+        let (a, b) = (Arc::clone(&one.borrow()), Arc::clone(&two.borrow()));
+        assert!(std::ptr::eq(a.payload(false), b.payload(false)));
+        drop((a, b));
+        // And the next snapshot is one walk, with both still there.
+        h.come();
+        let before = h.engine.kept.walks();
+        publish(&mut h);
+        assert_eq!(h.engine.kept.walks(), before + 1);
     }
 
     #[test]
@@ -3283,7 +3405,7 @@ mod tests {
     /// The number the snapshot now published gives the knowledge page.
     fn knowledge_number(h: &Harness) -> u64 {
         let out = h.engine.snapshot_rx.borrow().clone();
-        flatbuffers::root::<wire::Snapshot>(&out.payload)
+        flatbuffers::root::<wire::Snapshot>(out.payload(false))
             .expect("decodes")
             .knowledge_rev()
     }

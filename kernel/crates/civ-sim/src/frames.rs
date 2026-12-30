@@ -50,6 +50,7 @@ pub mod sickness;
 pub mod standing;
 pub mod traffic;
 pub mod vehicles;
+pub mod view;
 pub mod water;
 pub mod ways;
 pub mod wealth;

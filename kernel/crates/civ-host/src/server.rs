@@ -6,6 +6,9 @@
 //! queries, matched by correlation id. A client is answered while it waits for that first snapshot,
 //! which is never one kept from before anybody watched ([`Channels::watch`]).
 //!
+//! The people of a rectangle are answered here, from the latest snapshot's rows (live-scale slice
+//! L08): the engine is not asked, so the answer comes in the middle of a long midnight too.
+//!
 //! The socket refuses pages served from anywhere but this machine (a browser's `Origin`), so a
 //! web site open in the same browser cannot drive the host, and it can require a token in its
 //! address (`/ws?token=…`), as the kernel's panel server does (research 14-10 §4.5, ADR-0005 §6).
@@ -28,6 +31,7 @@ use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
 use civ_schema::wire;
+use civ_sim::frames::view::PeopleQuery;
 use commons_wire::{FrameKind, Sequencer};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tower_http::services::{ServeDir, ServeFile};
@@ -393,6 +397,10 @@ async fn connection(mut socket: WebSocket, state: AppState, local: bool) -> anyh
 
     // Until the engine has answered, the snapshot kept is not shown.
     let mut waiting = true;
+    let mut views = Views {
+        asked: false,
+        held: Some(Vec::new()),
+    };
     let (reply_tx, mut replies) = mpsc::unbounded_channel::<(u64, Reply)>();
     loop {
         tokio::select! {
@@ -400,7 +408,7 @@ async fn connection(mut socket: WebSocket, state: AppState, local: bool) -> anyh
                 None | Some(Ok(Message::Close(_))) => break,
                 Some(Err(e)) => return Err(e.into()),
                 Some(Ok(Message::Binary(bytes))) => {
-                    if let Some(frame) = on_frame(&bytes, &state, id, &reply_tx, &mut seq)? {
+                    if let Some(frame) = on_frame(&bytes, &state, id, &reply_tx, &mut seq, &mut views)? {
                         send(&mut socket, frame).await?;
                     }
                 }
@@ -412,14 +420,18 @@ async fn connection(mut socket: WebSocket, state: AppState, local: bool) -> anyh
                 }
                 waiting = false;
                 let snapshot = Arc::clone(&snapshots.borrow_and_update());
-                send(&mut socket, snapshot_frame(&mut seq, &snapshot)?).await?;
+                send(&mut socket, snapshot_frame(&mut seq, &snapshot, views.asked)?).await?;
+                for (correlation, query) in views.held.take().unwrap_or_default() {
+                    let frame = people_frame(&mut seq, correlation, &snapshot, &query)?;
+                    send(&mut socket, frame).await?;
+                }
             },
             changed = snapshots.changed(), if !waiting => {
                 if changed.is_err() {
                     break; // the engine stopped
                 }
                 let snapshot = Arc::clone(&snapshots.borrow_and_update());
-                send(&mut socket, snapshot_frame(&mut seq, &snapshot)?).await?;
+                send(&mut socket, snapshot_frame(&mut seq, &snapshot, views.asked)?).await?;
             },
             batch = events.recv() => match batch {
                 Ok(batch) => {
@@ -476,6 +488,7 @@ async fn connection(mut socket: WebSocket, state: AppState, local: bool) -> anyh
 fn snapshot_frame(
     seq: &mut Sequencer,
     snapshot: &SnapshotOut,
+    asks_for_views: bool,
 ) -> Result<Vec<u8>, commons_wire::WireError> {
     if snapshot.epoch != seq.epoch() {
         *seq = Sequencer::new(snapshot.epoch);
@@ -485,7 +498,7 @@ fn snapshot_frame(
         FrameKind::Snapshot,
         0,
         snapshot.sim_time,
-        &snapshot.payload,
+        snapshot.payload(asks_for_views),
     )
 }
 
@@ -519,8 +532,35 @@ fn catch_up(
     .map(Some)
 }
 
+/// What a connection has asked for of the people in its view.
+struct Views {
+    /// Whether it ever has: its snapshots then list a sample of the people, where many live.
+    asked: bool,
+    /// Asked before it was shown a snapshot, and answered after the first; `None` from then on.
+    held: Option<Vec<(u64, PeopleQuery)>>,
+}
+
+/// The answer to a `GetPeople`, from the latest snapshot's own rows and so with its minute.
+fn people_frame(
+    seq: &mut Sequencer,
+    correlation: u64,
+    latest: &SnapshotOut,
+    query: &PeopleQuery,
+) -> Result<Vec<u8>, commons_wire::WireError> {
+    match latest.people_in_view(query) {
+        Reply::Response(payload) => protocol::frame(
+            seq,
+            FrameKind::Response,
+            correlation,
+            latest.sim_time,
+            &payload,
+        ),
+        Reply::Error(code, message) => error_frame(seq, correlation, code, &message),
+    }
+}
+
 /// Handles a frame from connection `id`. Returns a frame to send at once (an error, or the answer
-/// to a hand-over), or `None` when the request went to the engine; its reply arrives through
+/// to a hand-over or about the people in view), or `None` when the request went to the engine; its reply arrives through
 /// `replies`. Only the driver's commands reach the engine (ADR-0039 §6).
 fn on_frame(
     bytes: &[u8],
@@ -528,6 +568,7 @@ fn on_frame(
     id: u64,
     replies: &mpsc::UnboundedSender<(u64, Reply)>,
     seq: &mut Sequencer,
+    views: &mut Views,
 ) -> Result<Option<Vec<u8>>, commons_wire::WireError> {
     let (kind, correlation, request) = match protocol::read_frame(bytes) {
         Ok((kind, Incoming::Request(correlation, request))) => (kind, correlation, request),
@@ -547,6 +588,15 @@ fn on_frame(
             }
             Err((code, why)) => error_frame(seq, correlation, code, &why).map(Some),
         };
+    }
+    if let Request::GetPeople(query) = request {
+        views.asked = true;
+        if let Some(held) = &mut views.held {
+            held.push((correlation, query));
+            return Ok(None);
+        }
+        let latest = Arc::clone(&state.channels.snapshot.borrow());
+        return people_frame(seq, correlation, &latest, &query).map(Some);
     }
     if kind == FrameKind::Command && !state.roster().drives(id) {
         return error_frame(

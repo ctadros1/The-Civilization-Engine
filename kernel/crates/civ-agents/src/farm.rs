@@ -1426,11 +1426,17 @@ mod tests {
     }
 
     fn harvest(year: i32, kg_per_ha: f32) -> civ_land::HarvestRecord {
+        harvest_of(0, year, kg_per_ha)
+    }
+
+    /// A harvest of crop `ci`.
+    fn harvest_of(ci: u16, year: i32, kg_per_ha: f32) -> civ_land::HarvestRecord {
         civ_land::HarvestRecord {
             year,
             kg_per_ha,
             limit: civ_land::Limit::Season,
             sown_share: 1.0,
+            crop: ci,
         }
     }
 
@@ -2164,7 +2170,7 @@ mod tests {
         let mut emmer = under(0, 2, FieldStage::Fallow);
         emmer.soil.record = vec![harvest(0, 500.0)];
         let mut pulse = under(1, 3, FieldStage::Fallow);
-        pulse.soil.record = vec![harvest(0, 1300.0)];
+        pulse.soil.record = vec![harvest_of(1, 0, 1300.0)];
         let flax = under(2, 4, FieldStage::Fallow);
         let all_three = [&emmer, &pulse, &flax];
         let expected = |ci: usize| expected_yield_kg_ha(all_three.into_iter(), &all[ci], ci, day);
@@ -2321,7 +2327,7 @@ mod tests {
     fn dung_goes_where_its_own_crop_takes_it_up() {
         let (c, p, m) = (crop(), pulse(), midden());
         let mut beans = under(1, 2, FieldStage::Prepared);
-        beans.soil.record = vec![harvest(0, 500.0)];
+        beans.soil.record = vec![harvest_of(1, 0, 500.0)];
         let walk = |_: &Field| Some(5.0);
         let mut v = view(&c, vec![&beans], 100);
         v.manuring = Some(Manuring {

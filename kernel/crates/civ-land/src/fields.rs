@@ -394,6 +394,23 @@ impl Field {
         self.stage != FieldStage::Sown
     }
 
+    /// Whether its next crop may be another than its last: it lies fallow, with nothing of its
+    /// last crop waiting to be threshed and no work begun toward the next (slice B20b).
+    pub fn may_turn(&self) -> bool {
+        self.stage == FieldStage::Fallow && self.unthreshed_kg() <= 0.0 && self.work_h <= 0.0
+    }
+
+    /// Turns the field to crop `ci` of the content's, between crops alone ([`Field::may_turn`]).
+    /// Its ground, its soil, who holds and works it and the harvests it remembers stay as they
+    /// were: each remembers its own crop. Returns whether its crop changed.
+    pub fn turn_to(&mut self, ci: u16) -> bool {
+        if self.crop == ci || !self.may_turn() {
+            return false;
+        }
+        self.crop = ci;
+        true
+    }
+
     /// Area, hectares.
     pub fn area_ha(&self) -> f64 {
         self.rect.area_ha()
@@ -547,13 +564,22 @@ impl Field {
     /// year. They never see its soil. The record is per hectare sown, so a year part-sown is not
     /// read as poor ground.
     pub fn expected_kg_per_ha(&self, crop: &CropParams, year: i32) -> f64 {
+        self.expected_under(self.crop, crop, year)
+    }
+
+    /// What people expect crop `ci` of the content's (`crop` its parameters) to give a hectare on
+    /// the field in calendar year `year`, whether it grows it now or not: as
+    /// [`Field::expected_kg_per_ha`] says of the crop it is under, from the field's harvests of
+    /// that crop alone. A field that gave little under a pulse is not thought poor ground for
+    /// emmer (slice B20b).
+    pub fn expected_under(&self, ci: u16, crop: &CropParams, year: i32) -> f64 {
         let (mut sum, mut n) = (0.0, 0usize);
         for r in self
             .soil
             .record
             .iter()
             .rev()
-            .filter(|r| year - r.year <= RECALL_YEARS)
+            .filter(|r| r.crop == ci && year - r.year <= RECALL_YEARS)
             .take(RECALL_HARVESTS)
         {
             sum += f64::from(r.kg_per_ha);
@@ -731,6 +757,7 @@ impl Field {
                     let year = i32::try_from(now.date().year).unwrap_or(i32::MAX);
                     self.soil.harvested_sown(
                         crop,
+                        self.crop,
                         grown / ha,
                         taken / ha,
                         limit,
@@ -1147,6 +1174,7 @@ pub(crate) mod tests {
                 kg_per_ha: 600.0,
                 limit: Limit::Soil,
                 sown_share: 1.0,
+                crop: 0,
             }]
         );
         // 600 kg/ha took up 21 kg of nitrogen, 12 of it in the grain; no straw is carried home.
@@ -1195,6 +1223,7 @@ pub(crate) mod tests {
             kg_per_ha: 700.0,
             limit: Limit::Season,
             sown_share: 1.0,
+            crop: 0,
         }];
         f.stage_since = SimTime::from_date(4, 9, 1, 0, 0).expect("a date");
         assert!(!f.regrow(3, 5) && !f.regrow(3, 7));
@@ -1231,6 +1260,7 @@ pub(crate) mod tests {
                 kg_per_ha,
                 limit: Limit::Season,
                 sown_share: 1.0,
+                crop: 0,
             })
             .collect();
         // The last three...
@@ -1239,6 +1269,63 @@ pub(crate) mod tests {
         assert!((f.expected_kg_per_ha(&c, 8) - 750.0).abs() < 1e-9);
         // ...and once all are older, new ground's.
         assert!((f.expected_kg_per_ha(&c, 10) - 1200.0).abs() < 1e-3);
+    }
+
+    /// Slice B20b: a field changes crop only between crops, and what people expect of it under
+    /// each is what it gave under that one.
+    #[test]
+    fn a_field_changes_crop_between_crops_and_remembers_what_it_gave_under_each() {
+        let mut c = crop();
+        let t = SimTime::from_date(3, 7, 30, 12, 0).expect("a date");
+        let mut f = field();
+        f.broken = true;
+        // Not while work is begun on the next crop, while one stands or while one lies in sheaves.
+        f.work_h = 1.0;
+        assert!(!f.turn_to(1));
+        f.work_h = 0.0;
+        for stage in [FieldStage::Prepared, FieldStage::Sown, FieldStage::Reaped] {
+            f.stage = stage;
+            assert!(!f.turn_to(1), "{stage:?}");
+        }
+        f.stage = FieldStage::Fallow;
+        assert!(!f.turn_to(0), "it is that already");
+        assert_eq!(f.crop, 0);
+        // A harvest is recorded under the crop the field is in.
+        let reap = |f: &mut Field, c: &CropParams, soil_kg_per_ha: f64| {
+            f.stage = FieldStage::Sown;
+            f.sown_day = 100;
+            f.tended_h = 20.0;
+            let allow = Allowance {
+                water: 1.0,
+                soil_kg_per_ha,
+            };
+            let ripe = f.ripe_day(c);
+            assert!(
+                f.work(c, FieldTask::Reap, 25.0, ripe, allow, 0.0, t)
+                    .finished
+            );
+            f.home_kg = f.sheaves_kg;
+            f.sheaves_kg = 0.0;
+            assert!(
+                f.work(c, FieldTask::Thresh, 1000.0, ripe, allow, 0.0, t)
+                    .finished
+            );
+        };
+        reap(&mut f, &c, 600.0);
+        assert!(f.turn_to(1));
+        assert_eq!(f.soil.record.len(), 1, "it forgets nothing");
+        // Under the new crop it is expected to give what that crop gives on its ground...
+        assert!((f.expected_kg_per_ha(&c, 4) - 1000.0).abs() < 1e-3);
+        c.yield_kg_per_ha = 500.0;
+        assert!((f.expected_kg_per_ha(&c, 4) - 500.0).abs() < 1e-3);
+        reap(&mut f, &c, 200.0);
+        let of: Vec<u16> = f.soil.record.iter().map(|r| r.crop).collect();
+        assert_eq!(of, [0, 1]);
+        // ...then what it gave, and a poor harvest of it says nothing of the first crop's.
+        assert!((f.expected_kg_per_ha(&c, 4) - 200.0).abs() < 1e-3);
+        assert!((f.expected_under(0, &c, 4) - 600.0).abs() < 1e-3);
+        assert!(f.turn_to(0));
+        assert!((f.expected_kg_per_ha(&c, 4) - 600.0).abs() < 1e-3);
     }
 
     #[test]

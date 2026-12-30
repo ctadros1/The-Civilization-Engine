@@ -39189,6 +39189,7 @@ impl<'a> Field<'a> {
   pub const VT_HOME_KG: ::flatbuffers::VOffsetT = 74;
   pub const VT_SOWN_SHARE: ::flatbuffers::VOffsetT = 76;
   pub const VT_RECORD_SOWN: ::flatbuffers::VOffsetT = 78;
+  pub const VT_RECORD_CROPS: ::flatbuffers::VOffsetT = 80;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -39209,6 +39210,7 @@ impl<'a> Field<'a> {
     builder.add_stage_since(args.stage_since);
     builder.add_household(args.household);
     builder.add_id(args.id);
+    if let Some(x) = args.record_crops { builder.add_record_crops(x); }
     if let Some(x) = args.record_sown { builder.add_record_sown(x); }
     builder.add_sown_share(args.sown_share);
     builder.add_home_kg(args.home_kg);
@@ -39508,6 +39510,13 @@ impl<'a> Field<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, f32>>>(Field::VT_RECORD_SOWN, None)}
   }
+  #[inline]
+  pub fn record_crops(&self) -> Option<::flatbuffers::Vector<'a, u16>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u16>>>(Field::VT_RECORD_CROPS, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Field<'_> {
@@ -39554,6 +39563,7 @@ impl ::flatbuffers::Verifiable for Field<'_> {
      .visit_field::<f32>("home_kg", Self::VT_HOME_KG, false)?
      .visit_field::<f32>("sown_share", Self::VT_SOWN_SHARE, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f32>>>("record_sown", Self::VT_RECORD_SOWN, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u16>>>("record_crops", Self::VT_RECORD_CROPS, false)?
      .finish();
     Ok(())
   }
@@ -39597,6 +39607,7 @@ pub struct FieldArgs<'a> {
     pub home_kg: f32,
     pub sown_share: f32,
     pub record_sown: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f32>>>,
+    pub record_crops: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u16>>>,
 }
 impl<'a> Default for FieldArgs<'a> {
   #[inline]
@@ -39640,6 +39651,7 @@ impl<'a> Default for FieldArgs<'a> {
       home_kg: 0.0,
       sown_share: 1.0,
       record_sown: None,
+      record_crops: None,
     }
   }
 }
@@ -39802,6 +39814,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> FieldBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Field::VT_RECORD_SOWN, record_sown);
   }
   #[inline]
+  pub fn add_record_crops(&mut self, record_crops: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u16>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(Field::VT_RECORD_CROPS, record_crops);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> FieldBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     FieldBuilder {
@@ -39857,6 +39873,7 @@ impl ::core::fmt::Debug for Field<'_> {
       ds.field("home_kg", &self.home_kg());
       ds.field("sown_share", &self.sown_share());
       ds.field("record_sown", &self.record_sown());
+      ds.field("record_crops", &self.record_crops());
       ds.finish()
   }
 }

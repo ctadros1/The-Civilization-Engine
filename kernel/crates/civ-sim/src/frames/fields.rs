@@ -91,6 +91,9 @@ pub fn status(f: &Field, crop: &CropParams, day: i64) -> String {
             "; last gave {:.0} kg/ha in year {}",
             r.kg_per_ha, r.year
         ));
+        if r.crop != f.crop {
+            s.push_str(" under another crop");
+        }
         if r.limit == civ_land::Limit::Soil {
             s.push_str(", held back by its soil");
         }
@@ -353,6 +356,7 @@ mod tests {
             kg_per_ha: 512.4,
             limit: civ_land::Limit::Soil,
             sown_share: 1.0,
+            crop: 0,
         }];
         assert_eq!(
             status(&worn, &c, 200),

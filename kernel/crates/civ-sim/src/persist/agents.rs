@@ -135,7 +135,7 @@ use super::{
     SCHEMA_V209, SCHEMA_V210, SCHEMA_V211, SCHEMA_V212, SCHEMA_V213, SCHEMA_V214, SCHEMA_V215,
     SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
     SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, SCHEMA_V229, SCHEMA_V230, SCHEMA_V231,
-    SCHEMA_V232, SCHEMA_V234, SCHEMA_V235, SCHEMA_V236, finish, section, section_root,
+    SCHEMA_V232, SCHEMA_V234, SCHEMA_V235, SCHEMA_V236, SCHEMA_V237, finish, section, section_root,
     single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
@@ -759,6 +759,9 @@ enum Schema {
     /// ore in the ground was built as it and is 235 (the deposit rules a world has counted, read
     /// wherever saved), which reads its people and lands as this.
     V234,
+    /// Each harvest a field remembers keeps the crop it was of (slice B20b:
+    /// `Field.record_crops`). Schemas 238 and 239 are other work's.
+    V240,
 }
 
 /// Decodes and checks the people-and-land sections of a save of schema version `version` (2 or
@@ -978,7 +981,8 @@ pub(super) fn decode<R: Read + Seek>(
         SCHEMA_V231 | SCHEMA_V232 => Schema::V231,
         // And the deposit rules laid (schema 235), a day's work of the drives (236) and households'
         // tallies (237), none counted in a save without them.
-        SCHEMA_V234 | SCHEMA_V235 | SCHEMA_V236 | SAVE_SCHEMA_VERSION => Schema::V234,
+        SCHEMA_V234 | SCHEMA_V235 | SCHEMA_V236 | SCHEMA_V237 => Schema::V234,
+        SAVE_SCHEMA_VERSION => Schema::V240,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -6631,7 +6635,8 @@ fn carried(
         | Schema::V229
         | Schema::V230
         | Schema::V231
-        | Schema::V234 => {
+        | Schema::V234
+        | Schema::V240 => {
             match p.carry_good() {
                 -1 => (None, 0.0),
                 i => match usize::try_from(i).ok().and_then(|i| goods.get(i)) {
@@ -7132,7 +7137,8 @@ fn decode_households(
             | Schema::V229
             | Schema::V230
             | Schema::V231
-            | Schema::V234 => {
+            | Schema::V234
+            | Schema::V240 => {
                 let saved: Vec<f64> = h.stores().map(|v| v.iter().collect()).unwrap_or_default();
                 if saved.len() != goods.len() {
                     return Err(LoadError::Malformed(format!(
@@ -9126,6 +9132,12 @@ fn encode_fields(fields: &[Field], rules: &Rules) -> Vec<u8> {
                 let shares: Vec<f32> = f.soil.record.iter().map(|r| r.sown_share).collect();
                 fbb.create_vector(&shares)
             });
+            // The crop each was of, written only when one was another than the field's (schema
+            // 240).
+            let record_crops = f.soil.record.iter().any(|r| r.crop != f.crop).then(|| {
+                let of: Vec<u16> = f.soil.record.iter().map(|r| r.crop).collect();
+                fbb.create_vector(&of)
+            });
             save::Field::create(
                 &mut fbb,
                 &save::FieldArgs {
@@ -9169,6 +9181,7 @@ fn encode_fields(fields: &[Field], rules: &Rules) -> Vec<u8> {
                     home_kg: f.home_kg,
                     sown_share: f.sown_share,
                     record_sown,
+                    record_crops,
                 },
             )
         })
@@ -9254,6 +9267,7 @@ fn decode_fields(
                     kg_per_ha: r.kg_per_ha(),
                     limit,
                     sown_share: 1.0,
+                    crop,
                 });
             }
             if record.len() > RECORD_KEPT {
@@ -9284,6 +9298,39 @@ fn decode_fields(
                     }
                     r.sown_share = share;
                 }
+            }
+            // Schema 240: the crop each harvest was of, beside the record; absent, all of the
+            // field's own. A harvest of a crop the content no longer has is forgotten.
+            if let Some(of) = f.record_crops() {
+                if schema < Schema::V240 {
+                    return Err(LoadError::Malformed(format!(
+                        "field {id} remembers another crop in a save from before schema 240"
+                    )));
+                }
+                if of.len() != record.len() {
+                    return Err(LoadError::Malformed(format!(
+                        "field {id} has {} crops for {} harvests",
+                        of.len(),
+                        record.len()
+                    )));
+                }
+                let mut known = Vec::with_capacity(record.len());
+                for (mut r, saved) in std::mem::take(&mut record).into_iter().zip(of.iter()) {
+                    match crops.get(usize::from(saved)) {
+                        Some(Some(c)) => {
+                            r.crop = *c;
+                            known.push(r);
+                        }
+                        Some(None) => {}
+                        None => {
+                            return Err(LoadError::Malformed(format!(
+                                "field {id} remembers a harvest of crop {saved} of {}",
+                                crops.len()
+                            )));
+                        }
+                    }
+                }
+                record = known;
             }
             FieldSoil {
                 fast_n: f.fast_n(),
@@ -17560,6 +17607,107 @@ mod tests {
         // More parameters than a design has is damage, not a design to cut short.
         assert!(matches!(
             decode_buildings(&schema_14_hut(&[1; PARAMS + 1]), Schema::V14),
+            Err(LoadError::Malformed(_))
+        ));
+    }
+
+    /// Slice B20b: a field that changed crop is saved with the crop of each harvest it remembers
+    /// and loads as it was; one that never did writes nothing more, and an older save loads its
+    /// harvests as of its field's own crop. A harvest of a crop the content lost is forgotten, and
+    /// a record that cannot be is refused.
+    #[test]
+    fn each_harvest_loads_as_of_the_crop_it_was_of() {
+        let mut rules = rules();
+        assert_eq!(rules.people.farm.crop, 0);
+        let mut other = rules.catalog.crops[0].clone();
+        other.id = "core:crop/zz-other".to_owned();
+        rules.catalog.crops.push(other);
+        let last = (rules.catalog.crops.len() - 1) as u16;
+        let who = PermanentId::from_raw(3).expect("non-zero");
+        let harvest = |year: i32, crop: u16| HarvestRecord {
+            year,
+            kg_per_ha: 100.0 * year as f32,
+            limit: Limit::Season,
+            sown_share: 1.0,
+            crop,
+        };
+        let field = |id: u64, crop: u16, record: Vec<HarvestRecord>| Field {
+            id: PermanentId::from_raw(id).expect("non-zero"),
+            household: who,
+            holder: Party::Household(who),
+            lease: None,
+            rect: civ_land::RectCm {
+                x: 100,
+                y: 200,
+                w: 5000,
+                h: 5000,
+            },
+            crop,
+            stage: FieldStage::Fallow,
+            stage_since: SimTime::from_minutes(60),
+            work_h: 0.0,
+            tended_h: 0.0,
+            ground: 1.0,
+            clear_h_per_ha: 0.0,
+            broken: true,
+            sown_day: 0,
+            sown_share: 1.0,
+            sheaves_kg: 0.0,
+            home_kg: 0.0,
+            harvests: record.len() as u16,
+            water_mm: 0.0,
+            need_mm: 0.0,
+            got_mm: 0.0,
+            soil: FieldSoil {
+                fast_n: 50.0,
+                slow_n: 1000.0,
+                supply_n: 40.0,
+                record,
+            },
+            last_flood_depth_cm: 0,
+            submerged_days: 0,
+            reserved: None,
+            left_by: None,
+        };
+        let steady = field(7, 0, vec![harvest(1, 0), harvest(2, 0)]);
+        let mut turned = field(8, 0, vec![harvest(1, 0), harvest(2, last), harvest(3, 0)]);
+        assert!(turned.turn_to(last));
+        let fields = vec![steady.clone(), turned.clone()];
+        let bytes = encode_fields(&fields, &rules);
+        let now = Schema::V240;
+        assert_eq!(
+            decode_fields(&bytes, &rules, now, 9).expect("loads"),
+            fields
+        );
+        let written: Vec<bool> = section_root::<save::Fields>(&bytes)
+            .expect("fields")
+            .fields()
+            .iter()
+            .flatten()
+            .map(|f| f.record_crops().is_some())
+            .collect();
+        assert_eq!(written, [false, true], "nothing where no crop changed");
+        // Nobody could change crop before schema 240.
+        let steady_only = encode_fields(std::slice::from_ref(&steady), &rules);
+        let older = decode_fields(&steady_only, &rules, Schema::V234, 9).expect("loads");
+        assert_eq!(older, [steady.clone()]);
+        assert!(matches!(
+            decode_fields(&bytes, &rules, Schema::V234, 9),
+            Err(LoadError::Malformed(_))
+        ));
+        // Content without the other crop: the field under it goes, and a harvest of it is
+        // forgotten by a field back under the first.
+        assert!(turned.turn_to(0));
+        let bytes = encode_fields(&[turned.clone()], &rules);
+        rules.catalog.crops.pop();
+        let less = decode_fields(&bytes, &rules, now, 9).expect("loads");
+        turned.soil.record.remove(1);
+        assert_eq!(less, [turned.clone()]);
+        // A harvest of a crop the save does not name is damage.
+        turned.soil.record[0].crop = 9;
+        let bytes = encode_fields(&[turned], &rules);
+        assert!(matches!(
+            decode_fields(&bytes, &rules, now, 9),
             Err(LoadError::Malformed(_))
         ));
     }

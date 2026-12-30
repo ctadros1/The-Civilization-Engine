@@ -99,10 +99,14 @@ pub struct HarvestRecord {
     /// The share of the field sown for it: 1 for a whole field, less for a share kept at the
     /// sowing window's close (`docs/briefs/partial-sowing.md` §3.6).
     pub sown_share: f32,
+    /// The crop it was of, by index in the content's crops: a field may change crop
+    /// ([`crate::Field::turn_to`]), and what it gave under one says nothing of another (slice
+    /// B20b).
+    pub crop: u16,
 }
 
 impl HarvestRecord {
-    /// The grain it gave from a field of `area_ha` hectares, kilograms: its yield a hectare
+    /// What it gave from a field of `area_ha` hectares, kilograms: its yield a hectare
     /// sown over the share sown.
     pub fn kg(&self, area_ha: f64) -> f64 {
         f64::from(self.kg_per_ha) * area_ha * f64::from(self.sown_share)
@@ -188,7 +192,8 @@ impl FieldSoil {
     /// season and soil allowed, before what it lost standing ripe) and `taken_kg_ha` was carried
     /// home, held back by `limit`. Its grain and the straw carried home take their nitrogen from
     /// the field; the rest of what it took up, its roots and stubble and what it shed, returns to
-    /// the fast pool. Returns the nitrogen carried off, kg/ha.
+    /// the fast pool. Returns the nitrogen carried off, kg/ha. The harvest is recorded as one of
+    /// the content's first crop: where a world has more, [`FieldSoil::harvested_sown`].
     pub fn harvested(
         &mut self,
         crop: &CropParams,
@@ -197,16 +202,19 @@ impl FieldSoil {
         limit: Limit,
         year: i32,
     ) -> f64 {
-        self.harvested_sown(crop, grown_kg_ha, taken_kg_ha, limit, year, 1.0)
+        self.harvested_sown(crop, 0, grown_kg_ha, taken_kg_ha, limit, year, 1.0)
     }
 
-    /// [`FieldSoil::harvested`] for a crop grown on a share `sown_share` of the field: the
+    /// [`FieldSoil::harvested`] for crop `ci` of the content's (`crop` its parameters), grown on
+    /// a share `sown_share` of the field: the
     /// nitrogen per hectare of the field as there (the unsown share took up none), and the
     /// harvest recorded per hectare sown, with its share beside it, so that what people expect
     /// of the ground is not lowered by a year part-sown.
+    #[allow(clippy::too_many_arguments)]
     pub fn harvested_sown(
         &mut self,
         crop: &CropParams,
+        ci: u16,
         grown_kg_ha: f64,
         taken_kg_ha: f64,
         limit: Limit,
@@ -227,6 +235,7 @@ impl FieldSoil {
             kg_per_ha: (if share > 0.0 { taken / share } else { taken }) as f32,
             limit,
             sown_share,
+            crop: ci,
         });
         off
     }

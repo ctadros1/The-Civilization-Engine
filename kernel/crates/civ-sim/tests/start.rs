@@ -413,6 +413,7 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
         persist::SCHEMA_V234,
         persist::SCHEMA_V235,
         persist::SCHEMA_V236,
+        persist::SCHEMA_V237,
     ] {
         info.schema_version = version;
         let old = tempfile::tempdir().expect("tempdir");
@@ -440,8 +441,8 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
     // Nothing past this build's schema, nor a number claimed by work not in it, is guessed at: each
     // is refused. (230, the number this start held before it was taken as 227, is now the
     // crowding calculation's, and loads above; 231 is ferry stage 2's holds, 232 a sewer's leaked
-    // mass, 234 the rows people and households stand in, 235 the deposit rules laid and 236 a day's
-    // work of the drives, and all load above.)
+    // mass, 234 the rows people and households stand in, 235 the deposit rules laid, 236 a day's
+    // work of the drives and 237 households' tallies, and all load above.)
     for version in persist::SCHEMA_CLAIMED_ELSEWHERE
         .into_iter()
         .chain([SAVE_SCHEMA_VERSION + 1, SAVE_SCHEMA_VERSION + 2])

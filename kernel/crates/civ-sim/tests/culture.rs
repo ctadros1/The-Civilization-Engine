@@ -535,8 +535,8 @@ fn a_save_from_before_cultures_loads_as_a_world_without_one() {
     // 231, the number culture priors held before they were taken as 228, is now the ferry's holds
     // (2026-12-18); it loads, as do 230 (the crowding calculation's two slots of an impression),
     // 232 (a sewer's leaked mass), 234 (the rows people and households stand in), 235 (the
-    // deposit rules laid) and 236 (a day's work of the drives), and a world made without cultures has
-    // none at any.
+    // deposit rules laid), 236 (a day's work of the drives) and 237 (households' tallies), and a
+    // world made without cultures has none at any.
     for version in [
         persist::SCHEMA_V230,
         persist::SCHEMA_V231,
@@ -544,6 +544,7 @@ fn a_save_from_before_cultures_loads_as_a_world_without_one() {
         persist::SCHEMA_V234,
         persist::SCHEMA_V235,
         persist::SCHEMA_V236,
+        persist::SCHEMA_V237,
         SAVE_SCHEMA_VERSION,
     ] {
         info.schema_version = version;

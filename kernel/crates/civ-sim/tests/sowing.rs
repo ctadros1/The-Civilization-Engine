@@ -471,6 +471,7 @@ fn with_record_sown(bytes: &[u8], id: PermanentId, shares: &[f32]) -> Vec<u8> {
                 home_kg: f.home_kg(),
                 sown_share: f.sown_share(),
                 record_sown,
+                record_crops: None,
             },
         ));
     }
@@ -544,6 +545,7 @@ fn a_save_part_sown_where_it_cannot_be_is_refused() {
             kg_per_ha: 700.0,
             limit: civ_land::Limit::Season,
             sown_share: 0.5,
+            crop: 0,
         })
     });
     assert_eq!(loads(&mut sim, current, same), Ok(()));

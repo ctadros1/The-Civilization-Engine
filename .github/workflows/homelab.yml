@@ -129,31 +129,46 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          # Diagnostic (scratch, never merged): does the test of the doors to metal compile, does each step's
-          # door open, and where does the way from pots to a forged tool stop, year by year, on seeds 5 to 7?
-          A="$RUNNER_TEMP/arc"
-          mkdir -p "$A"; nproc; free -g | sed -n 2p; uptime; git rev-parse HEAD
-          # go NAME LIMIT COMMAND...: its output in arc/NAME.txt, its last line "EXIT NAME code" (124: out of time).
-          go() {
-            local n=$1 limit=$2 code=0; shift 2
-            { echo "+ $*"; timeout "$limit" "$@" 2>&1; } > "$A/$n.txt" || code=$?
-            echo "EXIT $n $code" >> "$A/$n.txt"
-            tail -1 "$A/$n.txt"
+          # Diagnostic (scratch, never merged): slices written without a compiler are built for the first time.
+          # Clippy with warnings denied, then the crates' own tests, then the scenes each slice touches.
+          # Read the EXIT lines, never the job's colour.
+          set +e; export CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0; SECONDS=0; all=20400
+          A="$RUNNER_TEMP/arc"; mkdir -p "$A"; W=$(mktemp -d "$RUNNER_TEMP/first.XXXXXX")
+          nproc; free -g | sed -n 2p; df -h "$RUNNER_TEMP" | tail -1; uptime
+          run() { # NAME COMMAND: its whole output kept, its end and its failures in the results
+            local name=$1 code=0 left=$(( all - SECONDS )); shift
+            if (( left < 120 )); then echo "EXIT $name not begun: no time left" | tee -a "$A/exits.txt"; return 0; fi
+            timeout -k 30 "$left" "$@" > "$W/$name.log" 2>&1 || code=$?
+            echo "EXIT $name $code; $SECONDS s in all; $(grep -h '^test result' "$W/$name.log" | tr '\n' ' ')" | tee -a "$A/exits.txt"
+            if (( code )); then { echo "##### $name"; grep -nE -A14 '^(error|warning)' "$W/$name.log" | head -400
+              grep -nE '\.\.\. FAILED|panicked at' -A6 "$W/$name.log" | head -300; tail -15 "$W/$name.log"; } > "$A/fail-$name.txt"; fi
+            return 0
           }
-          T="cargo test --locked --profile simcheck -p civ-sim --test scenes"
-          # One at a time while anything is compiled: they share a build folder.
-          go a-fmt 5m cargo fmt --all --check
-          go b-clippy 60m cargo clippy --locked -p civ-sim --test scenes -- -D warnings
-          go c-build 90m $T --no-run
-          # Clay alone, no day lived: seconds.
-          go d-clay 20m $T -- --ignored --exact doors::where_clay_lies_about_the_foundings --nocapture
-          # The everyday scenes, the two new steps among them; one at a time, so that what they print is in order.
-          go e-doors 90m $T -- doors:: --nocapture --test-threads 1
-          # The reading. Three lives by household took 1,454 s before it was read day by day.
-          go f-reading 240m $T -- --ignored --exact doors::the_way_to_metal_year_by_year --nocapture &
-          # The long scene as it stands: about 2 % to pass, so an EXIT of 101 is what is expected of it.
-          go g-long 240m $T -- --ignored --exact doors::at_the_greatest_pace_a_settlement_comes_from_pots_to_a_forged_tool --nocapture &
-          wait
+          slice() { # NAME REF SCENES...
+            local n=$1 at; at=$2; shift 2
+            git worktree add --detach "$W/$n" "$at"; echo "$n is $at" | tee -a "$A/exits.txt"
+            # One build folder: every file is made newer than the last build, or a slice takes the last one's crates.
+            find "$W/$n" -type f -not -name .git -exec touch {} +
+            pushd "$W/$n/kernel" > /dev/null; export CARGO_TARGET_DIR="$W/target"
+            run "$n-clippy" cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
+            run "$n-lib" cargo test --locked --profile simcheck --no-fail-fast -p civ-content -p civ-land -p civ-agents
+            run "$n-scenes" cargo test --locked --profile simcheck -p civ-sim --test scenes -- "$@"
+            echo "$n: civ-agents built $(cat "$W/$n"-*.log | grep -cE "(Compiling|Checking) civ-agents ") times, 3 wanted" | tee -a "$A/exits.txt"
+            popd > /dev/null; df -h "$RUNNER_TEMP" | tail -1
+          }
+          slice machines 49558b525d43ed85221a1aa7d0a8134277e18714 over_years:: best_way:: coal:: wires:: drives:: mills:: lamps:: gas:: worth:: wants:: salvage:: destructor:: works:: firms:: market:: fetch:: money:: metal:: iron:: copper:: steel:: giving_up:: mending:: resolution:: telegraph:: roundtrip:: old_saves:: going_on_alike:: sleeping_rows::
+          # The commits that say they change nothing: 87775136 against 79389463, and against the head where nobody knows a machine.
+          pair() { # NAME REF: its own folder and its own build
+            git worktree add --detach "$W/p-$1" "$2"; find "$W/p-$1" -type f -not -name .git -exec touch {} +
+            run "pair-build-$1" env CARGO_TARGET_DIR="$W/t-$1" cargo build --release --locked --manifest-path "$W/p-$1/kernel/Cargo.toml" -p civ-sim --example bench_village
+            local B="$W/t-$1/release/examples/bench_village"; ( cd "$W/p-$1/kernel" || exit 0
+            timeout 2400 "$B" --people 500 --days 60 --digest > "$W/d-$1-village.txt" 2>&1
+            timeout 2400 "$B" --seed 1 --people 60 --groups 10 --size 2048 --known --max --days 40 --digest > "$W/d-$1-ten.txt" 2>&1
+            timeout 2400 "$B" --seed 1 --people 60 --groups 10 --size 2048 --known --household 1 --days 40 --digest > "$W/d-$1-house.txt" 2>&1 )
+          }
+          pair base 877751363fe08e84553f367070750fda5b73b68b; pair exact 79389463c2736a25ed07c03661eca91849474fe1; pair head 49558b525d43ed85221a1aa7d0a8134277e18714
+          for x in village ten house; do for side in exact head; do { echo "## $x, base against $side: $(grep -c '^digest' "$W/d-base-$x.txt") and $(grep -c '^digest' "$W/d-$side-$x.txt") digest lines"
+            diff <(grep '^digest' "$W/d-base-$x.txt") <(grep '^digest' "$W/d-$side-$x.txt"); tail -4 "$W/d-$side-$x.txt"; } >> "$A/pairs.txt"; done; done
           for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()

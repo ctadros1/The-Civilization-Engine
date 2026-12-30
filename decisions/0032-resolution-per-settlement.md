@@ -465,3 +465,58 @@ lived whole at its midnight. §2's first point, "at the midnight that begins the
   work arrives, where there is such pay.
 - **Unchanged:** worlds lived wholly by the minute; saves, as nothing half lived is saved and the
   resolutions are still a setting, never saved; effects dated midnight; Gate C and its tolerances.
+
+## Amendment (2026-12-30, live-scale slice L06.4): the day may be spread over the clock
+
+Decided by Claude under standing owner authority (2026-12-23), built by Claude (briefs
+`live-scale.md` §5 and L06, `live-scale-slices.md`); that worlds of more than 3 settlements and
+about 10,000 people are to be lived by household from the start, and people away from the view shown
+living yesterday's day, was decided by the owner on 2026-12-23. Lived whole, the household day stops
+the clock at midnight for as long as it takes. A switch, **off unless set** and set nowhere yet
+(`Sim::set_household_days_spread`), has it lived in the day's minutes instead. With it off, nothing
+in §2 to §4 changes.
+
+- **At the midnight** nothing is lived. The places are queued in id order, each with its households
+  in theirs. A household with `c` members queued before it, of `N`, is due at minute `1 + c × 1320 / N`,
+  at the latest 22:00: the minute depends on the world alone, never on speed, load or the view.
+- **At its minute** a household lives the whole of its day as it would have at midnight: all of it
+  is dated from that midnight, by that midnight's light and with the approximations it began with.
+  The minute is a cadence, not a scheduled event, so no tie-break is drawn. It comes before that
+  minute's events, and before the next midnight's work, so no day is left half lived.
+- **A place closes** behind its last household. Whoever has died since they lived the day is met by
+  nobody and works no machine.
+- **The day under way is saved** (save 242): what is left of it and what the place half lived holds.
+  It is not a setting but a day's unfinished work. §3's "a world loaded is wholly Detailed until set
+  again" gains: **but for the rest of the day under way, for which its places stay parked.** They are
+  Detailed from the next midnight unless set again. Brought back at once, as a world whose days are
+  whole still is, they would live part of the day twice. A save of 237 or earlier has no day under
+  way and loads as it did.
+- **Shown.** Whoever has yet to live the day is shown in yesterday's block for the minute, where
+  there is one, else at home. §6's block by the clock is otherwise as it was.
+- **The chronicle** stays in the order of its times: an entry of a day lived later than its midnight
+  carries the minute it was lived.
+
+**Where the two may differ.** By the last minute of a day, a world wholly lived by household in
+which nothing of the table happens is the same, the chronicle's minutes apart. They are compared
+at 23:59, never at a midnight: whole, the day beginning is lived by then, and spread it is not.
+
+| Cause | Whole midnight | Spread |
+|---|---|---|
+| Neighbours living by the minute use the same springs, wild stocks, wells, goods for sale, jobs, hired fields, mill's day and polity stores | They come after every household | Whoever comes first, by the clock |
+| A crossing opens or falls, a gate or an enclosure's sector changes, a building is finished | All walk and look at midnight's world | Later households find it as it then stands |
+| A fire or a band in the day | The places it touches were held or lived already | A place queued lives its day beside it; it is held from the next midnight |
+| Gas and current paid for, trains unloaded, telegrams, gates kept | After the day | Later households find what they have done; light by gas or the wire is counted in neither |
+| Street lamps | As they stand at midnight, lit the evening before | As they stand at the household's minute: out from sunrise, lit again at dusk |
+| What a household's day sets for a time of that day already gone | Falls at its time | Falls at the household's minute |
+| Someone dies, is born, marries or moves in the day, by an event | They have lived the day already | As the household stands at its minute: the dead do not live it, and whoever was born since midnight, came from a place by the minute or went to one is passed over |
+| Boats held for a plan the day ended | Let go once all have lived | Let go at the household's minute |
+| Pay for common work where a law has it paid | At the midnight | At the household's minute, from the store as it then stands |
+| A run that stops at a midnight: a skip, a year's record, a report | Reads the day beginning as lived | Reads it as not yet lived: one day later in what it counts of days lived by household |
+| A world loaded and not set again | Its places take up the day at once, Detailed | Parked to the next midnight |
+
+- **What does not differ:** nobody's needs are settled by a neighbour, only by what they do
+  themselves, so waiting costs no one a meal or a night. Stores, wells and water never settle
+  backwards. Draws keep their keys, which name the day and not the minute.
+- **Unchanged:** every world as it runs today; worlds wholly by the minute; Gate C and its
+  tolerances. §5 still governs the default. Before the switch is on by default for any world, a paired
+  run with one place by the minute, Gate C, and a town's worst hold are to be read (L06's proof).

@@ -21468,3 +21468,43 @@ One line each. Don't re-litigate without a reason written next to the entry.
   2. **The founding hunger stays open.** *Reason:* more ground in the first spring is not fewer deaths until deaths are read. The late summer, where the household day still prepares a quarter less than the minute day, is where the next design looks.
   3. **Batches 1225a and 1230a take one chain and one paired dashboard between them.** *Reason:* the homelab's queue is what everything waits for, and either half can still be told apart by the digests of its own slices.
   4. **LAWS2 and the short lists stay as built.** *Reason:* both are the same world for less time, now shown with a build folder for each side.
+
+- **A household day weighs again after a claim, and claims are counted (2026-12-30; ADR-0032, amended; `claude/one-claim-a-day`, with the draw apart on `claude/claims-drawn`):** Decided by Claude under standing owner authority (2026-12-30). **This is a mend of a fault. It is not a remedy for the founding hunger, which stays open.** By the design's own sums the lost claims explain about a quarter of the ground missing in the first spring. This rule was written before any run; nothing had been compiled when it was written.
+  - *The fault, read in the code.* The parts of a day lived by household were weighed before any of it was lived, so a person could mark out one rectangle twice in a day, two crops from one piece of ground. How often it happened is not known.
+  - *The mend.* Once someone lays a claim, every part of their day still to come is weighed again. *Reason:* a check that the ground is free would stop the second field but waste the afternoon.
+  - *Found in review, before any run.* Within one part a home is begun before new ground is marked out, and the field's ground was weighed without it, so a field could be laid over the new home's plot. Such ground is no longer marked out: its time goes to the household's next field, or the part's next block. AGAIN and DRAW have this, BASE does not; no figure below counts it apart.
+  - *A second fault, supposed and not shown.* Rounding a half-day into whole things may drop a small wish for ground every time and grant a large one every time. `arc` now counts claims by how much of one was wanted, with the variance of a fair draw. The answer to it, a keyed draw, is on a branch of its own and is taken only if figure A calls for it. *Reason:* added up, claims dealt over claims wanted can come near one while small wishes are never lived.
+
+  **The rule beforehand. Step 1:** three sides, BASE (the counters alone), AGAIN (the mend) and DRAW (the mend and the draw). Seeds 2 and 3, one band of 50 and one of 125, a 1,024-cell map, March of year 1 to May of year 2; "spring" is 1 March to 5 May of year 1, the four worlds pooled. "Earlier" figures (run 51682652103) are for scale only: the base is lived again on the same tree.
+
+  | Figure | Earlier | It has worked | It is wrong |
+  |---|---|---|---|
+  | A. BASE: claims to new ground wanted under a third of one, dealt / wanted | never printed | 0.60 or less, with at least 20 wanted: small wishes are lost, and the draw is called for | above 0.85: they are not lost, drop the draw. Fewer than 20 wanted: not judged, drop the draw for now |
+  | B. AGAIN and DRAW: fields on another field's ground, first year | never printed | 0 everywhere | any at all: the code is wrong, mend it |
+  | C. DRAW: figure A again, and the same for wishes of a third or more | never printed | both within three standard errors of 1 (error = square root of the sum of w(1-w)) | outside: the code is not doing what is written; judge nothing |
+  | D. DRAW: minutes lived / minutes to share, whole first year | never printed | 1.00 or less, or no higher than BASE | above 1.02 and above BASE: the draw hands out hours the day does not have; do not take it as written |
+  | E. DRAW against AGAIN: begun / (begun + nothing begun) | household 15 %, minute 47 % | 22 % or more | at or below AGAIN's: claims are no quicker, drop the draw |
+  | F. DRAW against AGAIN: ground sown by 5 May, ha a head, mean of four, each piece counted once | household .092, minute .152 | up .010 or more (the sum allows about .015) | down more than .010: slowing the strong wishes costs more than the small ones bring, drop the draw |
+  | G. The four worlds by the minute, BASE against DRAW | - | every figure equal but wall seconds | any difference: the mend leaks into the minute day |
+
+  - If B is 0 on BASE, no double field ever arose in these worlds. That is said, and the mend is kept as a correction only.
+  - F between -.010 and +.010 means "a true mend of the day that brings no ground worth naming". The draw may still go in on C, D and E, and must be described so.
+  - Between "worked" and "wrong" in A, D or E: unclear. The same four are lived under one more identity. The lines do not move.
+
+  **Step 2, the seven worlds of run 51677503220:** BASE against the side step 1 leaves standing. It looks for harm first.
+
+  | Figure | Earlier | It has worked | It is wrong |
+  |---|---|---|---|
+  | H. Year 1 ground, ha a head, each piece counted once, mean of seven | .089 | up .010 or more (asked of the draw only) | down more than .010 |
+  | I. Year 2 ground, same measure | .294 | no lower than base; 0 to +.02 is expected | mean down more than .010, or any world down more than .04 |
+  | J. Households without a roof on 1 November of year 1, pooled share | not printed | no more than 5 points above base | more than 5 points above |
+  | K. Ground lapsed on 5 May of years 1 and 2, ha a head | not printed | no more than .010 above base | more than .010 above |
+  | L. Hunger deaths, years 2 to 4, pooled | 616 | no more than a tenth above base | more than a fifth above base: hold the draw and find out why |
+  | M. All deaths, years 1 to 4, pooled | 958 | no more than a tenth above base | more than a fifth above |
+
+  - *Why L and M are wide:* the seed line barely moved the ground, yet hunger deaths went from 616 to 559, and one world went from 35 to 0 in a year. A tenth either way is chance. Between a tenth and a fifth above, the seven are lived under one more identity.
+  - *The mend is not judged by L.* Two crops on one piece of ground is food from nothing. If L is bad and BASE had double fields, the seven are lived with the mend alone to see whose doing it is. The mend goes in either way, and the deaths are told to the owner as what the false crop had been hiding.
+
+  **What may be said.** If the lines hold: "the household day no longer lays two fields on one piece of ground", and with the draw "and lays the claims it wants". "The founding hunger is mended" may be said only if L falls by a third or more (to 411 or fewer at the old figure). By the readers' slope of about 0.5 points per 0.01 ha, .01 to .02 ha a head in year 1 and .01 in year 2 would save about 30 to 45 of 616, which is inside chance and cannot be claimed.
+
+  **Last gate:** Gate C on both fixtures, BASE and the side taken. No row may leave its tolerance that is inside it on BASE. A lone red on the coast's inequality is read again with ten lives, as decided above.

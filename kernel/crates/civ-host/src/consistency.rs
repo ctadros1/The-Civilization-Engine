@@ -654,6 +654,28 @@ fn run(
     out
 }
 
+/// Households with someone in them, and how many of those have a dwelling of their own with its
+/// roof on.
+pub(crate) fn roofed_households(sim: &Sim) -> (usize, usize) {
+    let (catalog, land) = (&sim.rules().catalog, sim.land());
+    let households: Vec<_> = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, h)| !h.members.is_empty())
+        .map(|(_, h)| h.id)
+        .collect();
+    let roofed = households
+        .iter()
+        .filter(|&&h| {
+            land.buildings
+                .iter()
+                .any(|b| b.household == h && b.roofed() && catalog.is_dwelling(&b.spec.program))
+        })
+        .count();
+    (households.len(), roofed)
+}
+
 /// A world's aggregates at the end of its run's year, in [`AGGREGATES`] order.
 fn aggregates(sim: &Sim) -> Vec<f64> {
     let people = sim.people();
@@ -692,21 +714,8 @@ fn aggregates(sim: &Sim) -> Vec<f64> {
         .filter(|(_, g)| g.purpose == GoodUse::Material)
         .map(|(kg, _)| kg.max(0.0))
         .sum();
-    let households: Vec<_> = people
-        .households
-        .iter()
-        .filter(|(_, h)| !h.members.is_empty())
-        .map(|(_, h)| h.id)
-        .collect();
+    let (households, roofed) = roofed_households(sim);
     let land = sim.land();
-    let roofed = households
-        .iter()
-        .filter(|&&h| {
-            land.buildings.iter().any(|b| {
-                b.household == h && b.roofed() && rules.catalog.is_dwelling(&b.spec.program)
-            })
-        })
-        .count();
     let year = i32::try_from(RUN_YEAR).unwrap_or(3);
     let reaped: f64 = land
         .fields
@@ -750,8 +759,8 @@ fn aggregates(sim: &Sim) -> Vec<f64> {
         hours(t.walking),
         if need > 0.0 { food_kcal / need } else { 0.0 },
         per(reaped, living),
-        per(materials, households.len()),
-        per(roofed as f64, households.len()),
+        per(materials, households),
+        per(roofed as f64, households),
         gini,
     ]
 }

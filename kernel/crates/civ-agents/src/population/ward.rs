@@ -108,6 +108,7 @@ classed! {
         transfers: own!(Count),
         margins: own!(Count),
         time_use: own!(Count),
+        dealt: own!(Count),
         trying: own!(Count),
         sickness: own!(Person, "mixed: polities' registers of the sick stand in it too"),
         contagion: own!(Place, "mixed: loads in heaps, wells, stores and people"),

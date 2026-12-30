@@ -23,15 +23,17 @@ use civ_agents::ledger::WageKind;
 use civ_agents::market::month_of;
 use civ_agents::params::{Behavior, GoodDef, GoodUse, PowerSource};
 use civ_agents::person::{Flow, Flows};
-use civ_agents::population::MillTrips;
-use civ_agents::population::cell_of;
+use civ_agents::population::{CLAIMS, Dealt, MillTrips, WISHES, cell_of};
 use civ_content::ContentRegistry;
 use civ_core::time::{MINUTES_PER_DAY, MINUTES_PER_YEAR};
+use civ_core::{PermanentId, SimTime};
 use civ_land::ways::Way;
+use civ_land::{Field, FieldStage};
 use civ_sim::{Mode, Sim};
 use serde::Serialize;
 
-use crate::report::{self, RunOptions};
+use crate::consistency::roofed_households;
+use crate::report::{self, RunOptions, food_mcal};
 
 /// Years between rows, unless asked otherwise.
 pub const EVERY: u32 = 10;
@@ -163,6 +165,50 @@ impl From<MillTrips> for Milling {
     }
 }
 
+/// One kind of claim (new ground, a home, a workshop) in the days lived by household, by how much
+/// of one a part of a day wanted ([`WISHES`]).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Claims {
+    pub of: &'static str,
+    /// Parts of a day that wanted it, and how many were wanted and dealt in them.
+    pub parts: [u32; WISHES.len()],
+    pub wanted: [f64; WISHES.len()],
+    pub dealt: [u32; WISHES.len()],
+    /// The variance of a count dealt as often as wanted, to tell chance from loss.
+    pub variance: [f64; WISHES.len()],
+}
+
+/// Fields that share ground with one marked out before them: how many, and their area.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct Shared {
+    pub fields: u32,
+    pub ha: f64,
+}
+
+/// How the ground stood at the midnight after the sowing window closed.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Closed {
+    pub people: usize,
+    /// Ground under a crop, hectares, and the same with each piece of ground counted once.
+    pub sown_ha: f64,
+    pub sown_once_ha: f64,
+    /// Ground prepared at the window's last midnight and fallow at this, its season lost.
+    pub lapsed_ha: f64,
+    pub on_anothers_ground: Shared,
+}
+
+/// Where food came from and went, millions of kilocalories. Grain set aside as seed is the
+/// crop's too, but is counted apart from it, as the kernel counts it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct Food {
+    pub crop_mcal: f64,
+    pub seed_mcal: f64,
+    pub elsewhere_mcal: f64,
+    pub spoiled_mcal: f64,
+    /// Kilocalories eaten a head a day.
+    pub eaten_kcal_head_day: Option<f64>,
+}
+
 /// What happened since the row before.
 #[derive(Clone, Debug, Serialize)]
 pub struct Since {
@@ -201,10 +247,24 @@ pub struct Since {
     /// Food sold at the settlements' markets, millions of kilocalories, and what was eaten.
     pub food_bought_mcal: f64,
     pub food_eaten_mcal: f64,
+    pub food: Food,
     /// Grain taken to neighbours' mills.
     pub milling: Milling,
-    /// The most ground under a crop on any day of the last year, hectares.
+    /// Of the days lived by household: claims wanted and dealt, fields laid, and the hours their
+    /// blocks took of those there were to share.
+    pub claims: Vec<Claims>,
+    pub fields_laid: u32,
+    pub lived_h: f64,
+    pub to_share_h: f64,
+    /// The most ground under a crop on any day of the last year, hectares, and the same with each
+    /// piece of ground counted once, however many fields lie on it.
     pub sown_ha: f64,
+    pub sown_once_ha: f64,
+    /// As the last year's sowing window closed, if it did.
+    pub window_closed: Option<Closed>,
+    /// Households without a dwelling of their own under a roof on the last year's 1 November, and
+    /// households in all.
+    pub roofless: Option<(usize, usize)>,
     /// Seconds of the machine's time a simulated year took.
     pub wall_s_per_year: f64,
 }
@@ -253,6 +313,9 @@ pub struct Row {
     /// hearth, hectares, whether or not something stands on it: gaps between fields and homes
     /// leave less than this to sow.
     pub workable_ha: f64,
+    /// Fields that lie on another field's ground: one piece of ground gives one crop, so there
+    /// should be none.
+    pub on_anothers_ground: Shared,
     /// What happened since the row before; `None` for the first.
     pub since: Option<Since>,
 }
@@ -365,16 +428,16 @@ fn live(
     each(&row(sim, 0, &before, None))?;
     let mut traded = Traded::from(sim);
     let mut last_row = 0;
-    let mut wall_s = 0.0;
+    let mut days = Days::default();
     for year in 1..=options.years {
         let end = start + i64::from(year) * MINUTES_PER_YEAR;
-        let mut sown_ha = 0.0f64;
+        days.new_year();
         while sim.now().minutes() < end {
             let step = (end - sim.now().minutes()).min(MINUTES_PER_DAY);
             let began = Instant::now();
             sim.advance_minutes(step).map_err(stopped)?;
-            wall_s += began.elapsed().as_secs_f64();
-            sown_ha = sown_ha.max(sown(sim));
+            days.wall_s += began.elapsed().as_secs_f64();
+            days.read(sim, sim.now());
         }
         // Read every year: a market's history keeps only its last twenty.
         traded.read_on(sim);
@@ -382,9 +445,10 @@ fn live(
         if year % options.every == 0 || year == options.years || over {
             let now = Counts::of(sim);
             let years = year - last_row;
-            let since = since(sim, &before, &now, &traded, years, sown_ha, wall_s);
+            let since = since(sim, &before, &now, &traded, years, &days);
             each(&row(sim, year, &now, Some(since)))?;
-            (before, last_row, wall_s) = (now, year, 0.0);
+            (before, last_row) = (now, year);
+            (days.person_days, days.wall_s) = (0.0, 0.0);
             traded.sums = Sums::default();
         }
         if over {
@@ -400,6 +464,61 @@ fn live(
     Ok(())
 }
 
+/// What is read at each midnight between two rows.
+#[derive(Debug, Default)]
+struct Days {
+    /// People living, summed over the days, and the seconds the days took.
+    person_days: f64,
+    wall_s: f64,
+    /// Of the year under way, as [`Since`] says them.
+    sown_ha: f64,
+    sown_once_ha: f64,
+    window_closed: Option<Closed>,
+    roofless: Option<(usize, usize)>,
+    /// The fields prepared at the sowing window's last midnight, until the next is read.
+    prepared: Option<BTreeSet<PermanentId>>,
+}
+
+impl Days {
+    fn new_year(&mut self) {
+        (self.sown_ha, self.sown_once_ha) = (0.0, 0.0);
+        (self.window_closed, self.roofless) = (None, None);
+    }
+
+    /// Reads `sim` as it stands at the midnight `at`.
+    fn read(&mut self, sim: &Sim, at: SimTime) {
+        let (people, fields) = (sim.people().living(), &sim.land().fields);
+        self.person_days += people as f64;
+        let (sown_ha, sown_once_ha) = (sown(sim), sown_once(sim));
+        self.sown_ha = self.sown_ha.max(sown_ha);
+        self.sown_once_ha = self.sown_once_ha.max(sown_once_ha);
+        let (day, rules) = (at.day_index(), sim.rules());
+        if let Some(crop) = rules.catalog.crops.get(rules.people.farm.crop) {
+            if let Some(were) = self.prepared.take()
+                && !crop.can_prepare(day)
+            {
+                let lapsed = |f: &&Field| f.stage == FieldStage::Fallow && were.contains(&f.id);
+                self.window_closed = Some(Closed {
+                    people,
+                    sown_ha,
+                    sown_once_ha,
+                    lapsed_ha: fields.iter().filter(lapsed).map(Field::area_ha).sum(),
+                    on_anothers_ground: on_anothers_ground(fields),
+                });
+            }
+            if crop.can_prepare(day) && !crop.can_prepare(day + 1) {
+                let prepared = fields.iter().filter(|f| f.stage == FieldStage::Prepared);
+                self.prepared = Some(prepared.map(|f| f.id).collect());
+            }
+        }
+        let date = at.date();
+        if (date.month, date.day) == (11, 1) {
+            let (households, roofed) = roofed_households(sim);
+            self.roofless = Some((households - roofed, households));
+        }
+    }
+}
+
 /// What the world has counted by a moment; a row's figures are the difference of two.
 struct Counts {
     /// Every technique, whether someone living knows it.
@@ -409,6 +528,7 @@ struct Counts {
     deaths: Vec<u32>,
     flows: Flows,
     work: [f64; Behavior::ALL.len()],
+    dealt: Dealt,
     field_hire_h: f64,
     field_paid_kg: f64,
     /// Trips to neighbours' mills, on days lived either way.
@@ -443,6 +563,7 @@ impl Counts {
             deaths,
             flows: people.flows(),
             work: people.time_use.work,
+            dealt: people.dealt.clone(),
             field_hire_h: field.clone().map(|a| a.paid_h).sum(),
             field_paid_kg: field.map(|a| a.paid).sum(),
             milling: people.mill_trips[0].and(&people.mill_trips[1]),
@@ -549,6 +670,61 @@ fn sown(sim: &Sim) -> f64 {
         .enumerate()
         .map(|(ci, crop)| farm::sown_ha(fields.iter(), crop, ci))
         .sum()
+}
+
+/// Ground under a crop today, hectares, each piece of ground counted once: of fields laid on the
+/// very same rectangle, the one most sown.
+fn sown_once(sim: &Sim) -> f64 {
+    let crops = &sim.rules().catalog.crops;
+    let mut most: BTreeMap<(i32, i32, i32, i32), f64> = BTreeMap::new();
+    for f in &sim.land().fields {
+        let ci = usize::from(f.crop);
+        if let Some(crop) = crops.get(ci) {
+            let ha = farm::sown_ha(std::iter::once(f), crop, ci);
+            let r = f.rect;
+            let held = most.entry((r.x, r.y, r.w, r.h)).or_default();
+            *held = held.max(ha);
+        }
+    }
+    most.values().sum()
+}
+
+/// Which of `fields`, in the order they were marked out, share ground with an earlier one.
+fn on_anothers_ground(fields: &[Field]) -> Shared {
+    // From west to east, so that each is held only against those begun before its east edge.
+    let mut order: Vec<usize> = (0..fields.len()).collect();
+    order.sort_by_key(|&i| fields[i].rect.x);
+    let mut later = BTreeSet::new();
+    for (n, &i) in order.iter().enumerate() {
+        let r = &fields[i].rect;
+        for &j in &order[n + 1..] {
+            let other = &fields[j].rect;
+            if other.x >= r.x + r.w {
+                break;
+            }
+            if r.near(other, 0) {
+                later.insert(i.max(j));
+            }
+        }
+    }
+    Shared {
+        fields: later.len() as u32,
+        ha: later.iter().map(|&i| fields[i].area_ha()).sum(),
+    }
+}
+
+/// Claims wanted and dealt between the counts `before` and `now`, by kind.
+fn claims(before: &Dealt, now: &Dealt) -> Vec<Claims> {
+    let kinds = CLAIMS.iter().enumerate();
+    kinds
+        .map(|(k, &of)| Claims {
+            of,
+            parts: std::array::from_fn(|w| now.parts[k][w] - before.parts[k][w]),
+            wanted: std::array::from_fn(|w| now.wanted[k][w] - before.wanted[k][w]),
+            dealt: std::array::from_fn(|w| now.dealt[k][w] - before.dealt[k][w]),
+            variance: std::array::from_fn(|w| now.variance[k][w] - before.variance[k][w]),
+        })
+        .collect()
 }
 
 /// Ground a field could be broken on within a field's walk of a lived-in settlement's hearth,
@@ -699,6 +875,7 @@ fn row(sim: &Sim, year: u32, counts: &Counts, since: Option<Since>) -> Row {
         installations: installations(sim),
         workshops: workshops(sim),
         workable_ha: workable(sim),
+        on_anothers_ground: on_anothers_ground(&sim.land().fields),
         since,
     }
 }
@@ -710,8 +887,7 @@ fn since(
     now: &Counts,
     traded: &Traded,
     years: u32,
-    sown_ha: f64,
-    wall_s: f64,
+    days: &Days,
 ) -> Since {
     let rules = sim.rules();
     let (catalog, goods) = (&rules.catalog, &rules.catalog.goods);
@@ -767,15 +943,22 @@ fn since(
                 .map_or(0.0, |f| moved(flow, g) * f.mj_per_kg / 1000.0)
         })
     };
-    let mcal = |flow: Flow| {
-        let kcal = (0..goods.len()).filter_map(|g| Some(moved(flow, g) * food_kcal(goods, g)?));
-        kcal.sum::<f64>() / 1e6
+    let mcal = |flow: Flow| food_mcal(goods, &before.flows, &now.flows, flow);
+    // What the fields gave is got as grain, and as seed what of it is set aside to sow.
+    let grain: BTreeSet<usize> = catalog.crops.iter().map(|c| c.good).collect();
+    let mut seed: BTreeSet<usize> = catalog.crops.iter().map(|c| c.seed_good).collect();
+    seed.retain(|g| !grain.contains(g));
+    let got = |of: &BTreeSet<usize>| {
+        let kcal = |&g: &usize| Some(moved(Flow::Got, g) * food_kcal(goods, g)?);
+        of.iter().filter_map(kcal).sum::<f64>() / 1e6
     };
+    let (crop_mcal, seed_mcal, eaten_mcal) = (got(&grain), got(&seed), mcal(Flow::Eaten));
+    let (dealt, dealt_before) = (&now.dealt, &before.dealt);
     let grain_kcal = catalog
         .crops
         .get(rules.people.farm.crop)
         .and_then(|c| food_kcal(goods, c.good));
-    let per_hour = |amount: f64, hours: f64| (hours > 1e-9).then(|| amount / hours);
+    let per = |amount: f64, of: f64| (of > 1e-9).then(|| amount / of);
     let traded = &traded.sums;
     Since {
         years,
@@ -812,16 +995,29 @@ fn since(
             .filter(|&(_, n)| n > 0)
             .collect(),
         field_hire_h,
-        field_pay_kg_h: per_hour(now.field_paid_kg - before.field_paid_kg, field_hire_h),
+        field_pay_kg_h: per(now.field_paid_kg - before.field_paid_kg, field_hire_h),
         workshop_hire_h: traded.hired_h,
         workshop_food_paid_h: traded.food_paid_h,
-        workshop_pay_kg_h: grain_kcal
-            .and_then(|k| per_hour(traded.wages_kcal / k, traded.food_paid_h)),
+        workshop_pay_kg_h: grain_kcal.and_then(|k| per(traded.wages_kcal / k, traded.food_paid_h)),
         food_bought_mcal: traded.food_kcal / 1e6,
-        food_eaten_mcal: mcal(Flow::Eaten),
+        food_eaten_mcal: eaten_mcal,
+        food: Food {
+            crop_mcal,
+            seed_mcal,
+            elsewhere_mcal: mcal(Flow::Got) - crop_mcal - seed_mcal,
+            spoiled_mcal: mcal(Flow::Spoiled),
+            eaten_kcal_head_day: per(eaten_mcal * 1e6, days.person_days),
+        },
         milling: now.milling.since(&before.milling).into(),
-        sown_ha,
-        wall_s_per_year: wall_s / f64::from(years.max(1)),
+        claims: claims(dealt_before, dealt),
+        fields_laid: dealt.laid - dealt_before.laid,
+        lived_h: (dealt.lived - dealt_before.lived) / 60.0,
+        to_share_h: (dealt.to_share - dealt_before.to_share) / 60.0,
+        sown_ha: days.sown_ha,
+        sown_once_ha: days.sown_once_ha,
+        window_closed: days.window_closed,
+        roofless: days.roofless,
+        wall_s_per_year: days.wall_s / f64::from(years.max(1)),
     }
 }
 
@@ -1020,6 +1216,33 @@ pub fn row_words(r: &Row) -> String {
         or_dash(&|x| x.milling.words.clone()),
     );
     line(
+        "food, Mcal",
+        or_dash(&|x| {
+            let f = &x.food;
+            let a_day = f.eaten_kcal_head_day;
+            let a_day = a_day.map_or_else(|| "-".to_owned(), |k| format!("{k:.0}"));
+            format!(
+                "from the crop {:.1}, of it set aside as seed besides {:.1}, from elsewhere {:.1}, \
+                 eaten {:.1} ({a_day} kcal a head a day), spoiled {:.1}",
+                f.crop_mcal, f.seed_mcal, f.elsewhere_mcal, x.food_eaten_mcal, f.spoiled_mcal
+            )
+        }),
+    );
+    line(
+        "claims laid in days lived by household",
+        or_dash(&|x| claims_words(&x.claims, x.fields_laid)),
+    );
+    line(
+        "minutes lived over minutes to share, by household",
+        or_dash(&|x| {
+            if x.to_share_h <= 0.0 {
+                return "no day lived so".to_owned();
+            }
+            let share = percent(Some(x.lived_h / x.to_share_h));
+            format!("{share} ({:.0} of {:.0} h)", x.lived_h, x.to_share_h)
+        }),
+    );
+    line(
         "hectares sown, of those workable in reach",
         format!(
             "{} of {:.1}",
@@ -1028,10 +1251,72 @@ pub fn row_words(r: &Row) -> String {
         ),
     );
     line(
+        "hectares sown, each piece of ground once",
+        or_dash(&|x| format!("{:.2}", x.sown_once_ha)),
+    );
+    line(
+        "fields on another field's ground",
+        shared(&r.on_anothers_ground),
+    );
+    line(
+        "as the sowing window closed",
+        or_dash(&|x| x.window_closed.as_ref().map_or_else(none, closed_words)),
+    );
+    line(
+        "households without a roof on 1 November",
+        or_dash(&|x| {
+            let told = |(without, of): (usize, usize)| format!("{without} of {of}");
+            x.roofless.map_or_else(none, told)
+        }),
+    );
+    line(
         "wall seconds a simulated year",
         or_dash(&|x| format!("{:.1}", x.wall_s_per_year)),
     );
     s
+}
+
+fn none() -> String {
+    "none".to_owned()
+}
+
+/// Claims dealt of those wanted, by kind and by how much of one was wanted, and fields laid.
+fn claims_words(claims: &[Claims], laid: u32) -> String {
+    let wanted = |c: &&Claims| c.parts.iter().any(|&n| n > 0);
+    let mut words: Vec<String> = Vec::new();
+    for c in claims.iter().filter(wanted) {
+        let sizes = WISHES.iter().enumerate().filter(|&(w, _)| c.parts[w] > 0);
+        let sizes = sizes.map(|(w, size)| {
+            format!(
+                "{size} {} of {:.2} wanted in {} parts of a day (variance {:.2})",
+                c.dealt[w], c.wanted[w], c.parts[w], c.variance[w]
+            )
+        });
+        words.push(format!("{}: {}", c.of, listed(sizes)));
+    }
+    if words.is_empty() {
+        return none();
+    }
+    format!("{}; fields laid {laid}", words.join("; "))
+}
+
+fn shared(s: &Shared) -> String {
+    format!("{} ({:.2} ha)", s.fields, s.ha)
+}
+
+fn closed_words(c: &Closed) -> String {
+    let head = |ha: f64| ha / (c.people as f64).max(1.0);
+    format!(
+        "{} people, {:.2} ha sown, {:.2} with each piece of ground once ({:.3} a head), {:.2} \
+         prepared and lapsed ({:.3} a head), fields on another's ground {}",
+        c.people,
+        c.sown_ha,
+        c.sown_once_ha,
+        head(c.sown_once_ha),
+        c.lapsed_ha,
+        head(c.lapsed_ha),
+        shared(&c.on_anothers_ground)
+    )
 }
 
 /// `n` of a thing, in words.
@@ -1042,7 +1327,7 @@ fn counted(n: u64, thing: &str) -> String {
 fn listed(parts: impl Iterator<Item = String>) -> String {
     let all: Vec<String> = parts.collect();
     if all.is_empty() {
-        "none".to_owned()
+        none()
     } else {
         all.join(", ")
     }
@@ -1069,11 +1354,9 @@ mod tests {
     use civ_agents::firm::{Entry, Exit, WageOffer};
     use civ_agents::history::ChronicleEvent;
     use civ_agents::market::{Market, MonthOfTrade};
-    use civ_core::PermanentId;
-    use civ_core::time::SimTime;
     use civ_land::boats::Boat;
     use civ_land::ways::{CART, Keeper, RAIL, Rank, Segment, Surface};
-    use civ_land::{gas, power, rail, wire};
+    use civ_land::{FieldSoil, Party, RectCm, gas, power, rail, wire};
     use civ_sim::NewWorld;
     use std::path::Path;
 
@@ -1137,7 +1420,13 @@ mod tests {
     /// A row a year after `before`, and its words.
     fn after(sim: &Sim, before: &Counts, traded: &Traded) -> (Since, String) {
         let now = Counts::of(sim);
-        let since = since(sim, before, &now, traded, 2, 3.5, 9.0);
+        let days = Days {
+            person_days: 10.0,
+            wall_s: 9.0,
+            sown_ha: 3.5,
+            ..Days::default()
+        };
+        let since = since(sim, before, &now, traded, 2, &days);
         let words = row_words(&row(sim, 2, &now, Some(since.clone())));
         (since, words)
     }
@@ -1397,6 +1686,209 @@ mod tests {
         ] {
             assert!(words.contains(&said), "no {said:?} in {words}");
         }
+    }
+
+    #[test]
+    fn food_is_told_by_where_it_came_from_and_a_head() {
+        let mut sim = world();
+        let [grain, seed, wood] = ["grain", "seed_grain", "firewood"].map(|id| good(&sim, id));
+        let goods = &sim.rules().catalog.goods;
+        let wild = (0..goods.len())
+            .find(|&g| g != grain && g != seed && food_kcal(goods, g).is_some())
+            .expect("food that is no crop's");
+        let kcal = |g: usize| goods[g].kcal_per_kg;
+        let want = Food {
+            crop_mcal: 30.0 * kcal(grain) / 1e6,
+            seed_mcal: 10.0 * kcal(seed) / 1e6,
+            elsewhere_mcal: 6.0 * kcal(wild) / 1e6,
+            spoiled_mcal: 4.0 * kcal(grain) / 1e6,
+            eaten_kcal_head_day: Some(20.0 * kcal(grain) / 10.0),
+        };
+        let got = |sim: &mut Sim| {
+            let pop = sim.people_mut_for_tests();
+            let (_, x) = pop.households.iter_mut().next().expect("a household");
+            for (flow, g, kg) in [
+                (Flow::Got, grain, 30.0),
+                (Flow::Got, seed, 10.0),
+                (Flow::Got, wild, 6.0),
+                (Flow::Got, wood, 900.0),
+                (Flow::Eaten, grain, 20.0),
+                (Flow::Spoiled, grain, 4.0),
+            ] {
+                x.flows.add(flow, g, kg);
+            }
+        };
+        // The row before had as much: it is not this one's.
+        got(&mut sim);
+        let before = Counts::of(&sim);
+        let traded = Traded::from(&sim);
+        got(&mut sim);
+        let (s, words) = after(&sim, &before, &traded);
+        let f = s.food;
+        for (says, is) in [
+            (f.crop_mcal, want.crop_mcal),
+            (f.seed_mcal, want.seed_mcal),
+            (f.elsewhere_mcal, want.elsewhere_mcal),
+            (f.spoiled_mcal, want.spoiled_mcal),
+        ] {
+            assert!((says - is).abs() < 1e-9, "{f:?}, not {want:?}");
+        }
+        let (says, is) = (f.eaten_kcal_head_day, want.eaten_kcal_head_day);
+        assert!(close(says.expect("days"), is.expect("days")), "{f:?}");
+        assert!(words.contains("kcal a head a day), spoiled "), "{words}");
+    }
+
+    #[test]
+    fn claims_dealt_are_told_beside_those_wanted_by_the_size_of_the_wish() {
+        let mut sim = world();
+        let count = |sim: &mut Sim, times: u32| {
+            let d = &mut sim.people_mut_for_tests().dealt;
+            d.parts[0][0] += 8 * times;
+            d.wanted[0][0] += 2.0 * f64::from(times);
+            d.variance[0][0] += 1.5 * f64::from(times);
+            d.parts[0][3] += times;
+            d.wanted[0][3] += f64::from(times);
+            d.dealt[0][3] += times;
+            d.laid += times;
+            d.to_share += 6_000.0 * f64::from(times);
+            d.lived += 5_700.0 * f64::from(times);
+        };
+        count(&mut sim, 3);
+        let before = Counts::of(&sim);
+        let traded = Traded::from(&sim);
+        let (s, words) = after(&sim, &before, &traded);
+        assert_eq!((s.fields_laid, s.to_share_h), (0, 0.0));
+        assert!(words.contains("claims laid in days lived by household: none"));
+        assert!(words.contains("by household: no day lived so"), "{words}");
+        count(&mut sim, 1);
+        let (s, words) = after(&sim, &before, &traded);
+        assert_eq!(s.claims[0].of, "new ground");
+        assert_eq!(s.claims[0].parts, [8, 0, 0, 1]);
+        assert_eq!(s.claims[0].wanted, [2.0, 0.0, 0.0, 1.0]);
+        assert_eq!(s.claims[0].dealt, [0, 0, 0, 1]);
+        assert_eq!(s.claims[1].parts, [0; WISHES.len()]);
+        assert!(
+            words.contains(
+                "new ground: under a third 0 of 2.00 wanted in 8 parts of a day (variance 1.50), \
+                 a whole one 1 of 1.00 wanted in 1 parts of a day (variance 0.00); fields laid 1"
+            ),
+            "{words}"
+        );
+        assert!(words.contains("95.0 % (95 of 100 h)"), "{words}");
+    }
+
+    /// A quarter of a hectare in `stage`, its north-west corner at `(x, y)` metres.
+    fn field(sim: &Sim, n: u64, (x, y): (i32, i32), stage: FieldStage) -> Field {
+        Field {
+            id: pid(n),
+            household: pid(50),
+            holder: Party::Household(pid(50)),
+            lease: None,
+            rect: RectCm {
+                x: x * 100,
+                y: y * 100,
+                w: 5_000,
+                h: 5_000,
+            },
+            crop: sim.rules().people.farm.crop as u16,
+            stage,
+            stage_since: sim.now(),
+            work_h: 0.0,
+            tended_h: 0.0,
+            ground: 1.0,
+            clear_h_per_ha: 0.0,
+            broken: true,
+            sown_day: 0,
+            sown_share: 1.0,
+            sheaves_kg: 0.0,
+            home_kg: 0.0,
+            harvests: 0,
+            water_mm: 0.0,
+            need_mm: 0.0,
+            got_mm: 0.0,
+            soil: FieldSoil::default(),
+            last_flood_depth_cm: 0,
+            submerged_days: 0,
+            reserved: None,
+            left_by: None,
+        }
+    }
+
+    #[test]
+    fn ground_that_lapsed_or_was_marked_out_twice_is_told_as_the_sowing_window_closes() {
+        let mut sim = world();
+        let (rules, first) = (sim.rules(), sim.now().day_index());
+        let last = i64::from(rules.catalog.crops[rules.people.farm.crop].sow_until_day);
+        assert!(first < last, "the window is still to close");
+        let midnight = |day: i64| SimTime::from_minutes(day * MINUTES_PER_DAY);
+        let (sown, ready, fallow) = (FieldStage::Sown, FieldStage::Prepared, FieldStage::Fallow);
+        let laid = [
+            ((0, 0), sown),
+            // On the very same ground as the first.
+            ((0, 0), sown),
+            ((100, 0), ready),
+            ((200, 0), ready),
+            // Over a corner of the third, and one that only touches the fourth's edge.
+            ((125, 25), fallow),
+            ((250, 0), fallow),
+        ];
+        let laid = laid.into_iter().enumerate();
+        let fields: Vec<Field> = laid
+            .map(|(n, (at, stage))| field(&sim, 100 + n as u64, at, stage))
+            .collect();
+        sim.land_mut_for_tests().fields = fields;
+        let mut days = Days::default();
+        days.read(&sim, midnight(last - 1));
+        days.read(&sim, midnight(last));
+        assert_eq!(days.window_closed, None, "not closed yet");
+        // The third's season is lost; half the fourth was sown, and is kept.
+        let fields = &mut sim.land_mut_for_tests().fields;
+        fields[2].stage = fallow;
+        (fields[3].stage, fields[3].sown_share) = (sown, 0.5);
+        days.read(&sim, midnight(last + 1));
+        let want = Closed {
+            people: sim.people().living(),
+            sown_ha: 0.625,
+            sown_once_ha: 0.375,
+            lapsed_ha: 0.25,
+            on_anothers_ground: Shared { fields: 2, ha: 0.5 },
+        };
+        assert_eq!(days.window_closed, Some(want));
+        days.read(&sim, midnight(last + 2));
+        assert_eq!(days.window_closed, Some(want), "told as it closed");
+        assert_eq!((days.sown_ha, days.sown_once_ha), (0.625, 0.375));
+        let words = closed_words(&want);
+        assert!(words.contains(" 0.25 prepared and lapsed ("), "{words}");
+        assert!(words.ends_with("fields on another's ground 2 (0.50 ha)"));
+        days.new_year();
+        assert_eq!((days.window_closed, days.sown_ha), (None, 0.0));
+    }
+
+    #[test]
+    fn households_without_a_roof_are_counted_on_the_first_of_november() {
+        let mut sim = world();
+        let november = SimTime::from_date(1, 11, 1, 0, 0).expect("a date");
+        let mut days = Days::default();
+        days.read(&sim, november.plus_minutes(-MINUTES_PER_DAY));
+        assert_eq!(days.roofless, None);
+        days.read(&sim, november);
+        let homes = sim.people().households.iter();
+        let homes = homes.filter(|(_, x)| !x.members.is_empty()).count();
+        assert!(homes > 1);
+        assert_eq!(days.roofless, Some((homes, homes)), "nobody has built yet");
+        // One home, begun and then with its roof on.
+        let household = sim.people().households.iter().next().expect("one").1.id;
+        let home = sim
+            .with_ctx_for_tests(|people, ctx| people.begin_home_for_tests(ctx, household))
+            .expect("a first home begun");
+        days.read(&sim, november);
+        assert_eq!(days.roofless, Some((homes, homes)), "no roof yet");
+        let homes_begun = &mut sim.land_mut_for_tests().buildings;
+        let begun = homes_begun.iter_mut().find(|b| b.id == home);
+        // Past every stage.
+        begun.expect("it").stage = u8::MAX;
+        days.read(&sim, november);
+        assert_eq!(days.roofless, Some((homes - 1, homes)));
     }
 
     #[test]

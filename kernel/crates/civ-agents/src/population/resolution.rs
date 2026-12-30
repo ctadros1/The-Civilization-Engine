@@ -97,6 +97,74 @@ pub struct DayBlock {
     pub asleep: bool,
 }
 
+/// The kinds of claim a day lived by household may lay, in the order [`Dealt`] keeps them.
+pub const CLAIMS: [&str; 3] = ["new ground", "a home", "a workshop"];
+
+/// How much of one claim a part of a day may want, in the order [`Dealt`] keeps them.
+pub const WISHES: [&str; 4] = [
+    "under a third",
+    "a third to two thirds",
+    "two thirds to one",
+    "a whole one",
+];
+
+/// What days lived by household wanted and what they were dealt (counters, not saved; read by no
+/// decision). Claims are kept by kind ([`CLAIMS`]) and by how much of one a part of a day wanted
+/// ([`WISHES`]): added together, what the large wishes are given hides what the small ones lose.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dealt {
+    /// Parts of a day that wanted a claim.
+    pub parts: [[u32; WISHES.len()]; CLAIMS.len()],
+    /// Claims wanted, summed.
+    pub wanted: [[f64; WISHES.len()]; CLAIMS.len()],
+    /// Of each wish `w`, `w (1 - w)`, summed: the variance of a count laid as often as wanted.
+    pub variance: [[f64; WISHES.len()]; CLAIMS.len()],
+    /// Claims dealt.
+    pub dealt: [[u32; WISHES.len()]; CLAIMS.len()],
+    /// Fields laid.
+    pub laid: u32,
+    /// Minutes there were to share, and minutes the blocks lived took, their walks included.
+    pub to_share: f64,
+    pub lived: f64,
+    /// Minutes wanted, walks included, by behaviour in [`Behavior::ALL`] order.
+    pub want_min: [f64; Behavior::ALL.len()],
+}
+
+impl Default for Dealt {
+    fn default() -> Self {
+        Dealt {
+            parts: Default::default(),
+            wanted: Default::default(),
+            variance: Default::default(),
+            dealt: Default::default(),
+            laid: 0,
+            to_share: 0.0,
+            lived: 0.0,
+            want_min: [0.0; Behavior::ALL.len()],
+        }
+    }
+}
+
+impl Dealt {
+    /// Counts a part of a day that wanted claim `kind` `want` times and was dealt it `count` times.
+    fn claim(&mut self, kind: usize, want: f64, count: u32) {
+        let size = wish_size(want);
+        self.parts[kind][size] += 1;
+        self.wanted[kind][size] += want;
+        self.variance[kind][size] += (want * (1.0 - want)).max(0.0);
+        self.dealt[kind][size] += count;
+    }
+}
+
+/// Which of [`WISHES`] a claim wanted `want` times is.
+fn wish_size(want: f64) -> usize {
+    if want >= 1.0 {
+        3
+    } else {
+        ((want * 3.0) as usize).min(2)
+    }
+}
+
 /// The minute of the day a household-resolved day's evening is weighed at, by its daylight `sun`
 /// (sunrise and sunset).
 fn evening_weighed(sun: (i64, i64)) -> i64 {
@@ -255,14 +323,20 @@ fn option_minutes(ctx: &Ctx, c: &decide::Candidate, home: (f32, f32)) -> f64 {
     (f64::from(work_minutes(c)) + walk).max(1.0)
 }
 
+/// Which of [`CLAIMS`] option `c` lays, if it lays one.
+fn lays_claim(c: &decide::Candidate) -> Option<usize> {
+    match c.scored.target {
+        Target::NewField => Some(0),
+        Target::NewBuilding => Some(1),
+        Target::NewFirm => Some(2),
+        _ => None,
+    }
+}
+
 /// Whether option `c` is lived at most once a day: a [`ONCE`] behaviour, or a claim to new
 /// ground, a home or a workshop.
 fn once(ctx: &Ctx, c: &decide::Candidate) -> bool {
-    behavior_of(ctx, c).is_some_and(|b| ONCE.contains(&b))
-        || matches!(
-            c.scored.target,
-            Target::NewField | Target::NewBuilding | Target::NewFirm
-        )
+    behavior_of(ctx, c).is_some_and(|b| ONCE.contains(&b)) || lays_claim(c).is_some()
 }
 
 /// Whether nothing is left of what option `c` does (ADR-0032 §2, a block whose precondition no
@@ -289,6 +363,13 @@ fn task_done(ctx: &Ctx, c: &decide::Candidate) -> bool {
             Some(f.task(crop, ctx.now.day_index()) != Some(task))
         })
         .unwrap_or(true)
+}
+
+/// Whether new ground weighed at `site` has been built on since. No plot lay on it then
+/// ([`farm::find_site`]), but a home begun earlier in the same part may: its ground was found
+/// without a look at what the part's other options would take.
+fn built_on(plots: &[Plot], site: Site) -> bool {
+    plots.iter().any(|p| p.rect.near(&site.rect, 0))
 }
 
 /// One option's share of a part (ADR-0032 §2): its index among the part's options, the whole
@@ -370,8 +451,17 @@ fn whole_counts(want: &[f64], cap: &[f64], shortened: &[bool]) -> Vec<u32> {
 /// crowd out an evening's gathering or poll. Each is lived its whole repetitions, and the fraction of one left as a last
 /// repetition shortened to fit it where its work can be ([`shortened`]); every other option's
 /// count is rounded by largest remainder as it was before ([`whole_counts`]; plan §9, "The
-/// household day lives the fraction of a repetition").
-fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32), tried: bool) -> Vec<Share> {
+/// household day lives the fraction of a repetition"). What was wanted and dealt is counted in
+/// `dealt`.
+fn shares(
+    ctx: &Ctx,
+    plan: &Planned,
+    waking: f64,
+    home: (f32, f32),
+    tried: bool,
+    dealt: &mut Dealt,
+) -> Vec<Share> {
+    dealt.to_share += waking.max(0.0);
     // Options moved by a boat or a cart wait for the journeys they make (slice DH lists them); a
     // ride on a line's train is lived in the block (M10b slice DX, fourth part).
     let moved = |c: &decide::Candidate| {
@@ -423,6 +513,19 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32), tried: bool)
     let caps: Vec<f64> = idx.iter().map(|&i| cap(i)).collect();
     let shortened: Vec<bool> = parts.iter().map(Option::is_some).collect();
     let counts = whole_counts(&want, &caps, &shortened);
+    for (k, &i) in idx.iter().enumerate() {
+        let b = behavior_of(ctx, &plan.cands[i]);
+        if let Some(m) = Behavior::ALL
+            .iter()
+            .position(|&x| Some(x) == b)
+            .and_then(|b| dealt.want_min.get_mut(b))
+        {
+            *m += want[k] * length(i);
+        }
+        if let Some(kind) = lays_claim(&plan.cands[i]) {
+            dealt.claim(kind, want[k], counts[k]);
+        }
+    }
     // A gathering and a petition of one evening both sit to its end, so whoever stays through one
     // finds the other over, as in a Detailed day: the less wanted gives way to the other, and its
     // time is spent at home. A poll takes its few minutes and leaves time for either.
@@ -713,8 +816,10 @@ impl Population {
     /// before used; the household fetches the water a day uses by the trip its members would
     /// take; and each member's waking hours are shared among what they would choose, each share a
     /// number of the chosen activity's repetitions, taken up and lived at once through its own
-    /// steps' effects ([`Self::enact`]). Company at the hearth is drawn once a member-day from
-    /// the settlement's pool of those who keep it. Effects land now, at midnight.
+    /// steps' effects ([`Self::enact`]). Once someone has laid claim to new ground, a home or a
+    /// workshop, the parts of their day not yet lived are weighed again. Company at the hearth is
+    /// drawn once a member-day from the settlement's pool of those who keep it. Effects land now,
+    /// at midnight.
     pub fn live_household_days(&mut self, ctx: &mut Ctx) {
         self.day_blocks.clear();
         self.day_blocks_day = ctx.now.day_index();
@@ -832,15 +937,18 @@ impl Population {
                     let (mut away, mut at_hearth) = (0.0, 0.0);
                     // Each half of the daylight is weighed at its start, the evening in the dark.
                     // Each part ends at home, for a meal or the night.
+                    let dark = evening_weighed(sun);
                     let parts = [
-                        Some((&plan, daylight / 2.0, sunrise, noon, eat_def)),
+                        Some((&plan, daylight / 2.0, sunrise, noon, eat_def, sunrise)),
                         afternoon
                             .as_ref()
-                            .map(|a| (a, daylight / 2.0, noon, sun.1, eat_def)),
+                            .map(|a| (a, daylight / 2.0, noon, sun.1, eat_def, noon)),
                         evening
                             .as_ref()
-                            .map(|e| (e, evening_min, sun.1, turn_in, sleep_def)),
+                            .map(|e| (e, evening_min, sun.1, turn_in, sleep_def, dark)),
                     ];
+                    // Whether they have laid a claim today.
+                    let mut laid = false;
                     // What the observer is shown: the night to sunrise, each part's blocks laid
                     // end to end from its start, a meal at home in what is left of it, and the
                     // night from turning in.
@@ -856,8 +964,29 @@ impl Population {
                     // something that sits there.
                     let (own_company, mut came) = (company.len(), false);
                     self.enacted_works = Some(0);
-                    for (part, minutes_to_share, from, to, home_def) in parts.into_iter().flatten()
+                    for (part, minutes_to_share, from, to, home_def, weighed_at) in
+                        parts.into_iter().flatten()
                     {
+                        // The parts were weighed before any of the day was lived. A claim laid
+                        // since takes the ground they were weighed on: lived as they stand, the
+                        // afternoon would mark out a second field on the morning's rectangle, two
+                        // crops from one piece of ground. So they are weighed again at the same
+                        // minute, as a Detailed member who finishes a session decides again, from
+                        // the home the claim may have moved.
+                        let again;
+                        let here;
+                        let (part, hh) = if laid {
+                            laps::lap(LIVING);
+                            again = self.plan_evening(ctx, h, midnight.plus_minutes(weighed_at));
+                            laps::lap(WEIGHING);
+                            here = self.household(id).cloned();
+                            match (again.as_ref(), here.as_ref()) {
+                                (Some(part), Some(here)) => (part, here),
+                                _ => continue,
+                            }
+                        } else {
+                            (part, &hh)
+                        };
                         let mut t = from;
                         // Minutes of blocks whose task was done before they were all lived
                         // (ADR-0032 §2): they go to the part's next block, as many whole
@@ -867,7 +996,9 @@ impl Population {
                         // The day's parts are weighed before any of it is lived, so more than one
                         // may offer a session of trying: the first is had.
                         let tried = self.people.get(h).and_then(|p| p.tried) == Some(midnight);
-                        for share in shares(ctx, part, minutes_to_share, hh.home, tried) {
+                        let shared =
+                            shares(ctx, part, minutes_to_share, hh.home, tried, &mut self.dealt);
+                        for share in shared {
                             let cand = &part.cands[share.i];
                             let one = option_minutes(ctx, cand, hh.home);
                             let more = if once(ctx, cand) {
@@ -920,7 +1051,11 @@ impl Population {
                             };
                             let mut unlived = 0u32;
                             for k in 0..reps_of {
-                                if task_done(ctx, &doing) {
+                                // New ground a home was begun on since it was weighed is not
+                                // marked out: the parts after this one weigh it afresh.
+                                let taken = doing.scored.target == Target::NewField
+                                    && part.site.is_some_and(|s| built_on(&ctx.land.plots, s));
+                                if taken || task_done(ctx, &doing) {
                                     let when = midnight.plus_minutes(at(k));
                                     let Some(next) = self.next_field(ctx, h, &doing, when) else {
                                         spare += rest(k);
@@ -963,7 +1098,14 @@ impl Population {
                                     unlived += full.saturating_sub(left);
                                     Some(full.min(left))
                                 });
-                                self.enact(ctx, h, &doing, part.site, &hh, work, true);
+                                let fields = ctx.land.fields.len();
+                                self.enact(ctx, h, &doing, part.site, hh, work, true);
+                                self.dealt.laid += u32::from(ctx.land.fields.len() > fields);
+                                // As in a Detailed day, the household sees its options afresh.
+                                if lays_claim(&doing).is_some() {
+                                    laid = true;
+                                    self.changed(id);
+                                }
                                 reps += 1;
                                 worked += work.unwrap_or_else(|| work_minutes(&doing));
                             }
@@ -979,6 +1121,7 @@ impl Population {
                                 each * f64::from(reps)
                             } - f64::from(unlived);
                             spare += f64::from(unlived);
+                            self.dealt.lived += lasts;
                             let end = (t + lasts.round() as i64).min(to);
                             if end > t {
                                 // A block for each field its repetitions were lived on.
@@ -1049,7 +1192,12 @@ impl Population {
                         company.push((m, minutes, sessions));
                     }
                     self.enacted_works = None;
-                    blocks.push(night(turn_in, MINUTES_PER_DAY));
+                    // They sleep where home is now: a first home begun today has moved it.
+                    let bed = self.household(id).map_or(hh.home, |x| x.home);
+                    blocks.push(DayBlock {
+                        at: bed,
+                        ..night(turn_in, MINUTES_PER_DAY)
+                    });
                     self.day_blocks.insert(m, blocks);
                     relating.push((h, away, at_hearth, (MINUTES_PER_DAY - sunrise) as f64));
                     let awake = (MINUTES_PER_DAY - sunrise).max(1) as f64;
@@ -1504,6 +1652,66 @@ mod tests {
             whole_counts(&want, &cap, &[true, false, false]),
             vec![2, 0, 0]
         );
+    }
+
+    /// New ground is built on once a plot lies over any of it, not when one lies beside it.
+    #[test]
+    fn new_ground_is_built_on_when_a_plot_lies_over_it() {
+        let id = PermanentId::from_raw(1).expect("not zero");
+        let square = |x: i32, side: i32| civ_land::RectCm {
+            x,
+            y: 0,
+            w: side,
+            h: side,
+        };
+        let site = Site {
+            rect: square(0, 5_000),
+            walk_min: 5.0,
+            ground: 1.0,
+            clear_h_per_ha: 0.0,
+            placeholder: id,
+        };
+        let plot = |x: i32| Plot {
+            id,
+            household: id,
+            rect: square(x, 800),
+            use_: civ_land::PlotUse::Dwelling,
+            since: SimTime::from_minutes(0),
+            receipt: None,
+            allotted: None,
+        };
+        assert!(!built_on(&[], site));
+        assert!(!built_on(&[plot(5_000), plot(-800)], site), "beside it");
+        assert!(built_on(&[plot(5_000), plot(4_900)], site));
+    }
+
+    /// Claims are counted by how much of one was wanted, so that a small wish lost is not hidden
+    /// by a large one given.
+    #[test]
+    fn claims_wanted_and_dealt_are_counted_by_the_size_of_the_wish() {
+        for (want, size) in [
+            (0.0, 0),
+            (0.32, 0),
+            (0.34, 1),
+            (0.66, 1),
+            (0.67, 2),
+            (0.99, 2),
+            (1.0, 3),
+        ] {
+            assert_eq!(wish_size(want), size, "{want}");
+        }
+        let mut d = Dealt::default();
+        assert_eq!(d, Dealt::default());
+        d.claim(0, 0.25, 0);
+        d.claim(0, 0.25, 0);
+        d.claim(0, 0.75, 1);
+        d.claim(0, 1.0, 1);
+        d.claim(2, 0.5, 1);
+        assert_eq!(d.parts, [[2, 0, 1, 1], [0; 4], [0, 1, 0, 0]]);
+        assert_eq!(d.wanted[0], [0.5, 0.0, 0.75, 1.0]);
+        assert_eq!(d.variance[0], [0.375, 0.0, 0.1875, 0.0]);
+        assert_eq!(d.dealt, [[0, 0, 1, 1], [0; 4], [0, 1, 0, 0]]);
+        assert_eq!((d.wanted[2][1], d.dealt[2][1]), (0.5, 1));
     }
 
     fn sleep_params() -> crate::params::SleepParams {

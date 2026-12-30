@@ -17,7 +17,7 @@ use std::time::Instant;
 use civ_agents::ChronicleKind;
 use civ_agents::farm;
 use civ_agents::firm::BookKind;
-use civ_agents::history::{Cause, FOUND_FIRST_ANYWHERE, Origin};
+use civ_agents::history::{Cause, FOUND_FIRST_ANYWHERE, Origin, PersonRecord};
 use civ_agents::knowledge::Pace;
 use civ_agents::ledger::WageKind;
 use civ_agents::market::month_of;
@@ -198,7 +198,22 @@ pub struct Closed {
     pub sown_once_ha: f64,
     /// Ground prepared at the window's last midnight and fallow at this, its season lost.
     pub lapsed_ha: f64,
+    /// Ground broken and fallow at both, which nobody prepared again: its breaking bought no crop
+    /// this season.
+    pub unsown_ha: f64,
     pub on_anothers_ground: Shared,
+}
+
+/// Those who died of hunger in the last year.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Starved {
+    /// By the month they died in, year and month ("2-04").
+    pub by_month: BTreeMap<String, u32>,
+    /// Those who died before the year's first threshing was read, and after it.
+    pub before_threshing: u32,
+    pub after_threshing: u32,
+    /// Whether anything was threshed in the year.
+    pub threshed: bool,
 }
 
 /// Where food came from and went, millions of kilocalories. Grain set aside as seed is the
@@ -266,6 +281,7 @@ pub struct Since {
     pub sown_once_ha: f64,
     /// As the last year's sowing window closed, if it did.
     pub window_closed: Option<Closed>,
+    pub starved: Starved,
     /// Households without a dwelling of their own under a roof on the last year's 1 November, and
     /// households in all.
     pub roofless: Option<(usize, usize)>,
@@ -459,12 +475,16 @@ struct Days {
     roofless: Option<(usize, usize)>,
     /// The fields prepared at the sowing window's last midnight, until the next is read.
     prepared: Option<BTreeSet<PermanentId>>,
+    /// The hours of threshing counted by the last midnight read, and the first midnight of the year
+    /// at which there were more.
+    thresh_h: Option<f64>,
+    threshed_at: Option<SimTime>,
 }
 
 impl Days {
     fn new_year(&mut self) {
         (self.sown_ha, self.sown_once_ha) = (0.0, 0.0);
-        (self.window_closed, self.roofless) = (None, None);
+        (self.window_closed, self.roofless, self.threshed_at) = (None, None, None);
     }
 
     /// Reads `sim` as it stands at the midnight `at`.
@@ -480,11 +500,14 @@ impl Days {
                 && !crop.can_prepare(day)
             {
                 let lapsed = |f: &&Field| f.stage == FieldStage::Fallow && were.contains(&f.id);
+                let unsown =
+                    |f: &&Field| f.stage == FieldStage::Fallow && f.broken && !were.contains(&f.id);
                 self.window_closed = Some(Closed {
                     people,
                     sown_ha,
                     sown_once_ha,
                     lapsed_ha: fields.iter().filter(lapsed).map(Field::area_ha).sum(),
+                    unsown_ha: fields.iter().filter(unsown).map(Field::area_ha).sum(),
                     on_anothers_ground: on_anothers_ground(fields),
                 });
             }
@@ -493,6 +516,13 @@ impl Days {
                 self.prepared = Some(prepared.map(|f| f.id).collect());
             }
         }
+        let tasks = FieldTask::ALL.iter().zip(sim.people().margins.field_h);
+        let threshing = tasks.filter(|&(&task, _)| task == FieldTask::Thresh);
+        let thresh_h: f64 = threshing.map(|(_, h)| h).sum();
+        if self.thresh_h.is_some_and(|h| h < thresh_h) && self.threshed_at.is_none() {
+            self.threshed_at = Some(at);
+        }
+        self.thresh_h = Some(thresh_h);
         let date = at.date();
         if (date.month, date.day) == (11, 1) {
             let (households, roofed) = roofed_households(sim);
@@ -690,6 +720,32 @@ fn on_anothers_ground(fields: &[Field]) -> Shared {
         fields: later.len() as u32,
         ha: later.iter().map(|&i| fields[i].area_ha()).sum(),
     }
+}
+
+/// Those of `records` who died of hunger after `start`, on either side of the first threshing.
+fn starved<'a>(
+    records: impl Iterator<Item = &'a PersonRecord>,
+    start: SimTime,
+    threshed_at: Option<SimTime>,
+) -> Starved {
+    let mut s = Starved {
+        threshed: threshed_at.is_some(),
+        ..Starved::default()
+    };
+    for (at, cause) in records.filter_map(|r| r.died) {
+        if cause != Cause::Starvation || at <= start {
+            continue;
+        }
+        let date = at.date();
+        let month = format!("{}-{:02}", date.year, date.month);
+        *s.by_month.entry(month).or_default() += 1;
+        if threshed_at.is_some_and(|t| at >= t) {
+            s.after_threshing += 1;
+        } else {
+            s.before_threshing += 1;
+        }
+    }
+    s
 }
 
 /// Claims wanted and dealt between the counts `before` and `now`, by kind.
@@ -1003,6 +1059,11 @@ fn since(
         sown_ha: days.sown_ha,
         sown_once_ha: days.sown_once_ha,
         window_closed: days.window_closed,
+        starved: starved(
+            sim.people().records.values(),
+            sim.now().plus_minutes(-MINUTES_PER_YEAR),
+            days.threshed_at,
+        ),
         roofless: days.roofless,
         wall_s_per_year: days.wall_s / f64::from(years.max(1)),
     }
@@ -1230,6 +1291,14 @@ pub fn row_words(r: &Row) -> String {
         or_dash(&|x| x.window_closed.as_ref().map_or_else(none, closed_words)),
     );
     line(
+        "ground broken and left unsown as the sowing window closed",
+        or_dash(&|x| x.window_closed.as_ref().map_or_else(none, unsown_words)),
+    );
+    line(
+        "deaths of hunger by month",
+        or_dash(&|x| starved_words(&x.starved)),
+    );
+    line(
         "households without a roof on 1 November",
         or_dash(&|x| {
             let told = |(without, of): (usize, usize)| format!("{without} of {of}");
@@ -1348,6 +1417,29 @@ fn closed_words(c: &Closed) -> String {
         c.lapsed_ha,
         head(c.lapsed_ha),
         shared(&c.on_anothers_ground)
+    )
+}
+
+fn unsown_words(c: &Closed) -> String {
+    format!(
+        "{:.2} ha ({:.3} a head)",
+        c.unsown_ha,
+        c.unsown_ha / (c.people as f64).max(1.0)
+    )
+}
+
+fn starved_words(s: &Starved) -> String {
+    let each = s.by_month.iter().map(|(month, n)| format!("{month} {n}"));
+    let first = if s.threshed {
+        "the year's first threshing"
+    } else {
+        "any threshing, as there was none"
+    };
+    format!(
+        "{}; before {first} {}, after it {}",
+        listed(each),
+        s.before_threshing,
+        s.after_threshing
     )
 }
 
@@ -1874,6 +1966,8 @@ mod tests {
             sown_ha: 0.625,
             sown_once_ha: 0.375,
             lapsed_ha: 0.25,
+            // The last two, broken and never prepared.
+            unsown_ha: 0.5,
             on_anothers_ground: Shared { fields: 2, ha: 0.5 },
         };
         assert_eq!(days.window_closed, Some(want));
@@ -1883,8 +1977,76 @@ mod tests {
         let words = closed_words(&want);
         assert!(words.contains(" 0.25 prepared and lapsed ("), "{words}");
         assert!(words.ends_with("fields on another's ground 2 (0.50 ha)"));
+        assert!(unsown_words(&want).starts_with("0.50 ha ("));
         days.new_year();
         assert_eq!((days.window_closed, days.sown_ha), (None, 0.0));
+    }
+
+    #[test]
+    fn ground_only_marked_out_is_not_told_as_broken_and_left_unsown() {
+        let mut sim = world();
+        let rules = sim.rules();
+        let last = i64::from(rules.catalog.crops[rules.people.farm.crop].sow_until_day);
+        let mut begun = field(&sim, 100, (0, 0), FieldStage::Fallow);
+        begun.broken = false;
+        let held = field(&sim, 101, (100, 0), FieldStage::Fallow);
+        sim.land_mut_for_tests().fields = vec![begun, held];
+        let mut days = Days::default();
+        for day in [last, last + 1] {
+            days.read(&sim, SimTime::from_minutes(day * MINUTES_PER_DAY));
+        }
+        let closed = days.window_closed.expect("the window closed");
+        assert_eq!((closed.unsown_ha, closed.lapsed_ha), (0.25, 0.0));
+    }
+
+    /// Those who died of hunger in the year are told by the month and by the side of its first
+    /// threshing; another cause, or a year before, is not told.
+    #[test]
+    fn deaths_of_hunger_are_told_by_month_and_by_the_first_threshing() {
+        let mut sim = world();
+        let on = |year, month, day| SimTime::from_date(year, month, day, 0, 0).expect("a date");
+        let mut days = Days::default();
+        days.read(&sim, on(2, 7, 1));
+        days.read(&sim, on(2, 7, 2));
+        assert_eq!(days.threshed_at, None);
+        let thresh = FieldTask::ALL.iter().position(|&t| t == FieldTask::Thresh);
+        sim.people_mut_for_tests().margins.field_h[thresh.expect("a task")] = 1.0;
+        for day in 3..5 {
+            days.read(&sim, on(2, 7, day));
+        }
+        assert_eq!(days.threshed_at, Some(on(2, 7, 3)), "the first of the year");
+        let died = [
+            (on(2, 2, 28), Cause::Starvation),
+            (on(2, 4, 9), Cause::Starvation),
+            (on(2, 4, 20), Cause::Starvation),
+            (on(2, 5, 1), Cause::Disease),
+            (on(2, 7, 2), Cause::Starvation),
+            (on(2, 10, 5), Cause::Starvation),
+        ];
+        let records = &mut sim.people_mut_for_tests().records;
+        assert!(records.len() >= died.len());
+        for (r, death) in records.values_mut().zip(died) {
+            r.died = Some(death);
+        }
+        let told = starved(sim.people().records.values(), on(2, 3, 1), days.threshed_at);
+        let by_month = [("2-04", 2), ("2-07", 1), ("2-10", 1)];
+        assert_eq!(
+            told,
+            Starved {
+                by_month: by_month.map(|(m, n)| (m.to_owned(), n)).into(),
+                before_threshing: 3,
+                after_threshing: 1,
+                threshed: true,
+            }
+        );
+        assert_eq!(
+            starved_words(&told),
+            "2-04 2, 2-07 1, 2-10 1; before the year's first threshing 3, after it 1"
+        );
+        days.new_year();
+        assert_eq!(days.threshed_at, None);
+        days.read(&sim, on(3, 3, 2));
+        assert_eq!(days.threshed_at, None, "nothing threshed since");
     }
 
     #[test]

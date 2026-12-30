@@ -308,6 +308,52 @@ pub(crate) fn tell(moved: Heard) {
     });
 }
 
+/// One stretch of work at a field, as [`heard_at_fields`] gives it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FieldWork {
+    /// Who worked: someone of the field's household, or a hired hand.
+    pub who: PermanentId,
+    /// The household whose field it is.
+    pub household: PermanentId,
+    pub field: PermanentId,
+    pub task: civ_land::FieldTask,
+    /// Hours of a capable adult's work, as [`Margins::field_h`] counts them.
+    pub hours: f64,
+}
+
+thread_local! {
+    /// The work at fields of this thread's worlds since it was last asked, while someone listens.
+    static FIELD_EAR: std::cell::RefCell<Option<Vec<FieldWork>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Begins to keep each stretch of field work the worlds lived on this thread do, for a reading that
+/// must know who worked: [`Margins::field_h`] counts by task alone. As with [`listen`], it is no
+/// part of any world, nothing in a world reads it, and while nobody listens nothing is kept.
+pub fn listen_at_fields() {
+    FIELD_EAR.with_borrow_mut(|e| *e = Some(Vec::new()));
+}
+
+/// Stops listening at the fields, and lets go of what was not yet asked for.
+pub fn stop_listening_at_fields() {
+    FIELD_EAR.with_borrow_mut(|e| *e = None);
+}
+
+/// The field work done since [`listen_at_fields`] or this was last called, in the order it was
+/// done: nothing, unless someone listens.
+pub fn heard_at_fields() -> Vec<FieldWork> {
+    FIELD_EAR.with_borrow_mut(|e| e.as_mut().map(std::mem::take).unwrap_or_default())
+}
+
+/// Field work done: kept for whoever listens.
+pub(crate) fn tell_at_fields(done: FieldWork) {
+    FIELD_EAR.with_borrow_mut(|e| {
+        if let Some(kept) = e {
+            kept.push(done);
+        }
+    });
+}
+
 /// What the harvest's margins gave since the counters began (§8 18, first): reaping hired and
 /// grain gleaned, for the dashboard's report. Counters for reports, not world state, never saved;
 /// no decision reads them.
@@ -456,5 +502,36 @@ mod tests {
         assert!(heard().is_empty());
         tell(moved);
         assert!(heard().is_empty(), "and nobody listens now");
+    }
+
+    #[test]
+    fn work_at_fields_is_heard_only_while_someone_listens_there() {
+        let id = |n| PermanentId::from_raw(n).expect("an id");
+        let done = FieldWork {
+            who: id(1),
+            household: id(2),
+            field: id(3),
+            task: civ_land::FieldTask::Prepare,
+            hours: 4.0,
+        };
+        listen();
+        tell_at_fields(done);
+        assert!(heard_at_fields().is_empty(), "nobody listened there");
+        listen_at_fields();
+        let hired = FieldWork {
+            who: id(9),
+            hours: 1.5,
+            ..done
+        };
+        tell_at_fields(done);
+        tell_at_fields(hired);
+        assert_eq!(heard_at_fields(), [done, hired]);
+        assert!(heard_at_fields().is_empty(), "each is given once");
+        assert!(heard().is_empty(), "no goods moved");
+        tell_at_fields(done);
+        stop_listening_at_fields();
+        tell_at_fields(done);
+        assert!(heard_at_fields().is_empty(), "and nobody listens now");
+        stop_listening();
     }
 }

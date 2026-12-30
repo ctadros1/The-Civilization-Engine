@@ -10089,6 +10089,13 @@ impl Population {
         {
             *h += hours;
         }
+        crate::ledger::tell_at_fields(crate::ledger::FieldWork {
+            who,
+            household,
+            field,
+            task,
+            hours,
+        });
         if task == FieldTask::Manure {
             self.manure_field(ctx, hh, fi, hours);
             return;

@@ -10,6 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use civ_agents::ledger;
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_land::{Field, FieldStage, FieldTask};
@@ -280,6 +281,63 @@ fn a_field_partly_sown_when_the_window_closes_keeps_its_share() {
         kept[0], kept[1],
         "Detailed and household-resolved keep the same share"
     );
+}
+
+/// Whoever listens at the fields hears every hour the engine counts there, by its task, and who gave
+/// it on whose field, in a settlement lived by the minute and in a household-resolved one alike; and
+/// the world lives the same three days in every section where nobody listens.
+#[test]
+fn hours_at_the_fields_are_heard_as_the_engine_counts_them() {
+    for resolved in [false, true] {
+        let lived = [true, false].map(|listened| {
+            let mut sim = load();
+            if resolved {
+                let settlement = sim
+                    .people()
+                    .household(farm(&sim).0)
+                    .and_then(|x| x.settlement)
+                    .expect("settled");
+                sim.set_household_resolved([settlement]);
+            }
+            let before = sim.people().margins.field_h;
+            if listened {
+                ledger::listen_at_fields();
+            }
+            sim.advance_minutes(3 * 24 * 60).expect("lives");
+            let heard = ledger::heard_at_fields();
+            ledger::stop_listening_at_fields();
+            assert_eq!(heard.is_empty(), !listened, "resolved {resolved}");
+            let mut hours = [0.0; FieldTask::ALL.len()];
+            for w in &heard {
+                let i = FieldTask::ALL.iter().position(|&t| t == w.task);
+                hours[i.expect("a task")] += w.hours;
+                assert_eq!(field(&sim, w.field).household, w.household, "whose field");
+                assert!(sim.people().records.contains_key(&w.who), "one of theirs");
+            }
+            if listened {
+                let counted = sim.people().margins.field_h;
+                for (i, task) in FieldTask::ALL.iter().enumerate() {
+                    let counted = counted[i] - before[i];
+                    assert!(
+                        (hours[i] - counted).abs() < 1e-6 * counted.max(1.0),
+                        "resolved {resolved}: {task:?} {} of {counted}",
+                        hours[i]
+                    );
+                }
+                assert!(hours.iter().sum::<f64>() > 0.0, "resolved {resolved}: some");
+            }
+            sim
+        });
+        let [listened, alone] = &lived;
+        assert_eq!(
+            differ(
+                &persist::encode_sections(listened),
+                &persist::encode_sections(alone)
+            ),
+            Vec::<String>::new(),
+            "resolved {resolved}"
+        );
+    }
 }
 
 /// Scene 5: a world saved on day 120 with a field 30 % sown, its seed last put in on day 119,

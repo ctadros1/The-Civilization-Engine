@@ -53,6 +53,15 @@ of 0.9 for effort, range 0.8 to 1.0), `docs/briefs/what-machines-cost.md`.
 7. **A long session is chosen by what it brings.** Work toward such a machine lasts until its worth
    reaches the cap, within the activity's shortest and longest. One that asks a setup each time (a
    charcoal mound) is sized by its makings, as before.
+8. **What it cannot make it asks for, and others may answer.** A household asks its settlement's
+   market for the materials and fuel its machine is short of, each at no more than its own cost of
+   one times the times over the machine repays itself. Of a machine with one part it has no way to,
+   it asks for that part, at what the worth leaves once all the rest is paid. All it asks for together
+   is no more than what it holds beyond its keep would pay for, and its purchases use the same
+   figures, so that whoever answers finds a buyer. Whoever is housed, sure of
+   its food and able to gather, dig or make such a thing for less than that weighs doing so, for the
+   share of the price its own hours leave, under the reason "it is short in the market". Finished
+   machines that stay where they are made are still not sold.
 
 The reviews that set a mill, an engine, a line, a well or a bridge go on counting their years whole.
 
@@ -69,6 +78,12 @@ No save, wire or content number: everything is worked out when asked.
   does. That is generous, and it decides most of a dynamo's worth.
 - A load worth more than the cap is worth the cap. Long hauls for a very good machine and for a good
   one therefore pull alike.
+- What is asked for toward a machine is wanted by the same record as any other want, so its price, the
+  wages offered to make it and the errands to another market move with it.
+- An order is brought up to date at the weekly review, so it can be some days out of date. A machine
+  with two parts nobody can put a figure on asks for neither.
+- A worked metal is still bought by the whole load, or all that is short: one who can pay for less buys
+  none that day, though it asked. To be mended with this slice's first run.
 - Forbidden: a rule for a named machine, and a worth credited to one household for what another saves.
 
 ## Alternatives considered

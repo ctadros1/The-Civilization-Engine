@@ -526,6 +526,81 @@ fn a_trouble_sends_a_household_for_lessons() {
     }
 }
 
+/// What else a household sees of its own life sends it for lessons (slice B19): a tool it holds and
+/// could not make again, a good it has gone without for a season, and work another way would take in
+/// far fewer hours; and nobody is sent where none of the three is so.
+#[test]
+fn a_tool_a_lack_and_a_slow_way_of_working_send_a_household_for_lessons() {
+    for cause in ["none", "holds", "lacks", "slow"] {
+        let mut s = scene(1, false);
+        s.befriend();
+        s.nothing_asks();
+        let craft = match cause {
+            "holds" => "core:technique/knapping",
+            "slow" => "core:technique/rotary_quern",
+            _ => "core:technique/pottery",
+        };
+        let craft = s.sim.rules().catalog.technique_index(craft).expect(craft);
+        // A lack is felt, and no other trouble moves anybody.
+        let rules = s.sim.rules_mut_for_tests().expect("rules of its own");
+        rules.people.knowledge.trying.least_share = 0.05;
+        for d in &mut rules.catalog.techniques {
+            d.answers_spoilage.clear();
+            d.answers = Answers::default();
+        }
+        let grinding = rules
+            .catalog
+            .activities
+            .iter()
+            .position(|a| a.id == "core:activity/grind_grain")
+            .expect("grinding") as u16;
+        // The potter knows the craft, and nobody of the learning household does.
+        let (now, home, potter, pot) = (s.sim.now(), s.home, s.potter, s.pot);
+        let day = now.day_index();
+        let sickle = usize::from(good(&s.sim, "core:good/sickle"));
+        let pop = s.sim.people_mut_for_tests();
+        for (_, p) in pop.people.iter_mut() {
+            if s.members.contains(&p.id) {
+                p.knows.retain(|k| usize::from(k.technique) != craft);
+            } else if p.id == potter {
+                p.come_to_know(craft, KnowSource::Founder, now);
+            }
+        }
+        for (_, x) in pop.households.iter_mut().filter(|(_, x)| x.id == home) {
+            if cause == "holds" {
+                x.stores[sickle] = 1.0;
+            }
+            let lacked = if cause == "lacks" {
+                vec![pot]
+            } else {
+                Vec::new()
+            };
+            let look = Look {
+                lacked,
+                ..Look::default()
+            };
+            // Ten weeks, some of each day of them at the quern.
+            (0..10).for_each(|_| x.tallies.looked(day, &look));
+            if cause == "slow" {
+                x.tallies.worked(day, grinding, 100.0);
+            }
+        }
+        s.review();
+        let sent: Vec<_> = s
+            .enrolments()
+            .iter()
+            .map(|e| (e.teacher, e.learner, usize::from(e.technique)))
+            .collect();
+        let child = *s.members.last().expect("a child");
+        let expected = if cause == "none" {
+            Vec::new()
+        } else {
+            vec![(potter, child, craft)]
+        };
+        assert_eq!(sent, expected, "{cause}");
+    }
+}
+
 /// Curiosity alone sends someone to learn a craft they have heard of (slice B19, step 9), in the
 /// share of reviews the content gives it, and nobody for one no member has heard of.
 #[test]

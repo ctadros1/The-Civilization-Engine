@@ -574,6 +574,8 @@ fn a_newcomer_without_kin_or_ties_finds_field_work_by_search() {
         "searches weighing the employer",
     );
     assert!(found > 0 && found < KEYED_DAYS as u32);
+    // Nor is there work at a workshop, which hires without a search (see [`no_workshop_hires`]).
+    no_workshop_hires(&mut sim);
     // The decision's own search is today's keyed one.
     let today = sim.now().day_index();
     let (list, _) = weighed(&mut sim, seeker, today);

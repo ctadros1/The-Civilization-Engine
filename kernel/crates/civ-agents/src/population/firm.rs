@@ -76,20 +76,18 @@ impl Population {
 
     /// A firm, open or closed.
     pub fn firm(&self, id: PermanentId) -> Option<&Firm> {
-        self.firms.iter().find(|f| f.id == id)
+        self.firms.get(self.firm_at(id)?)
     }
 
-    fn firm_mut(&mut self, id: PermanentId) -> Option<&mut Firm> {
-        self.firms.iter_mut().find(|f| f.id == id)
+    pub(super) fn firm_mut(&mut self, id: PermanentId) -> Option<&mut Firm> {
+        let i = self.firm_at(id)?;
+        self.firms.get_mut(i)
     }
 
     /// The open workshop of household `owner` that makes `good`.
     pub fn workshop_of(&self, owner: PermanentId, good: usize) -> Option<PermanentId> {
-        self.firms
-            .iter()
-            .find(|f| {
-                f.is_open() && f.owner == owner && f.lines.iter().any(|&g| usize::from(g) == good)
-            })
+        self.open_firms()
+            .find(|f| f.owner == owner && f.lines.iter().any(|&g| usize::from(g) == good))
             .map(|f| f.id)
     }
 
@@ -325,6 +323,7 @@ impl Population {
             goods.len(),
             ctx.now,
         ));
+        self.index_firms();
         self.chronicle_push_firm(
             ctx.now,
             ChronicleKind::WorkshopOpened,
@@ -352,11 +351,9 @@ impl Population {
             }
             let owner = land.buildings[i].household;
             let taker = self
-                .firms
-                .iter()
+                .open_firms()
                 .filter(|f| {
-                    f.is_open()
-                        && f.owner == owner
+                    f.owner == owner
                         && !land
                             .buildings
                             .iter()
@@ -1276,9 +1273,8 @@ impl Population {
         let home = self.homes.get(&field_key)?;
         let reach = &home.reach;
         let hiring: Vec<(&Firm, WageOffer)> = self
-            .firms
-            .iter()
-            .filter(|f| f.is_open() && f.owner != hh.id && f.settlement == Some(settlement))
+            .open_firms()
+            .filter(|f| f.owner != hh.id && f.settlement == Some(settlement))
             // A workshop that owes wages hires nobody until it has paid them (M7d slice CB).
             .filter(|f| !self.order.credit.owes(f.id))
             .filter_map(|f| f.wage.filter(|w| w.open_hours() >= 0.5).map(|w| (f, w)))
@@ -1774,6 +1770,7 @@ impl Population {
             f.offers.clear();
             f.closed = Some((now, why));
         }
+        self.index_closed(id);
         let what = goods
             .get(usize::from(line))
             .map_or_else(String::new, |d| d.name.to_lowercase());
@@ -1793,9 +1790,8 @@ impl Population {
     /// with no one to take them, close.
     pub(super) fn pass_firms(&mut self, ctx: &Ctx, from: PermanentId, to: Option<PermanentId>) {
         let ids: Vec<PermanentId> = self
-            .firms
-            .iter()
-            .filter(|f| f.is_open() && f.owner == from)
+            .open_firms()
+            .filter(|f| f.owner == from)
             .map(|f| f.id)
             .collect();
         for id in ids {
@@ -1814,9 +1810,8 @@ impl Population {
 
     /// What household `hh` holds of `good` in its open workshops.
     pub(crate) fn workshop_stock(&self, hh: &Household, good: usize) -> f64 {
-        self.firms
-            .iter()
-            .filter(|f| f.is_open() && f.owner == hh.id)
+        self.open_firms()
+            .filter(|f| f.owner == hh.id)
             .map(|f| f.stores.get(good).copied().unwrap_or(0.0).max(0.0))
             .sum()
     }

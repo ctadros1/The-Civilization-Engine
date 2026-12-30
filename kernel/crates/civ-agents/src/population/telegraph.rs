@@ -606,9 +606,8 @@ impl Population {
             .filter(|x| x.settlement == Some(market))
             .map(|x| (x.id, false, x.offers.as_slice()))
             .chain(
-                self.firms
-                    .iter()
-                    .filter(|f| f.is_open() && f.settlement == Some(market))
+                self.open_firms()
+                    .filter(|f| f.settlement == Some(market))
                     .map(|f| (f.id, true, f.offers.as_slice())),
             );
         let mut out = Vec::new();

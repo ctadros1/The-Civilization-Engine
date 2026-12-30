@@ -338,7 +338,7 @@ impl Population {
                         .map(|(&g, kg)| kg * price.get(g).copied().unwrap_or(0.0))
                         .sum()
                 });
-                for firm in self.firms.iter().filter(|f| f.is_open() && f.owner == h.id) {
+                for firm in self.open_firms().filter(|f| f.owner == h.id) {
                     w.goods_h += value(&firm.stores_at_time(now, goods, h.sheltered));
                 }
                 for b in land

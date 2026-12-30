@@ -37,7 +37,7 @@ fn sellers(sim: &Sim) -> Vec<Seller<'_>> {
             firm: false,
             offers: &h.offers,
         })
-        .chain(pop.firms.iter().filter(|f| f.is_open()).map(|f| Seller {
+        .chain(pop.open_firms().map(|f| Seller {
             id: f.id,
             settlement: f.settlement,
             firm: true,
@@ -544,9 +544,8 @@ pub fn money_words(sim: &Sim, s: PermanentId) -> String {
         .map(|x| x.offers.as_slice())
         .chain(
             sim.people
-                .firms
-                .iter()
-                .filter(|f| f.is_open() && f.settlement == Some(s))
+                .open_firms()
+                .filter(|f| f.settlement == Some(s))
                 .map(|f| f.offers.as_slice()),
         )
         .filter(|o| !o.is_empty())

@@ -90,6 +90,7 @@ impl Population {
             ("decision receipts", receipts),
             ("households", self.households.heap_bytes() + households),
             ("ties", ties),
+            ("workshops by id", self.firm_index.heap_bytes()),
             ("records of everyone", tree(&self.records) + residences),
             ("chronicle", list(&self.chronicle)),
             ("days shown of people by household", blocks),

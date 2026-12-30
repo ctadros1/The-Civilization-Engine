@@ -180,9 +180,8 @@ impl Population {
             .filter(|x| {
                 let mut rows = x.offers.clone();
                 rows.extend(
-                    self.firms
-                        .iter()
-                        .filter(|f| f.owner == x.id && f.is_open())
+                    self.open_firms()
+                        .filter(|f| f.owner == x.id)
                         .flat_map(|f| f.offers.iter().copied()),
                 );
                 !self.covered(ctx, x.id, def, &rows).is_empty()
@@ -264,9 +263,8 @@ impl Population {
                 let hour = self.hour_kcal(ctx, x);
                 let mut rows = x.offers.clone();
                 rows.extend(
-                    self.firms
-                        .iter()
-                        .filter(|f| f.owner == hh && f.is_open())
+                    self.open_firms()
+                        .filter(|f| f.owner == hh)
                         .flat_map(|f| f.offers.iter().copied()),
                 );
                 let covered = self.covered(ctx, hh, def, &rows);

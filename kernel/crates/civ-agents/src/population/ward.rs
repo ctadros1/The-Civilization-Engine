@@ -118,6 +118,7 @@ classed! {
         handled_probe: own!(Count),
         markets: own!(Place),
         firms: own!(Household, "its owner's"),
+        firm_index: own!(Derived, "each place's own workshops, once places are lived apart"),
         wealth_years: own!(Place),
         knowledge: own!(Place),
         enrolments: own!(Person, "a learner's, with a teacher of another household"),

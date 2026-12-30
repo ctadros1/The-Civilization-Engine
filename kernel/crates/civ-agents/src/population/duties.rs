@@ -73,9 +73,8 @@ impl Population {
         self.household(household)
             .is_some_and(|x| x.offers.iter().any(|o| of(o.good)))
             || self
-                .firms
-                .iter()
-                .filter(|f| f.owner == household && f.closed.is_none())
+                .open_firms()
+                .filter(|f| f.owner == household)
                 .any(|f| f.offers.iter().any(|o| of(o.good)))
     }
 

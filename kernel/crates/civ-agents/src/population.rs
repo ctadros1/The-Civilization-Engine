@@ -89,6 +89,7 @@ mod money;
 mod moving;
 mod norm;
 mod notes;
+mod open_firms;
 mod opinion;
 mod payments;
 mod picking;
@@ -1026,6 +1027,8 @@ pub struct Population {
     pub markets: Vec<crate::market::Market>,
     /// Every firm there has been, open and closed, in the order they were founded (slice J).
     pub firms: Vec<crate::firm::Firm>,
+    /// Where each firm stands in that list, and which are open: worked out from it.
+    firm_index: open_firms::FirmIndex,
     /// Each settlement's wealth measures at the end of each year, oldest first (ADR-0007 §4).
     pub wealth_years: Vec<crate::wealth::WealthYear>,
     /// Each settlement's record of the techniques it came to know and lost, oldest first
@@ -2210,9 +2213,10 @@ impl Population {
     }
 
     /// Builds the settlement index again if households may have been changed by hand since it
-    /// was built (as tests do, after [`Population::forget_derived`]). The world calls it before
-    /// each advance.
+    /// was built (as tests do, after [`Population::forget_derived`]), and has the index of
+    /// workshops know every firm. The world calls it before each advance.
     pub fn refresh_settled(&mut self) {
+        self.index_firms();
         if self.settled_stale {
             self.build_settled();
         }
@@ -2337,6 +2341,7 @@ impl Population {
         self.index = self.people.iter().map(|(h, p)| (p.id, h)).collect();
         self.hh_index = self.households.iter().map(|(h, x)| (x.id, h)).collect();
         self.build_settled();
+        self.index_firms_afresh();
         self.homes.clear();
         self.places.clear();
         self.routes.clear();
@@ -3084,6 +3089,7 @@ impl Population {
             .clear();
         self.children_indexed = usize::MAX;
         self.settled_stale = true;
+        self.firm_index = open_firms::FirmIndex::default();
         self.forget_offers();
         self.boat_fields.clear();
         self.across_fields.clear();
@@ -5031,11 +5037,9 @@ impl Population {
         }
         let places = ctx.params.build.home_work_places;
         let mut firms: Vec<&crate::firm::Firm> = self
-            .firms
-            .iter()
+            .open_firms()
             .filter(|f| {
-                f.is_open()
-                    && f.owner == hh.id
+                f.owner == hh.id
                     && u32::from(f.at_once(day)) > places
                     && !mine().any(|b| b.firm == Some(f.id) && b.standing())
             })

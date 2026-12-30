@@ -123,8 +123,8 @@ impl Economy {
                 food_kcal += stock_kcal(&stores_now(h, now, &rules.people, goods), goods);
                 asks.extend(ask(&h.offers));
             }
-            for f in &sim.people().firms {
-                if f.is_open() && f.settlement == Some(s.id) {
+            for f in sim.people().open_firms() {
+                if f.settlement == Some(s.id) {
                     asks.extend(ask(&f.offers));
                 }
             }

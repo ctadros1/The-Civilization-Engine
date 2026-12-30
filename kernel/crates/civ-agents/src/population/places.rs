@@ -204,9 +204,8 @@ impl Population {
                     .map(|x| (x.id, false, x.offers.as_slice()))
                     .into_iter()
                     .chain(
-                        self.firms
-                            .iter()
-                            .filter(|f| f.owner == th && f.is_open())
+                        self.open_firms()
+                            .filter(|f| f.owner == th)
                             .map(|f| (f.id, true, f.offers.as_slice())),
                     );
                 for (seller, firm, offers) in own {

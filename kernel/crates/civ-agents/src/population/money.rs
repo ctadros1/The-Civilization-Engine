@@ -465,13 +465,9 @@ impl Population {
             .filter(|x| x.settlement == Some(settlement) && x.id != hh && !x.offers.is_empty())
             .map(|x| x.offers.as_slice())
             .chain(
-                self.firms
-                    .iter()
+                self.open_firms()
                     .filter(|f| {
-                        f.is_open()
-                            && f.settlement == Some(settlement)
-                            && f.owner != hh
-                            && !f.offers.is_empty()
+                        f.settlement == Some(settlement) && f.owner != hh && !f.offers.is_empty()
                     })
                     .map(|f| f.offers.as_slice()),
             )

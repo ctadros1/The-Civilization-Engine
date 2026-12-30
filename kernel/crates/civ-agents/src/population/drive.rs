@@ -1010,11 +1010,7 @@ impl Population {
             return false;
         };
         let held = |t: usize| hh.stores.get(t).copied().unwrap_or(0.0);
-        let shops: Vec<_> = self
-            .firms
-            .iter()
-            .filter(|f| f.is_open() && f.owner == hh.id)
-            .collect();
+        let shops: Vec<_> = self.open_firms().filter(|f| f.owner == hh.id).collect();
         catalog.recipes.iter().any(|r| {
             let Some(&(out, per)) = r.outputs.first() else {
                 return false;

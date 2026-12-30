@@ -897,8 +897,8 @@ fn report_prices(sim: &Sim, out: &mut dyn Write) -> anyhow::Result<()> {
                 seller(&h.offers);
             }
         }
-        for f in &pop.firms {
-            if f.is_open() && f.settlement == Some(m.settlement) {
+        for f in pop.open_firms() {
+            if f.settlement == Some(m.settlement) {
                 seller(&f.offers);
             }
         }
@@ -1013,7 +1013,7 @@ fn report_firms(sim: &Sim, start: civ_core::SimTime, out: &mut dyn Write) -> any
     let pop = sim.people();
     let goods = &sim.rules().catalog.goods;
     let name = |f: &civ_agents::firm::Firm| f.name(&pop.name_of(f.founder), goods);
-    let open: Vec<String> = pop.firms.iter().filter(|f| f.is_open()).map(name).collect();
+    let open: Vec<String> = pop.open_firms().map(name).collect();
     let closed: Vec<String> = pop
         .firms
         .iter()

@@ -334,9 +334,8 @@ impl Population {
             .filter(|x| x.id != hh.id)
             .any(|x| x.offers.iter().any(offers))
             || self
-                .firms
-                .iter()
-                .filter(|f| f.is_open() && f.settlement == Some(s) && f.owner != hh.id)
+                .open_firms()
+                .filter(|f| f.settlement == Some(s) && f.owner != hh.id)
                 .any(|f| f.offers.iter().any(offers))
     }
 
@@ -1032,11 +1031,7 @@ impl Population {
         let (catalog, params) = (ctx.catalog, ctx.params);
         let goods = &catalog.goods;
         let mut out = vec![0.0f64; goods.len()];
-        for f in self
-            .firms
-            .iter()
-            .filter(|f| f.owner == hh.id && f.is_open())
-        {
+        for f in self.open_firms().filter(|f| f.owner == hh.id) {
             for &line in &f.lines {
                 for r in catalog.recipes.iter().filter(|r| {
                     r.outputs.iter().any(|&(o, _)| o == usize::from(line))
@@ -1086,9 +1081,8 @@ impl Population {
         }
         // Workshops are reviewed on their owners' day.
         let firms: Vec<PermanentId> = self
-            .firms
-            .iter()
-            .filter(|f| f.is_open() && (f.owner.get() as i64 + day).rem_euclid(review_days) == 0)
+            .open_firms()
+            .filter(|f| (f.owner.get() as i64 + day).rem_euclid(review_days) == 0)
             .map(|f| f.id)
             .collect();
         for id in firms {
@@ -1167,9 +1161,8 @@ impl Population {
             .filter(|x| x.settlement == Some(settlement) && x.id != id)
             .flat_map(|x| x.offers.iter().map(|o| usize::from(o.good)))
             .chain(
-                self.firms
-                    .iter()
-                    .filter(|f| f.is_open() && f.settlement == Some(settlement) && f.owner != id)
+                self.open_firms()
+                    .filter(|f| f.settlement == Some(settlement) && f.owner != id)
                     .flat_map(|f| f.offers.iter().map(|o| usize::from(o.good))),
             )
             .collect();
@@ -1616,11 +1609,9 @@ impl Population {
         let here = move |s: Option<PermanentId>| only.is_some() || s == Some(settlement);
         // The workshops among them (at their owners' homes), not its own.
         let firms = self
-            .firms
-            .iter()
+            .open_firms()
             .filter(move |f| {
-                f.is_open()
-                    && f.owner != hh.id
+                f.owner != hh.id
                     && here(f.settlement)
                     && !f.offers.is_empty()
                     && only.is_none_or(|s| s == f.id)
@@ -2081,9 +2072,8 @@ impl Population {
             }
         }
         for f in self
-            .firms
-            .iter()
-            .filter(|f| f.is_open() && f.owner != hh.id && f.settlement == Some(settlement))
+            .open_firms()
+            .filter(|f| f.owner != hh.id && f.settlement == Some(settlement))
         {
             let offers = of_good(&f.offers);
             let Some(owner) = self.household(f.owner).filter(|_| !offers.is_empty()) else {
@@ -2376,7 +2366,7 @@ impl Population {
                         * d.paid
                 });
             let keep = params.firm.book_entries;
-            if let Some(f) = self.firms.iter_mut().find(|f| f.id == seller) {
+            if let Some(f) = self.firm_mut(seller) {
                 shrink(&mut f.offers);
                 let entry = |kind, good: usize, amount: f64| Entry {
                     at: now,
@@ -2559,7 +2549,7 @@ impl Population {
                 note(s, &h.offers);
             }
         }
-        for f in self.firms.iter().filter(|f| f.is_open()) {
+        for f in self.open_firms() {
             if let Some(s) = f.settlement {
                 note(s, &f.offers);
             }
@@ -2990,8 +2980,8 @@ impl Population {
                         add(&x.offers);
                     }
                 }
-                for f in self.firms.iter() {
-                    if f.is_open() && f.settlement == Some(home) {
+                for f in self.open_firms() {
+                    if f.settlement == Some(home) {
                         add(&f.offers);
                     }
                 }
@@ -3636,9 +3626,8 @@ impl Population {
             self.households_in(settlement)
                 .flat_map(|x| x.offers.iter())
                 .chain(
-                    self.firms
-                        .iter()
-                        .filter(|f| f.is_open() && f.settlement == Some(settlement))
+                    self.open_firms()
+                        .filter(|f| f.settlement == Some(settlement))
                         .flat_map(|f| f.offers.iter()),
                 )
                 .any(|o| usize::from(o.good) == t)

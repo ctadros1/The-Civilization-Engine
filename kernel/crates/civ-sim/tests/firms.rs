@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
-use civ_agents::firm::{BookKind, Exit};
+use civ_agents::firm::{BookKind, Exit, Firm};
 use civ_agents::history::ChronicleKind;
 use civ_agents::market::Market;
 use civ_agents::person::{Step, Target};
@@ -1358,4 +1358,183 @@ fn a_workshop_whose_owners_end_with_no_heir_closes_as_its_owner_gone() {
     let f = sim.people().firm(firm).expect("the workshop's record");
     assert!(!f.is_open());
     assert_eq!(f.closed.map(|(_, why)| why), Some(Exit::OwnerGone));
+}
+
+/// Two founding groups of 30 on a river valley with a fixed identity, a day old.
+fn two_villages() -> Sim {
+    let mut sim = Sim::create_for_tests(
+        &NewWorld {
+            name: "Workshops".to_owned(),
+            seed: 10,
+            preset_id: "core:worldgen/river_valley".to_owned(),
+            size_cells: 768,
+            band_size: 30,
+            neighbours: vec![30],
+            neighbours_known: true,
+            start_id: String::new(),
+            cultures: Vec::new(),
+            regime_id: String::new(),
+        },
+        content(),
+        [7; 16],
+    )
+    .expect("generates");
+    assert_eq!(sim.land().settlements.len(), 2);
+    sim.advance_minutes(24 * 60).expect("advances");
+    sim
+}
+
+/// The households of settlement `s` with a grown member, and that member, in id order.
+fn keepers(sim: &Sim, s: PermanentId) -> Vec<(PermanentId, PermanentId)> {
+    let (pop, now) = (sim.people(), sim.now());
+    let mut out: Vec<(PermanentId, PermanentId)> = pop
+        .households
+        .iter()
+        .filter(|(_, h)| h.settlement == Some(s))
+        .filter_map(|(_, h)| {
+            let grown = h
+                .members
+                .iter()
+                .copied()
+                .find(|&m| pop.person(m).is_some_and(|p| p.age_years(now) >= 20.0))?;
+            Some((h.id, grown))
+        })
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+/// Household `keeper` sets up a workshop making `good`.
+fn found(sim: &mut Sim, keeper: (PermanentId, PermanentId), good: usize) -> PermanentId {
+    sim.with_ctx_for_tests(|pop, ctx| pop.found_firm_for_tests(ctx, keeper.0, keeper.1, good))
+        .expect("a workshop")
+}
+
+/// What the index of workshops finds is what a walk of every workshop there has been finds: each
+/// by its id, the open ones in the order they were founded, and whose makes what.
+fn index_agrees(sim: &Sim, when: &str) {
+    let pop = sim.people();
+    for f in &pop.firms {
+        let found = pop.firm(f.id).expect("on record");
+        assert!(std::ptr::eq(found, f), "{when}: firm {}", f.id);
+    }
+    let open: Vec<PermanentId> = pop.open_firms().map(|f| f.id).collect();
+    let walked: Vec<PermanentId> = pop
+        .firms
+        .iter()
+        .filter(|f| f.is_open())
+        .map(|f| f.id)
+        .collect();
+    assert_eq!(open, walked, "{when}");
+    for (_, h) in pop.households.iter() {
+        assert!(pop.firm(h.id).is_none(), "{when}: a household is no firm");
+        for g in pop.firms.iter().flat_map(|f| &f.lines) {
+            let walked = pop
+                .firms
+                .iter()
+                .find(|f| f.is_open() && f.owner == h.id && f.lines.contains(g))
+                .map(|f| f.id);
+            let found = pop.workshop_of(h.id, usize::from(*g));
+            assert_eq!(found, walked, "{when}: good {g} of household {}", h.id);
+        }
+    }
+}
+
+#[test]
+fn the_index_of_workshops_finds_what_a_walk_of_them_all_does() {
+    // L14: a closed workshop stays on record for good, and nothing walks it any more.
+    let mut sim = two_villages();
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let goods = sim.rules().catalog.goods.clone();
+    let good = |id: &str| goods.iter().position(|d| d.id == id).expect(id);
+    let (brick, sickle) = (good("core:good/brick"), good("core:good/sickle"));
+    let (here, there) = (keepers(&sim, a), keepers(&sim, b));
+    assert!(here.len() >= 3 && !there.is_empty());
+    let closed = |sim: &Sim, id: PermanentId| {
+        let f = sim.people().firm(id).expect("on record");
+        f.closed.map(|(_, why)| why)
+    };
+
+    // Founded, and founded again: the same one.
+    let one = found(&mut sim, here[0], brick);
+    index_agrees(&sim, "one founded");
+    assert_eq!(found(&mut sim, here[0], brick), one);
+    let two = found(&mut sim, here[1], brick);
+    let other_line = found(&mut sim, here[1], sickle);
+    let three = found(&mut sim, here[2], brick);
+    let far = found(&mut sim, there[0], brick);
+    index_agrees(&sim, "five founded");
+    assert_eq!(sim.people().open_firms().count(), 5);
+
+    // Closed, and another set up in its place by the same household.
+    sim.with_ctx_for_tests(|pop, ctx| pop.close_firm_for_tests(ctx, two, Exit::Idle));
+    index_agrees(&sim, "one closed");
+    assert_eq!(closed(&sim, two), Some(Exit::Idle));
+    assert_eq!(sim.people().workshop_of(here[1].0, brick), None);
+    let again = found(&mut sim, here[1], brick);
+    assert_ne!(again, two, "a closed workshop does not open again");
+    index_agrees(&sim, "another in its place");
+
+    // Its owners join another household, and it goes with them.
+    sim.with_ctx_for_tests(|pop, ctx| pop.merge_household_for_tests(ctx, here[0].0, here[1].0));
+    index_agrees(&sim, "its owners joined another household");
+    assert_eq!(closed(&sim, one), None);
+    let owner = sim.people().firm(one).map(|f| f.owner);
+    assert_eq!(owner, Some(here[1].0));
+
+    // Its owners all die: it goes to an heir's household or closes.
+    let dying = sim
+        .people()
+        .household(here[2].0)
+        .expect("it")
+        .members
+        .clone();
+    for m in dying {
+        sim.with_ctx_for_tests(|pop, ctx| pop.die_for_tests(ctx, m));
+        index_agrees(&sim, "one of its owners died");
+    }
+    assert!(sim.people().household(here[2].0).is_none(), "nobody left");
+    let kept = sim.people().firm(three).expect("on record");
+    assert!(!kept.is_open() || kept.owner != here[2].0);
+
+    // Its owners move away: it closes.
+    sim.with_ctx_for_tests(|pop, ctx| pop.relocate_for_tests(ctx, there[0].0, a));
+    index_agrees(&sim, "its owners moved away");
+    assert_eq!(closed(&sim, far), Some(Exit::OwnerGone));
+    assert_eq!(closed(&sim, other_line), None);
+
+    // Lived on, and put on record by hand as tests do.
+    sim.advance_minutes(2 * 24 * 60).expect("advances");
+    index_agrees(&sim, "two days on");
+    let (id, now) = (sim.allocate_id_for_tests(), sim.now());
+    let (keeper, who) = keepers(&sim, a)[0];
+    sim.people_mut_for_tests().firms.push(Firm::new(
+        id,
+        keeper,
+        who,
+        Some(a),
+        brick as u16,
+        goods.len(),
+        now,
+    ));
+    index_agrees(&sim, "one put on record by hand");
+    sim.advance_minutes(60).expect("advances");
+    index_agrees(&sim, "an hour on");
+
+    // Loaded, the index is worked out again.
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let saves = SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("save dir");
+    let saved = persist::save(&mut sim, &saves, SaveKind::Manual, "index").expect("saves");
+    let mut loaded = persist::load(&saved.path, content()).expect("loads");
+    index_agrees(&loaded, "loaded");
+    let ids = |s: &Sim| {
+        let open = s.people().open_firms();
+        open.map(|f| f.id).collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&loaded), ids(&sim));
+    loaded.with_ctx_for_tests(|pop, ctx| pop.close_firm_for_tests(ctx, again, Exit::Idle));
+    index_agrees(&loaded, "one closed after loading");
+    let fresh = keepers(&loaded, b)[0];
+    found(&mut loaded, fresh, sickle);
+    index_agrees(&loaded, "one founded after loading");
 }

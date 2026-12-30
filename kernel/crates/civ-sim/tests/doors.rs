@@ -542,9 +542,17 @@ fn who_finds_the_bloomery_comes_on_forging_at_making_their_tools_with_no_bloom_a
 }
 
 /// Years a founding is given to come from its pots to a forged tool. A tuning value of these
-/// scenes: at the greatest pace the four finds take some 650 hours of trying on average, and 120
-/// people try some 2,800 a year (docs/briefs/breadth-first.md §3), so they need two or three years
-/// where a tenth of it all goes to the step they are at.
+/// scenes, set by a sum that was wrong. The four finds, firing, charcoal, the bloomery and forging,
+/// take some 650 hours of trying on average at the greatest pace (240, 120, 240 and 48), one after
+/// another. The sum gave a tenth of all the trying of 120 people, some 280 hours a year, to the
+/// step they are at. What was measured on 25 December, in the one world of the three that tried at
+/// one step throughout, is 41 hours a year at firing: only curiosity leads there, shared with all
+/// else a home is curious about, and the villages shrank to 87, 46 and 64 people. At 41 hours a
+/// year ten years bring some 28 % of foundings through all four, and all three of [`SEEDS`] about
+/// 2 % of the time. So the scene that asks it of all three is red, and is so for want of hours with
+/// every rule working as it is written; it is left red, neither eased nor given more years, until
+/// the hours are there. That the doors to charcoal, the bloomery and forging stand open is proved a
+/// step at a time above.
 const YEARS: i64 = 10;
 
 /// A founding of 120 at the greatest pace, nobody shown or given anything: the day one of them first
@@ -593,6 +601,9 @@ const SEEDS: [u64; 3] = [5, 6, 7];
 ///     kernel/crates/civ-agents/src/knowledge.rs
 /// git checkout HEAD -- kernel/crates/civ-agents/src
 /// ```
+///
+/// It is red, for want of hours and not of a rule ([`YEARS`]). While it is, the two scenes below
+/// with a part taken out prove nothing: no tool is forged with the parts in either.
 #[test]
 #[ignore = "three lives of up to ten years: cargo test --profile simcheck -p civ-sim --test scenes -- --ignored doors::at_the_greatest_pace --nocapture"]
 fn at_the_greatest_pace_a_settlement_comes_from_pots_to_a_forged_tool() {

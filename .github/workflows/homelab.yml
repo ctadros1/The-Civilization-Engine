@@ -129,74 +129,52 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          # Diagnostic (scratch, never merged): the household day's claims, step 2 (PROJECT_PLAN section 9, "A
-          # household day weighs again after a claim, and claims are counted"). BASE against DRAW in the seven
-          # worlds of run 51677503220, looking for harm first. The rule was written before step 1 was run.
-          all=20400; SECONDS=0
-          export CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0
-          declare -A at=( [base]=87da00f4370a9dbe6d394d4724cbb81b413100fd [draw]=2d3d8e26433cf52e8e774f8e478310bcbece5f91 )
-          A="$RUNNER_TEMP/arc"; mkdir -p "$A"; W=$(mktemp -d "$RUNNER_TEMP/claims2.XXXXXX")
+          # Diagnostic (scratch, never merged): slices written without a compiler are built for the first time.
+          # Clippy with warnings denied, then the crates' own tests, then the scenes each slice touches.
+          # Read the EXIT lines, never the job's colour.
+          set +e; export CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0; SECONDS=0; all=20400
+          A="$RUNNER_TEMP/arc"; mkdir -p "$A"; W=$(mktemp -d "$RUNNER_TEMP/first.XXXXXX")
           nproc; free -g | sed -n 2p; df -h "$RUNNER_TEMP" | tail -1; uptime
-          for s in base draw; do
-            git worktree add --detach "$W/$s" "${at[$s]}"; code=0
-            ( cd "$W/$s/kernel"; CARGO_TARGET_DIR="$W/target-$s" cargo build --locked --release -p civ-host ) > "$W/build-$s.txt" 2>&1 || code=$?
-            echo "EXIT build-$s $code; civ-agents compiled $(grep -c 'Compiling civ-agents ' "$W/build-$s.txt" || true) time(s); $SECONDS s in all" | tee -a "$A/exits.txt"
-            if (( code )); then tail -60 "$W/build-$s.txt"; exit 1; fi
-          done
-          sha256sum "$W"/target-*/release/civ-host | tee -a "$A/exits.txt"
-          one() { # NAME SIDE ARGS...
-            local name=$1 s=$2 code=0 left=$(( all - SECONDS )); shift 2
-            if (( left < 300 )); then echo "NOT FINISHED $name-$s: no time was left to begin it" | tee "$A/$name-$s.txt"; return 0; fi
-            cd "$W/$s/kernel" # each side reads its own tree's content
-            timeout -k 30 "$left" "$W/target-$s/release/civ-host" arc --size 2048 --every 1 \
-              --identity 5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d5d "$@" > "$A/$name-$s.txt" 2>&1 || code=$?
-            if (( code )); then echo "NOT FINISHED $name-$s: stopped with $code" >> "$A/$name-$s.txt"; fi
-            echo "EXIT $name-$s $code; $SECONDS s in all" | tee -a "$A/exits.txt"
+          run() { # NAME COMMAND: its whole output kept, its end and its failures in the results
+            local name=$1 code=0 left=$(( all - SECONDS )); shift
+            if (( left < 120 )); then echo "EXIT $name not begun: no time left" | tee -a "$A/exits.txt"; return 0; fi
+            timeout -k 30 "$left" "$@" > "$W/$name.log" 2>&1 || code=$?
+            echo "EXIT $name $code; $SECONDS s in all; $(grep -h '^test result' "$W/$name.log" | tr '\n' ' ')" | tee -a "$A/exits.txt"
+            if (( code )); then { echo "##### $name"; grep -nE -A14 '^(error|warning)' "$W/$name.log" | head -400
+              grep -nE '\.\.\. FAILED|panicked at' -A6 "$W/$name.log" | head -300; tail -15 "$W/$name.log"; } > "$A/fail-$name.txt"; fi
+            return 0
           }
-          start() { while (( $(jobs -rp | wc -l) >= $(nproc) )); do wait -n || true; done; one "$@" & }
-          # The largest first, both sides of a world together, so that time running out never leaves one side alone.
-          for s in base draw; do start seed2-20x050 $s --seed 2 --groups 20 --years 3 --band 50; done
-          for b in 125 100 70 40; do for s in base draw; do start "seed2-band$b" $s --seed 2 --groups 4 --years 4 --band $b; done; done
-          for b in 125 50; do for s in base draw; do start "seed3-band$b" $s --seed 3 --groups 4 --years 4 --band $b; done; done
-          wait
-          # The figures of the rule, H to M, for each side; a world cut short on either side is left out of both and named.
-          python3 -I - "$A" > "$A/figures.txt" 2>&1 <<'PY' || true
-          import re, sys, os
-          A = sys.argv[1]
-          worlds = ['seed2-20x050','seed2-band125','seed2-band100','seed2-band70','seed2-band40','seed3-band125','seed3-band50']
-          def read(f):
-              t = open(f).read()
-              if 'NOT FINISHED' in t: return None
-              y = {}
-              for part in re.split(r'(?m)^(?=year \d+ \()', t)[1:]:
-                  n = int(re.match(r'year (\d+)', part)[1]); d = {'people': int(re.search(r': (\d+) people', part)[1])}
-                  m = re.search(r'as the sowing window closed: (\d+) people, .*?([\d.]+) with each piece of ground once \(([\d.]+) a head\), -?([\d.]+) prepared', part)
-                  if m: d.update(at=int(m[1]), ha=float(m[2]), lapsed=float(m[4]))
-                  m = re.search(r'without a roof on 1 November: (\d+) of (\d+)', part)
-                  if m: d.update(roofless=int(m[1]), homes=int(m[2]))
-                  m = re.search(r'deaths: (\d+) \((.*?)\)', part)
-                  if m:
-                      h = re.search(r'hunger (\d+)', m[2]); d.update(dead=int(m[1]), hunger=int(h[1]) if h else 0)
-                  m = re.search(r"fields on another field's ground: (\d+)", part)
-                  if m: d['double'] = int(m[1])
-                  y[n] = d
-              return y
-          R = {}
-          for w in worlds:
-              p = {s: read(os.path.join(A, f'{w}-{s}.txt')) if os.path.exists(os.path.join(A, f'{w}-{s}.txt')) else None for s in ('base','draw')}
-              if None in p.values(): print('LEFT OUT, cut short:', w); continue
-              R[w] = p
-              for s in ('base','draw'):
-                  print(w, s, '; '.join(f"year {n}: {d['people']} people, {d.get('ha',0)/max(1,d.get('at',1)):.3f} ha a head, {d.get('hunger','-')} hunger of {d.get('dead','-')} dead, {d.get('double','-')} doubled" for n, d in sorted(p[s].items())))
-          def mean(x): return sum(x) / len(x) if x else float('nan')
-          for s in ('base','draw'):
-              g = lambda n: [R[w][s][n]['ha'] / R[w][s][n]['at'] for w in R if 'ha' in R[w][s].get(n, {})]
-              c = lambda k, ns: sum(R[w][s][n].get(k, 0) for w in R for n in ns if n in R[w][s])
-              print(f"{s}: H year 1 ground {mean(g(1)):.4f} ha a head; I year 2 {mean(g(2)):.4f}; J roofless year 1 {c('roofless',[1])} of {c('homes',[1])}; "
-                    f"K lapsed years 1 and 2 {c('lapsed',[1,2])/max(1,c('at',[1,2])):.4f} ha a head; L hunger deaths years 2 to 4 {c('hunger',[2,3,4])}; M all deaths years 1 to 4 {c('dead',[1,2,3,4])}")
-          print('I, each world, draw less base:', ' '.join(f"{w} {R[w]['draw'][2]['ha']/R[w]['draw'][2]['at']-R[w]['base'][2]['ha']/R[w]['base'][2]['at']:+.4f}" for w in R if 'ha' in R[w]['base'].get(2, {}) and 'ha' in R[w]['draw'].get(2, {})))
-          PY
-          echo "EXIT figures; $SECONDS s in all"
+          slice() { # NAME REF SCENES...
+            local n=$1 at; at=$2; shift 2
+            git worktree add --detach "$W/$n" "$at"; echo "$n is $at" | tee -a "$A/exits.txt"
+            # One build folder: every file is made newer than the last build, or a slice takes the last one's crates.
+            find "$W/$n" -type f -not -name .git -exec touch {} +
+            pushd "$W/$n/kernel" > /dev/null; export CARGO_TARGET_DIR="$W/target"
+            run "$n-clippy" cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
+            run "$n-lib" cargo test --locked --profile simcheck --no-fail-fast -p civ-content -p civ-land -p civ-agents
+            run "$n-scenes" cargo test --locked --profile simcheck -p civ-sim --test scenes -- "$@"
+            echo "$n: civ-agents built $(cat "$W/$n"-*.log | grep -cE "(Compiling|Checking) civ-agents ") times, 3 wanted" | tee -a "$A/exits.txt"
+            popd > /dev/null; df -h "$RUNNER_TEMP" | tail -1
+          }
+          slice spread 5abcf0f737e820b210968adc5dd589ce24eeeaf8 spread_day:: drives:: resolution:: going_on_alike:: modes:: roundtrip:: start:: culture:: deposits:: wages:: works:: mills:: lamps:: old_saves:: observation:: snapshots::
+          run spread-others cargo test --locked --manifest-path "$W/spread/kernel/Cargo.toml" --profile simcheck --no-fail-fast -p civ-schema -p civ-core -p civ-host
+          run spread-year cargo test --locked --manifest-path "$W/spread/kernel/Cargo.toml" --profile simcheck -p civ-sim --test scenes -- --ignored spread_day::
+          slice machines 490da0404f5e56b887f82fb02831d8135f3b86d3 over_years:: best_way:: coal:: wires:: drives:: mills:: lamps:: gas:: worth:: wants:: salvage:: destructor:: works:: firms:: market:: fetch:: money:: metal:: iron:: copper:: steel:: giving_up:: mending:: resolution:: telegraph:: roundtrip:: old_saves:: going_on_alike:: sleeping_rows::
+          # The commits that say they change nothing: each side its own folder and its own build, every section compared.
+          pair() { # NAME REF
+            git worktree add --detach "$W/p-$1" "$2"; find "$W/p-$1" -type f -not -name .git -exec touch {} +
+            run "pair-build-$1" env CARGO_TARGET_DIR="$W/t-$1" cargo build --release --locked --manifest-path "$W/p-$1/kernel/Cargo.toml" -p civ-sim --example bench_village
+            local B="$W/t-$1/release/examples/bench_village"; ( cd "$W/p-$1/kernel" || exit 0
+            timeout 2400 "$B" --people 500 --days 60 --digest > "$W/d-$1-village.txt" 2>&1
+            timeout 2400 "$B" --seed 1 --people 60 --groups 10 --size 2048 --known --max --days 40 --digest > "$W/d-$1-ten.txt" 2>&1
+            timeout 2400 "$B" --seed 1 --people 60 --groups 10 --size 2048 --known --household 1 --days 40 --digest > "$W/d-$1-house.txt" 2>&1 )
+          }
+          against() { # BASE SIDE
+            local x; for x in village ten house; do { echo "## $x, $1 against $2: $(grep -c "^digest" "$W/d-$1-$x.txt") and $(grep -c "^digest" "$W/d-$2-$x.txt") digest lines"
+              diff <(grep "^digest" "$W/d-$1-$x.txt") <(grep "^digest" "$W/d-$2-$x.txt"); tail -4 "$W/d-$2-$x.txt"; } >> "$A/pairs.txt"; done
+          }
+          pair daybase 34101af71cb4c4e546e037910ab0d0bb0e64673d; pair spread 5abcf0f737e820b210968adc5dd589ce24eeeaf8
+          against daybase spread
           for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()

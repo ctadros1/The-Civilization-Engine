@@ -1606,9 +1606,11 @@ pub fn storehouse(
 
 /// The workshop a household would build for a firm that has had `at_once` people working for it
 /// at once: among the shapes of the work programs `programs` it may build with places for them
-/// all (for more than any has places for, the largest), the one taking the fewest hours in all
-/// (`carry_kg` a load), among those its means pay for in all (`budget_h` hours, as for a new
-/// home) and that take no more than `time_h` hours. `None` when none is affordable.
+/// all, the one taking the fewest hours in all (`carry_kg` a load), among those its means pay for
+/// in all (`budget_h` hours, as for a new home) and that take no more than `time_h` hours. For more
+/// than any has places for, the largest will do; and where that is beyond its means, the largest of
+/// the program that comes next, so a firm too poor for a works hall still gets a workshop (slice
+/// B21). `None` when none is affordable.
 pub fn workshop(
     buildings: &[BuildingDef],
     programs: &[usize],
@@ -1623,22 +1625,25 @@ pub fn workshop(
             .filter_map(|&p| buildings.get(p).map(|d| (p, d)))
             .filter(|(_, d)| d.use_ == civ_land::PlotUse::Work)
     };
-    // More at work at once than any workshop has places for: the largest.
-    let most = work()
-        .flat_map(|(_, d)| d.shapes.iter().map(|c| c.work_places))
-        .max()
-        .unwrap_or(0);
-    let at_once = at_once.min(most);
-    let mut best: Option<(usize, Shape, f64)> = None;
-    for (p, def) in work() {
-        for c in def.shapes.iter().filter(|c| c.work_places >= at_once) {
-            let h = c.hours(carry_kg);
-            if h <= budget_h && h <= time_h && best.is_none_or(|(_, _, b_h)| h < b_h) {
-                best = Some((p, c.shape, h));
+    // The most places each program offers, the roomiest first.
+    let mut most: Vec<u32> = work()
+        .filter_map(|(_, d)| d.shapes.iter().map(|c| c.work_places).max())
+        .collect();
+    most.sort_unstable_by(|a, b| b.cmp(a));
+    most.dedup();
+    most.into_iter().find_map(|most| {
+        let places = at_once.min(most);
+        let mut best: Option<(usize, Shape, f64)> = None;
+        for (p, def) in work() {
+            for c in def.shapes.iter().filter(|c| c.work_places >= places) {
+                let h = c.hours(carry_kg);
+                if h <= budget_h && h <= time_h && best.is_none_or(|(_, _, b_h)| h < b_h) {
+                    best = Some((p, c.shape, h));
+                }
             }
         }
-    }
-    best.map(|(p, shape, _)| (p, shape))
+        best.map(|(p, shape, _)| (p, shape))
+    })
 }
 
 /// Work on a building: what each of its stages needs, the stage under way and the hours done on

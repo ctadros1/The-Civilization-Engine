@@ -814,6 +814,223 @@ fn a_firm_busier_than_any_workshop_gets_the_largest() {
     );
 }
 
+/// A firm of ten or fewer still gets a workshop where its household could build a works hall, one
+/// of eleven or more a hall with places for them, and one whose means or time are short of any
+/// hall the largest workshop, as before there were halls (slice B21).
+#[test]
+fn a_firm_past_a_workshops_places_gets_a_hall_where_it_can_pay_for_one() {
+    let (shop, hall) = (
+        program("core:building/workshop"),
+        program("core:building/workshop_hall"),
+    );
+    let buildings = &content().catalog.buildings;
+    let choose = |at_once: u32, budget: f64, time: f64| {
+        build::workshop(buildings, &[shop, hall], at_once, CARRY, budget, time)
+    };
+    let places = |(p, shape): (usize, Shape)| {
+        buildings[p]
+            .shapes
+            .iter()
+            .find(|c| c.shape == shape)
+            .expect("a shape of its program")
+            .work_places
+    };
+    let most = |p: usize| {
+        buildings[p]
+            .shapes
+            .iter()
+            .map(|c| c.work_places)
+            .max()
+            .expect("shapes")
+    };
+    let least_h = |p: usize| {
+        buildings[p]
+            .shapes
+            .iter()
+            .map(|c| c.hours(CARRY))
+            .fold(f64::INFINITY, f64::min)
+    };
+    let (shop_most, hall_most) = (most(shop), most(hall));
+    // Up to a workshop's places, what it got when workshops were all there was.
+    for at_once in 1..=shop_most {
+        let alone = build::workshop(buildings, &[shop], at_once, CARRY, 1e9, 1e9);
+        assert_eq!(choose(at_once, 1e9, 1e9), alone, "{at_once} at once");
+    }
+    // Past them, a hall with places for all; past the largest hall's, the largest.
+    for at_once in shop_most + 1..=hall_most {
+        let got = choose(at_once, 1e9, 1e9).expect("a hall");
+        assert_eq!(got.0, hall, "{at_once} at once");
+        assert!(places(got) >= at_once, "{at_once} at once: {got:?}");
+    }
+    let largest = choose(hall_most + 9, 1e9, 1e9).expect("the largest hall");
+    assert_eq!((largest.0, places(largest)), (hall, hall_most));
+    // An hour short of the least hall, in means or in time, the largest workshop; short of that
+    // too, none.
+    let largest_shop = build::workshop(buildings, &[shop], shop_most, CARRY, 1e9, 1e9);
+    let short = least_h(hall) - 1.0;
+    assert_eq!(choose(shop_most + 1, short, 1e9), largest_shop);
+    assert_eq!(choose(shop_most + 1, 1e9, short), largest_shop);
+    let shop_h = largest_shop.map(|(p, shape)| hours(p, shape));
+    let shop_h = shop_h.expect("the largest workshop");
+    assert_eq!(choose(shop_most + 1, shop_h - 1.0, 1e9), None);
+}
+
+/// The month's storm of about one month in a thousand (the land's weather: a median of 0.25 kPa,
+/// its log spread 0.6) with the snow that may lie under it, pascals on a roof's plan.
+const HARD_PEAK_PA: f64 = 1_500.0;
+
+/// The least margin any group of a building of `shape` of program `p` keeps with its floors and
+/// lofts full, people on every floor off the ground and [`HARD_PEAK_PA`] on its roof, laid at the
+/// quality middling builders reach on average, and that group's kind: roofed in tile or in the
+/// program's own covering, its walls the program's own (`wall` 0) or masonry of a kind (1 to 3),
+/// to the taste `style`.
+fn least_margin(
+    p: usize,
+    shape: Shape,
+    tile: bool,
+    wall: u8,
+    style: Option<[i32; civ_agents::params::Taste::TRAITS]>,
+) -> (f64, civ_grammar::GroupKind) {
+    use civ_agents::structure::{self, G, Loads, Timber};
+    use civ_grammar::{GroupKind, Level, Stage, frame_materials, storage};
+    let catalog = &content().catalog;
+    let def = &catalog.buildings[p];
+    let wary = |yes: bool| if yes { 2.0 } else { 1.0 };
+    let fire = build::FireDesign {
+        caution_thatch: wary(tile),
+        caution_wattle: wary(wall > 0),
+        knows_rubble: wall == 1,
+        knows_mud_brick: wall == 2,
+        knows_firing: tile || wall == 3,
+        knows_lime: wall == 3,
+        knows_systems: [true, true, false, false, false],
+    };
+    let spec = build::design_cautious(
+        def,
+        &catalog.goods,
+        shape,
+        (100.0, 100.0),
+        None,
+        1.0,
+        style,
+        Some(fire),
+    )
+    .unwrap_or_else(|| panic!("{}: {shape:?} designed", def.id));
+    let e = civ_grammar::expand(&spec, &def.rules)
+        .unwrap_or_else(|e| panic!("{}: {shape:?}: {e}", def.id));
+    let masonry = e.groups.iter().any(|g| g.kind == GroupKind::MassWall);
+    assert_eq!(masonry, wall > 0, "{}: {shape:?} walls", def.id);
+    let area = |on: &dyn Fn(Level) -> bool| -> f64 {
+        e.spaces
+            .iter()
+            .filter(|s| on(s.level))
+            .map(|s| s.area_m2)
+            .sum()
+    };
+    let per = |kg: f64, m2: f64| if m2 > 0.0 { kg * G / m2 } else { 0.0 };
+    let slopes: f64 = e
+        .groups
+        .iter()
+        .filter(|g| g.kind == GroupKind::Covering)
+        .map(|g| g.area_m2)
+        .sum();
+    let covering =
+        e.stages[Stage::Roof.index()].materials_kg[usize::from(frame_materials::COVERING)];
+    let upper = area(&|l| l.above_ground());
+    let floors = area(&|l| l == Level::Ground) + upper;
+    let loads = Loads {
+        covering_pa: per(covering, slopes),
+        peak_pa: HARD_PEAK_PA,
+        loft_pa: per(e.storage_kg[storage::LOFT], area(&|l| l == Level::Loft)),
+        raised_pa: per(e.storage_kg[storage::RAISED], area(&|l| l == Level::Ground)),
+        upper_pa: if upper > 0.0 {
+            per(e.storage_kg[storage::FLOOR], floors)
+        } else {
+            0.0
+        },
+        live_pa: civ_agents::population::LIVE_PA,
+        infill_n: structure::infill_weight_n(&e, &def.rules),
+        casing_kg_m3: 0.0,
+        frame_kg_m3: structure::frame_kg_m3(&def.rules),
+    };
+    let quality = civ_agents::condition::expected_quality(
+        civ_agents::condition::MIDDLING_SKILL,
+        content().people.params.build.quality_spread,
+    ) as f32;
+    let start = civ_core::SimTime::from_minutes(0);
+    let mut least = (f64::INFINITY, GroupKind::Posts);
+    for g in &e.groups {
+        // As the daily check weighs them: a mass wall by its kind's figures, the rest by what
+        // they are made of.
+        let made_of = if g.kind == GroupKind::MassWall {
+            let (strength, density) = civ_agents::rules::masonry(&def.rules, g.spacing_cm);
+            Some(Timber {
+                bending_pa: 0.0,
+                compression_pa: strength,
+                stiffness_pa: 0.0,
+                creep: 0.0,
+                sustained: 1.0,
+                density_kg_m3: density,
+                burnt_keeps: None,
+                cast: None,
+                protection_min: 0.0,
+            })
+        } else {
+            structure::group_timber(&catalog.goods, def, g)
+        };
+        let Some(made_of) = made_of else { continue };
+        let c = civ_land::GroupCondition {
+            group: g.id,
+            quality,
+            loss: 0.0,
+            installed: start,
+            repaired: start,
+            state: civ_land::GroupState::Sound,
+        };
+        let m = structure::margin(g, &c, &e, &loads, &made_of).strength;
+        if m < least.0 {
+            least = (m, g.kind);
+        }
+    }
+    least
+}
+
+/// Every shape of the building programs slice B21 adds stands full, in a hard storm, as middling
+/// builders lay it: under thatch and under tile, on its own walls and on each kind of masonry,
+/// to the plainest and to the showiest taste its program allows.
+#[test]
+fn every_shape_of_the_later_buildings_stands() {
+    use civ_agents::params::Taste;
+    for id in ["core:building/workshop_hall"] {
+        let p = program(id);
+        let def = &content().catalog.buildings[p];
+        let tastes = [f32::MIN, f32::MAX]
+            .map(|v| civ_agents::style::held_to(&Taste::from_traits([v; Taste::TRAITS]), def));
+        assert!(!def.shapes.is_empty(), "{id} has shapes");
+        for tile in [false, true] {
+            for wall in 0..=3 {
+                let mut least = (f64::INFINITY, civ_grammar::GroupKind::Posts);
+                let mut of = None;
+                for c in &def.shapes {
+                    for style in [None, Some(tastes[0]), Some(tastes[1])] {
+                        let m = least_margin(p, c.shape, tile, wall, style);
+                        if m.0 < least.0 {
+                            least = m;
+                            of = Some((c.shape, style));
+                        }
+                    }
+                }
+                let (margin, kind) = least;
+                println!("{id}: tile {tile}, walls {wall}: {margin:.2} at {kind:?}, {of:?}");
+                assert!(
+                    margin > 1.0,
+                    "{id}: tile {tile}, walls {wall}: {margin} at {kind:?}, {of:?}"
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn a_firm_too_busy_to_house_leaves_the_next_firm_its_workshop() {
     // The means pay for a small workshop, not the largest: the busiest firm gets none, and the

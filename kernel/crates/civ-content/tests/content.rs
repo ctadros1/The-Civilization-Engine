@@ -1093,7 +1093,7 @@ fn buildings_check_their_numbers_and_materials() {
     }
     // People build programs that exist, among them at least one home the founders know how to
     // build; a horizon for storehouses is a number of days.
-    let programs = "programs = [\"core:building/hut\", \"core:building/longhouse\", \"core:building/granary\", \"core:building/workshop\"]";
+    let programs = "programs = [\"core:building/hut\", \"core:building/longhouse\", \"core:building/granary\", \"core:building/workshop\", \"core:building/workshop_hall\"]";
     for (to, code, needle) in [
         (
             "programs = [\"core:building/hut\", \"core:building/palace\"]",
@@ -1148,7 +1148,8 @@ fn buildings_check_their_numbers_and_materials() {
             "core:building/hut",
             "core:building/longhouse",
             "core:building/granary",
-            "core:building/workshop"
+            "core:building/workshop",
+            "core:building/workshop_hall"
         ]
     );
     // Frame programs: a longhouse, a raised granary and a workshop, their rules from `[frame]`.
@@ -1270,6 +1271,32 @@ fn buildings_check_their_numbers_and_materials() {
             );
         }
     }
+    // A works hall stands under the trusses its technique opens (slice B21): made of all a workshop
+    // may be, with more places than any workshop, and after it in the catalog's order, so nothing
+    // that names a program by its index moves.
+    let of = |id: &str| c.building_index(id).expect(id);
+    let (shop, works_hall) = (
+        of("core:building/workshop"),
+        of("core:building/workshop_hall"),
+    );
+    assert!(works_hall > shop);
+    let (shop, works_hall) = (&c.buildings[shop], &c.buildings[works_hall]);
+    assert_eq!(works_hall.use_, civ_land::PlotUse::Work);
+    assert_eq!(works_hall.materials, shop.materials);
+    assert_eq!(works_hall.systems, shop.systems);
+    assert!(works_hall.technique.is_some());
+    assert_eq!(works_hall.technique, works_hall.systems[0]);
+    let places = |b: &civ_agents::params::BuildingDef| -> Vec<u32> {
+        b.shapes.iter().map(|s| s.work_places).collect()
+    };
+    let (least, most) = (
+        places(works_hall).into_iter().min().expect("shapes"),
+        places(shop).into_iter().max().expect("shapes"),
+    );
+    assert!(
+        least > most,
+        "{least} places in the least hall, {most} in the largest workshop"
+    );
     // Framing and the systems it opens are found by building huts (M8d slice CZ); none is known
     // to founders.
     let building_huts = c

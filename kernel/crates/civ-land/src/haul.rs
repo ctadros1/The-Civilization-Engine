@@ -596,17 +596,25 @@ mod tests {
             work_h_m: 0.41,
             most_h: 1000.0,
         };
-        let tree = t.ease_tree((&full, &empty), &res, &|c| c < W * H, &near, costs);
-        let (cells, _) = tree
-            .way_from(&[(3 * W + 35, 0.0)])
-            .expect("a way worth looking at");
-        let eased = t
-            .eased_way((&full, &empty), &res, &cells, &BTreeSet::new())
-            .expect("a way");
+        let laying = |open: &dyn Fn(u32) -> bool| {
+            let tree = t.ease_tree((&full, &empty), &res, open, &near, costs);
+            let (cells, _) = tree
+                .way_from(&[(3 * W + 35, 0.0)])
+                .expect("a way worth looking at");
+            let eased = t
+                .eased_way((&full, &empty), &res, &cells, &BTreeSet::new())
+                .expect("a way");
+            (cells, eased)
+        };
+        // Kept to the trail's own row, it keeps to the trail where that serves, and lays the gap
+        // and the whole of the climb, back and forth across it.
+        let (cells, eased) = laying(&|c| c / W == 3);
         let laid: BTreeSet<u32> = eased.runs.iter().flatten().copied().collect();
-        // It keeps to the trail where the trail serves: the gap and the steep cells are laid.
-        assert!(laid.contains(&(3 * W + 12)) && laid.iter().any(|c| c % W == 22));
-        assert!(!laid.contains(&(3 * W + 5)) && !laid.contains(&(3 * W + 30)));
+        let row = |x: std::ops::RangeInclusive<u32>| x.map(|x| 3 * W + x);
+        assert_eq!(
+            laid,
+            row(12..=13).chain(row(20..=25)).collect::<BTreeSet<_>>()
+        );
         // Laid, the same way asks no more, and takes the same time.
         let sorted: Vec<u32> = laid.iter().copied().collect();
         let now = ground(&z, &water, &sorted);
@@ -622,10 +630,20 @@ mod tests {
             .expect("a way");
         assert!(again.runs.is_empty(), "{:?}", again.runs);
         assert!((again.seconds - eased.seconds).abs() < 1e-6);
+        // As wide but not eased, it is as steep as the ground, and the climb asks laying still.
+        let steep = t
+            .eased_way((&full, &empty), &after, &cells, &BTreeSet::new())
+            .expect("a way");
+        let asked: BTreeSet<u32> = steep.runs.iter().flatten().copied().collect();
+        assert_eq!(asked, row(20..=25).collect::<BTreeSet<_>>());
+        // With the ground beside the trail open too, it finds a way with less to lay.
+        let metres = |w: &Eased| w.runs.iter().map(|r| t.laid_m(r)).sum::<f64>();
+        let (_, beside) = laying(&|c| c < W * H);
+        assert!(!beside.runs.is_empty() && metres(&beside) < metres(&eased));
         // Each run is as long as its cells across the slope: a cell on the level is its width.
         assert_eq!(t.laid_m(&[3 * W + 12]), 8.0);
-        let steep = t.laid_m(&[3 * W + 21, 3 * W + 22]);
-        assert!((steep - (8.0 + 16.0)).abs() < 1e-3, "{steep}");
+        let climb = t.laid_m(&[3 * W + 21, 3 * W + 22]);
+        assert!((climb - (8.0 + 16.0)).abs() < 1e-3, "{climb}");
     }
 
     #[test]

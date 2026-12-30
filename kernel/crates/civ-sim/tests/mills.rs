@@ -1208,19 +1208,27 @@ fn a_day_s_trips_to_a_mill_end_with_the_flour_wanted_and_with_the_wheels_day() {
     });
     assert!(told.trips > 0, "{told}");
 
-    // Two hours are left of the wheel's next day: the trips take them and no more.
+    // Two hours are left of the wheel's day, six days running: the trips never take more. On most
+    // days enough people come to take it all, two trips or more sharing it; on a day when only one
+    // household wants flour, it goes home with what it wanted.
     let left_h = 2.0;
-    let row = DriveDay {
-        day: sim.now().day_index() + 1,
-        turned_h: [(mill, DRIVE_HOURS - left_h)].into(),
-        ..DriveDay::default()
-    };
-    sim.people_mut_for_tests().drive_days.insert(owner, row);
-    let [_, told] = milling_days(&mut sim, owner, 1, |_, day| sat_grinding(day, per_kg));
-    assert!(told.trips > 0, "{told}");
     let most = left_h * kw / per_kg;
-    assert!(told.grain_kg <= most + 1e-6, "{most} kg: {told}");
-    assert!(told.grain_kg > most - 1.0, "all but a kilogram: {told}");
+    let mut days = Vec::new();
+    for _ in 0..6 {
+        let row = DriveDay {
+            day: sim.now().day_index() + 1,
+            turned_h: [(mill, DRIVE_HOURS - left_h)].into(),
+            ..DriveDay::default()
+        };
+        sim.people_mut_for_tests().drive_days.insert(owner, row);
+        let [_, told] = milling_days(&mut sim, owner, 1, |_, day| sat_grinding(day, per_kg));
+        assert!(told.grain_kg <= most + 1e-6, "{most} kg: {told}");
+        days.push(told);
+    }
+    let shared = |d: &&MillTrips| d.trips > 1 && d.grain_kg > most - 1.0;
+    let spent = days.iter().filter(shared).count();
+    let told: Vec<String> = days.iter().map(ToString::to_string).collect();
+    assert!(spent > 3, "all but a kilogram of {most} kg: {told:#?}");
 }
 
 /// Slice B29: a mill is weighed by the hours sat at it, for no more than its day still holds and

@@ -86,6 +86,7 @@ mod rounds;
 mod roundtrip;
 mod rules;
 mod salvage;
+mod second_crop;
 mod settlements;
 mod sewers;
 mod sickness;

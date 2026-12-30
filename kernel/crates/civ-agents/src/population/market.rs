@@ -11,7 +11,7 @@ use civ_land::LandParams;
 use civ_world::nav::TravelField;
 
 use super::learning::Asking;
-use super::payment_weight::{TermsWeighed, one_load, wanted_as_pay};
+use super::payment_weight::{TermsWeighed, in_their_places, loads_of, one_load, wanted_as_pay};
 use super::{Ctx, Population, cell_of, fuel_per_day, stores_now, worth};
 use crate::condition;
 use crate::decide::{TradeOption, TradeWorth};
@@ -1413,6 +1413,8 @@ impl Population {
         let (params, goods) = (ctx.params, &ctx.catalog.goods);
         let mp = &params.market;
         let accepts = self.what_it_takes(ctx, settlement, costs, holding);
+        let whole = |g: usize| goods[g].tool.is_some();
+        let carry = params.household.carry_kg;
         let (unmet, sold): (Vec<f64>, Vec<f64>) = match self.market(settlement) {
             Some(m) => (m.unmet.clone(), m.sold.clone()),
             None => (Vec::new(), Vec::new()),
@@ -1447,39 +1449,45 @@ impl Population {
                 (Some(prev), None) => prev,
                 (None, None) => continue,
             };
-            // Terms in the goods it takes, as far as one person could carry what a unit costs
-            // (research 08-06 §1.3: a payment must be portable).
-            let mut posted = 0;
+            // Terms in the goods it takes. What the least lot costs is as much as one person could
+            // carry; but a material is sold for one load of the payment whatever that buys of it,
+            // as its buyers have it, so its price only says which terms come first (research 08-06
+            // §1.3: carrying is deducted from what a payment is worth).
+            let by_the_load =
+                goods[g].purpose == GoodUse::Material && goods[g].fuel.is_none() && !whole(g);
+            let unit = if whole(g) { 1.0 } else { MIN_OFFER_KG };
+            let mut one_go = Vec::new();
+            let mut heavy = Vec::new();
             let mut too_heavy = Vec::new();
             for &(p, value_h) in &accepts {
-                if p == g || posted == MAX_PAYMENTS {
+                if p == g || one_go.len() == MAX_PAYMENTS {
                     continue;
                 }
                 let price = ask / value_h;
-                let unit = if goods[g].tool.is_some() {
-                    1.0
-                } else {
-                    MIN_OFFER_KG
-                };
-                let kg = self.unit_kg(ctx, p, None);
-                if price * unit * kg > params.household.carry_kg {
-                    too_heavy.push(p);
-                    continue;
-                }
                 // A tool is paid whole or worn, not in splinters: at least half a tool.
                 if goods[p].tool.is_some() && price * unit < MIN_OFFER_TOOL {
                     continue;
                 }
-                rows.push(Offer {
+                let row = Offer {
                     good: g as u16,
                     payment: p as u16,
                     price: price as f32,
                     units: units as f32,
                     ask_h: ask as f32,
-                });
-                posted += 1;
+                };
+                let weight = price * unit * self.unit_kg(ctx, p, None);
+                if weight <= carry {
+                    one_go.push(row);
+                } else if by_the_load {
+                    heavy.push((loads_of(weight, carry), row));
+                } else {
+                    too_heavy.push(p);
+                }
             }
-            weighed.note(g, posted, &too_heavy);
+            let light = one_go.len();
+            let posted = in_their_places(one_go, heavy, MAX_PAYMENTS);
+            weighed.note(g, (posted.len(), posted.len() - light), &too_heavy);
+            rows.extend(posted);
         }
         rows
     }
@@ -2555,10 +2563,16 @@ impl Population {
                 continue;
             }
             let units = f64::from(r.units);
-            let load = if tool {
-                units
+            let carry = params.household.carry_kg;
+            let load = if tool { units } else { units.min(carry) };
+            // Where the least lot costs more than one load of the payment, a trip brings what one
+            // load buys.
+            let p = usize::from(r.payment);
+            let (price, kg) = (f64::from(r.price), self.unit_kg(ctx, p, Some(hh.id)));
+            let load = if !tool && price * MIN_OFFER_KG * kg > carry {
+                load.min(one_load(carry, price, kg))
             } else {
-                units.min(params.household.carry_kg)
+                load
             };
             if load <= 0.0 {
                 continue;

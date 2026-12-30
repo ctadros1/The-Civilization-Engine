@@ -29,8 +29,9 @@ pub struct Sold {
 pub struct TermsWeighed {
     /// Goods put up for offer: one for each good at each review, a workshop's too.
     pub offered: u64,
-    /// Rows posted.
+    /// Rows posted, and those of them whose least lot costs more than one load.
     pub rows: u64,
+    pub heavy: u64,
     /// Rows left out because the payment for the least lot is more than one person carries, by
     /// good and payment good. Only those that had a place among the seller's rows.
     pub refused: BTreeMap<(u16, u16), u64>,
@@ -43,12 +44,13 @@ pub struct TermsWeighed {
 }
 
 impl TermsWeighed {
-    /// `good` was put up for offer: `rows` posted for it, and the rows of `refused` payment goods
-    /// left out for their weight.
-    pub(super) fn note(&mut self, good: usize, rows: usize, refused: &[usize]) {
+    /// `good` was put up for offer: `rows` posted for it and the `heavy` of them, and the rows of
+    /// `refused` payment goods left out for their weight.
+    pub(super) fn note(&mut self, good: usize, (rows, heavy): (usize, usize), refused: &[usize]) {
         let g = good as u16;
         self.offered += 1;
         self.rows += rows as u64;
+        self.heavy += heavy as u64;
         for &p in refused {
             *self.refused.entry((g, p as u16)).or_default() += 1;
         }
@@ -64,6 +66,7 @@ impl TermsWeighed {
     pub(super) fn add(&mut self, other: &TermsWeighed) {
         self.offered += other.offered;
         self.rows += other.rows;
+        self.heavy += other.heavy;
         for (&k, &n) in &other.refused {
             *self.refused.entry(k).or_default() += n;
         }
@@ -118,9 +121,10 @@ impl TermsWeighed {
     pub fn lines(&self, goods: &[GoodDef]) -> Vec<String> {
         let name = |g: u16| goods.get(usize::from(g)).map_or("?", |d| d.id.as_str());
         let mut out = vec![format!(
-            "goods put up {}, rows posted {}, rows refused for weight {}",
+            "goods put up {}, rows posted {}, {} of them over one load, rows refused for weight {}",
             self.offered,
             self.rows,
+            self.heavy,
             self.refused_rows()
         )];
         for (&(g, p), n) in &self.refused {
@@ -423,6 +427,28 @@ pub(super) fn one_load(load: f64, price: f64, kg: f64) -> f64 {
     }
 }
 
+/// Loads of `carry` kilograms a payment of `weight` kilograms goes in, one at the least. The terms
+/// keep prices to a few places, so a load that comes out a hair over is a load.
+pub(super) fn loads_of(weight: f64, carry: f64) -> u32 {
+    (weight / carry.max(1e-9) * (1.0 - 1e-6)).ceil().max(1.0) as u32
+}
+
+/// The terms a seller posts for one good, `places` at most: those whose least lot goes in one load
+/// (`one_go`, as it would have them), then the heavier ones, with their loads, the fewest loads
+/// first and as it would have them where the loads are as many. A heavy payment takes no place
+/// from a light one.
+pub(super) fn in_their_places(
+    one_go: Vec<Offer>,
+    mut heavy: Vec<(u32, Offer)>,
+    places: usize,
+) -> Vec<Offer> {
+    heavy.sort_by_key(|&(loads, _)| loads);
+    let mut rows = one_go;
+    rows.extend(heavy.into_iter().map(|(_, row)| row));
+    rows.truncate(places);
+    rows
+}
+
 /// What a seller wants of payment good `p`, its settlement's `money` wholly.
 pub(super) fn wanted_as_pay(holding: &Holding, money: Option<usize>, p: usize) -> f64 {
     if money == Some(p) {
@@ -435,6 +461,48 @@ pub(super) fn wanted_as_pay(holding: &Holding, money: Option<usize>, p: usize) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn row(payment: u16) -> Offer {
+        Offer {
+            good: 1,
+            payment,
+            price: 1.0,
+            units: 1.0,
+            ask_h: 1.0,
+        }
+    }
+
+    #[test]
+    fn a_heavy_payment_takes_no_place_from_a_light_one() {
+        let paid_in = |light: &[u16], heavy: &[(u32, u16)]| -> Vec<u16> {
+            let light = light.iter().map(|&p| row(p)).collect();
+            let heavy = heavy.iter().map(|&(n, p)| (n, row(p))).collect();
+            let rows = in_their_places(light, heavy, 4);
+            rows.iter().map(|o| o.payment).collect()
+        };
+        // Four that go in one load leave no place.
+        assert_eq!(paid_in(&[5, 2, 9, 7], &[(2, 1)]), [5, 2, 9, 7]);
+        // What is left goes to the fewest loads, and the seller's own order where they are as many.
+        let heavy = [(3, 8), (2, 6), (3, 1), (2, 4)];
+        assert_eq!(paid_in(&[5], &heavy), [5, 6, 4, 8]);
+        assert_eq!(paid_in(&[], &heavy), [6, 4, 8, 1]);
+    }
+
+    #[test]
+    fn a_payment_goes_in_as_many_loads_as_it_weighs() {
+        for (weight, loads) in [
+            (0.0, 1),
+            (0.4, 1),
+            (20.0, 1),
+            (20.1, 2),
+            (46.0, 3),
+            (60.0, 3),
+        ] {
+            assert_eq!(loads_of(weight, 20.0), loads, "{weight} kg");
+        }
+        // Three loads to the kilogram, as a price kept in few places gives them back.
+        assert_eq!(loads_of(f64::from(60.0_f32 / 0.7) * 0.7, 20.0), 3);
+    }
 
     #[test]
     fn one_load_buys_by_what_the_payment_weighs() {
@@ -452,10 +520,11 @@ mod tests {
     fn what_a_review_left_out_is_counted_by_good_and_payment_good() {
         let mut one = TermsWeighed::default();
         // Three rows, and one too heavy; then none but too heavy ones; then nothing it takes.
-        one.note(4, 3, &[7]);
-        one.note(4, 0, &[7, 9]);
-        one.note(5, 0, &[]);
+        one.note(4, (3, 1), &[7]);
+        one.note(4, (0, 0), &[7, 9]);
+        one.note(5, (0, 0), &[]);
         assert_eq!((one.offered, one.rows, one.refused_rows()), (3, 3, 3));
+        assert_eq!(one.heavy, 1);
         assert_eq!(one.refused[&(4, 7)], 2);
         assert_eq!((one.no_row[&4], one.no_row[&5]), (1, 1));
         assert_eq!(one.no_row_by_weight.get(&4), Some(&1));

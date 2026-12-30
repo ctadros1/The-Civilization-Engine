@@ -15277,6 +15277,12 @@ name, and was written before the code. Saves, wire and content API keep their nu
 - **1, coin and notes by their weight:** `unit_kg` says what a unit of a payment weighs, and posting, buying, errands and
   reselling ask it. A good is still a kilogram to the bit, so where no coin is used nothing moves. *Coarse, and kept:* a
   payer's load is reckoned by the heaviest piece in the purse. The scene is `money::a_tool_is_sold_for_more_pieces_...`.
+- **2, materials by the load:** a material (no food, fuel, tool or good to keep things in) has terms whatever five kilograms
+  of it cost, since its buyer has always cut the lot to one load of the payment. Terms whose least lot goes in one load
+  come first; heavier ones take what is left of the four places, the fewest loads first. What a household believes
+  replacing a material from elsewhere costs counts, for such terms, the one load a trip can pay for. *Left as it was:* an
+  errand to sell at home still wants five kilograms, so it passes such terms by. The scene is
+  `money::a_smith_short_of_metal_...`.
 
 ---
 

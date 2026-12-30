@@ -356,3 +356,85 @@ fn a_tool_is_sold_for_more_pieces_of_coin_than_a_person_carries_kilograms() {
         assert!((sold.paid_kg - kg).abs() < 1e-6, "{sold:?}");
     }
 }
+
+/// A material is sold for one load of the payment, for as much as that buys (plan §9, "A payment
+/// is carried, not refused"): copper at some sixty kilograms of grain a kilogram has terms for
+/// grain, and one short of it for an axe buys less than a kilogram of it for a load, in either
+/// kind of day. Before, no terms for grain were posted, as five kilograms of it cost fifteen loads.
+#[test]
+fn a_smith_short_of_metal_buys_less_than_a_kilogram_of_it_for_one_load_of_grain() {
+    for resolved in [false, true] {
+        let mut sim = world(3);
+        sim.advance_minutes(DAY).expect("advances");
+        let (smith, seller, settlement) = pair(&sim);
+        let [copper, grain] = ["copper", "grain"].map(|g| good(&sim, &format!("core:good/{g}")));
+        // The seller has lately bought fifty kilograms of grain for each of copper, and has
+        // little to eat.
+        bought_with_copper(&mut sim, seller, smith, settlement);
+        sim.with_ctx_for_tests(|pop, ctx| pop.money_day_for_tests(ctx));
+        let provisions = good(&sim, "core:good/provisions");
+        set(
+            &mut sim,
+            seller,
+            &[(copper, 30.0), (grain, 0.0), (provisions, 10.0)],
+        );
+        let rows =
+            sim.with_ctx_for_tests(|pop, ctx| pop.terms_for_tests(ctx, seller, &[(copper, 10.0)]));
+        let row: Offer = *rows
+            .iter()
+            .find(|o| usize::from(o.payment) == grain)
+            .expect("a row for grain");
+        let carry = sim.rules().people.household.carry_kg;
+        assert!(f64::from(row.price) > carry, "{} kg a kilogram", row.price);
+
+        // The smith knows no axe but a copper one, and has none, nor copper to cast it.
+        let index = |id: &str| sim.rules().catalog.technique_index(id).expect("a craft");
+        let knapping = index("core:technique/knapping");
+        let casting = index("core:technique/copper_smelting");
+        let now = sim.now();
+        for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+            if p.household == smith {
+                p.knows.retain(|k| usize::from(k.technique) != knapping);
+                p.learn(casting, 1_000.0, p.id, 1.0, now);
+            }
+        }
+        let axes =
+            ["axe", "copper_axe", "iron_axe"].map(|g| (good(&sim, &format!("core:good/{g}")), 0.0));
+        set(&mut sim, smith, &axes);
+        set(&mut sim, smith, &[(copper, 0.0), (grain, 5_000.0)]);
+        let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, smith))[copper];
+        assert!(keep > 0.0, "copper is kept toward an axe");
+
+        // The seller's one offer, put up again each morning: what it reviews is not the matter.
+        let put_up = |sim: &mut Sim| {
+            for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+                x.offers.clear();
+                if x.id == seller {
+                    x.offers.push(row);
+                }
+            }
+        };
+        put_up(&mut sim);
+        let deal = sim
+            .with_ctx_for_tests(|pop, ctx| pop.neighbours_deal_for_tests(ctx, smith, Some(seller)));
+        let (g, units, _) = deal.expect("a deal");
+        assert_eq!(g, copper);
+        assert!(units > 0.0 && units < 1.0, "{units} kg");
+        assert!(units * f64::from(row.price) <= carry + 1e-6);
+        if resolved {
+            sim.set_household_resolved([settlement]);
+        }
+        let key = (copper as u16, grain as u16);
+        let sold = (0..30).find_map(|_| {
+            sim.advance_to_midnight().expect("advances");
+            put_up(&mut sim);
+            sim.people().terms_weighed.sold.get(&key).copied()
+        });
+        let sold = sold.unwrap_or_else(|| panic!("no copper sold, by household: {resolved}"));
+        let deals = sold.deals as f64;
+        assert!(
+            sold.units < deals && sold.paid_kg <= carry * deals + 1e-6,
+            "{sold:?}"
+        );
+    }
+}

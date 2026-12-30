@@ -198,8 +198,9 @@ impl Population {
     /// what meets its wants ([`only_for_wants`]), unless what it goes through in a year of it
     /// ([`Year::uses`]) would win back the tool's cost over the years it lasts, against the best
     /// way at hand without it. One whose product nobody at home has a use for is not wanted at all;
-    /// one that makes what nothing else at hand does, and is used, and one it can put no figure on
-    /// are wanted as before. Read last, when the goods that meet its wants are known.
+    /// one that makes what nothing else at hand does, and is used, is wanted as before. What it can
+    /// put no figure on counts for the work alone. Read last, when the goods that meet its wants
+    /// are known.
     pub(super) fn cap_wants_by_the_year(
         &self,
         ctx: &Ctx,
@@ -297,7 +298,7 @@ fn repays(
         }
         // No more at once than a year of it: a machine set up for one thing costs its setting up.
         let batch = full_batch(r).min(a_year);
-        let without = weigh
+        let others: Vec<usize> = weigh
             .makers(out)
             .iter()
             .copied()
@@ -305,9 +306,17 @@ fn repays(
                 let x = &catalog.recipes[o];
                 o != ri && !x.tools.contains(&t) && known(x) && weigh.at_hand(o)
             })
-            .filter_map(|o| weigh.hours(o, out, batch))
-            .reduce(f64::min);
-        let (Some(without), Some(with)) = (without, weigh.hours_beside(r, out, batch, t)) else {
+            .collect();
+        let least = |hours: &dyn Fn(usize) -> Option<f64>| {
+            let all = others.iter().copied();
+            all.filter_map(hours).reduce(f64::min)
+        };
+        let priced =
+            least(&|o| weigh.hours(o, out, batch)).zip(weigh.hours_beside(r, out, batch, t));
+        // Where it can put no figure on what they are made of, by the work alone.
+        let Some((without, with)) =
+            priced.or_else(|| least(&|o| weigh.work_h(o, out)).zip(weigh.work_h(ri, out)))
+        else {
             return true;
         };
         let most = if r.unit_h > 0.0 {
@@ -325,7 +334,12 @@ fn repays(
         return false;
     }
     let saved: f64 = saves.iter().map(|x| x.1).sum();
-    weigh
-        .price(t, MATERIAL_DEPTH)
-        .is_none_or(|cost| saved > cost)
+    // One it can put no figure on, for want of anywhere to get its iron, costs the work of making it
+    // at the least.
+    let work = || {
+        let ways = weigh.makers(t).iter().copied();
+        ways.filter_map(|m| weigh.work_h(m, t)).reduce(f64::min)
+    };
+    let cost = weigh.price(t, MATERIAL_DEPTH).or_else(work);
+    cost.is_none_or(|cost| saved > cost)
 }

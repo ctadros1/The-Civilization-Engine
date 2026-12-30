@@ -280,6 +280,27 @@ fn a_machine_is_wanted_for_what_a_year_of_what_it_makes_would_save() {
     assert!(!wanted("printing_press", cord, 7_500.0, 800.0));
 }
 
+#[test]
+fn a_press_is_not_wanted_for_want_of_a_price_on_its_iron() {
+    // As the content has it, by those who have nowhere to get iron: what the press would cost in
+    // all they cannot say, but the work of it alone is more than their books would save.
+    let press = later("printing_press");
+    let mut sim = world(content());
+    let (h, grown) = a_household(&sim);
+    teach(&mut sim, &grown, &CRAFTS);
+    for m in MACHINES.iter().filter(|m| m.tool == "printing_press") {
+        teach(&mut sim, &grown, m.knowing);
+    }
+    feed(&mut sim, h, 800.0);
+    let (costs, wants) = sim.with_ctx_for_tests(|pop, ctx| {
+        let costs = pop.own_costs_for_tests(ctx, h);
+        (costs, pop.tools_wanted_for_tests(ctx, h))
+    });
+    assert_eq!(costs[press], None, "they can say what it costs");
+    assert!(wants[later("book")] > 0.0, "they want no book");
+    assert_eq!(wants[press], 0.0);
+}
+
 /// What it takes to make parts on a lathe, and to have a machine to make of them.
 const TURNING: [&str; 4] = [
     "tailoring",

@@ -133,6 +133,16 @@ impl<'a, 'c> Ways<'a, 'c> {
         self.pace(r).map(|(speed, _)| speed)
     }
 
+    /// Hours of the household's own work alone that a unit of good `g` takes by recipe `r`, whatever
+    /// that is made of costs: the least it can cost by that way. `None` where nobody at home knows
+    /// the way, or it does not make `g`.
+    pub(super) fn work_h(&self, r: usize, g: usize) -> Option<f64> {
+        let r = self.ctx.catalog.recipes.get(r)?;
+        let per = r.outputs.iter().find(|&&(o, a)| o == g && a > 0.0)?.1;
+        let (speed, quality) = self.pace(r)?;
+        Some(r.unit_h / speed / (per * quality))
+    }
+
     /// Hours of the household's work a unit of good `g` costs it, however it gets it: its own
     /// cost; salvage at the fewer of picking it and of buying it; a dug good, which its own costs
     /// leave out, at its hours of digging; or, for what is made of such a good (an oven of clay),

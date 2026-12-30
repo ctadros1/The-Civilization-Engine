@@ -213,6 +213,12 @@ test("a founding band lives on the map and explains itself", async ({ page }) =>
     await expect(page.locator("#people-body")).toContainText("Click a person on the map");
     await expect(page.locator("#people-body .legend.fields")).toContainText("new ground");
     await expect(page.locator("#people-body .legend.huts")).toContainText("thatched roof");
+    // The rings of the later buildings, which no young valley has (slice B21).
+    const rings = page.locator("#people-body .legend.programs li");
+    await expect(rings).toHaveCount(3);
+    await expect(rings.nth(0)).toContainText("works hall");
+    await expect(rings.nth(1)).toContainText("rooms");
+    await expect(rings.nth(2)).toContainText("power house");
     expect((await state(page)).lastError).toBeNull();
   } finally {
     await host.stop();

@@ -106,6 +106,7 @@ mod trying;
 mod upkeep;
 mod values;
 mod wages;
+mod wants;
 mod water;
 mod ways;
 mod weather;

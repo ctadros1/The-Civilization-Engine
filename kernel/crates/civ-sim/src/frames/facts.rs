@@ -3,6 +3,7 @@
 //! fact is a [`Row`] added here and no wire change. A row's `key` never changes once used; the
 //! words are the kernel's. Everything is read from the world as it is and changes nothing.
 
+use civ_agents::effects::{Per, Target, Verb};
 use civ_agents::params::{ActivityDef, Behavior, PowerSource, TechniqueDef};
 use civ_agents::person::{Household, Person};
 use civ_agents::population::{DriveBy, stores_now};
@@ -396,6 +397,88 @@ fn drive_rows(sim: &Sim, holder: PermanentId) -> Vec<Row> {
     rows
 }
 
+/// A quantity in words, to a tenth where it is not whole: "5", "2.7".
+fn tenths(v: f64) -> String {
+    if (v - v.round()).abs() < 0.05 {
+        format!("{v:.0}")
+    } else {
+        format!("{v:.1}")
+    }
+}
+
+/// How far each want is met among `homes`, and by what (slice B05): a row for each want any of them
+/// has, counting the people served, or the homes for a want each has but once. What is worn counts
+/// for as much less, as it does to its holders.
+fn want_rows(sim: &Sim, homes: &[&Household]) -> Vec<Row> {
+    let (catalog, now) = (&sim.rules.catalog, sim.now());
+    let effects = &catalog.effects;
+    if effects.wants.is_empty() {
+        return Vec::new();
+    }
+    let stores: Vec<Vec<f64>> = homes
+        .iter()
+        .map(|h| stores_now(h, now, &sim.rules.people, &catalog.goods))
+        .collect();
+    let mut rows = Vec::new();
+    for (w, want) in effects.wants.iter().enumerate() {
+        let mut serving: Vec<(usize, f64)> = effects
+            .goods
+            .iter()
+            .filter(|e| e.verb == Verb::Serve && e.target == Target::Want(w))
+            .map(|e| (e.good, 0.0))
+            .collect();
+        serving.dedup_by_key(|x| x.0);
+        let (mut have, mut served) = (0.0, 0.0);
+        for (h, stores) in homes.iter().zip(&stores) {
+            let known = |t: usize| {
+                let who = |m: &PermanentId| sim.people.person(*m).is_some_and(|p| p.knows(t));
+                h.members.iter().any(who)
+            };
+            if h.members.is_empty() || !want.needs.iter().all(|&t| known(t)) {
+                continue;
+            }
+            let here = match want.per {
+                Per::Person => h.members.len() as f64,
+                Per::Household => 1.0,
+            };
+            let held = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
+            have += here;
+            served += effects.met(w, &held).people.min(here);
+            for (g, n) in &mut serving {
+                *n += held(*g);
+            }
+        }
+        if have <= 0.0 {
+            continue;
+        }
+        let by: Vec<String> = serving
+            .iter()
+            .filter(|(_, n)| *n >= 0.05)
+            .map(|&(g, n)| format!("{} {}", catalog.goods[g].name.to_lowercase(), tenths(n)))
+            .collect();
+        let by = if by.is_empty() {
+            "nothing held there meets it".to_owned()
+        } else {
+            format!("met by what is held there: {}", by.join(", "))
+        };
+        rows.push(Row {
+            key: format!("want.{}", want.id),
+            label: format!("{}, met for", want.name),
+            value: format!("{} of {}", tenths(served), tenths(have)),
+            unit: match want.per {
+                Per::Person => "people",
+                Per::Household => "households",
+            }
+            .to_owned(),
+            why: format!(
+                "{by}; once their food is safe, being served is worth {} hours of work a year to each",
+                tenths(want.hours_per_year)
+            ),
+        });
+    }
+    rows
+}
+
 /// The rows of person `p`.
 fn person_rows(sim: &Sim, p: PermanentId) -> Vec<Row> {
     // Hours are kept of the living; those of the dead and gone only as the world's.
@@ -409,6 +492,7 @@ fn person_rows(sim: &Sim, p: PermanentId) -> Vec<Row> {
 /// The rows of household `h`.
 fn household_rows(sim: &Sim, h: &Household) -> Vec<Row> {
     let mut rows = vec![trying_row(sim, Some(&h.members))];
+    rows.extend(want_rows(sim, &[h]));
     rows.extend(could_find_rows(sim, h));
     rows.extend(machines_row(&look::machines_of(sim, h.id)));
     rows.extend(drive_rows(sim, h.id));
@@ -417,14 +501,18 @@ fn household_rows(sim: &Sim, h: &Household) -> Vec<Row> {
 
 /// The rows of settlement `s`.
 fn settlement_rows(sim: &Sim, s: PermanentId) -> Vec<Row> {
-    let lives: Vec<PermanentId> = sim
+    let homes: Vec<&Household> = sim
         .people
         .households
         .iter()
-        .filter(|(_, h)| h.settlement == Some(s))
-        .flat_map(|(_, h)| h.members.iter().copied())
+        .map(|(_, h)| h)
+        .filter(|h| h.settlement == Some(s))
         .collect();
-    vec![
+    let lives: Vec<PermanentId> = homes
+        .iter()
+        .flat_map(|h| h.members.iter().copied())
+        .collect();
+    let mut rows = vec![
         Row {
             key: "stands".to_owned(),
             label: "What stands here".to_owned(),
@@ -432,7 +520,9 @@ fn settlement_rows(sim: &Sim, s: PermanentId) -> Vec<Row> {
             ..Row::default()
         },
         trying_row(sim, Some(&lives)),
-    ]
+    ];
+    rows.extend(want_rows(sim, &homes));
+    rows
 }
 
 /// The rows of the whole world, for the Progress page.

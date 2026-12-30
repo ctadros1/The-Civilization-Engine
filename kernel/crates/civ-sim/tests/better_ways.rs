@@ -188,10 +188,9 @@ fn work_for_a_workshop_is_practice_of_its_owners_place() {
     for who in [keeper, hand] {
         sim.with_ctx_for_tests(|pop, ctx| pop.firm_make_for_tests(ctx, who, fire, 480, firm));
     }
-    assert_eq!(
-        sim.people().practice.iter().collect::<Vec<_>>(),
-        vec![(&(home, technique("firing")), &960)]
-    );
+    let kept = &sim.people().practice;
+    let hours: Vec<_> = kept.iter().map(|(&of, &minutes)| (of, minutes)).collect();
+    assert_eq!(hours, [((home, technique("firing")), 960)]);
 }
 
 /// The world saved and loaded, no section of it changed by that.

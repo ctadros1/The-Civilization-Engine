@@ -87,6 +87,7 @@ classed! {
         day_hands: own!(Count),
         day_blocks: own!(Derived, "only shown"),
         day_blocks_day: own!(Derived, "only shown"),
+        day_blocks_before: own!(Derived, "only shown"),
         days_spread: own!(ReadByAll, "a run setting"),
         day_queue: own!(Place, "each place's households still to live the day, in one queue"),
         living_at: own!(Derived, "while a household lives its day"),

@@ -393,7 +393,10 @@ impl Population {
         let yields = yields.map(|p| list(&p.per_patch) + p.kept.heap_bytes());
         let chronicle = self.chronicle.iter();
         let chronicle = chronicle.map(|e| list(&e.people) + text(&e.name));
-        let blocks = map(&self.day_blocks) + self.day_blocks.values().map(list).sum::<usize>();
+        let blocks: usize = [&self.day_blocks, &self.day_blocks_before]
+            .into_iter()
+            .map(|m| map(m) + m.values().map(list).sum::<usize>())
+            .sum();
         let word = &self.word;
         // The walking times, and the room of the maps that keep them.
         let fields = self.travel_fields().1
@@ -481,7 +484,7 @@ mod tests {
     use crate::word::{Heard, Suspicion};
 
     /// The fields that hold heap and are in a row of the account.
-    const COUNTED: [&str; 30] = [
+    const COUNTED: [&str; 31] = [
         "people",
         "households",
         "records",
@@ -501,6 +504,7 @@ mod tests {
         "landmarks",
         "priors",
         "day_blocks",
+        "day_blocks_before",
         "flows_gone",
         "firms",
         "ties",

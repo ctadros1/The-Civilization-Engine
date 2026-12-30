@@ -63,10 +63,17 @@ impl Sim {
     /// next midnight (now, if the clock stands at one). Whatever holds a settlement Detailed (a
     /// fire, a band) still holds it.
     pub fn begin_skip(&mut self) -> SkipRestore {
+        // The places of a day that came with a loaded world are nobody's choice.
+        let chosen = !self.people.day_only_loaded();
         let restore = SkipRestore {
             speed: self.speed(),
             focus: self.focus_policy.take(),
-            resolved: self.household_resolved().clone(),
+            resolved: self
+                .household_resolved()
+                .iter()
+                .copied()
+                .filter(|_| chosen)
+                .collect(),
         };
         // Max is always a speed the clock takes.
         let _ = self.set_speed(SPEED_MAX);

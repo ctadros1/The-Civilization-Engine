@@ -540,7 +540,8 @@ impl Population {
     }
 
     /// The block person `id`'s household-resolved day puts them in at `at` (ADR-0032 §6), if
-    /// they are parked and `at` falls in the day last lived.
+    /// they are parked and `at` falls in the day last lived. While a day is spread over the clock
+    /// ([`Self::set_days_spread`]), whoever has yet to live it is in yesterday's block.
     pub fn day_block(&self, id: PermanentId, at: SimTime) -> Option<&DayBlock> {
         if at.day_index() != self.day_blocks_day {
             return None;
@@ -549,6 +550,7 @@ impl Population {
         let parked = self.index.get(&id).is_some_and(|&h| self.parked(h));
         self.day_blocks
             .get(&id)
+            .or_else(|| self.day_blocks_before.get(&id))
             .filter(|_| parked)?
             .iter()
             .find(|b| i64::from(b.from) <= m && m < i64::from(b.until))
@@ -797,8 +799,14 @@ impl Population {
     /// ([`Self::set_days_spread`]) the places are queued instead, and their households live the
     /// day through its minutes ([`Self::live_due_households`]).
     pub fn live_household_days(&mut self, ctx: &mut Ctx) {
+        let today = ctx.now.day_index();
+        if self.days_spread && self.day_blocks_day == today - 1 {
+            std::mem::swap(&mut self.day_blocks, &mut self.day_blocks_before);
+        } else {
+            self.day_blocks_before.clear();
+        }
         self.day_blocks.clear();
-        self.day_blocks_day = ctx.now.day_index();
+        self.day_blocks_day = today;
         self.day_queue = None;
         if self.resolved.is_empty() {
             return;

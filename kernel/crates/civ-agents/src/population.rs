@@ -913,6 +913,9 @@ pub struct Population {
     /// index (ADR-0032 §6): what the observer is shown, never read by the simulation, never saved.
     day_blocks: FastMap<PermanentId, Vec<resolution::DayBlock>>,
     day_blocks_day: i64,
+    /// Yesterday's, while a day is spread over the clock: whoever has yet to live today is shown
+    /// where yesterday had them at this minute. Otherwise empty.
+    day_blocks_before: FastMap<PermanentId, Vec<resolution::DayBlock>>,
     /// Whether household-resolved days are spread over the clock (slice L06.4): a run setting,
     /// never saved.
     days_spread: bool,

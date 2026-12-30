@@ -147,13 +147,25 @@ impl Population {
             None => Vec::new(),
         };
         // At a household-resolved settlement's hearth its people are met as they stand parked
-        // (ADR-0032 §4).
+        // (ADR-0032 §4), but for those away on a journey today (slice B12).
         if self.resolved_settlement(s) {
-            out.extend(self.parked_residents(s).into_iter().filter(|&q| q != me));
+            let there = self.parked_residents(s).into_iter();
+            out.extend(there.filter(|&q| q != me && !self.away_today(q)));
             out.sort_unstable();
             out.dedup();
         }
         out
+    }
+
+    /// [`Self::hearth_company`] at the hearth of `settlement`: for tests.
+    #[doc(hidden)]
+    pub fn hearth_company_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        me: PermanentId,
+        settlement: PermanentId,
+    ) -> Vec<PermanentId> {
+        self.hearth_company(ctx, me, Target::Hearth(settlement))
     }
 
     /// `me` keeps company at the hearth for `minutes` with `present` there: a few of them, drawn

@@ -89,7 +89,8 @@ pub struct JourneyCounts {
 pub(super) struct Journeys {
     /// Whether the days that begin from now on have journeys.
     pub(super) on: bool,
-    /// Whether the day last begun has them.
+    /// Whether the day being lived has them. A day lived whole is over once its journeys are; one
+    /// spread over the clock lasts to its midnight, and is saved.
     pub(super) today: bool,
     /// Today's, by who goes.
     list: Vec<Journey>,
@@ -106,7 +107,8 @@ impl Journeys {
         self.lived = 0;
     }
 
-    fn away_today(&self, who: PermanentId) -> bool {
+    /// Whether `who` goes on one of today's.
+    fn goes(&self, who: PermanentId) -> bool {
         self.list.binary_search_by_key(&who, |j| j.who).is_ok()
     }
 
@@ -237,6 +239,20 @@ impl Population {
     /// Whether word and goods go between places lived by household, or will from the next midnight.
     pub(super) fn journeys_open(&self) -> bool {
         self.journeys.on || self.journeys.today
+    }
+
+    /// Whether `who` is away on a journey in the day under way, or was: no company at home for
+    /// whoever comes there by the minute. Only where days are spread over the clock: a day lived
+    /// whole is over at its midnight and a save holds nothing of it.
+    pub(super) fn away_today(&self, who: PermanentId) -> bool {
+        self.journeys.today && self.journeys.goes(who)
+    }
+
+    /// The day lived whole is over, its journeys with it: what is left is what a save made now
+    /// gives back.
+    pub(super) fn end_journeys(&mut self) {
+        self.journeys.today = false;
+        self.bound_reports();
     }
 
     fn bound_reports(&mut self) {
@@ -497,6 +513,13 @@ impl Population {
         let Some((target, steps)) = self.way_of(ctx, j, behavior, (household, home)) else {
             return Ended::NotThere;
         };
+        // An errand here planned by boat, cart or ride, before days had journeys, is run on foot.
+        if let Target::Household(q) | Target::Firm(q) = target
+            && let Some(e) = self.reports.errands.get_mut(&household)
+            && e.seller == q
+        {
+            (e.by_boat, e.by_cart, e.by_ride) = (None, None, None);
+        }
         let works = steps.iter().filter(|s| work_of(s) > 0).count();
         let Some(p) = self.people.get_mut(h) else {
             return Ended::Gone;
@@ -573,14 +596,14 @@ impl Population {
     }
 
     /// Whoever goes on `j` sits at the far hearth with the people of the place who are not on a
-    /// journey themselves today: they see the place, are counted there, and hear and tell what
+    /// journey themselves today, nor, where they live by the minute, on a trip elsewhere: they see the place, are counted there, and hear and tell what
     /// company at a hearth does. How good the company was, 0 to 1.
     fn keep_company_abroad(&mut self, ctx: &Ctx, j: &Journey) -> f64 {
         let mut present: Vec<PermanentId> = self
             .households_in(j.to)
             .flat_map(|x| x.members.iter().copied())
-            .filter(|&m| m != j.who && !self.journeys.away_today(m))
-            .filter(|&m| self.person(m).is_some_and(|q| q.trip.is_none()))
+            .filter(|&m| m != j.who && !self.journeys.goes(m))
+            .filter(|&m| self.person(m).is_some_and(|q| at_home_to_all(ctx, q)))
             .collect();
         present.sort_unstable();
         present.dedup();
@@ -598,6 +621,16 @@ impl Population {
         self.keep_company_at(ctx, j.who, &present, j.work, sessions, Some(j.to));
         (ctx.params.social.quality_per_companion * present.len() as f64).min(1.0)
     }
+}
+
+/// Whether `q` can be met in the place they live in: parked, or neither walking nor about something
+/// in another place.
+fn at_home_to_all(ctx: &Ctx, q: &Person) -> bool {
+    let elsewhere = || {
+        let b = ctx.catalog.activities.get(usize::from(q.act.def));
+        b.is_some_and(|a| JOURNEYS.contains(&a.behavior) || a.behavior == Behavior::Band)
+    };
+    q.trip.is_none() && (super::resolution::is_parked(q) || !elsewhere())
 }
 
 /// Minutes of work in a step.
@@ -654,13 +687,13 @@ mod tests {
             assert!(at.windows(2).all(|w| w[0] <= w[1]));
             assert!(at.iter().all(|&m| m <= LAST_SETTLED_MIN));
         }
-        assert!(LAST_SETTLED_MIN < MINUTES_PER_DAY);
+        const { assert!(LAST_SETTLED_MIN < MINUTES_PER_DAY) };
     }
 
     /// Those left are due in their order, and none once all are done.
     #[test]
     fn a_journey_is_due_until_it_is_done() {
-        let id = |n: u64| PermanentId::from_raw(n).unwrap();
+        let id = |n: u64| PermanentId::from_raw(n).expect("non-zero");
         let j = |n: u64| Journey {
             who: id(n),
             activity: 0,
@@ -678,7 +711,7 @@ mod tests {
         assert!(q.today && !q.due(MINUTES_PER_DAY));
         q.list = vec![j(5), j(9)];
         assert!(!q.due(LAST_DUE_MIN) && q.due(FIRST_SETTLED_MIN));
-        assert!(q.away_today(id(9)) && !q.away_today(id(6)));
+        assert!(q.goes(id(9)) && !q.goes(id(6)));
         q.lived = 1;
         assert!(!q.due(FIRST_SETTLED_MIN) && q.due(LAST_SETTLED_MIN));
         // Saved and taken up again, it stands where it stood; a day with none says so.

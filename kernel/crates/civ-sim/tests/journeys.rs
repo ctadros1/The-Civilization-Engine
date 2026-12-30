@@ -6,13 +6,13 @@
 
 use std::collections::BTreeSet;
 
-use civ_agents::Sex;
 use civ_agents::ledger::Trade;
 use civ_agents::person::{Flows, KnowSource};
 use civ_agents::population::{
-    JourneyCounts, LAST_DUE_MIN, REPORTS_HELD, SavedJourneys, unaccounted,
+    JourneyCounts, LAST_DUE_MIN, REPORTS_HELD, SavedJourneys, burn_rate, unaccounted,
 };
 use civ_agents::reports::{PriceReport, ReportHow};
+use civ_agents::{Behavior, Sex};
 use civ_core::PermanentId;
 use civ_core::time::MINUTES_PER_DAY;
 use civ_sim::Sim;
@@ -402,6 +402,57 @@ fn a_world_with_journeys_is_the_same_at_each_days_end_whole_or_spread() {
     assert!(counts.came[0] > 0, "kin were visited: {counts:?}");
 }
 
+/// Whoever goes burns what their walk asks over the day and keeps the company they found: being
+/// set down at home after the far end leaves them neither idle nor alone for the day.
+#[test]
+fn whoever_goes_pays_for_the_walk_and_keeps_the_company_they_found() {
+    let mut sim = kin_in_two_places();
+    by_household_from_now(&mut sim, true);
+    let mut seen = 0;
+    for _ in 0..WAIT {
+        sim.advance_to_midnight().expect("advances");
+        let (now, today) = (sim.now(), todays(&sim));
+        let away: BTreeSet<PermanentId> = today.list.iter().map(|j| j.who).collect();
+        let (params, activities) = (&sim.rules().people, &sim.rules().catalog.activities);
+        let par_of = |b: Behavior| {
+            let found = activities.iter().find(|a| a.behavior == b);
+            found.map(|a| a.par).expect("in the content")
+        };
+        let doy = civ_land::day_of_year(now.day_index());
+        let sunrise = civ_agents::needs::daylight(params.latitude_deg, doy).0;
+        let awake = (MINUTES_PER_DAY - sunrise) as f64;
+        for j in &today.list {
+            if activities[usize::from(j.activity)].behavior != Behavior::Visit {
+                continue;
+            }
+            let p = sim.people().person(j.who).expect("lives");
+            // At the least at rest but for the walk, and no company but what they found.
+            let rest = par_of(Behavior::Rest).min(params.energy.idle_par);
+            let walk = f64::from(j.takes - j.work);
+            let par = rest + (params.energy.walk_par - rest) * walk / awake;
+            let least = burn_rate(p, now, params, par);
+            assert!(
+                p.burn_kcal_min >= least * 0.999,
+                "{} of {least}",
+                p.burn_kcal_min
+            );
+            let there = residents(&sim, j.to);
+            let there = there.iter().filter(|m| !away.contains(m)).count();
+            let quality = (params.social.quality_per_companion * there as f64).min(1.0);
+            let found = quality * f64::from(j.work) / awake;
+            assert!(
+                found > 0.0 && f64::from(p.company) >= found * 0.999,
+                "{found}"
+            );
+            seen += 1;
+        }
+        if seen > 0 {
+            return;
+        }
+    }
+    panic!("nobody set out on a visit");
+}
+
 /// The journeys of a day go to places lived by the minute as well, whose people are about their own
 /// day; nobody there is moved by it.
 #[test]
@@ -423,6 +474,35 @@ fn a_place_lived_by_the_minute_is_visited_from_one_lived_by_household() {
     assert!(sim.people().resolution_problems().is_empty());
     sim.advance_minutes(MINUTES_PER_DAY / 2).expect("advances");
     assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
+}
+
+/// Someone come by the minute to a place whose day is spread over the clock meets nobody there who
+/// is on a journey that day, and everyone else.
+#[test]
+fn whoever_is_away_on_a_journey_is_not_met_at_home() {
+    let mut sim = kin_in_two_places();
+    let [a, b] = places(&sim)[..] else {
+        panic!("two settlements");
+    };
+    sim.set_household_resolved([a]);
+    sim.set_household_journeys(true);
+    sim.set_household_days_spread(true);
+    let visitor = residents(&sim, b)[0];
+    for _ in 0..WAIT {
+        advance_to(&mut sim, 1, LAST_DUE_MIN);
+        let away: BTreeSet<PermanentId> = todays(&sim).list.iter().map(|j| j.who).collect();
+        let met: BTreeSet<PermanentId> = sim
+            .with_ctx_for_tests(|pop, ctx| pop.hearth_company_for_tests(ctx, visitor, a))
+            .into_iter()
+            .collect();
+        for m in residents(&sim, a) {
+            assert_eq!(met.contains(&m), !away.contains(&m), "{m}");
+        }
+        if !away.is_empty() {
+            return;
+        }
+    }
+    panic!("nobody set out");
 }
 
 /// Reports of prices elsewhere held by one household of the second place, of another good each and

@@ -963,6 +963,7 @@ impl Population {
         self.day_queue = None;
         self.begin_journeys();
         if self.resolved.is_empty() {
+            self.end_journeys();
             return;
         }
         // The views kept at this midnight by those who decided already (a place brought back) are
@@ -990,6 +991,7 @@ impl Population {
             self.close_place(ctx, place);
         }
         self.live_journeys(ctx, None);
+        self.end_journeys();
     }
 
     /// Begins the household-resolved day of settlement `s`: its households, in the order they are

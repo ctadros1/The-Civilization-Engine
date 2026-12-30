@@ -588,8 +588,10 @@ With it off, nothing above changes. `Band` and the fire behaviours stay not take
   latest, and tells 16 in a meeting. Without journeys both are as they were.
 - **What differs from a day by the minute,** besides §2's own differences: boats, carts and rides carry
   nobody on a journey, so what is weighed for them is the walk alone; the far company is the people of the place who
-  are not on a journey themselves, not those at the hearth that minute, and two visitors do not
-  meet; whoever was sent for a good finds what is left after the lower ids; a journey that takes longer
+  are not on a journey themselves nor, by the minute, on a trip elsewhere, not those at the hearth that
+  minute, and two visitors do not meet; someone come by the minute to a place lived by household does not meet
+  whoever of it is on a journey that day where days are spread, but may where a day is lived whole, for
+  such a day is over at its midnight and no save holds who went; whoever was sent for a good finds what is left after the lower ids; a journey that takes longer
   than reckoned is counted, not cut short.
 - **Before the switch is on for any world,** the paired reading of PROJECT_PLAN.md §9 (2026-12-30, "Goods
   and word between places in skipped time") is owed, and Gate C.

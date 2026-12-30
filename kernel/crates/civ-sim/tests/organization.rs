@@ -82,8 +82,8 @@ fn fed_to_its_keep(sim: &mut Sim, h: PermanentId) {
 
 /// Two settlements an hour and three quarters' walk apart (world 10, as `tests/fetch.rs` has
 /// them): a household of the second offers sickles nobody of the first holds or can make, and
-/// the largest household of the first has grain and provisions to pay with and holds a report
-/// of the offer.
+/// the largest household of the first has food, and firewood for weeks to pay with, and holds a
+/// report of the offer.
 struct Scene {
     sim: Sim,
     a: PermanentId,
@@ -144,10 +144,17 @@ fn scene() -> Scene {
         );
     }
     let buyer = households_of(&sim, a)[0];
+    // The seller takes firewood, hoes, spears or toolstone for a sickle, and no grain. Of those the
+    // buyer had nothing to spare but, some hours of some days, what wood it had just brought in:
+    // it bought then or never, as its days fell.
     set(
         &mut sim,
         buyer,
-        &[("core:good/grain", 3000.0), ("core:good/provisions", 60.0)],
+        &[
+            ("core:good/grain", 3000.0),
+            ("core:good/provisions", 60.0),
+            ("core:good/firewood", 400.0),
+        ],
     );
     let knapping = sim
         .rules()

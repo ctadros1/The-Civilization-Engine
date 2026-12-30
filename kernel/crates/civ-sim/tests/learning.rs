@@ -7,12 +7,13 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use civ_agents::ChronicleKind;
+use civ_agents::better::LEAST_HOURS;
 use civ_agents::crime::{Belief, Incident, KnownAmount, Outcome, Source};
 use civ_agents::firm::Firm;
 use civ_agents::history::{Span, render};
 use civ_agents::knowledge::Enrolment;
 use civ_agents::ledger::{Channel, Trade};
-use civ_agents::params::{Answers, Behavior, Hazard};
+use civ_agents::params::{Answers, Behavior, Better, Hazard};
 use civ_agents::person::KnowSource;
 use civ_agents::polity::{self, IssueKind, Law, LawStatus, PolicyKind};
 use civ_agents::tallies::Look;
@@ -566,16 +567,17 @@ fn a_trouble_sends_a_household_for_lessons() {
 
 /// What else a household sees of its own life sends it for lessons (slice B19): a tool it holds and
 /// could not make again, a good it has gone without for a season, and work another way would take in
-/// far fewer hours; and nobody is sent where none of the three is so.
+/// far fewer hours; and nobody is sent where none of the three is so, nor where their place has
+/// long practised the slow way and has become nearly as quick at it (slice B14a).
 #[test]
 fn a_tool_a_lack_and_a_slow_way_of_working_send_a_household_for_lessons() {
-    for cause in ["none", "holds", "lacks", "slow"] {
+    for cause in ["none", "holds", "lacks", "slow", "practised"] {
         let mut s = scene(1, false);
         s.befriend();
         s.nothing_asks();
         let craft = match cause {
             "holds" => "core:technique/knapping",
-            "slow" => "core:technique/rotary_quern",
+            "slow" | "practised" => "core:technique/rotary_quern",
             _ => "core:technique/pottery",
         };
         let craft = s.sim.rules().catalog.technique_index(craft).expect(craft);
@@ -586,6 +588,15 @@ fn a_tool_a_lack_and_a_slow_way_of_working_send_a_household_for_lessons() {
             d.answers_spoilage.clear();
             d.answers = Answers::default();
         }
+        // Here the quern's work gets better with a place's practice, by the most any may.
+        let quern = rules
+            .catalog
+            .technique_index("core:technique/quern_grinding");
+        let quern = quern.expect("grinding at a quern");
+        rules.catalog.techniques[quern].better = Some(Better {
+            half_h: 100.0,
+            least_hours: LEAST_HOURS,
+        });
         let grinding = rules
             .catalog
             .activities
@@ -594,9 +605,12 @@ fn a_tool_a_lack_and_a_slow_way_of_working_send_a_household_for_lessons() {
             .expect("grinding") as u16;
         // The potter knows the craft, and nobody of the learning household does.
         let (now, home, potter, pot) = (s.sim.now(), s.home, s.potter, s.pot);
-        let day = now.day_index();
+        let (day, place) = (now.day_index(), s.settlement);
         let sickle = usize::from(good(&s.sim, "core:good/sickle"));
         let pop = s.sim.people_mut_for_tests();
+        if cause == "practised" {
+            pop.levels.rows.insert((place, quern as u16), 10_000.0);
+        }
         for (_, p) in pop.people.iter_mut() {
             if s.members.contains(&p.id) {
                 p.knows.retain(|k| usize::from(k.technique) != craft);
@@ -619,7 +633,7 @@ fn a_tool_a_lack_and_a_slow_way_of_working_send_a_household_for_lessons() {
             };
             // Ten weeks, some of each day of them at the quern.
             (0..10).for_each(|_| x.tallies.looked(day, &look));
-            if cause == "slow" {
+            if cause == "slow" || cause == "practised" {
                 x.tallies.worked(day, grinding, 100.0);
             }
         }
@@ -630,7 +644,7 @@ fn a_tool_a_lack_and_a_slow_way_of_working_send_a_household_for_lessons() {
             .map(|e| (e.teacher, e.learner, usize::from(e.technique)))
             .collect();
         let child = *s.members.last().expect("a child");
-        let expected = if cause == "none" {
+        let expected = if cause == "none" || cause == "practised" {
             Vec::new()
         } else {
             vec![(potter, child, craft)]

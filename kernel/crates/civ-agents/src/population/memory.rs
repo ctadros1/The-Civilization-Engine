@@ -93,6 +93,7 @@ fn election(e: &Election) -> usize {
         + named(&e.endorsements)
         + list(&e.districts)
         + list(&e.alliances)
+        + list(&e.let_go.backers)
 }
 
 /// A polity's lists, its laws and elections with theirs, but for its flow counters.

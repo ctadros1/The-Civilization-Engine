@@ -1680,6 +1680,12 @@ table LawSave {
   // payment.
   remove: bool (id: 59);
   yearly_days: float (id: 60);
+  // How many of those who came, stood for and stood against it are no longer in `stances`, and how
+  // many who knew it are no longer in `known` (schema 241, slice L10); 0 before.
+  gone_present: uint (id: 61);
+  gone_support: uint (id: 62);
+  gone_oppose: uint (id: 63);
+  gone_known: uint (id: 64);
 }
 
 // A forum's sitting (ADR-0025 §1; appended within the unreleased saves 220): the evening its
@@ -1838,6 +1844,9 @@ table PolitySave {
   // Schema 220 (§8 19, seventh, slice 2; appended within the unreleased saves 220): the stubble
   // gleaned against a law keeping it, with who saw it, in the order taken; absent, none.
   stubble_breaches: [StubbleBreachSave] (id: 54);
+  // Schema 241 (slice L10): its laws over for so long that no rule weighs who stood where on them,
+  // oldest first, each without those names; absent before, when every law is in `laws`.
+  old_laws: [LawSave] (id: 55);
 }
 
 // The stubble gleaned against a law keeping it (schema 220): the day, the law, who gleaned and
@@ -2201,6 +2210,14 @@ table ElectionSave {
   // Each candidate's district, in candidate order; 0 for seats of the whole polity (schema 123).
   candidate_districts: [ulong] (id: 18);
   alliances: [AllianceSave] (id: 19);
+  // Once it is long over (schema 241, slice L10): how many weighed standing, came to poll, told
+  // where they stand and allied, whose names are no longer in the lists above, and the factions
+  // that had backed a slate, in faction order; 0 and absent before.
+  gone_considered: uint (id: 20);
+  gone_polled: uint (id: 21);
+  gone_positions: uint (id: 22);
+  gone_alliances: uint (id: 23);
+  gone_backers: [ulong] (id: 24);
 }
 
 // An office law's term (schema 120).

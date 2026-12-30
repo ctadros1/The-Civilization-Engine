@@ -378,7 +378,8 @@ fn print_polity_parts(sim: &Sim) {
         |raw: u64| PermanentId::from_raw(raw).is_none_or(|p| sim.people().person(p).is_none());
     let mut known_of_gone = 0;
     for p in root.polities().iter().flatten() {
-        for l in p.laws().iter().flatten() {
+        let old = p.old_laws().into_iter().flatten();
+        for l in p.laws().into_iter().flatten().chain(old) {
             let decided = civ_core::time::SimTime::from_minutes(l.decided_at()).day_index();
             // Proposed (0) and in force (1) are not over, whenever they were decided.
             let age = if l.status() <= 1 {

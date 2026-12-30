@@ -891,9 +891,9 @@ fn a_workshop_pays_as_agreed_though_its_review_changed_the_wage_and_its_good() {
 /// B5.7: a save from before schema 226 (221, 222 or 225) with a hire session under way loads with
 /// no agreement, so that session is paid as read at the work, as the build that saved it would;
 /// sessions taken up after are agreed. A save from before 226 that holds an agreement is refused,
-/// as is a save of a schema number this build does not have (223, 224 and 233, claimed elsewhere); so
-/// is a schema-226 save whose agreement is malformed: a pay negative or not finite, a good past
-/// the dictionary, or one on work not for hire.
+/// as is a save of a schema number this build does not have (223, 224, 233 and 238 to 240, claimed
+/// elsewhere); so is a schema-226 save whose agreement is malformed: a pay negative or not finite,
+/// a good past the dictionary, or one on work not for hire.
 #[test]
 fn an_older_save_pays_a_session_under_way_as_read_and_bad_agreements_are_refused() {
     let fx = harvest();

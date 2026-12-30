@@ -135,7 +135,7 @@ use super::{
     SCHEMA_V209, SCHEMA_V210, SCHEMA_V211, SCHEMA_V212, SCHEMA_V213, SCHEMA_V214, SCHEMA_V215,
     SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
     SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, SCHEMA_V229, SCHEMA_V230, SCHEMA_V231,
-    SCHEMA_V232, SCHEMA_V234, SCHEMA_V235, SCHEMA_V236, finish, section, section_root,
+    SCHEMA_V232, SCHEMA_V234, SCHEMA_V235, SCHEMA_V236, SCHEMA_V237, finish, section, section_root,
     single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
@@ -977,8 +977,10 @@ pub(super) fn decode<R: Read + Seek>(
         // A sewer's day's leaked kilograms (schema 232) are read wherever saved.
         SCHEMA_V231 | SCHEMA_V232 => Schema::V231,
         // And the deposit rules laid (schema 235), a day's work of the drives (236) and households'
-        // tallies (237), none counted in a save without them.
-        SCHEMA_V234 | SCHEMA_V235 | SCHEMA_V236 | SAVE_SCHEMA_VERSION => Schema::V234,
+        // tallies (237), none counted in a save without them. And the laws and elections over long
+        // ago without their names (241), which a save without them holds whole until its first
+        // yearly sweep.
+        SCHEMA_V234 | SCHEMA_V235 | SCHEMA_V236 | SCHEMA_V237 | SAVE_SCHEMA_VERSION => Schema::V234,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -1712,112 +1714,117 @@ fn encode_polities(pop: &Population, rules: &Rules, goods: &[&str]) -> Vec<u8> {
             let mut stores = p.stores.clone();
             stores.resize(goods.len(), 0.0);
             let stores = fbb.create_vector(&stores);
-            let laws: Vec<_> = p
-                .laws
-                .iter()
-                .map(|l| {
-                    let stances: Vec<save::StanceSave> = l
-                        .stances
-                        .iter()
-                        .map(|r| {
-                            save::StanceSave::new(
-                                r.person.get(),
-                                r.household.get(),
-                                r.gain,
-                                r.regard,
-                                stance_code(r.stance),
-                            )
-                        })
-                        .collect();
-                    let stances = fbb.create_vector(&stances);
-                    let opinions: Vec<f32> = l.stances.iter().map(|r| r.opinion).collect();
-                    let stance_opinions = fbb.create_vector(&opinions);
-                    let values: Vec<f32> = l.stances.iter().map(|r| r.values).collect();
-                    let stance_values = fbb.create_vector(&values);
-                    // What views of another polity added, for an agreement (schema 66).
-                    let views: Vec<f32> = l.stances.iter().map(|r| r.view).collect();
-                    let stance_views =
-                        (views.iter().any(|&v| v != 0.0)).then(|| fbb.create_vector(&views));
-                    // What each household owed the sponsor (schema 131).
-                    let owed: Vec<f32> = l.stances.iter().map(|r| r.owed).collect();
-                    let stance_owed =
-                        (owed.iter().any(|&v| v != 0.0)).then(|| fbb.create_vector(&owed));
-                    let known: Vec<save::KnownSave> = l
-                        .known
-                        .iter()
-                        .map(|&(person, day)| save::KnownSave::new(person.get(), day))
-                        .collect();
-                    let known = fbb.create_vector(&known);
-                    let c = &l.compliance;
-                    save::LawSave::create(
-                        &mut fbb,
-                        &save::LawSaveArgs {
-                            id: l.id.get(),
-                            policy: u32::from(l.policy),
-                            levy_share: l.levy_share,
-                            relief_days: l.relief_days,
-                            compensation_days: l.sanction.compensation_days,
-                            fine_days: l.sanction.fine_days,
-                            exile: l.sanction.exile,
-                            remove: l.sanction.remove,
-                            yearly_days: l.sanction.yearly_days,
-                            watch_rounds: l.watch.rounds,
-                            watch_minutes: l.watch.minutes,
-                            watch_cases: l.watch.cases,
-                            watch_night: l.watch.night,
-                            watch_tonight: l.watch.tonight,
-                            watch_next: l.watch.next,
-                            from_hour: l.hours.0,
-                            to_hour: l.hours.1,
-                            broken: c.broken,
-                            broken_unaware: c.broken_unaware,
-                            diverted: c.diverted,
-                            diverted_kg: c.diverted_kg,
-                            favoured: c.favoured,
-                            passed_over: c.passed_over,
-                            assessed: c.assessed,
-                            asked: c.asked,
-                            bribed: c.bribed,
-                            bribe_kg: c.bribe_kg,
-                            ends: l.ends.map_or(0, PermanentId::get),
-                            agreement: l.agreement.map_or(0, PermanentId::get),
-                            target: l.target.map_or(0, PermanentId::get),
-                            status: law_status_code(l.status),
-                            sponsor: l.sponsor.get(),
-                            proposed: l.proposed.minutes(),
-                            issue: issue_code(l.issue),
-                            meets_day: l.meets_day,
-                            decided: l.decided.is_some(),
-                            decided_at: l.decided.map_or(0, SimTime::minutes),
-                            outcome: l.outcome.map_or(u8::MAX, outcome_code),
-                            eligible: l.eligible,
-                            stances: Some(stances),
-                            known: Some(known),
-                            complied: c.complied,
-                            could_not: c.could_not,
-                            evaded: c.evaded,
-                            unaware: c.unaware,
-                            levied_kg: c.levied_kg,
-                            withheld_kg: c.withheld_kg,
-                            relieved: c.relieved,
-                            relief_kg: c.relief_kg,
-                            unanswered: c.unanswered,
-                            refused: c.refused,
-                            refused_kg: c.refused_kg,
-                            holder: l.holder.map_or(0, PermanentId::get),
-                            body_members: l.body.map_or(u8::MAX, |b| b.members.code()),
-                            body_quorum: l.body.map_or(0.0, |b| b.quorum_share),
-                            body_pass: l.body.map_or(0, |b| b.pass.code()),
-                            body_seats: l.body.map_or(0, |b| Seats::pack(b.seats)),
-                            stance_opinions: Some(stance_opinions),
-                            stance_values: Some(stance_values),
-                            stance_views,
-                            stance_owed,
-                        },
-                    )
-                })
-                .collect();
+            // One law; an old one (schema 241) writes no empty lists of names.
+            let mut law_save = |l: &Law, old: bool| {
+                let kept = |n: usize| !old || n > 0;
+                let stances: Vec<save::StanceSave> = l
+                    .stances
+                    .iter()
+                    .map(|r| {
+                        save::StanceSave::new(
+                            r.person.get(),
+                            r.household.get(),
+                            r.gain,
+                            r.regard,
+                            stance_code(r.stance),
+                        )
+                    })
+                    .collect();
+                let stances = kept(stances.len()).then(|| fbb.create_vector(&stances));
+                let opinions: Vec<f32> = l.stances.iter().map(|r| r.opinion).collect();
+                let stance_opinions = kept(opinions.len()).then(|| fbb.create_vector(&opinions));
+                let values: Vec<f32> = l.stances.iter().map(|r| r.values).collect();
+                let stance_values = kept(values.len()).then(|| fbb.create_vector(&values));
+                // What views of another polity added, for an agreement (schema 66).
+                let views: Vec<f32> = l.stances.iter().map(|r| r.view).collect();
+                let stance_views =
+                    (views.iter().any(|&v| v != 0.0)).then(|| fbb.create_vector(&views));
+                // What each household owed the sponsor (schema 131).
+                let owed: Vec<f32> = l.stances.iter().map(|r| r.owed).collect();
+                let stance_owed =
+                    (owed.iter().any(|&v| v != 0.0)).then(|| fbb.create_vector(&owed));
+                let known: Vec<save::KnownSave> = l
+                    .known
+                    .iter()
+                    .map(|&(person, day)| save::KnownSave::new(person.get(), day))
+                    .collect();
+                let known = kept(known.len()).then(|| fbb.create_vector(&known));
+                let c = &l.compliance;
+                save::LawSave::create(
+                    &mut fbb,
+                    &save::LawSaveArgs {
+                        id: l.id.get(),
+                        policy: u32::from(l.policy),
+                        levy_share: l.levy_share,
+                        relief_days: l.relief_days,
+                        compensation_days: l.sanction.compensation_days,
+                        fine_days: l.sanction.fine_days,
+                        exile: l.sanction.exile,
+                        remove: l.sanction.remove,
+                        yearly_days: l.sanction.yearly_days,
+                        watch_rounds: l.watch.rounds,
+                        watch_minutes: l.watch.minutes,
+                        watch_cases: l.watch.cases,
+                        watch_night: l.watch.night,
+                        watch_tonight: l.watch.tonight,
+                        watch_next: l.watch.next,
+                        from_hour: l.hours.0,
+                        to_hour: l.hours.1,
+                        broken: c.broken,
+                        broken_unaware: c.broken_unaware,
+                        diverted: c.diverted,
+                        diverted_kg: c.diverted_kg,
+                        favoured: c.favoured,
+                        passed_over: c.passed_over,
+                        assessed: c.assessed,
+                        asked: c.asked,
+                        bribed: c.bribed,
+                        bribe_kg: c.bribe_kg,
+                        ends: l.ends.map_or(0, PermanentId::get),
+                        agreement: l.agreement.map_or(0, PermanentId::get),
+                        target: l.target.map_or(0, PermanentId::get),
+                        status: law_status_code(l.status),
+                        sponsor: l.sponsor.get(),
+                        proposed: l.proposed.minutes(),
+                        issue: issue_code(l.issue),
+                        meets_day: l.meets_day,
+                        decided: l.decided.is_some(),
+                        decided_at: l.decided.map_or(0, SimTime::minutes),
+                        outcome: l.outcome.map_or(u8::MAX, outcome_code),
+                        eligible: l.eligible,
+                        stances,
+                        known,
+                        complied: c.complied,
+                        could_not: c.could_not,
+                        evaded: c.evaded,
+                        unaware: c.unaware,
+                        levied_kg: c.levied_kg,
+                        withheld_kg: c.withheld_kg,
+                        relieved: c.relieved,
+                        relief_kg: c.relief_kg,
+                        unanswered: c.unanswered,
+                        refused: c.refused,
+                        refused_kg: c.refused_kg,
+                        holder: l.holder.map_or(0, PermanentId::get),
+                        body_members: l.body.map_or(u8::MAX, |b| b.members.code()),
+                        body_quorum: l.body.map_or(0.0, |b| b.quorum_share),
+                        body_pass: l.body.map_or(0, |b| b.pass.code()),
+                        body_seats: l.body.map_or(0, |b| Seats::pack(b.seats)),
+                        stance_opinions,
+                        stance_values,
+                        stance_views,
+                        stance_owed,
+                        gone_present: l.let_go.present,
+                        gone_support: l.let_go.support,
+                        gone_oppose: l.let_go.oppose,
+                        gone_known: l.let_go.known,
+                    },
+                )
+            };
+            let laws: Vec<_> = p.laws.iter().map(|l| law_save(l, false)).collect();
+            let old_laws: Vec<_> = p.old_laws.iter().map(|l| law_save(l, true)).collect();
             let laws = fbb.create_vector(&laws);
+            let old_laws = (!old_laws.is_empty()).then(|| fbb.create_vector(&old_laws));
             let versions: Vec<save::CustomVersionSave> = p
                 .versions
                 .iter()
@@ -2253,6 +2260,9 @@ fn encode_polities(pop: &Population, rules: &Rules, goods: &[&str]) -> Vec<u8> {
                                 .collect();
                             fbb.create_vector(&ds)
                         });
+                    // What it was let go of (schema 241).
+                    let backers: Vec<u64> = e.let_go.backers.iter().map(|f| f.get()).collect();
+                    let gone_backers = (!backers.is_empty()).then(|| fbb.create_vector(&backers));
                     save::ElectionSave::create(
                         &mut fbb,
                         &save::ElectionSaveArgs {
@@ -2276,6 +2286,11 @@ fn encode_polities(pop: &Population, rules: &Rules, goods: &[&str]) -> Vec<u8> {
                             districts,
                             candidate_districts,
                             alliances,
+                            gone_considered: e.let_go.considered,
+                            gone_polled: e.let_go.polled,
+                            gone_positions: e.let_go.positions,
+                            gone_alliances: e.let_go.alliances,
+                            gone_backers,
                         },
                     )
                 })
@@ -2606,6 +2621,7 @@ fn encode_polities(pop: &Population, rules: &Rules, goods: &[&str]) -> Vec<u8> {
                     stores: Some(stores),
                     stores_at: p.stores_at.minutes(),
                     laws: Some(laws),
+                    old_laws,
                     gathering,
                     reviewed: p.reviewed,
                     versions: Some(versions),
@@ -2995,8 +3011,13 @@ fn decode_polities(
                 stores[*g] += kg;
             }
         }
-        let mut laws = Vec::new();
-        for l in p.laws().iter().flatten() {
+        let mut laws: Vec<Law> = Vec::new();
+        // Those over long ago (schema 241); before, every law is in `laws` until the first yearly
+        // sweep.
+        let mut old_laws: Vec<Law> = Vec::new();
+        let kept = p.laws().into_iter().flatten().map(|l| (l, false));
+        let old = p.old_laws().into_iter().flatten().map(|l| (l, true));
+        for (l, old) in kept.chain(old) {
             let law = required(l.id(), "a law")?;
             let policy = match policies.get(l.policy() as usize) {
                 Some(Some(k)) => *k,
@@ -3077,7 +3098,7 @@ fn decode_polities(
             if !known.windows(2).all(|w| w[0].0 < w[1].0) {
                 return Err(bad(format!("law {law} lists who knows it out of order")));
             }
-            laws.push(Law {
+            let made = Law {
                 id: law,
                 policy,
                 kind: rules.catalog.policies[usize::from(policy)].kind,
@@ -3096,7 +3117,12 @@ fn decode_polities(
                 ends: PermanentId::from_raw(l.ends()),
                 agreement: PermanentId::from_raw(l.agreement()),
                 target: PermanentId::from_raw(l.target()),
-                let_go: civ_agents::polity::LetGo::default(),
+                let_go: civ_agents::polity::LetGo {
+                    present: l.gone_present(),
+                    support: l.gone_support(),
+                    oppose: l.gone_oppose(),
+                    known: l.gone_known(),
+                },
                 sponsor: required(l.sponsor(), "a law's sponsor")?,
                 proposed: time(l.proposed()),
                 issue,
@@ -3147,7 +3173,18 @@ fn decode_polities(
                         &format!("law {law}"),
                     )?),
                 },
-            });
+            };
+            if !old {
+                laws.push(made);
+                continue;
+            }
+            if matches!(made.status, LawStatus::Proposed | LawStatus::InForce) {
+                return Err(bad(format!("law {law} is let go of and not over")));
+            }
+            if old_laws.last().is_some_and(|x| x.id >= law) || laws.iter().any(|x| x.id == law) {
+                return Err(bad(format!("law {law} is let go of twice or out of order")));
+            }
+            old_laws.push(made);
         }
         let gathering = match p.gathering() {
             None => None,
@@ -4158,6 +4195,13 @@ fn decode_polities(
                 endorsements,
                 districts,
                 alliances,
+                let_go: civ_agents::seats::VoteLetGo {
+                    considered: e.gone_considered(),
+                    polled: e.gone_polled(),
+                    positions: e.gone_positions(),
+                    alliances: e.gone_alliances(),
+                    backers: ids(e.gone_backers())?,
+                },
             });
         }
         let ended = match p.ended_how() {
@@ -4186,6 +4230,7 @@ fn decode_polities(
             stores_at: time(p.stores_at()),
             flows: Default::default(),
             laws,
+            old_laws,
             gathering,
             reviewed: p.reviewed(),
             claimed,

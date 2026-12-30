@@ -344,6 +344,24 @@ pub struct Candidate {
     pub district: Option<PermanentId>,
 }
 
+/// What an election long over was let go of, once no rule asks for it any more (L10; the yearly
+/// sweep of `population/letting_go.rs`): how many, not whose names. Those who stood, the count and
+/// those seated are kept.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VoteLetGo {
+    /// Those who weighed standing.
+    pub considered: u32,
+    /// Those who came to poll.
+    pub polled: u32,
+    /// The positions those who stood told.
+    pub positions: u32,
+    /// The alliances agreed for it.
+    pub alliances: u32,
+    /// The factions that had backed a slate, in faction order: these are kept, so that a faction
+    /// that backed slates is known for it.
+    pub backers: Vec<PermanentId>,
+}
+
 /// An election (ADR-0024 §3): called, told, open for names, polled or drawn, counted, seated.
 /// Ballots are open, as stances at the gathering are: who named whom is kept.
 #[derive(Clone, Debug, PartialEq)]
@@ -387,9 +405,26 @@ pub struct Election {
     pub districts: Vec<(PermanentId, u8)>,
     /// Alliances agreed for it (M7a slice BQ), in the order made; each faction in one at most.
     pub alliances: Vec<Alliance>,
+    /// What it was let go of, long after it was over (L10).
+    pub let_go: VoteLetGo,
 }
 
 impl Election {
+    /// How many came to poll, named or only counted.
+    pub fn turnout(&self) -> u32 {
+        self.ballots.len() as u32 + self.let_go.polled
+    }
+
+    /// Whether it was let go of names or positions it held.
+    pub fn names_let_go(&self) -> bool {
+        self.let_go != VoteLetGo::default()
+    }
+
+    /// Whether faction `faction` backed a slate in it.
+    pub fn backed_by(&self, faction: PermanentId) -> bool {
+        self.endorsements.iter().any(|x| x.0 == faction) || self.let_go.backers.contains(&faction)
+    }
+
     /// The seats of district `d` (`None` for the whole polity): all of them for the whole polity.
     pub fn seats_in(&self, d: Option<PermanentId>) -> u8 {
         match d {

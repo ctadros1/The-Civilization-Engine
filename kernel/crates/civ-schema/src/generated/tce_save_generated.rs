@@ -45730,6 +45730,10 @@ impl<'a> LawSave<'a> {
   pub const VT_STANCE_OWED: ::flatbuffers::VOffsetT = 120;
   pub const VT_REMOVE: ::flatbuffers::VOffsetT = 122;
   pub const VT_YEARLY_DAYS: ::flatbuffers::VOffsetT = 124;
+  pub const VT_GONE_PRESENT: ::flatbuffers::VOffsetT = 126;
+  pub const VT_GONE_SUPPORT: ::flatbuffers::VOffsetT = 128;
+  pub const VT_GONE_OPPOSE: ::flatbuffers::VOffsetT = 130;
+  pub const VT_GONE_KNOWN: ::flatbuffers::VOffsetT = 132;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -45759,6 +45763,10 @@ impl<'a> LawSave<'a> {
     builder.add_proposed(args.proposed);
     builder.add_sponsor(args.sponsor);
     builder.add_id(args.id);
+    builder.add_gone_known(args.gone_known);
+    builder.add_gone_oppose(args.gone_oppose);
+    builder.add_gone_support(args.gone_support);
+    builder.add_gone_present(args.gone_present);
     builder.add_yearly_days(args.yearly_days);
     if let Some(x) = args.stance_owed { builder.add_stance_owed(x); }
     builder.add_bribed(args.bribed);
@@ -46233,6 +46241,34 @@ impl<'a> LawSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<f32>(LawSave::VT_YEARLY_DAYS, Some(0.0)).unwrap()}
   }
+  #[inline]
+  pub fn gone_present(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(LawSave::VT_GONE_PRESENT, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn gone_support(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(LawSave::VT_GONE_SUPPORT, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn gone_oppose(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(LawSave::VT_GONE_OPPOSE, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn gone_known(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(LawSave::VT_GONE_KNOWN, Some(0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for LawSave<'_> {
@@ -46302,6 +46338,10 @@ impl ::flatbuffers::Verifiable for LawSave<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f32>>>("stance_owed", Self::VT_STANCE_OWED, false)?
      .visit_field::<bool>("remove", Self::VT_REMOVE, false)?
      .visit_field::<f32>("yearly_days", Self::VT_YEARLY_DAYS, false)?
+     .visit_field::<u32>("gone_present", Self::VT_GONE_PRESENT, false)?
+     .visit_field::<u32>("gone_support", Self::VT_GONE_SUPPORT, false)?
+     .visit_field::<u32>("gone_oppose", Self::VT_GONE_OPPOSE, false)?
+     .visit_field::<u32>("gone_known", Self::VT_GONE_KNOWN, false)?
      .finish();
     Ok(())
   }
@@ -46368,6 +46408,10 @@ pub struct LawSaveArgs<'a> {
     pub stance_owed: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f32>>>,
     pub remove: bool,
     pub yearly_days: f32,
+    pub gone_present: u32,
+    pub gone_support: u32,
+    pub gone_oppose: u32,
+    pub gone_known: u32,
 }
 impl<'a> Default for LawSaveArgs<'a> {
   #[inline]
@@ -46434,6 +46478,10 @@ impl<'a> Default for LawSaveArgs<'a> {
       stance_owed: None,
       remove: false,
       yearly_days: 0.0,
+      gone_present: 0,
+      gone_support: 0,
+      gone_oppose: 0,
+      gone_known: 0,
     }
   }
 }
@@ -46688,6 +46736,22 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> LawSaveBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<f32>(LawSave::VT_YEARLY_DAYS, yearly_days, 0.0);
   }
   #[inline]
+  pub fn add_gone_present(&mut self, gone_present: u32) {
+    self.fbb_.push_slot::<u32>(LawSave::VT_GONE_PRESENT, gone_present, 0);
+  }
+  #[inline]
+  pub fn add_gone_support(&mut self, gone_support: u32) {
+    self.fbb_.push_slot::<u32>(LawSave::VT_GONE_SUPPORT, gone_support, 0);
+  }
+  #[inline]
+  pub fn add_gone_oppose(&mut self, gone_oppose: u32) {
+    self.fbb_.push_slot::<u32>(LawSave::VT_GONE_OPPOSE, gone_oppose, 0);
+  }
+  #[inline]
+  pub fn add_gone_known(&mut self, gone_known: u32) {
+    self.fbb_.push_slot::<u32>(LawSave::VT_GONE_KNOWN, gone_known, 0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> LawSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     LawSaveBuilder {
@@ -46766,6 +46830,10 @@ impl ::core::fmt::Debug for LawSave<'_> {
       ds.field("stance_owed", &self.stance_owed());
       ds.field("remove", &self.remove());
       ds.field("yearly_days", &self.yearly_days());
+      ds.field("gone_present", &self.gone_present());
+      ds.field("gone_support", &self.gone_support());
+      ds.field("gone_oppose", &self.gone_oppose());
+      ds.field("gone_known", &self.gone_known());
       ds.finish()
   }
 }
@@ -47264,6 +47332,7 @@ impl<'a> PolitySave<'a> {
   pub const VT_SEWERS: ::flatbuffers::VOffsetT = 108;
   pub const VT_SITTING: ::flatbuffers::VOffsetT = 110;
   pub const VT_STUBBLE_BREACHES: ::flatbuffers::VOffsetT = 112;
+  pub const VT_OLD_LAWS: ::flatbuffers::VOffsetT = 114;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -47287,6 +47356,7 @@ impl<'a> PolitySave<'a> {
     builder.add_founded(args.founded);
     builder.add_settlement(args.settlement);
     builder.add_id(args.id);
+    if let Some(x) = args.old_laws { builder.add_old_laws(x); }
     if let Some(x) = args.stubble_breaches { builder.add_stubble_breaches(x); }
     if let Some(x) = args.sitting { builder.add_sitting(x); }
     if let Some(x) = args.sewers { builder.add_sewers(x); }
@@ -47719,6 +47789,13 @@ impl<'a> PolitySave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<StubbleBreachSave>>>>(PolitySave::VT_STUBBLE_BREACHES, None)}
   }
+  #[inline]
+  pub fn old_laws(&self) -> Option<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<LawSave<'a>>>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<LawSave>>>>(PolitySave::VT_OLD_LAWS, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for PolitySave<'_> {
@@ -47782,6 +47859,7 @@ impl ::flatbuffers::Verifiable for PolitySave<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<SewerSave>>>>("sewers", Self::VT_SEWERS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<SittingSave>>("sitting", Self::VT_SITTING, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<StubbleBreachSave>>>>("stubble_breaches", Self::VT_STUBBLE_BREACHES, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<LawSave>>>>("old_laws", Self::VT_OLD_LAWS, false)?
      .finish();
     Ok(())
   }
@@ -47842,6 +47920,7 @@ pub struct PolitySaveArgs<'a> {
     pub sewers: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<SewerSave<'a>>>>>,
     pub sitting: Option<::flatbuffers::WIPOffset<SittingSave<'a>>>,
     pub stubble_breaches: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<StubbleBreachSave<'a>>>>>,
+    pub old_laws: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<LawSave<'a>>>>>,
 }
 impl<'a> Default for PolitySaveArgs<'a> {
   #[inline]
@@ -47902,6 +47981,7 @@ impl<'a> Default for PolitySaveArgs<'a> {
       sewers: None,
       sitting: None,
       stubble_breaches: None,
+      old_laws: None,
     }
   }
 }
@@ -48132,6 +48212,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> PolitySaveBuilder<'a, 'b, A> 
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PolitySave::VT_STUBBLE_BREACHES, stubble_breaches);
   }
   #[inline]
+  pub fn add_old_laws(&mut self, old_laws: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , ::flatbuffers::ForwardsUOffset<LawSave<'b >>>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(PolitySave::VT_OLD_LAWS, old_laws);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> PolitySaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     PolitySaveBuilder {
@@ -48204,6 +48288,7 @@ impl ::core::fmt::Debug for PolitySave<'_> {
       ds.field("sewers", &self.sewers());
       ds.field("sitting", &self.sitting());
       ds.field("stubble_breaches", &self.stubble_breaches());
+      ds.field("old_laws", &self.old_laws());
       ds.finish()
   }
 }
@@ -50716,6 +50801,11 @@ impl<'a> ElectionSave<'a> {
   pub const VT_DISTRICTS: ::flatbuffers::VOffsetT = 38;
   pub const VT_CANDIDATE_DISTRICTS: ::flatbuffers::VOffsetT = 40;
   pub const VT_ALLIANCES: ::flatbuffers::VOffsetT = 42;
+  pub const VT_GONE_CONSIDERED: ::flatbuffers::VOffsetT = 44;
+  pub const VT_GONE_POLLED: ::flatbuffers::VOffsetT = 46;
+  pub const VT_GONE_POSITIONS: ::flatbuffers::VOffsetT = 48;
+  pub const VT_GONE_ALLIANCES: ::flatbuffers::VOffsetT = 50;
+  pub const VT_GONE_BACKERS: ::flatbuffers::VOffsetT = 52;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -50733,6 +50823,11 @@ impl<'a> ElectionSave<'a> {
     builder.add_stand_until(args.stand_until);
     builder.add_called(args.called);
     builder.add_seats(args.seats);
+    if let Some(x) = args.gone_backers { builder.add_gone_backers(x); }
+    builder.add_gone_alliances(args.gone_alliances);
+    builder.add_gone_positions(args.gone_positions);
+    builder.add_gone_polled(args.gone_polled);
+    builder.add_gone_considered(args.gone_considered);
     if let Some(x) = args.alliances { builder.add_alliances(x); }
     if let Some(x) = args.candidate_districts { builder.add_candidate_districts(x); }
     if let Some(x) = args.districts { builder.add_districts(x); }
@@ -50891,6 +50986,41 @@ impl<'a> ElectionSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, AllianceSave>>>(ElectionSave::VT_ALLIANCES, None)}
   }
+  #[inline]
+  pub fn gone_considered(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(ElectionSave::VT_GONE_CONSIDERED, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn gone_polled(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(ElectionSave::VT_GONE_POLLED, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn gone_positions(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(ElectionSave::VT_GONE_POSITIONS, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn gone_alliances(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(ElectionSave::VT_GONE_ALLIANCES, Some(0)).unwrap()}
+  }
+  #[inline]
+  pub fn gone_backers(&self) -> Option<::flatbuffers::Vector<'a, u64>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u64>>>(ElectionSave::VT_GONE_BACKERS, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for ElectionSave<'_> {
@@ -50919,6 +51049,11 @@ impl ::flatbuffers::Verifiable for ElectionSave<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, DistrictSave>>>("districts", Self::VT_DISTRICTS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("candidate_districts", Self::VT_CANDIDATE_DISTRICTS, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, AllianceSave>>>("alliances", Self::VT_ALLIANCES, false)?
+     .visit_field::<u32>("gone_considered", Self::VT_GONE_CONSIDERED, false)?
+     .visit_field::<u32>("gone_polled", Self::VT_GONE_POLLED, false)?
+     .visit_field::<u32>("gone_positions", Self::VT_GONE_POSITIONS, false)?
+     .visit_field::<u32>("gone_alliances", Self::VT_GONE_ALLIANCES, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u64>>>("gone_backers", Self::VT_GONE_BACKERS, false)?
      .finish();
     Ok(())
   }
@@ -50944,6 +51079,11 @@ pub struct ElectionSaveArgs<'a> {
     pub districts: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, DistrictSave>>>,
     pub candidate_districts: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
     pub alliances: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, AllianceSave>>>,
+    pub gone_considered: u32,
+    pub gone_polled: u32,
+    pub gone_positions: u32,
+    pub gone_alliances: u32,
+    pub gone_backers: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u64>>>,
 }
 impl<'a> Default for ElectionSaveArgs<'a> {
   #[inline]
@@ -50969,6 +51109,11 @@ impl<'a> Default for ElectionSaveArgs<'a> {
       districts: None,
       candidate_districts: None,
       alliances: None,
+      gone_considered: 0,
+      gone_polled: 0,
+      gone_positions: 0,
+      gone_alliances: 0,
+      gone_backers: None,
     }
   }
 }
@@ -51059,6 +51204,26 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> ElectionSaveBuilder<'a, 'b, A
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ElectionSave::VT_ALLIANCES, alliances);
   }
   #[inline]
+  pub fn add_gone_considered(&mut self, gone_considered: u32) {
+    self.fbb_.push_slot::<u32>(ElectionSave::VT_GONE_CONSIDERED, gone_considered, 0);
+  }
+  #[inline]
+  pub fn add_gone_polled(&mut self, gone_polled: u32) {
+    self.fbb_.push_slot::<u32>(ElectionSave::VT_GONE_POLLED, gone_polled, 0);
+  }
+  #[inline]
+  pub fn add_gone_positions(&mut self, gone_positions: u32) {
+    self.fbb_.push_slot::<u32>(ElectionSave::VT_GONE_POSITIONS, gone_positions, 0);
+  }
+  #[inline]
+  pub fn add_gone_alliances(&mut self, gone_alliances: u32) {
+    self.fbb_.push_slot::<u32>(ElectionSave::VT_GONE_ALLIANCES, gone_alliances, 0);
+  }
+  #[inline]
+  pub fn add_gone_backers(&mut self, gone_backers: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u64>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ElectionSave::VT_GONE_BACKERS, gone_backers);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> ElectionSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     ElectionSaveBuilder {
@@ -51096,6 +51261,11 @@ impl ::core::fmt::Debug for ElectionSave<'_> {
       ds.field("districts", &self.districts());
       ds.field("candidate_districts", &self.candidate_districts());
       ds.field("alliances", &self.alliances());
+      ds.field("gone_considered", &self.gone_considered());
+      ds.field("gone_polled", &self.gone_polled());
+      ds.field("gone_positions", &self.gone_positions());
+      ds.field("gone_alliances", &self.gone_alliances());
+      ds.field("gone_backers", &self.gone_backers());
       ds.finish()
   }
 }

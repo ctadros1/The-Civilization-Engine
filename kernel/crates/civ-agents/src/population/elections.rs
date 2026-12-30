@@ -19,7 +19,7 @@ use crate::history::ChronicleKind;
 use crate::polity::{Membership, Outcome, Stance};
 use crate::seats::{
     Alliance, Candidate, Election, ElectionStage, ElectionWhy, Package, Seat, SeatMethod, Seats,
-    apportion, bloc_seats, ranking,
+    VoteLetGo, apportion, bloc_seats, ranking,
 };
 use crate::word::{Claim, ClaimKind};
 
@@ -284,6 +284,7 @@ impl Population {
             endorsements: Vec::new(),
             districts,
             alliances: Vec::new(),
+            let_go: VoteLetGo::default(),
         });
         self.election_word(settlement, poll_day, &first, day);
         let (place, name) = self.place_words(ctx, settlement);

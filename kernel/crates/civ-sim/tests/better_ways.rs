@@ -288,10 +288,11 @@ fn a_town_that_has_long_fired_brick_is_quicker_at_it_than_one_that_begins() {
         }
         // The day's own practice changes nobody's day: it waits for midnight.
         assert_eq!(level(&sim, home, firing), hours, "on day {day}");
+        sim.advance_to_midnight().expect("advances");
+        // With whatever anybody fired of their own accord besides.
         let practice = sim.people().practice[&(home, firing)];
         let today = practice - std::mem::replace(&mut before, practice);
         assert!(today > 0);
-        sim.advance_to_midnight().expect("advances");
         hours = hours * fade_a_day() + today as f64 / 60.0;
         assert!(
             (level(&sim, home, firing) - hours).abs() < 1e-6,

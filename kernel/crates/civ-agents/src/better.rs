@@ -14,7 +14,7 @@ use crate::params::{Better, SkillDef, interpolate};
 /// work quicker beside a person's own skill passes through that function and shares it: a
 /// place's practice now, and what a design somebody made of a way of working brings later (slice
 /// B16).
-/// `NUDGE:` a third less than what practice alone leaves in the content (0.75), so that a design
+/// `NUDGE:` a fifth less than what practice alone leaves in the content (0.75), so that a design
 /// has something left to bring; the reading that moves it is hours a unit of practised masters.
 pub const LEAST_HOURS: f64 = 0.6;
 

@@ -4599,7 +4599,14 @@ fn a_household_with_grain_and_no_seed_sets_its_seed_aside_at_the_window() {
     assert!(held(&sim, grain) > 9_990.0, "its grain is left as it was");
 
     // Grain it will eat before its harvest is not put into seed (research 08-02 §2.3: in a
-    // crisis seed is eaten): with no other food, fifty kilograms stay grain.
+    // crisis seed is eaten): with no other food, fifty kilograms stay grain. Sheaves of its last
+    // harvest still to be threshed would be food within days, so none are left.
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        if f.household == hh && f.stage == civ_land::FieldStage::Reaped {
+            (f.sheaves_kg, f.home_kg) = (0.0, 0.0);
+            f.stage = civ_land::FieldStage::Fallow;
+        }
+    }
     for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
         if x.id == hh {
             for (kg, g) in x.stores.iter_mut().zip(&rules.catalog.goods) {

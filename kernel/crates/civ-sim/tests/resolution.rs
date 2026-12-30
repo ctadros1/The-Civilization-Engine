@@ -28,9 +28,9 @@ fn content() -> &'static ContentRegistry {
     })
 }
 
-/// Two founding groups on a river valley with a fixed identity, lived ten days to a midnight.
-fn two_settlements() -> Sim {
-    let mut sim = Sim::create_for_tests(
+/// Two founding groups on a river valley with a fixed identity, as they are set down.
+fn two_groups() -> Sim {
+    let sim = Sim::create_for_tests(
         &NewWorld {
             name: "Resolutions".to_owned(),
             seed: 3,
@@ -48,6 +48,12 @@ fn two_settlements() -> Sim {
     )
     .expect("generates");
     assert_eq!(sim.land().settlements.len(), 2);
+    sim
+}
+
+/// The same, lived ten days to a midnight.
+fn two_settlements() -> Sim {
+    let mut sim = two_groups();
     sim.advance_minutes(10 * MINUTES_PER_DAY).expect("advances");
     sim.advance_to_midnight().expect("advances");
     sim
@@ -1503,6 +1509,73 @@ fn a_household_resolved_block_whose_field_is_weeded_goes_on_to_the_households_ne
                     .collect::<Vec<_>>()
             ))
             .collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn nobody_lays_a_second_field_on_the_ground_they_claimed_that_morning() {
+    // ADR-0032 §2, amended 2026-12-30: a member's morning, afternoon and evening are weighed
+    // before any of the day is lived, so an afternoon weighed onto the ground the morning went on
+    // to claim marked out a second field on the same rectangle: two crops from one piece of
+    // ground. The parts left are now weighed again once a claim is laid. Two founding groups live
+    // their first spring by household, from the first midnight until the sowing window closes.
+    use civ_agents::params::Behavior;
+    let mut sim = two_groups();
+    let both: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();
+    sim.set_household_resolved(both);
+    sim.advance_to_midnight().expect("advances");
+    let rules = sim.rules().clone();
+    let crop = &rules.catalog.crops[rules.people.farm.crop];
+    let farming = |def: u16| {
+        let a = rules.catalog.activities.get(usize::from(def));
+        a.is_some_and(|a| a.behavior == Behavior::Farm)
+    };
+    let mut known: BTreeSet<PermanentId> = sim.land().fields.iter().map(|f| f.id).collect();
+    let (mut laid, mut went_on) = (0, 0);
+    while crop.can_prepare(sim.now().day_index()) {
+        sim.advance_to_midnight().expect("advances");
+        let fields = &sim.land().fields;
+        for (i, f) in fields.iter().enumerate() {
+            for other in &fields[..i] {
+                assert!(
+                    !f.rect.near(&other.rect, 0),
+                    "day {}: field {} of household {} lies on field {} of household {}",
+                    sim.now().day_index(),
+                    f.id,
+                    f.household,
+                    other.id,
+                    other.household
+                );
+            }
+        }
+        // Who marked one out this morning, and what they are shown doing after midday.
+        for f in fields.iter().filter(|f| !known.contains(&f.id)) {
+            laid += 1;
+            let (x, y) = f.rect.centre_m();
+            let there = |b: &civ_agents::population::DayBlock| {
+                farming(b.def) && (b.at.0 - x).hypot(b.at.1 - y) < 1.0
+            };
+            let members = sim.people().household(f.household).map(|h| &h.members);
+            for &m in members.into_iter().flatten() {
+                let blocks = blocks_of(&sim, m);
+                let midday = (MINUTES_PER_DAY / 2) as u16;
+                let morning = blocks.iter().any(|b| b.from < midday && there(b));
+                let after = |b: &&civ_agents::population::DayBlock| b.from >= midday;
+                if morning && blocks.iter().filter(after).any(|b| farming(b.def)) {
+                    went_on += 1;
+                }
+            }
+        }
+        known.extend(fields.iter().map(|f| f.id));
+    }
+    println!("{laid} fields laid, {went_on} times by someone who farmed on after midday");
+    assert!(
+        laid > 0,
+        "the premise: ground is claimed in the first spring"
+    );
+    assert!(
+        went_on > 0,
+        "the premise: someone who claimed ground in the morning works a field that afternoon"
     );
 }
 

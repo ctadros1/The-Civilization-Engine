@@ -807,8 +807,10 @@ impl Population {
     /// before used; the household fetches the water a day uses by the trip its members would
     /// take; and each member's waking hours are shared among what they would choose, each share a
     /// number of the chosen activity's repetitions, taken up and lived at once through its own
-    /// steps' effects ([`Self::enact`]). Company at the hearth is drawn once a member-day from
-    /// the settlement's pool of those who keep it. Effects land now, at midnight.
+    /// steps' effects ([`Self::enact`]). Once someone has laid claim to new ground, a home or a
+    /// workshop, the parts of their day not yet lived are weighed again. Company at the hearth is
+    /// drawn once a member-day from the settlement's pool of those who keep it. Effects land now,
+    /// at midnight.
     pub fn live_household_days(&mut self, ctx: &mut Ctx) {
         self.day_blocks.clear();
         self.day_blocks_day = ctx.now.day_index();
@@ -926,15 +928,18 @@ impl Population {
                     let (mut away, mut at_hearth) = (0.0, 0.0);
                     // Each half of the daylight is weighed at its start, the evening in the dark.
                     // Each part ends at home, for a meal or the night.
+                    let dark = evening_weighed(sun);
                     let parts = [
-                        Some((&plan, daylight / 2.0, sunrise, noon, eat_def)),
+                        Some((&plan, daylight / 2.0, sunrise, noon, eat_def, sunrise)),
                         afternoon
                             .as_ref()
-                            .map(|a| (a, daylight / 2.0, noon, sun.1, eat_def)),
+                            .map(|a| (a, daylight / 2.0, noon, sun.1, eat_def, noon)),
                         evening
                             .as_ref()
-                            .map(|e| (e, evening_min, sun.1, turn_in, sleep_def)),
+                            .map(|e| (e, evening_min, sun.1, turn_in, sleep_def, dark)),
                     ];
+                    // Whether they have laid a claim today.
+                    let mut laid = false;
                     // What the observer is shown: the night to sunrise, each part's blocks laid
                     // end to end from its start, a meal at home in what is left of it, and the
                     // night from turning in.
@@ -950,8 +955,29 @@ impl Population {
                     // something that sits there.
                     let (own_company, mut came) = (company.len(), false);
                     self.enacted_works = Some(0);
-                    for (part, minutes_to_share, from, to, home_def) in parts.into_iter().flatten()
+                    for (part, minutes_to_share, from, to, home_def, weighed_at) in
+                        parts.into_iter().flatten()
                     {
+                        // The parts were weighed before any of the day was lived. A claim laid
+                        // since takes the ground they were weighed on: lived as they stand, the
+                        // afternoon would mark out a second field on the morning's rectangle, two
+                        // crops from one piece of ground. So they are weighed again at the same
+                        // minute, as a Detailed member who finishes a session decides again, from
+                        // the home the claim may have moved.
+                        let again;
+                        let here;
+                        let (part, hh) = if laid {
+                            laps::lap(LIVING);
+                            again = self.plan_evening(ctx, h, midnight.plus_minutes(weighed_at));
+                            laps::lap(WEIGHING);
+                            here = self.household(id).cloned();
+                            match (again.as_ref(), here.as_ref()) {
+                                (Some(part), Some(here)) => (part, here),
+                                _ => continue,
+                            }
+                        } else {
+                            (part, &hh)
+                        };
                         let mut t = from;
                         // Minutes of blocks whose task was done before they were all lived
                         // (ADR-0032 §2): they go to the part's next block, as many whole
@@ -1041,8 +1067,13 @@ impl Population {
                                     cut.map(|m| m.min(work_minutes(&doing)))
                                 };
                                 let fields = ctx.land.fields.len();
-                                self.enact(ctx, h, &doing, part.site, &hh, work, true);
+                                self.enact(ctx, h, &doing, part.site, hh, work, true);
                                 self.dealt.laid += u32::from(ctx.land.fields.len() > fields);
+                                // As in a Detailed day, the household sees its options afresh.
+                                if lays_claim(&doing).is_some() {
+                                    laid = true;
+                                    self.changed(id);
+                                }
                                 reps += 1;
                                 worked += work.unwrap_or_else(|| work_minutes(&doing));
                             }

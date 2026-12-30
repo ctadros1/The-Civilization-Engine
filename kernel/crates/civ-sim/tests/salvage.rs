@@ -1446,7 +1446,24 @@ fn picking_to_sell_counts_its_hours_and_walk_and_a_heap_too_far_off_is_left() {
 fn every_kilogram_of_ash_picked_to_sell_is_accounted_for_and_the_world_saves_and_loads_exactly() {
     let (mut sim, seller, buyer, _) = a_heap_of_ash();
     let ash = good(&sim, "core:good/ash");
+    // Until most of the settlement's payments settle in one good its people, short of food till the
+    // harvest, ask for food alone, which nobody has to spare: a brickmaker buys then of nobody.
+    let settlement = sim.people().polities[0].settlement;
+    let money = |sim: &Sim| {
+        let rules = &sim.rules().people.market;
+        sim.people().money_of(Some(settlement), rules)
+    };
+    for _ in 0..30 {
+        if money(&sim).is_some() {
+            break;
+        }
+        sim.advance_minutes(DAY).expect("advances");
+    }
+    let pays_in = money(&sim).expect("a good most payments settle in");
     a_brickmaker(&mut sim, buyer);
+    give(&mut sim, buyer, pays_in, 1500.0);
+    let keeps = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, buyer))[pays_in];
+    assert!(keeps < 1400.0, "it can spare some: it keeps {keeps} kg");
     sim.with_ctx_for_tests(|pop, ctx| pop.review_offers_for_tests(ctx, buyer));
     let n = sim.rules().catalog.goods.len();
     let (lying0, entered0) = ash_ledger(&sim);

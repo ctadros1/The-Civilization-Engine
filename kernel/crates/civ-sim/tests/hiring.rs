@@ -1546,13 +1546,22 @@ fn a_neighbours_reachable_employer_is_weighed_beside_idle_home_employers() {
 fn a_neighbours_employer_listed_by_a_near_field_is_passed_over_for_work_beyond_the_walk() {
     let mut sim = world(5, 768, 30, vec![30]);
     tweak(&mut sim);
-    for _ in 0..200 {
-        if sim.land().fields.len() >= 8 {
-            break;
-        }
-        sim.advance_minutes(DAY).expect("advances");
-    }
     let c = sim.rules().people.farm.crop;
+    // Lived on until some household holds two fields of the crop: most mark out one the day they
+    // come, and a second only later.
+    let two = |sim: &Sim| {
+        let mut seen = std::collections::BTreeSet::new();
+        let fields = sim.land().fields.iter();
+        fields
+            .filter(|f| usize::from(f.crop) == c)
+            .any(|f| !seen.insert(f.household))
+    };
+    let mut days = 0;
+    while !two(&sim) && days < 400 {
+        sim.advance_minutes(DAY).expect("advances");
+        days += 1;
+    }
+    println!("two fields held by one household after {days} days");
     let mut count: std::collections::BTreeMap<PermanentId, usize> = Default::default();
     for f in sim
         .land()
@@ -1593,13 +1602,23 @@ fn a_neighbours_employer_listed_by_a_near_field_is_passed_over_for_work_beyond_t
     ripe(&mut sim, employer, 400.0);
     starve(&mut sim, &[seeker]);
     // One field 400 m from `b`'s hearth toward `a`, within the walk; the other, ripe longest, on
-    // dry ground about 4 km from it the same way: farther than the work's walk (30 minutes) but
-    // within what a decision's travel field reaches (1.2 times the longest walk any activity
-    // allows), so its walk is known and is too long.
+    // dry ground about 4 km from it the same way, or where water cuts that way off, on the nearest
+    // bearing to it that is reached on foot: farther than the work's walk (30 minutes) but within
+    // what a decision's travel field reaches (1.2 times the longest walk any activity allows), so
+    // its walk is known and is too long.
     let (dx, dy) = (a.0 - b.1.0, a.1 - b.1.1);
     let d = dx.hypot(dy).max(1.0);
     let near = (b.1.0 + dx / d * 400.0, b.1.1 + dy / d * 400.0);
-    let far_at = spot_near(&sim, (b.1.0 + dx / d * 4000.0, b.1.1 + dy / d * 4000.0), 0);
+    let far_at = [4000.0f32, 3500.0, 3000.0, 2500.0]
+        .into_iter()
+        .flat_map(|m| [0i8, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6].map(|step| (m, step)))
+        .find_map(|(m, step)| {
+            let bearing = dy.atan2(dx) + f32::from(step) * std::f32::consts::TAU / 12.0;
+            let out = (b.1.0 + m * bearing.cos(), b.1.1 + m * bearing.sin());
+            let at = spot_near(&sim, out, 0);
+            walk(&mut sim, seeker, at).filter(|&w| w > 30.0).map(|_| at)
+        })
+        .expect("dry ground beyond the walk that is reached on foot");
     let fields = fields_of(&sim, employer);
     let (first, second) = (fields[0], fields[1]);
     for f in sim.land_mut_for_tests().fields.iter_mut() {

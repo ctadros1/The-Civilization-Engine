@@ -395,6 +395,12 @@ fn people_who_fire_kilns_and_burn_charcoal_try_at_iron_within_a_season_without_c
             know(&mut sim, home, who, &["firing", "charcoal_burning"]);
             have_gathered(&mut sim, home, &["firewood", "iron_ore"]);
         }
+        // And holds a little charcoal: who can burn it and has none may burn a first lot to see what
+        // it is good for (slice B05), and burning it is one of the old works.
+        let charcoal = good(&sim, "charcoal");
+        for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
+            h.stores[charcoal] = 0.5;
+        }
         // Each home has made a pot or two lately, as most do in a year: which season they would do
         // it in is not what is asked.
         let (day, pots) = (sim.now().day_index(), activity(variant, "make_pots"));
@@ -402,6 +408,11 @@ fn people_who_fire_kilns_and_burn_charcoal_try_at_iron_within_a_season_without_c
             h.tallies.worked(day, pots as u16, 2.0);
         }
         sim.advance_minutes(90 * MINUTES_PER_DAY).expect("advances");
+        let (day, burn) = (sim.now().day_index(), activity(variant, "burn_charcoal"));
+        for (_, h) in sim.people().households.iter() {
+            let burned = h.tallies.hours_at(day, burn as u16);
+            assert_eq!(burned, 0.0, "nobody has been at the old work");
+        }
         let hours = STEPS.map(|name| (name, toward(&sim, name)));
         let homes = homes.len();
         println!("{homes} homes, a season's hours at each: {hours:.1?}");

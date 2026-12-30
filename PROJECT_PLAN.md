@@ -21343,6 +21343,12 @@ One line each. Don't re-litigate without a reason written next to the entry.
   3. *The fifty-year pair is 1f97108d against 5f199c8c, batch 1230a's own code, with one scratch line that lets the dashboard live by household; that line goes on no shared branch.* *Reason:* the dashboard never lives by household, so without it the two sides are the same program and the pair could not say no.
   4. *Step 3 is lived with the claims drawn by chance, as the rule was written; Gate C is read on the batch's own code as well.* *Reason:* the batch carries the mend without that draw, and what goes in must have been seen. Seven worlds on one identity can only say "not seen to be worse".
 
+  **Steps 1 and 2 READ (52801462655, 2026-12-30; base 2d3d8e26, readings 0012a45e, shared 77a3a296).**
+  - *Step 1.* The readings change no life. The parts add up to the loss with nothing over. In July to September 54.9 h a head were cut at a limit, .91 of it trying's and all of that by day; the field would have had 9.5 h. **All as "it has worked".** Field time freed by finished tasks and unused in April was 4.6 h, between the two columns: **not shown**. Of it .04 h had preparing earlier in the list with ground left to prepare, so the question kept for the owner would move next to nothing, and is not put.
+  - *Step 2.* Nothing is cut at a limit any more; hours in no block fell from 80.8 to 22.3; lived over to share is .963, .967 and .987 in August, September and October, and 1.007 at most in any month; the field had 1.009 of what step 1 reckoned; the four minute-lived worlds are the same. **Every line "it has worked".**
+  - *Printed, not judged.* Field hours in July to September 154.7 to 166.2 (by the minute 215.4); ground sown in year 2 .331 to .337 ha a head (by the minute .359). The sceptic was right that this is no remedy for the autumn.
+  - Step 3 and Gate C are sent as 52805609744.
+
   **WHAT MAY BE SAID.** If step 2 holds: "the household day no longer throws away the time beyond a once-a-day option". "Hunger is mended" may be said only if hunger deaths fall by a third or more, and that is not expected.
 
   **ON "AUTUMN MATTERS LITTLE".** Now: ground held and broken is .023 ha a head behind the minute day at the end of June and .029 at the end of April of year 2. In step 3, read the same two dates.

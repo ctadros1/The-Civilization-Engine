@@ -129,39 +129,127 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          # Diagnostic (scratch, never merged): slices written without a compiler are built for the first time.
-          # Clippy with warnings denied, then the crates' own tests, then the scenes each slice touches.
-          # Read the EXIT lines, never the job's colour.
-          set +e; export CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0; SECONDS=0; all=20400
-          A="$RUNNER_TEMP/arc"; mkdir -p "$A"; W=$(mktemp -d "$RUNNER_TEMP/first.XXXXXX")
+          # Diagnostic (scratch, never merged): the household day claims, three sides (base, again, draw).
+          # PROJECT_PLAN section 9 on claude/one-claim-a-day holds the rule, written before this ran.
+          # The clock starts before the builds, so that all of it ends inside the job's six hours.
+          all=20400; SECONDS=0
+          export CARGO_TERM_COLOR=never
+          declare -A at=(
+            [base]=87da00f4370a9dbe6d394d4724cbb81b413100fd
+            [again]=803e90ce7d7277003583d531ea35c04733386617
+            [draw]=2d3d8e26433cf52e8e774f8e478310bcbece5f91
+          )
+          ledger=50759d6eb822432b0e0bc845d8204a67a4ff23a1
+          sides=(base again draw)
+          # A folder nobody has used, so nothing has to be cleared; the runner empties its temporary folder.
+          A="$RUNNER_TEMP/arc"; mkdir -p "$A"; W=$(mktemp -d "$RUNNER_TEMP/claims.XXXXXX")
           nproc; free -g | sed -n 2p; df -h "$RUNNER_TEMP" | tail -1; uptime
-          run() { # NAME COMMAND: its whole output kept, its end and its failures in the results
-            local name=$1 code=0 left=$(( all - SECONDS )); shift
-            if (( left < 120 )); then echo "EXIT $name not begun: no time left" | tee -a "$A/exits.txt"; return 0; fi
-            timeout -k 30 "$left" "$@" > "$W/$name.log" 2>&1 || code=$?
-            echo "EXIT $name $code; $SECONDS s in all; $(grep -h '^test result' "$W/$name.log" | tr '\n' ' ')" | tee -a "$A/exits.txt"
-            if (( code )); then { echo "##### $name"; grep -nE -A14 '^(error|warning)' "$W/$name.log" | head -400
-              grep -nE '\.\.\. FAILED|panicked at' -A6 "$W/$name.log" | head -300; tail -15 "$W/$name.log"; } > "$A/fail-$name.txt"; fi
-            return 0
+
+          # Each side in a tree and a build folder of its own: one shared folder once gave a false "equal".
+          for s in "${sides[@]}"; do
+            git worktree add --detach "$W/$s" "${at[$s]}"
+            git show "$ledger:kernel/crates/civ-sim/examples/field_ledger.rs" > "$W/$s/kernel/crates/civ-sim/examples/field_ledger.rs"
+            code=0
+            ( cd "$W/$s/kernel"; export CARGO_TARGET_DIR="$W/target-$s"
+              cargo build --locked --release -p civ-host &&
+                cargo build --locked --release -p civ-sim --example field_ledger ) > "$W/build-$s.txt" 2>&1 || code=$?
+            echo "EXIT build-$s $code"
+            if (( code )); then tail -60 "$W/build-$s.txt"; exit 1; fi
+            echo "$s: civ-agents compiled $(grep -c 'Compiling civ-agents ' "$W/build-$s.txt" || true) time(s); $SECONDS s in all"
+          done
+          # The programs must be three, and civ-agents compiled for each. The sums alone prove little, as a
+          # program may hold its own folder's name: the count of compilings is the surer sign.
+          sha256sum "$W"/target-*/release/civ-host "$W"/target-*/release/examples/field_ledger | tee "$A/programs.txt"
+          differ=$(sha256sum "$W"/target-*/release/civ-host | cut -d' ' -f1 | sort -u | wc -l)
+          compiled=$(cat "$W"/build-*.txt | grep -c 'Compiling civ-agents ' || true)
+          echo "civ-host programs that differ: $differ of 3; civ-agents compiled $compiled times, 3 wanted at least" | tee -a "$A/programs.txt"
+          if (( differ != 3 || compiled < 3 )); then echo "The sides are not three programs: nothing is lived."; exit 1; fi
+
+          # run NAME SECONDS COMMAND: under a timeout, never past the end of the whole, with an EXIT line.
+          run() {
+            local name=$1 most=$2 code=0 left=$(( all - SECONDS )); shift 2
+            if (( left < 60 )); then
+              echo "NOT FINISHED $name: no time was left to begin it" > "$A/$name.txt"; echo "EXIT $name not begun"; return 0
+            fi
+            timeout -k 30 "$(( most < left ? most : left ))" "$@" > "$A/$name.txt" 2>&1 || code=$?
+            if (( code )); then echo "NOT FINISHED $name: stopped with $code (124 is its timeout)" >> "$A/$name.txt"; fi
+            echo "EXIT $name $code; $SECONDS s in all"
           }
-          slice() { # NAME REF SCENES...
-            local n=$1 at; at=$2; shift 2
-            git worktree add --detach "$W/$n" "$at"; echo "$n is $at" | tee -a "$A/exits.txt"
-            # One build folder: every file is made newer than the last build, or a slice takes the last one's crates.
-            find "$W/$n" -type f -not -name .git -exec touch {} +
-            pushd "$W/$n/kernel" > /dev/null; export CARGO_TARGET_DIR="$W/target"
-            run "$n-clippy" cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
-            run "$n-lib" cargo test --locked --profile simcheck --no-fail-fast -p civ-content -p civ-land -p civ-agents
-            run "$n-scenes" cargo test --locked --profile simcheck -p civ-sim --test scenes -- "$@"
-            echo "$n: civ-agents built $(cat "$W/$n"-*.log | grep -cE "(Compiling|Checking) civ-agents ") times, 3 wanted" | tee -a "$A/exits.txt"
-            popd > /dev/null; df -h "$RUNNER_TEMP" | tail -1
+          ledger_one() { # SIDE SEED BAND HOW SECONDS
+            run "ledger-seed$2-band$3-$4-$1" "$5" "$W/target-$1/release/examples/field_ledger" "$2" "$((10#$3))" "$4" 1024
           }
-          slice wants d363bf9125e75dc35534b1103c9cb571c68cffef wants:: worth:: inventions:: progress:: trying:: doors:: discovery:: lamps:: drives:: market:: best_way:: salvage:: made_of:: going_on_alike:: hiring:: firms:: fetch:: carrying:: ditches::
-          slice births ad5f356a9852e278ff321aba387926bc99f76abe births:: people:: discovery:: progress:: old_saves:: going_on_alike::
-          slice rows 877751363fe08e84553f367070750fda5b73b68b sleeping_rows:: giving_up:: ferry:: discovery:: diffusion:: metal:: mills:: salvage:: inventions:: wants::
-          slice claim 803e90ce7d7277003583d531ea35c04733386617 resolution:: people:: homes::
-          run claim-host cargo test --locked --manifest-path "$W/claim/kernel/Cargo.toml" --profile simcheck --no-fail-fast -p civ-host
-          slice drawn 2d3d8e26433cf52e8e774f8e478310bcbece5f91 resolution:: homes::
+          arc_one() { # SIDE SEED BAND HOW SECONDS [--detailed]: the ledger's own world, as arc reads it
+            cd "$W/$1/kernel" # each side reads its own tree's content
+            run "arc-seed$2-band$3-$4-$1" "$5" "$W/target-$1/release/civ-host" arc --groups 1 --size 1024 --years 2 --every 1 \
+              --seed "$2" --band "$((10#$3))" --identity 07070707070707070707070707070707 "${@:6}"
+          }
+          # Several programs at once, some cores left over, as a ledger lives two worlds (one of them unread).
+          # Wall seconds are not judged.
+          slots=$(( $(nproc) > 4 ? $(nproc) - 2 : 3 ))
+          start() { while (( $(jobs -rp | wc -l) >= slots )); do wait -n || true; done; "$@" & }
+          # The twelve worlds by household first, each side's in turn: figures A to F.
+          for b in 050 125; do for n in 2 3; do for s in "${sides[@]}"; do
+            start ledger_one "$s" "$n" "$b" household 7200
+            start arc_one "$s" "$n" "$b" household 7200
+          done; done; done
+          wait
+          echo "by household done; $SECONDS s in all"
+          # By the minute, for figure G, and then the base's ledgers, for the hours a head to set the others by.
+          for b in 050 125; do for n in 2 3; do for s in base draw; do
+            start arc_one "$s" "$n" "$b" minute 10800 --detailed
+          done; done; done
+          for b in 050 125; do for n in 2 3; do start ledger_one base "$n" "$b" minute "$all"; done; done
+          wait
+          echo "by the minute done; $SECONDS s in all"
+
+          # The figures of the rule, four worlds pooled. A world cut short is named, and its side is not to be read.
+          spring() { sed -n "/^== 1 March of year 1 to the window's close/,/^== the window's close/p" "$1"; }
+          close1() { sed -n '/^\*\* the sowing window closes, year 1:/,/each piece of ground once/p' "$1"; }
+          year1() { sed -n '/^year 1 /,/^year 2 /p' "$1"; }
+          figures() {
+            local s f b n w d ok
+            for s in "${sides[@]}"; do
+              ok=1
+              for f in "$A"/*-household-"$s".txt; do
+                if grep -q '^NOT FINISHED' "$f"; then ok=0; echo "$s: cut short: ${f##*/}"; fi
+              done
+              if (( ! ok )); then echo "$s: NOT TO BE READ, what follows is of what was lived"; fi
+              for f in "$A"/ledger-*-household-"$s".txt; do spring "$f"; done | awk -v s="$s" '
+                /CLAIMS new ground, / { small = /under a third:/ ? 1 : 0
+                  for (i = 1; i <= NF; i++) { if ($i == "dealt") { d[small] += $(i+1); w[small] += $(i+3) }
+                    if ($i == "variance") v[small] += $(i+1) } }
+                /begun over begun and nothing begun:/ { split($0, p, "[(]"); split(p[2], q, " "); b += q[1]; n += q[3] }
+                function told(name, k) {
+                  if (!w[k]) { printf "%s: %s: none wanted\n", s, name; return }
+                  e = sqrt(v[k]); printf "%s: %s: dealt %d of %.2f wanted, %.3f of it; ", s, name, d[k], w[k], d[k] / w[k]
+                  if (e > 0) printf "%.2f standard errors from what was wanted\n", (d[k] - w[k]) / e; else print "no error to tell it by" }
+                END { told("A/C wishes for new ground under a third, spring", 1)
+                  told("C wishes for new ground of a third or more, spring", 0)
+                  if (n) printf "%s: E begun over begun and nothing begun, spring: %.1f %% (%d of %d)\n", s, 100 * b / n, b, n }'
+              for f in "$A"/arc-*-household-"$s".txt; do
+                w=${f##*/}
+                year1 "$f" | sed -n "s/^  \(fields on another field's ground\): /$s: B $w \1: /p;s/^  \(as the sowing window closed\): /$s: B $w \1: /p"
+              done
+              for f in "$A"/arc-*-household-"$s".txt; do
+                year1 "$f" | sed -n 's/^  minutes lived over minutes to share, by household: .*(\([0-9.]*\) of \([0-9.]*\) h)$/\1 \2/p'
+              done | awk -v s="$s" '{ a += $1; b += $2 }
+                END { if (b) printf "%s: D minutes lived over minutes to share, year 1: %.4f (%d worlds)\n", s, a / b, NR }'
+              for f in "$A"/ledger-*-household-"$s".txt; do
+                close1 "$f" | sed -n 's/.*each piece of ground once .* ha (\([0-9.]*\) a head)$/\1/p'
+              done | awk -v s="$s" '{ a += $1; t = t " " $1 }
+                END { if (NR) printf "%s: F sown by 5 May, ha a head, each piece once: %.4f, the mean of%s\n", s, a / NR, t }'
+            done
+            for b in 050 125; do for n in 2 3; do
+              w="arc-seed$n-band$b-minute"
+              if grep -q '^NOT FINISHED' "$A/$w-base.txt" "$A/$w-draw.txt"; then echo "G $w: NOT READ, cut short"; continue; fi
+              if d=$(diff <(grep -v 'wall seconds' "$A/$w-base.txt") <(grep -v 'wall seconds' "$A/$w-draw.txt")); then
+                echo "G $w: equal but for wall seconds ($(wc -l < "$A/$w-base.txt") lines)"
+              else echo "G $w: DIFFERENT"; echo "$d"; fi
+            done; done
+          }
+          code=0; figures > "$A/figures.txt" 2>&1 || code=$?; echo "EXIT figures $code"
+          echo "=== not finished"; grep -h '^NOT FINISHED' "$A"/*.txt || echo 'all finished'
+          echo "=== checks"; grep -H '^CHECK' "$A"/ledger-*.txt | sed "s#^$A/##" || true
           for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()

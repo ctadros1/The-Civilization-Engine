@@ -346,11 +346,15 @@ fn a_common_store_that_spoils_is_answered_by_a_storehouse_raised_together_that_t
     // It is told among what stands in the settlement (breadth slice B04), though no household of
     // it holds the building.
     let words = civ_sim::look::describe(&sim, settlement);
-    let told: usize = words
-        .split(['(', ')'])
-        .filter_map(|x| x.parse::<usize>().ok())
-        .sum();
-    assert_eq!(told, huts + 1, "{words}");
+    // Counted once by its walls and once by what it is.
+    let (walls, kinds) = words.split_once(": ").expect("walls, then kinds");
+    for part in [walls, kinds] {
+        let told: usize = part
+            .split(['(', ')'])
+            .filter_map(|x| x.parse::<usize>().ok())
+            .sum();
+        assert_eq!(told, huts + 1, "{words}");
+    }
     assert_eq!(civ_sim::look::describe_all(&sim), [words]);
     // Finished, it keeps the common store under its roof, and that survives a save.
     let loaded = reloaded(&mut sim);

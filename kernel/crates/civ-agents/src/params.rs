@@ -1452,6 +1452,28 @@ pub struct BuildingDef {
     /// (ADR-0037 §3), and version 5's concrete frame (ADR-0037, amendment of 2026-11-01); `None`
     /// where none does.
     pub systems: [Option<usize>; 5],
+    /// Who weighs building one at all (slice B21).
+    pub when: BuildingWhen,
+}
+
+/// What a household must have for it to weigh a building program (slice B21), beside knowing how.
+/// The default asks nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BuildingWhen {
+    /// A dwelling weighed only by a household whose spare floor would let, by the lets begun and
+    /// the roofless in its settlement (ADR-0040 §5).
+    pub to_let: bool,
+    /// A house for drives, of the `work` use: weighed only by a household whose drives, its firms'
+    /// among them and water's apart, are rated at more kilowatts than this together, and no firm's
+    /// workplace. 0 for any other building.
+    pub drive_kw: f64,
+}
+
+impl BuildingWhen {
+    /// Whether it is a house for drives.
+    pub fn houses_drives(&self) -> bool {
+        self.drive_kw > 0.0
+    }
 }
 
 /// How one kind of a building's parts wears or decays (ADR-0009 §4).
@@ -1541,6 +1563,12 @@ impl Catalog {
     /// What program `id`'s buildings are for, if the content has it.
     pub fn use_of(&self, id: &str) -> Option<civ_land::PlotUse> {
         self.building_index(id).map(|i| self.buildings[i].use_)
+    }
+
+    /// Whether program `id` is a house for drives, and so no workshop (slice B21).
+    pub fn houses_drives(&self, id: &str) -> bool {
+        self.building_index(id)
+            .is_some_and(|i| self.buildings[i].when.houses_drives())
     }
 
     /// The skill with this content id.

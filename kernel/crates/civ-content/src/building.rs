@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-use civ_agents::params::{BuildingDef, FrameDesign};
+use civ_agents::params::{BuildingDef, BuildingWhen, FrameDesign};
 use civ_grammar::{
     FRAME_DESIGN_VERSION, FrameRules, Grammar, HutRules, Masonry, ProgramRules, SpaceUse,
     frame_limits, skeleton_limits,
@@ -65,6 +65,30 @@ pub(crate) struct BuildingFile {
     /// The techniques that open frame version 3's systems (ADR-0031 §2).
     #[serde(default)]
     pub systems: Option<SystemsFile>,
+    /// Who weighs building one (content API 253, slice B21); anyone who knows how, left out.
+    #[serde(default)]
+    pub when: Option<WhenFile>,
+}
+
+/// What a household must have to weigh a program (`civ_agents::params::BuildingWhen`), as authored.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct WhenFile {
+    /// Spare floor that would let.
+    #[serde(default)]
+    pub to_let: bool,
+    /// Drives rated at more than this together, kilowatts; 0, the default, asks for none.
+    #[serde(default)]
+    pub drive_kw: f64,
+}
+
+impl WhenFile {
+    fn when(&self) -> BuildingWhen {
+        BuildingWhen {
+            to_let: self.to_let,
+            drive_kw: self.drive_kw,
+        }
+    }
 }
 
 /// The technique that opens each of frame version 3's systems: a technique id, or "" for none
@@ -451,6 +475,7 @@ impl BuildingFile {
             skill,
             upkeep: self.upkeep.upkeep(),
             systems: [None; 5],
+            when: self.when.as_ref().map(WhenFile::when).unwrap_or_default(),
         };
         def.shapes = civ_agents::build::shapes(&def, goods);
         Some(def)
@@ -510,6 +535,20 @@ impl BuildingFile {
                 p.push(format!(
                     "`upkeep.{name}`: the share at which it shows must be in (0, 1] (got {shows_at})"
                 ));
+            }
+        }
+        if let Some(w) = &self.when {
+            if w.to_let && self.use_ != PlotUse::Dwelling.name() {
+                p.push("`when.to_let` is for a program whose `use` is `dwelling`".to_owned());
+            }
+            if !(w.drive_kw.is_finite() && w.drive_kw >= 0.0) {
+                p.push(format!(
+                    "`when.drive_kw` must be zero or more (got {})",
+                    w.drive_kw
+                ));
+            }
+            if w.drive_kw > 0.0 && self.use_ != PlotUse::Work.name() {
+                p.push("`when.drive_kw` is for a program whose `use` is `work`".to_owned());
             }
         }
         if self.roof_by_day >= 365 {

@@ -644,15 +644,30 @@ const LINES: [(&str, &str, &str); 7] = [
     ),
 ];
 
-/// A settlement's standing walls in words with how many buildings have them, and the most storeys
-/// any of those has.
-type Walls = (BTreeMap<String, u32>, u8);
+/// A settlement's standing buildings: how many have each kind of walls and how many are of each
+/// program, both in words, and the most storeys any has.
+#[derive(Default)]
+struct Built {
+    walls: BTreeMap<String, u32>,
+    programs: BTreeMap<String, u32>,
+    storeys: u8,
+}
 
-/// What the standing buildings of each settlement told are of, in one pass over them: a building
-/// raised together stands in its polity's settlement.
-fn walls_by(sim: &Sim, places: Places) -> BTreeMap<PermanentId, Walls> {
+/// What a building is, by its program's name in the content: "hut", "works hall".
+fn program_words(sim: &Sim, b: &Building) -> String {
+    let catalog = &sim.rules.catalog;
+    catalog
+        .building_index(&b.spec.program)
+        .and_then(|i| catalog.buildings.get(i))
+        .map(|d| d.name.to_lowercase())
+        .unwrap_or_default()
+}
+
+/// The standing buildings of each settlement told, in one pass over them: a building raised
+/// together stands in its polity's settlement.
+fn built_by(sim: &Sim, places: Places) -> BTreeMap<PermanentId, Built> {
     let polities = polity_places(sim);
-    let mut out: BTreeMap<PermanentId, Walls> = BTreeMap::new();
+    let mut out: BTreeMap<PermanentId, Built> = BTreeMap::new();
     for b in &sim.land.buildings {
         let at = b
             .settlement
@@ -662,9 +677,10 @@ fn walls_by(sim: &Sim, places: Places) -> BTreeMap<PermanentId, Walls> {
             continue;
         }
         if let Some(s) = places.at(at).flatten() {
-            let (walls, storeys) = out.entry(s).or_default();
-            *walls.entry(walls_words(sim, b)).or_default() += 1;
-            *storeys = (*storeys).max(b.spec.storeys);
+            let built = out.entry(s).or_default();
+            *built.walls.entry(walls_words(sim, b)).or_default() += 1;
+            *built.programs.entry(program_words(sim, b)).or_default() += 1;
+            built.storeys = built.storeys.max(b.spec.storeys);
         }
     }
     out
@@ -679,43 +695,53 @@ fn and_list(items: &[String]) -> String {
     }
 }
 
+/// Kinds with how many there are of each, the most first: "wattle and daub (8) and rubble (2)". A
+/// count in brackets, since a program's name may be a plural already ("rooms").
+fn counted(kinds: BTreeMap<String, u32>) -> String {
+    let mut kinds: Vec<_> = kinds.into_iter().collect();
+    kinds.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    let words: Vec<String> = kinds.iter().map(|(k, n)| format!("{k} ({n})")).collect();
+    and_list(&words)
+}
+
 /// Settlement `s` described by what stands there: "Walls of wattle and daub (8) and fired brick
-/// (2), up to 2 storeys; 1 water wheel, 4 ovens and 1 line of current."
+/// (2), up to 2 storeys: hut (7), workshop (2) and works hall (1); 1 water wheel, 4 ovens and 1
+/// line of current."
 pub fn describe(sim: &Sim, s: PermanentId) -> String {
     description(
-        walls_by(sim, Places::One(s)).remove(&s).unwrap_or_default(),
+        built_by(sim, Places::One(s)).remove(&s).unwrap_or_default(),
         &installed(sim, Some(s)),
     )
 }
 
 /// Every settlement so described, in the world's order, in one pass over the world.
 pub fn describe_all(sim: &Sim) -> Vec<String> {
-    let (mut walls, mut stands) = (walls_by(sim, Places::Each), installed_by(sim, Places::Each));
+    let (mut built, mut stands) = (built_by(sim, Places::Each), installed_by(sim, Places::Each));
     sim.land
         .settlements
         .iter()
         .map(|s| {
             description(
-                walls.remove(&s.id).unwrap_or_default(),
+                built.remove(&s.id).unwrap_or_default(),
                 &stands.remove(&Some(s.id)).unwrap_or_default(),
             )
         })
         .collect()
 }
 
-fn description((walls, storeys): Walls, stands: &[Installed]) -> String {
-    // The most first.
-    let mut walls: Vec<_> = walls.into_iter().collect();
-    walls.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
-    let built = if walls.is_empty() {
+fn description(built: Built, stands: &[Installed]) -> String {
+    let built = if built.walls.is_empty() {
         "No finished building stands".to_owned()
     } else {
-        let walls: Vec<String> = walls.iter().map(|(w, n)| format!("{w} ({n})")).collect();
-        let high = match storeys {
+        let high = match built.storeys {
             0 | 1 => "one storey high".to_owned(),
             n => format!("up to {n} storeys"),
         };
-        format!("Walls of {}, {high}", and_list(&walls))
+        format!(
+            "Walls of {}, {high}: {}",
+            counted(built.walls),
+            counted(built.programs)
+        )
     };
     let things: Vec<String> = stands.iter().map(Installed::words).collect();
     if things.is_empty() {
@@ -735,6 +761,39 @@ mod tests {
         assert_eq!(list(&[]), "");
         assert_eq!(list(&["a kiln"]), "a kiln");
         assert_eq!(list(&["a", "b", "c"]), "a, b and c");
+    }
+
+    #[test]
+    fn buildings_are_counted_by_their_walls_and_by_what_they_are() {
+        assert_eq!(
+            description(Built::default(), &[]),
+            "No finished building stands; no machine stands."
+        );
+        let of = |rows: &[(&str, u32)]| rows.iter().map(|&(k, n)| (k.to_owned(), n)).collect();
+        let mut built = Built {
+            walls: of(&[("wattle and daub", 1)]),
+            programs: of(&[("hut", 1)]),
+            storeys: 1,
+        };
+        assert_eq!(
+            description(built, &[]),
+            "Walls of wattle and daub (1), one storey high: hut (1); no machine stands."
+        );
+        built = Built {
+            walls: of(&[("fired brick", 2), ("wattle and daub", 9)]),
+            programs: of(&[
+                ("hut", 8),
+                ("power house", 1),
+                ("rooms", 1),
+                ("works hall", 1),
+            ]),
+            storeys: 3,
+        };
+        assert_eq!(
+            description(built, &[]),
+            "Walls of wattle and daub (9) and fired brick (2), up to 3 storeys: hut (8), \
+             power house (1), rooms (1) and works hall (1); no machine stands."
+        );
     }
 
     #[test]

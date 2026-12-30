@@ -22,6 +22,7 @@ import {
 } from "./format.js";
 import {
   BUILDING_LEGEND,
+  PROGRAM_LEGEND,
   WALL_LEGEND,
   WORKS_MARK,
   buildingRows,
@@ -2443,6 +2444,14 @@ export function bindUi(store: Store, actions: Actions): void {
       el("p", { className: "legend-title", text: "Roofs by the walls under them, darker the taller" }),
       wallLegend,
     );
+    // The rings over the later buildings' roofs (slice B21).
+    const programLegend = el("ul", { className: "legend programs" });
+    for (const p of PROGRAM_LEGEND) {
+      const swatch = el("span", { className: "swatch" });
+      swatch.style.background = cssColour(p.fill);
+      programLegend.append(el("li", {}, swatch, p.label));
+    }
+    nodes.push(el("p", { className: "legend-title", text: "Rings on roofs" }), programLegend);
     const pathLegend = el("ul", { className: "legend paths" });
     for (const p of PATH_LEGEND) {
       const swatch = el("span", { className: "swatch square" });

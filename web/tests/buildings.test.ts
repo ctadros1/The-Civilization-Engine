@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   BUILDING_LEGEND,
+  PROGRAM_LEGEND,
   WALL_LEGEND,
   WORKS_MARK,
   buildingAt,
@@ -347,6 +348,35 @@ describe("buildings on the map", () => {
       ["Walls", "Mud brick"],
       ["Machines", "1 water wheel, 2 kilns"],
     ]);
+  });
+
+  it("are ringed by what they are, for the later buildings (slice B21)", () => {
+    const ring = (over: Partial<BuildingInfo>) =>
+      buildingMarks(longhouse(over)).filter((m) => m.kind === "circle" && !m.fill);
+    for (const p of PROGRAM_LEGEND) {
+      const marks = ring({ program: p.program });
+      expect(marks).toHaveLength(1);
+      expect(marks[0]).toMatchObject({ x: 200, y: 100, stroke: { color: p.fill } });
+      // None before its roof is on, and none over a ruin.
+      expect(ring({ program: p.program, roofed: false, stage: 2 })).toEqual([]);
+      expect(ring({ program: p.program, state: "ruin", roofed: false })).toEqual([]);
+    }
+    for (const program of ["Hut", "Longhouse", "Workshop", "Granary"]) {
+      expect(ring({ program })).toEqual([]);
+    }
+    // Told apart from each other, and from every other colour of a roof.
+    const fills = [...PROGRAM_LEGEND, ...WALL_LEGEND, ...BUILDING_LEGEND.slice(4)].map((x) => x.fill);
+    expect(new Set([...fills, WORKS_MARK]).size).toBe(fills.length + 1);
+    // A machine's diamond stands inside the ring.
+    const both = buildingMarks(longhouse({ program: "Works hall", works: true }));
+    const [circle] = both.filter((m) => m.kind === "circle" && !m.fill);
+    const diamond = both.find((m) => m.kind === "poly" && m.fill?.color === WORKS_MARK);
+    if (circle?.kind !== "circle" || diamond?.kind !== "poly") throw new Error("both marks");
+    expect(circle.r).toBeGreaterThan(100 - diamond.points[1]!);
+    // A firm's hall is told as one.
+    const hall = longhouse({ program: "Works hall", firm: 41, firmName: "Wren's sickle workshop" });
+    expect(buildingWords(hall)).toMatch(/^Wren's sickle workshop, in a works hall of 3 bays/);
+    expect(buildingWords(longhouse({ program: "Rooms", storeys: 3 }))).toMatch(/^rooms of 3 bays, 3 storeys/);
   });
 
   it("show postholes as they are dug, then posts, walls and thatch", () => {

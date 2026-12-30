@@ -186,6 +186,27 @@ fn is_other_drive(p: &GoodPower) -> bool {
     }
 }
 
+/// The drives standing in `stores` that no water turns, dynamos among them: their ratings together,
+/// kilowatts, and how many they are.
+pub(super) fn standing(goods: &[GoodDef], stores: &[f64]) -> (f64, u32) {
+    let (mut kw, mut count) = (0.0, 0.0);
+    for (g, d) in goods.iter().enumerate() {
+        let Some(p) = &d.power else {
+            continue;
+        };
+        let held = if p.source == PowerSource::Shaft {
+            whole(stores, g)
+        } else if is_other_drive(p) {
+            turning(stores, g)
+        } else {
+            0.0
+        };
+        kw += held * p.rated_kw;
+        count += held;
+    }
+    (kw, count as u32)
+}
+
 /// The kilowatts one of a drive of power `p` gives running: its rating, and for the sky's the share
 /// of it a day's wind or sun gives.
 fn running_kw(p: &GoodPower) -> f64 {

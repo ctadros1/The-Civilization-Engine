@@ -729,6 +729,19 @@ pub fn name_material(spec: &mut BuildingSpec, goods: &[GoodDef], slot: u8, id: &
     true
 }
 
+/// Whether frame program `def` is built with a trussed roof: the technique it takes is the one
+/// that opens the roof system (slice B21). Its builders know it, as nobody else may build it.
+fn trussed(def: &BuildingDef) -> bool {
+    def.technique.is_some() && def.technique == def.systems[0]
+}
+
+/// Whether frame program `def` of `storeys` storeys stands on storeyed posts, the technique it
+/// takes being the one that opens them (slice B21). A single storey has none, nor have mass
+/// walls, which the caller looks to.
+fn storeyed_posts(def: &BuildingDef, storeys: u8) -> bool {
+    storeys > 1 && def.technique.is_some() && def.technique == def.systems[1]
+}
+
 /// Building `spec` of frame program `def` made in what is at hand (slice B27): with its program's
 /// own covering where `roof`, and with walls of wattle and daub where `walls`, everything else as
 /// it was designed. `None` when that changes nothing, or lays out nothing its program allows.
@@ -762,6 +775,10 @@ pub fn at_hand(
         plain.params[fp::TIES] = 0;
         plain.params[fp::WALL_CM] = def.design?.wall_cm;
         plain.params[fp::STOREY_WALL_CM..fp::OPENINGS].fill(0);
+        // Its posts carry it again, storeyed ones where the program is built with them.
+        if plain.params[fp::POST_SYSTEM] == 0 && storeyed_posts(def, plain.storeys) {
+            plain.params[fp::POST_SYSTEM] = 1;
+        }
     }
     // One made of its program's own throughout names nothing.
     let differs = (0..plain.materials.len())
@@ -931,6 +948,14 @@ pub fn design_within(
                 && fire.is_some_and(|f| f.knows_systems[2])
             {
                 params[fp::TIES] = 1;
+            }
+            // The program's own way of building is in its frame: a trussed roof, or posts a storey
+            // high set one on another, which mass walls leave no place for.
+            if trussed(def) {
+                params[fp::ROOF_SYSTEM] = 1;
+            }
+            if wall_kind == 0 && storeyed_posts(def, storeys) {
+                params[fp::POST_SYSTEM] = 1;
             }
             // From frame version 3 a mass wall keeps to the program's own range, at its least,
             // thickened by caution as it bears more by its square root (ADR-0031 §2: crushing
@@ -1418,6 +1443,62 @@ pub fn framed_alternatives(
         .collect()
 }
 
+/// The shapes of `programs`, of rooms to let, a household might build in place of `chosen`, a
+/// program's index in `buildings` and a shape of it (slice B21): no less floor to sleep on, since
+/// that is what lets, covering `need` no worse, larger than the home of `current_m2` square metres
+/// it has by [`REBUILD_GAIN`], and `affordable` in their hours (`carry_kg` a load). Of each program
+/// the one that takes fewest hours and the one with most floor to sleep on: rent grows with that
+/// floor as hours do, so what is best to let lies at one end or the other.
+pub fn rooms_alternatives(
+    buildings: &[BuildingDef],
+    programs: &[usize],
+    need: &HomeNeed,
+    chosen: (usize, Shape),
+    current_m2: f64,
+    carry_kg: f64,
+    affordable: &dyn Fn(f64) -> bool,
+) -> Vec<(usize, Shape)> {
+    let Some((cov, living)) = buildings.get(chosen.0).and_then(|d| {
+        let c = d.shapes.iter().find(|c| c.shape == chosen.1)?;
+        Some((coverage(d, c, need), c.living_m2))
+    }) else {
+        return Vec::new();
+    };
+    let least = current_m2.max(0.0) * (1.0 + REBUILD_GAIN);
+    let mut out = Vec::new();
+    for &p in programs {
+        let Some(def) = buildings.get(p) else {
+            continue;
+        };
+        let open: Vec<&ShapeCost> = def
+            .shapes
+            .iter()
+            .filter(|c| {
+                c.living_m2 + 1e-9 >= living
+                    && c.floor_m2 + 1e-9 >= least
+                    && coverage(def, c, need) >= cov
+                    && affordable(c.hours(carry_kg))
+            })
+            .collect();
+        let hours = |c: &ShapeCost| c.hours(carry_kg);
+        let fewest = open
+            .iter()
+            .copied()
+            .min_by(|a, b| hours(a).total_cmp(&hours(b)));
+        let most = open.iter().copied().max_by(|a, b| {
+            a.living_m2
+                .total_cmp(&b.living_m2)
+                .then(hours(b).total_cmp(&hours(a)))
+        });
+        out.extend(fewest.map(|c| (p, c.shape)));
+        out.extend(
+            most.filter(|m| fewest.is_none_or(|f| f.shape != m.shape))
+                .map(|c| (p, c.shape)),
+        );
+    }
+    out
+}
+
 /// What goods kept in a store instead of in the open would save over `horizon_days`, in hours of
 /// its household's own work: `goods_kg` kilograms of each good, worth `cost_h` hours a kilogram,
 /// in `room` kilograms of room by kind ([`civ_grammar::storage`]). The goods that gain most from a
@@ -1581,9 +1662,11 @@ pub fn storehouse(
 
 /// The workshop a household would build for a firm that has had `at_once` people working for it
 /// at once: among the shapes of the work programs `programs` it may build with places for them
-/// all (for more than any has places for, the largest), the one taking the fewest hours in all
-/// (`carry_kg` a load), among those its means pay for in all (`budget_h` hours, as for a new
-/// home) and that take no more than `time_h` hours. `None` when none is affordable.
+/// all, the one taking the fewest hours in all (`carry_kg` a load), among those its means pay for
+/// in all (`budget_h` hours, as for a new home) and that take no more than `time_h` hours. For more
+/// than any has places for, the largest will do; and where that is beyond its means, the largest of
+/// the program that comes next, so a firm too poor for a works hall still gets a workshop (slice
+/// B21). A house for drives is no workshop. `None` when none is affordable.
 pub fn workshop(
     buildings: &[BuildingDef],
     programs: &[usize],
@@ -1595,18 +1678,79 @@ pub fn workshop(
     let work = || {
         programs
             .iter()
-            .filter_map(|&p| buildings.get(p).map(|d| (p, d)))
-            .filter(|(_, d)| d.use_ == civ_land::PlotUse::Work)
+            .filter_map(move |&p| buildings.get(p).map(|d| (p, d)))
+            .filter(|(_, d)| d.use_ == civ_land::PlotUse::Work && !d.when.houses_drives())
     };
-    // More at work at once than any workshop has places for: the largest.
-    let most = work()
-        .flat_map(|(_, d)| d.shapes.iter().map(|c| c.work_places))
-        .max()
-        .unwrap_or(0);
-    let at_once = at_once.min(most);
+    // The most places each program offers, the roomiest first.
+    let mut most: Vec<u32> = work()
+        .filter_map(|(_, d)| d.shapes.iter().map(|c| c.work_places).max())
+        .collect();
+    most.sort_unstable_by(|a, b| b.cmp(a));
+    most.dedup();
+    most.into_iter().find_map(|most| {
+        let places = at_once.min(most);
+        let mut best: Option<(usize, Shape, f64)> = None;
+        for (p, def) in work() {
+            for c in def.shapes.iter().filter(|c| c.work_places >= places) {
+                let h = c.hours(carry_kg);
+                if h <= budget_h && h <= time_h && best.is_none_or(|(_, _, b_h)| h < b_h) {
+                    best = Some((p, c.shape, h));
+                }
+            }
+        }
+        best.map(|(p, shape, _)| (p, shape))
+    })
+}
+
+/// The building a firm at work in one with `now` places would leave it for, needing `need` (slice
+/// B21), chosen as [`workshop`] chooses for `need`: `None` unless it needs more than it has, and
+/// that offers [`REBUILD_GAIN`] more places, as a new home must more floor.
+pub fn roomier_workshop(
+    buildings: &[BuildingDef],
+    programs: &[usize],
+    (now, need): (u32, u32),
+    carry_kg: f64,
+    budget_h: f64,
+    time_h: f64,
+) -> Option<(usize, Shape)> {
+    if need <= now {
+        return None;
+    }
+    let least = (f64::from(now) * (1.0 + REBUILD_GAIN)).ceil() as u32;
+    let (p, shape) = workshop(
+        buildings,
+        programs,
+        need.max(least),
+        carry_kg,
+        budget_h,
+        time_h,
+    )?;
+    let offers = |c: &ShapeCost| c.shape == shape && c.work_places >= least;
+    buildings[p].shapes.iter().any(offers).then_some((p, shape))
+}
+
+/// The house a household would build for its `drives` drives, rated at `kw` kilowatts together
+/// (slice B21): among the shapes of the programs `programs` for more than which that is too much
+/// ([`crate::params::BuildingWhen::drive_kw`]), with a place for each, the one taking the fewest
+/// hours in all (`carry_kg` a load), within `budget_h` and `time_h` hours. `None` when it is too
+/// much for none, or none is affordable.
+pub fn power_house(
+    buildings: &[BuildingDef],
+    programs: &[usize],
+    (kw, drives): (f64, u32),
+    carry_kg: f64,
+    budget_h: f64,
+    time_h: f64,
+) -> Option<(usize, Shape)> {
     let mut best: Option<(usize, Shape, f64)> = None;
-    for (p, def) in work() {
-        for c in def.shapes.iter().filter(|c| c.work_places >= at_once) {
+    for &p in programs {
+        let Some(def) = buildings.get(p) else {
+            continue;
+        };
+        if !def.when.houses_drives() || kw <= def.when.drive_kw {
+            continue;
+        }
+        for c in def.shapes.iter().filter(|c| c.work_places >= drives) {
             let h = c.hours(carry_kg);
             if h <= budget_h && h <= time_h && best.is_none_or(|(_, _, b_h)| h < b_h) {
                 best = Some((p, c.shape, h));
@@ -1847,6 +1991,7 @@ pub(crate) mod tests {
             skill: None,
             upkeep: crate::params::Upkeep::default(),
             systems: [None; 5],
+            when: Default::default(),
         }
     }
 
@@ -2295,6 +2440,7 @@ pub(crate) mod tests {
             skill: None,
             upkeep: crate::params::Upkeep::default(),
             systems: [None; 5],
+            when: Default::default(),
         };
         let good = |id: &str| GoodDef {
             fuel: None,
@@ -2671,5 +2817,63 @@ pub(crate) mod tests {
         .expect("a design");
         assert_eq!(six.version, CONCRETE_VERSION);
         assert!(expand(&six, &tall.rules).is_ok());
+
+        // A program whose own technique opens a system is built with it (slice B21), whatever its
+        // builders fear; one whose technique is another's, or none, is not, though it may be
+        // opened to it.
+        goods.push(good("core:good/stone"));
+        let of = |technique: Option<usize>, systems: [Option<usize>; 5]| {
+            let mut d = def.clone();
+            d.technique = technique;
+            d.systems = systems;
+            d
+        };
+        let two = Shape::Bays {
+            bays: 3,
+            storeys: 2,
+            lofts: 0,
+        };
+        let built = |d: &BuildingDef, s: Shape, fire: Option<FireDesign>| {
+            design_cautious(d, &goods, s, (0.0, 0.0), None, 1.0, None, fire).expect("a design")
+        };
+        let systems = |spec: &BuildingSpec| {
+            (
+                spec.params[frame_params::ROOF_SYSTEM],
+                spec.params[frame_params::POST_SYSTEM],
+            )
+        };
+        let both = [Some(1), Some(2), None, None, None];
+        for d in [of(None, [None; 5]), of(None, both), of(Some(0), both)] {
+            assert_eq!(built(&d, shape, None), built(&def, shape, None));
+            assert_eq!(built(&d, two, None), built(&def, two, None));
+        }
+        let trussed = of(Some(1), both);
+        assert_eq!(systems(&built(&trussed, shape, None)), (1, 0));
+        assert_eq!(systems(&built(&trussed, two, None)), (1, 0));
+        let storeyed = of(Some(2), both);
+        assert_eq!(
+            systems(&built(&storeyed, shape, None)),
+            (0, 0),
+            "one storey has no posts to set one on another"
+        );
+        let posts = built(&storeyed, two, None);
+        assert_eq!(systems(&posts), (0, 1));
+        // Mass walls stand instead of posts; made in what is at hand, its posts carry it again.
+        let walled = built(&storeyed, two, Some(fire_rubble));
+        assert_eq!(walled.params[frame_params::WALL_KIND], 1);
+        assert_eq!(systems(&walled), (0, 0));
+        let plain = at_hand(&walled, &storeyed, &goods, true, true).expect("wattle and daub");
+        assert_eq!(plain.params[frame_params::WALL_KIND], 0);
+        assert_eq!(plain, posts);
+        let old = built(&def, two, Some(fire_rubble));
+        let plain = at_hand(&old, &def, &goods, true, true).expect("wattle and daub");
+        assert_eq!(systems(&plain), (0, 0));
+        for (d, spec) in [
+            (&trussed, built(&trussed, shape, None)),
+            (&storeyed, posts),
+            (&storeyed, walled),
+        ] {
+            assert!(expand(&spec, &d.rules).is_ok(), "{spec:?}");
+        }
     }
 }

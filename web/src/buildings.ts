@@ -36,6 +36,17 @@ export const WALL_LEGEND: { walls: string; fill: number }[] = [
 /** The mark over a building a works machine stands in: a wheel, a dynamo, a blast furnace. */
 export const WORKS_MARK = 0x35c2c9;
 
+/**
+ * The later buildings ringed on the map under a roof of their own (slice B21), by their programs'
+ * names in the kernel's content, with what the legend says of each. The colours are none of the
+ * walls' or the stages'.
+ */
+export const PROGRAM_LEGEND: { program: string; label: string; fill: number }[] = [
+  { program: "Works hall", label: "works hall: a wide floor for many hands", fill: 0xe58bd3 },
+  { program: "Rooms", label: "rooms: storeys to live in and let", fill: 0x6fc46a },
+  { program: "Power house", label: "power house: a floor for engines and dynamos", fill: 0x7a68e8 },
+];
+
 /** The colour of a sound roof over walls of `walls`. */
 export function wallFill(walls: string): number {
   const by = (words: string) => WALL_LEGEND.find((w) => w.walls === words)?.fill;
@@ -106,9 +117,12 @@ export function buildingWords(b: BuildingInfo): string {
 
 /** A building's program and shape: "hut of 30 m², room for 5", or a frame building's bays,
  * storeys, lofts and floor by use; a workshop's under its firm's name, "Wren's sickle workshop of
- * 2 bays". */
+ * 2 bays", and with what the firm works in where that is no workshop, "Wren's sickle workshop, in
+ * a works hall of 8 bays". */
 export function shapeWords(b: BuildingInfo): string {
-  const name = b.firmName || b.program.toLowerCase();
+  const program = b.program.toLowerCase();
+  const housed = program && program !== "workshop" ? `, in a ${program}` : "";
+  const name = b.firmName ? `${b.firmName}${housed}` : program;
   if (b.grammar !== "frame") {
     const size = b.floorM2 > 0 ? ` of ${Math.round(b.floorM2)} m², room for ${b.sleeps}` : "";
     return `${name}${size}`;
@@ -265,7 +279,8 @@ const DOORWAY = 0x2b2117;
 /**
  * What is drawn for a building, bottom first: its plot's edge; its roof once thatching starts, a
  * frame building's gabled roof with its ridge or a hut's cone; its walls' outline and its posts
- * until the thatch hides them; and once roofed, the doorway as a dark notch at the eaves.
+ * until the thatch hides them; once roofed, the doorway as a dark notch at the eaves; and over the
+ * middle of the roof a later building's ring and a works machine's diamond.
  */
 export function buildingMarks(b: BuildingInfo): Mark[] {
   const look = buildingLook(b);
@@ -309,9 +324,21 @@ export function buildingMarks(b: BuildingInfo): Mark[] {
       : [b.x + dx * b.roofRadiusM * 0.92, b.y + dy * b.roofRadiusM * 0.92];
     marks.push({ kind: "circle", x, y, r: 0.35, fill: { color: DOORWAY, alpha: 0.9 } });
   }
+  // The middle of its roof tells what it is: a ring for a later building, a diamond for a machine.
+  const r = Math.max(1, Math.min(2, b.roofRadiusM * 0.3));
+  const later = PROGRAM_LEGEND.find((p) => p.program === b.program);
+  if (later && b.roofed && b.state !== "ruin") {
+    // Wide enough that a diamond stands inside it.
+    marks.push({
+      kind: "circle",
+      x: b.x,
+      y: b.y,
+      r: r * 1.4,
+      stroke: { width: 0.5, color: later.fill, alpha: 0.95 },
+    });
+  }
   if (b.works && b.state !== "ruin") {
     // A works machine stands in it (wire 1.124): a diamond over the middle of its roof.
-    const r = Math.max(1, Math.min(2, b.roofRadiusM * 0.3));
     marks.push({
       kind: "poly",
       points: [b.x, b.y - r, b.x + r, b.y, b.x, b.y + r, b.x - r, b.y],

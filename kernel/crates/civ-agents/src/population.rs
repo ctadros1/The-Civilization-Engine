@@ -78,6 +78,7 @@ mod known_rows;
 mod lamps;
 mod land;
 mod landmarks;
+mod later_buildings;
 mod learning;
 mod letters;
 mod levees;
@@ -3842,7 +3843,9 @@ impl Population {
     /// that has a home builds a storehouse beside it when the goods its roofs have no room for
     /// would lose more in the open than one costs ([`Population::storehouse_plan`]); else a
     /// workshop for a firm that has had more at work at once than a home has room for
-    /// ([`Population::workshop_plans`]); else a new home only when its means pay for all of one
+    /// ([`Population::workshop_plans`]), a roomier one for a firm that has outgrown its own
+    /// ([`Population::outgrown_plans`]) or a house for its drives
+    /// ([`Population::power_house_plan`]); else a new home only when its means pay for all of one
     /// markedly larger ([`build::new_home`]), beside the old: the first of these it can pay for
     /// and find ground for. Its means are [`Population::home_means`], for a household giving
     /// `labour_per_day`. `Built` while it has a finished home and builds no other; `NoPlace` when
@@ -4249,8 +4252,14 @@ impl Population {
                         Some(_) => h <= budget_h,
                     }
             };
-            let compact = build::compact_alternatives(program, chosen.1, &need, carry, &affordable);
-            Some((chosen, compact))
+            let mut others: Vec<_> =
+                build::compact_alternatives(program, chosen.1, &need, carry, &affordable)
+                    .into_iter()
+                    .map(|shape| (chosen.0, shape))
+                    .collect();
+            // And rooms to let, where they would let (slice B21).
+            others.extend(self.rooms_instead(ctx, hh, chosen, (&need, current), &affordable));
+            Some((chosen, others))
         };
         let goods = &catalog.goods;
         let reach = self.homes.get(&field_key).map(|f| &f.reach);
@@ -4854,11 +4863,10 @@ impl Population {
         // The shape it would build and those on less ground are each weighed with the plot it
         // would take, in hours: building it and its ground's walks, levelling and fees, the least
         // in all taken, the one first chosen among equals (M8d slice CZ, ADR-0031 §2).
-        let home_on_ground = |c: Option<((usize, build::Shape), Vec<build::Shape>)>,
-                              first: bool| {
-            let ((p, chosen), compact) = c.ok_or(Unbuilt::Nothing)?;
-            let program = &catalog.buildings[p];
-            let shape_h = |shape: build::Shape| {
+        type Choice = (usize, build::Shape);
+        let home_on_ground = |c: Option<(Choice, Vec<Choice>)>, first: bool| {
+            let (chosen, others) = c.ok_or(Unbuilt::Nothing)?;
+            let shape_h = |program: &crate::params::BuildingDef, shape: build::Shape| {
                 program
                     .shapes
                     .iter()
@@ -4867,9 +4875,9 @@ impl Population {
             };
             // What its spare sleeping floor would let for over the years a site is weighed, where
             // lets have been seen (ADR-0040 §5).
-            let (base_m2, per_m2) = letting::sleeping(program);
             let residents = hh.members.len().max(1) as f64;
-            let rent_h = |shape: build::Shape| {
+            let rent_h = |program: &crate::params::BuildingDef, shape: build::Shape| {
+                let (base_m2, per_m2) = letting::sleeping(program);
                 program
                     .shapes
                     .iter()
@@ -4882,7 +4890,7 @@ impl Population {
             // What its members would climb to the storeys they sleep on, on the trips they make,
             // over the same years (ADR-0042 §1).
             let trips_year: f64 = places().iter().map(|p| p.1).sum();
-            let climb_h = |shape: build::Shape| {
+            let climb_h = |program: &crate::params::BuildingDef, shape: build::Shape| {
                 years * Self::design_climb_h_year(ctx, hh, program, shape, trips_year)
             };
             // A plot keeping the rules and plans its builders keep, if any it seeks keeps them,
@@ -4897,15 +4905,17 @@ impl Population {
                 {
                     break;
                 }
-                for &shape in std::iter::once(&chosen).chain(&compact) {
+                for &(p, shape) in std::iter::once(&chosen).chain(&others) {
+                    let program = &catalog.buildings[p];
                     let Some(home) = choose_home((p, shape), first, obey) else {
                         continue;
                     };
                     let ground_h = home.receipt.map_or(0.0, |r| f64::from(r.hours));
                     // And what the goods its design names take over the program's own (slice B27).
                     let named_h = self.named_extra_h(ctx, hh, held_now(), &home.spec, program);
-                    let total =
-                        shape_h(shape) + named_h + ground_h - rent_h(shape) + climb_h(shape);
+                    let total = shape_h(program, shape) + named_h + ground_h
+                        - rent_h(program, shape)
+                        + climb_h(program, shape);
                     let wet = under(&home.spec);
                     if best
                         .as_ref()
@@ -4923,9 +4933,17 @@ impl Population {
                 .storehouse_plan(ctx, hh, labour_per_day, day)
                 .and_then(|c| site(c, Some(hh.home), None, HOME_SHIFT_M))
                 .or_else(|| {
+                    // For its firms with no building of their own, then for those that have
+                    // outgrown theirs (slice B21).
                     self.workshop_plans(ctx, hh, labour_per_day, day)
                         .into_iter()
+                        .chain(self.outgrown_plans(ctx, hh, labour_per_day, day))
                         .find_map(|(c, firm)| site(c, Some(hh.home), Some(firm), HOME_SHIFT_M))
+                })
+                .or_else(|| {
+                    // A house for its drives, no firm's (slice B21).
+                    self.power_house_plan(ctx, hh, labour_per_day, day)
+                        .and_then(|c| site(c, Some(hh.home), None, HOME_SHIFT_M))
                 })
                 .ok_or(Unbuilt::Nothing)
                 .or_else(|_| home_on_ground(home_choice(Some(current)), false)),
@@ -5098,9 +5116,12 @@ impl Population {
     }
 
     /// The home programs a household of `members` may build: the people profile's dwellings, in
-    /// its order, that someone among them knows how to build (or that need no technique).
+    /// its order, that someone among them knows how to build (or that need no technique). Rooms
+    /// to let are weighed apart ([`Self::rooms_instead`]).
     pub(crate) fn home_programs(&self, ctx: &Ctx, members: &[PermanentId]) -> Vec<usize> {
-        self.programs_for(ctx, members, civ_land::PlotUse::Dwelling)
+        let mut homes = self.programs_for(ctx, members, civ_land::PlotUse::Dwelling);
+        homes.retain(|&p| !ctx.catalog.buildings[p].when.to_let);
+        homes
     }
 
     /// The programs of use `use_` a household of `members` may build: the people profile's, in
@@ -5278,16 +5299,13 @@ impl Population {
     fn begin_home(&mut self, ctx: &mut Ctx, household: PermanentId) -> Option<PermanentId> {
         let (_, site) = self.home_sites.remove(&household)?;
         let site = site?;
-        // A workshop is begun only for a firm still open, of this household, with none standing.
+        // A workshop is begun only for a firm still open, of this household, with none standing or
+        // one it has outgrown.
         if let Some(f) = site.firm {
             let wanted = self
                 .firm(f)
                 .is_some_and(|f| f.is_open() && f.owner == household)
-                && !ctx
-                    .land
-                    .buildings
-                    .iter()
-                    .any(|b| b.firm == Some(f) && b.standing());
+                && self.wants_works(ctx.land, ctx.catalog, f, &site.spec);
             if !wanted {
                 return None;
             }
@@ -10542,6 +10560,7 @@ impl Population {
             return;
         };
         let settlement = x.settlement;
+        later_buildings::leave_old_works(ctx.land, catalog, bi);
         // A household that built itself a new home moves in once its roof is on, and the home it
         // leaves is taken down and its ground given up; so is a ruin of the household's that the
         // new building stands in for.

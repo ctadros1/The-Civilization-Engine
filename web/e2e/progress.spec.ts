@@ -100,6 +100,8 @@ test("the progress page tells what is known, by whom and what stands", async ({ 
     // The settlement is described by its walls, and named: its name opens its page.
     const place = await page.evaluate(() => window.__TCE__.state().progress!.places[0]!);
     expect(place.words).toMatch(/^Walls of wattle and daub \(\d+\)/);
+    // And by what its buildings are, each with how many there are.
+    expect(place.words).toMatch(/: [a-z ]+ \(\d+\)/);
     await panel.getByRole("button", { name: place.name }).first().click();
     const people = page.locator("#people-body");
     await expect(people.locator('dd[data-fact="stands"]')).toContainText("Walls of wattle and daub");

@@ -402,6 +402,140 @@ fn a_homes_design_counts_rent_only_where_lets_were_seen() {
     assert_eq!(credit(&mut sim, 10.0), 0.0);
 }
 
+/// A block of rooms (slice B21) is weighed only by who knows storeyed framing, and only where rooms
+/// have been let and some are roofless. Its landlord lives in it, its old home comes down as it
+/// moves in, and a household without a roof lodges with it.
+#[test]
+fn rooms_to_let_are_built_where_rooms_let_and_lived_in_by_their_landlord() {
+    let rooms = "core:building/yard_rooms";
+    let (mut sim, ids) = village(5_000.0);
+    let builder = ids[2];
+    let hut = give_home(
+        &mut sim,
+        builder,
+        "core:building/hut",
+        Shape::Round { radius: 310 },
+    );
+    // Means enough for any home, and little that spoils to want a storehouse for.
+    for (id, kg) in [
+        ("core:good/provisions", 300.0),
+        ("core:good/timber", 400_000.0),
+        ("core:good/thatch", 30_000.0),
+    ] {
+        let g = good(&sim, id);
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == builder {
+                x.stores[g] = kg;
+            }
+        }
+    }
+    let who = {
+        let (pop, now) = (sim.people(), sim.now());
+        let x = pop.household(builder).expect("the builder");
+        x.members
+            .iter()
+            .filter_map(|&m| pop.person(m))
+            .find(|p| p.age_years(now) >= 18.0)
+            .map(|p| p.id)
+            .expect("an adult")
+    };
+    sim.introduce_technique(who, "core:technique/jointed_frame", false)
+        .expect("taught");
+    // With a home of thirty square metres, what it would build by the hours a day it could give.
+    let home = Some(30.0);
+    let designs = |sim: &mut Sim| -> Vec<(f64, String)> {
+        sim.with_ctx_for_tests(|pop, ctx| {
+            (30i32..=100)
+                .map(f64::from)
+                .filter_map(|h| {
+                    let spec = pop.would_build_for_tests(ctx, builder, h, home)?;
+                    Some((h, spec.program))
+                })
+                .collect()
+        })
+    };
+    let none = |found: &[(f64, String)], when: &str| {
+        assert!(!found.is_empty(), "it would build something, {when}");
+        assert!(found.iter().all(|(_, p)| p != rooms), "{when}: {found:?}");
+    };
+    // Lets seen, and nobody of it knows how.
+    let big = Shape::Bays {
+        bays: 8,
+        storeys: 2,
+        lofts: 0,
+    };
+    give_home(&mut sim, ids[0], "core:building/longhouse", big);
+    sim.with_ctx_for_tests(|pop, ctx| pop.letting_day_for_tests(ctx, &[ids[1]]));
+    assert_eq!(sim.people().letting.lets.len(), 1);
+    none(&designs(&mut sim), "not knowing how");
+    // Knowing how, and no let seen of late.
+    sim.introduce_technique(who, "core:technique/storeyed_frame", false)
+        .expect("taught");
+    let begun = std::mem::take(&mut sim.people_mut_for_tests().letting.begun);
+    assert_eq!(begun.len(), 1);
+    none(&designs(&mut sim), "with no let seen");
+    // Both: some of what it would build is rooms, some still a house.
+    sim.people_mut_for_tests().letting.begun = begun;
+    let found = designs(&mut sim);
+    println!("{found:?}");
+    let hours = found.iter().find(|(_, p)| p == rooms).map(|(h, _)| *h);
+    let hours = hours.unwrap_or_else(|| panic!("rooms at no hours: {found:?}"));
+    // It builds them, stage by stage.
+    let id = sim
+        .with_ctx_for_tests(|pop, ctx| pop.begin_for_tests(ctx, builder, hours, home))
+        .expect("begun");
+    let at = |sim: &Sim, id: PermanentId| sim.land().buildings.iter().find(|b| b.id == id).cloned();
+    let b = at(&sim, id).expect("it");
+    assert_eq!(b.spec.program, rooms);
+    assert!(b.spec.storeys >= 3, "{} storeys", b.spec.storeys);
+    assert_eq!(
+        b.spec.params[civ_grammar::frame_params::POST_SYSTEM],
+        1,
+        "its posts stand one on another"
+    );
+    for _ in 0..Stage::ALL.len() {
+        assert!(!at(&sim, id).expect("it").finished());
+        sim.with_ctx_for_tests(|pop, ctx| pop.build_work_for_tests(ctx, who, id, 1e5));
+    }
+    let done = at(&sim, id).expect("it");
+    assert!(
+        done.finished(),
+        "stage {} after {} h",
+        done.stage,
+        done.work_h
+    );
+    // It lives there, and its hut has come down.
+    let x = sim.people().household(builder).expect("the builder");
+    assert_eq!(x.home, build::centre_m(&done.spec));
+    assert!(x.sheltered);
+    assert!(at(&sim, hut).is_none(), "the hut is taken down");
+    // One without a roof seeks a room, the first landlord's grown too dear: it lodges here, on
+    // floor its landlord does not sleep on.
+    let seeker = ids
+        .iter()
+        .copied()
+        .find(|&h| !sim.people().household(h).expect("it").sheltered)
+        .expect("someone without a roof");
+    sim.people_mut_for_tests()
+        .letting
+        .asking
+        .insert(ids[0], 300.0);
+    sim.with_ctx_for_tests(|pop, ctx| pop.letting_day_for_tests(ctx, &[seeker]));
+    let l = sim.people().letting.lodging(seeker).cloned();
+    let l = l.expect("it lodges");
+    assert_eq!((l.landlord, l.building), (builder, id));
+    let slept = 6.0 + 4.8 * members(&sim, builder) as f64;
+    let living = sim
+        .with_ctx_for_tests(|pop, ctx| pop.living_floor_for_tests(ctx, id))
+        .expect("its floor")
+        .0;
+    assert!(l.floor_m2 <= living - slept + 1e-9);
+    assert!(sim.people().household(seeker).expect("it").sheltered);
+    // And it stands.
+    sim.advance_minutes(DAY).expect("lives");
+    assert!(at(&sim, id).expect("it").standing());
+}
+
 #[test]
 fn a_world_with_lets_saves_and_loads_exactly() {
     let (mut sim, landlord, _) = lodged();

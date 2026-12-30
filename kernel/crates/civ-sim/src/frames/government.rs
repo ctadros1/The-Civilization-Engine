@@ -95,7 +95,9 @@ fn law_line<'a>(
     let issue = fbb.create_string(&format!("{}{creed}{by}", law.issue.words()));
     // Under the body that decided it, which an amendment since may have changed.
     let body = law.decided.map_or(&polity.body, |t| polity.body_at(t));
-    let decision = decision_words(law, body).map(|w| fbb.create_string(&w));
+    let decision = decision_words(law, body)
+        .map(|w| format!("{w}{}", names_not_kept(polity, law)))
+        .map(|w| fbb.create_string(&w));
     let known = law
         .known
         .iter()
@@ -141,6 +143,20 @@ fn law_line<'a>(
             conduct,
         },
     )
+}
+
+/// What a law put by among its polity's old laws no longer says, after how it was decided (L10):
+/// "; the names of those who came and of those who knew it were not kept". How many came stands in
+/// the decision; nothing for a law whose names are all kept.
+fn names_not_kept(polity: &Polity, law: &Law) -> &'static str {
+    let put_by = polity.old_laws.binary_search_by_key(&law.id, |l| l.id);
+    if put_by.is_err() {
+        ""
+    } else if law.names_let_go() {
+        "; the names of those who came and of those who knew it were not kept"
+    } else {
+        "; the names of those who knew it were not kept"
+    }
 }
 
 /// How those who held law `law` or stood to gain by it acted, in words (M7c slice BY): "its
@@ -708,8 +724,7 @@ pub fn election_words(sim: &Sim, pi: usize) -> Vec<ElectionWords> {
             };
             let turnout = if e.seats.method == SeatMethod::Lot {
                 "drawn by lot from those who put their names in".to_owned()
-            } else if e.ballots.is_empty()
-                || (e.stage == ElectionStage::Polling && !evening_begun(sim))
+            } else if e.turnout() == 0 || (e.stage == ElectionStage::Polling && !evening_begun(sim))
             {
                 if e.stage == ElectionStage::Installed {
                     "nobody polled: those who stood sat unopposed".to_owned()
@@ -726,8 +741,33 @@ pub fn election_words(sim: &Sim, pi: usize) -> Vec<ElectionWords> {
                 );
                 format!(
                     "{} of the {now} now of the electorate came to poll",
-                    e.ballots.len()
+                    e.turnout()
                 )
+            };
+            // What was let go of long after it was over (L10): said, never left to look as if
+            // nobody had polled or said where they stand.
+            let mut gone: Vec<String> = Vec::new();
+            if e.let_go.polled > 0 {
+                gone.push("whom each voter named".to_owned());
+            }
+            if e.let_go.positions > 0 {
+                gone.push("where those who stood said they stand".to_owned());
+            }
+            if !e.let_go.backers.is_empty() {
+                let backers: Vec<String> = e.let_go.backers.iter().map(|&f| faction(f)).collect();
+                gone.push(format!("whom {} backed", backers.join(" and ")));
+            }
+            if e.let_go.alliances > 0 {
+                gone.push(format!(
+                    "who agreed its {} alliance{}",
+                    e.let_go.alliances,
+                    if e.let_go.alliances == 1 { "" } else { "s" }
+                ));
+            }
+            let turnout = match (turnout.is_empty(), gone.is_empty()) {
+                (_, true) => turnout,
+                (true, false) => format!("not kept: {}", gone.join(", ")),
+                (false, false) => format!("{turnout}; not kept: {}", gone.join(", ")),
             };
             let districts = e
                 .districts
@@ -1522,21 +1562,31 @@ pub fn capture_words(sim: &Sim, polity: &Polity) -> Vec<String> {
                 .filter(|r| r.stance == Stance::Support && member(r.person))
                 .count();
             let owing = stood.iter().filter(|r| r.owed > 0.0).count();
+            // Those who stood for a law long ended are counted without their names (L10).
+            let unnamed: u32 = theirs.iter().map(|l| l.let_go.support).sum();
             let mut s = format!(
                 "{} of the {} laws passed since it was founded were proposed by its members; {} \
                  stood for them",
                 theirs.len(),
                 passed.len(),
-                by_members + stood.len()
+                by_members + stood.len() + unnamed as usize
             );
             s.push_str(&format!(
-                ", {by_members} of them its members{}",
+                ", {by_members} of {} its members{}",
+                if unnamed > 0 {
+                    "those still named"
+                } else {
+                    "them"
+                },
                 if owing > 0 {
                     format!(" and {owing} who owed its members for gifts")
                 } else {
                     String::new()
                 }
             ));
+            if unnamed > 0 {
+                s.push_str(&format!("; the names of {unnamed} of them were not kept"));
+            }
             said.push(s);
         }
         // The offices its members hold.

@@ -234,7 +234,12 @@ pub fn claim_words(sim: &Sim, c: &Claim) -> String {
                     ))
                 })
                 .collect();
-            if told.is_empty() {
+            if told.is_empty() && election.is_some_and(|e| e.let_go.positions > 0) {
+                format!(
+                    "{who} stands for {seats}, polled on {day}: where they said they stand was \
+                     not kept"
+                )
+            } else if told.is_empty() {
                 format!("{who} stands for {seats}, polled on {day}")
             } else {
                 format!(
@@ -808,7 +813,7 @@ pub fn is_party(sim: &Sim, f: &civ_agents::faction::Faction) -> bool {
         .polities
         .iter()
         .flat_map(|p| &p.elections)
-        .filter(|e| e.endorsements.iter().any(|x| x.0 == f.id))
+        .filter(|e| e.backed_by(f.id))
         .count()
         >= 2
 }
@@ -1071,6 +1076,8 @@ fn whisper_words(sim: &Sim, i: &Influence, p: PermanentId) -> String {
                     "came to poll".to_owned()
                 } else if e.stood(p) {
                     "stood".to_owned()
+                } else if e.let_go.polled > 0 {
+                    "whether they came to poll was not kept".to_owned()
                 } else {
                     "did not come to poll".to_owned()
                 }
@@ -1094,6 +1101,8 @@ fn whisper_words(sim: &Sim, i: &Influence, p: PermanentId) -> String {
                     "named them".to_owned()
                 } else if e.polled(p) {
                     "did not name them".to_owned()
+                } else if e.let_go.polled > 0 {
+                    "whether they named them was not kept".to_owned()
                 } else {
                     "did not come to poll".to_owned()
                 }
@@ -1103,6 +1112,8 @@ fn whisper_words(sim: &Sim, i: &Influence, p: PermanentId) -> String {
             l.decided?;
             Some(if l.stances.iter().any(|s| s.person == p) {
                 "came to the gathering".to_owned()
+            } else if l.names_let_go() {
+                "whether they came to the gathering was not kept".to_owned()
             } else {
                 "did not come to the gathering".to_owned()
             })

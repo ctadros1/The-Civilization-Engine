@@ -973,7 +973,7 @@ fn polity(sim: &Sim) -> Option<String> {
             });
         parts.push(format!(
             "values held on average: {}; what they hold dear weighed in {weighed} of {stances} \
-             stances",
+             stances still kept by name",
             spread.join(", ")
         ));
     }

@@ -643,7 +643,7 @@ pub fn council_words(
                     .totals
                     .iter()
                     .map(|&(c, v)| match e.seats.method {
-                        SeatMethod::Election if !e.ballots.is_empty() => {
+                        SeatMethod::Election if e.turnout() > 0 => {
                             format!("{} {v}", name_of(c))
                         }
                         _ => name_of(c),
@@ -652,10 +652,10 @@ pub fn council_words(
                 format!(
                     "{}, {stood} standing{}: {}",
                     e.stage.words(),
-                    if e.ballots.is_empty() {
+                    if e.turnout() == 0 {
                         String::new()
                     } else {
-                        format!(", {} came to poll", e.ballots.len())
+                        format!(", {} came to poll", e.turnout())
                     },
                     counted.join(", ")
                 )
@@ -694,6 +694,19 @@ pub fn council_words(
         for (f, slate) in &e.endorsements {
             let named: Vec<String> = slate.iter().map(|&p| name_of(p)).collect();
             out.push(format!("{} backs {}", faction_of(*f), named.join(", ")));
+        }
+        // Long after one that failed (L10): which factions backed a slate, not whose names.
+        for &f in &e.let_go.backers {
+            out.push(format!(
+                "{} backed a slate; whose names was not kept",
+                faction_of(f)
+            ));
+        }
+        if e.let_go.alliances > 0 {
+            out.push(format!(
+                "Alliances agreed for it: {}; whose was not kept",
+                e.let_go.alliances
+            ));
         }
     }
     out

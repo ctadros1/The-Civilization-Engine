@@ -105,6 +105,10 @@ when a deck opens or falls. Route times are equal; among equally fast routes ano
 - People move to the delta stream ADR-0003 §2 planned (its revisit trigger passed at about 1,500
   people): the snapshot carries the people in view or a count a tile, the rest by query, the wire
   append-only.
+  *Amended 2026-12-30 (live-scale slice L08, wire 1.127):* people in view are asked for, not pushed
+  on the delta stream, which stays unused. The host answers from its last snapshot's own rows, off
+  the engine's thread, with the true count and the minute; a client that has asked gets a sample of
+  5,000 in its snapshots, and one that never asks gets everybody, as before.
 - The host lives Max in chunks within a day, still publishing and saving only at midnight, so
   pause and commands are answered within a tick (ADR-0011 §2 allows the host smaller chunks; Gate
   A's partition tests prove it exact).

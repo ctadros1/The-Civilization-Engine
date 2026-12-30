@@ -2543,7 +2543,8 @@ table LawLine {
   eligible: uint (id: 14);
   quorum: uint (id: 15);
   stances: [StanceLine] (id: 16);
-  // How many living people know it.
+  // How many living people know it; 0 for one over so long ago that who knew it was not
+  // kept, as `decision` then says.
   known: uint (id: 17);
   // Levies paid, unpayable, kept back and owed by someone who did not know the law; kilograms
   // paid and withheld; asks the store answered and could not, and kilograms given.

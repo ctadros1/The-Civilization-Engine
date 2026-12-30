@@ -363,7 +363,8 @@ pub struct VoteLetGo {
 }
 
 /// An election (ADR-0024 §3): called, told, open for names, polled or drawn, counted, seated.
-/// Ballots are open, as stances at the gathering are: who named whom is kept.
+/// Ballots are open, as stances at the gathering are: who named whom is kept while a rule may ask
+/// for it, then only how many polled ([`VoteLetGo`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Election {
     /// Its number within its polity, from 1.

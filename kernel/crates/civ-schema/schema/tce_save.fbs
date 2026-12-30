@@ -1561,7 +1561,8 @@ table Ties {
 }
 
 // Section "polity" (schema 29): each settlement's polity (ADR-0013), its body as values, its common
-// store, every law proposed there with its whole history, and the gathering called, if any. Laws
+// store, every law proposed there with its history (from schema 241 without the names on one over
+// long ago, which is in `old_laws`), and the gathering called, if any. Laws
 // name their template by index into `policies`, the policy content ids at save time; a save naming
 // one the loaded content lacks is refused (ADR-0013 §2). Codes: `members` (0 adults), `pass` (0
 // more for than against), law `status` (0 proposed, 1 in force, 2 rejected, 3 lapsed: schema 30),

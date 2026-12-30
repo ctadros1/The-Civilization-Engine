@@ -1055,7 +1055,7 @@ fn owners_at_home(sim: &mut Sim) {
 #[test]
 fn people_carry_water_to_roofs_a_fire_threatens_and_save_some() {
     use civ_agents::person::FROM_STORE;
-    let (mut lost_dry, mut lost_wet, mut loads) = (0, 0, 0);
+    let (mut lost_dry, mut lost_wet, mut loads, mut neighbours) = (0, 0, 0, 0);
     for seed in 4..7 {
         let (mut dry, mut wet, huts) = block_near_home(seed, 3.0, 5.5);
         let carry = wet.rules().people.household.carry_water_l as f32;
@@ -1076,6 +1076,7 @@ fn people_carry_water_to_roofs_a_fire_threatens_and_save_some() {
         assert!(dry.people().fires.thrown.is_empty());
         lost_dry += burned(&dry, &huts);
         lost_wet += burned(&wet, &huts);
+        let owner = first(&wet).0;
         let fires = &wet.people().fires;
         loads += fires.thrown.len();
         for t in &fires.thrown {
@@ -1083,6 +1084,8 @@ fn people_carry_water_to_roofs_a_fire_threatens_and_save_some() {
             assert!(t.litres > 0.0 && t.litres <= carry, "{} L", t.litres);
             assert_eq!(fires.root(t.fire), t.fire);
             assert!(huts.contains(&t.building));
+            let who = wet.people().person(t.person).expect("lives");
+            neighbours += u32::from(who.household != owner);
             if t.from == FROM_STORE {
                 continue;
             }
@@ -1113,6 +1116,8 @@ fn people_carry_water_to_roofs_a_fire_threatens_and_save_some() {
         }
     }
     assert!(loads > 0, "nobody carried water");
+    // Not the owners alone, whom the scene has put beside them: neighbours carry water too.
+    assert!(neighbours > 0, "no neighbour of {loads} loads");
     assert!(
         lost_wet < lost_dry,
         "{lost_wet} burned with water carried, {lost_dry} without"

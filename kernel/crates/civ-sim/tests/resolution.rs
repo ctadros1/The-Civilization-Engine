@@ -2172,8 +2172,8 @@ fn those_who_heard_of_a_gathering_come_to_it_in_a_household_resolved_day() {
 }
 
 /// A session of trying had in the morning takes none of the evening: nobody can hold a second one,
-/// so it is not weighed against the gathering, which it would crowd out here, being worth five
-/// times as much (a test's setting).
+/// so it is not weighed against the gathering, though here it is worth five times as much (a
+/// test's setting).
 #[test]
 fn who_has_tried_at_something_by_day_still_comes_to_a_gathering_in_a_household_resolved_day() {
     let (mut sim, s, pi) = one_by_household();
@@ -2190,9 +2190,12 @@ fn who_has_tried_at_something_by_day_still_comes_to_a_gathering_in_a_household_r
     let k = &mut rules.people.knowledge;
     (k.try_gap_days, k.w_try) = (0.0, 20.0);
     (k.trying.hard_gap_days, k.trying.w_least) = (0.0, 20.0);
+    // By sessions alone: what everyday work finds is told in the same hours.
+    k.experiment_share = 0.0;
     for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
         h.stores[meat] += 500.0;
     }
+    let before = sim.people().trying.clone();
     sim.advance_to_midnight().expect("advances");
     let came = those_who_came(&sim, pi, &away);
     // A day lived by household is lived, and dated, at the midnight that begins it.
@@ -2204,6 +2207,11 @@ fn who_has_tried_at_something_by_day_still_comes_to_a_gathering_in_a_household_r
     let both = came.iter().filter(tried).count();
     println!("{both} of the {} who came had tried", came.len());
     assert!(2 * both > came.len(), "{both} of {}", came.len());
+    // And none of them held a second session in the evening beside it: what is had once leaves the
+    // rest of an evening to the others, so they would have come all the same.
+    let held = |&p: &PermanentId| sim.people().trying.hours_of(p) - before.hours_of(p);
+    let most = came.iter().map(held).fold(0.0, f64::max);
+    assert!(most <= 1.0 + 1e-9, "one session: {most} hours");
 }
 
 #[test]

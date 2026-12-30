@@ -14950,6 +14950,24 @@ siting and its words (steps 3 and 4) are **not** built.
   browser's (web and saves untouched), and the whole of it on the batch it lands in, which this branch
   does not hold.
 
+**Batches 1225a and 1230a made ready together (2026-12-30).**
+- **Nineteen mends asked again by a second reader**, each by breaking the rule its scene names. Eighteen turned
+  red; one did not (who tried by day still comes to the gathering), as the household day's new sharing of time hid
+  the break. That scene now asks that nobody holds more than one session of trying, and the scene of water carried
+  to threatened roofs asks for neighbours among those who throw, where the owners alone could have
+  satisfied it. No fault of the kernel was found. Not settled: that scene's saved roof rests on one seed of three; over
+  a hundred worlds water saves a roof in 43, and in 45 on batch 1224d.
+- **Two more homelab runs read** (52791121737, 52796896853). *The household day in parts* (34101af7) and *the
+  spread day* (5abcf0f7) live three worlds to the same digests as their bases, but for meta and the
+  new `dayqueue` section, and a year by household is the same whole or spread. *The second crop's* first half
+  (e7a6150f) differs in meta and content alone. Red scenes: those this batch mends, and
+  the count of a save's sections, which each new section moves. *Ended laws* (b8e7ee7d) did not compile alone, for
+  one unnamed type mended since in batch 1231a. *Making what is short, B08*: 555 scenes green and 8 red: two mended here,
+  two of B05's, and four of its own, not traced yet (three of a gas engine's fuel over years, one of a
+  neighbour's help with a first home).
+- **Owed before promotion:** the chain, the paired dashboard against 1224d, Gate C and the fifty-year pair by
+  household for what a day has once.
+
 **Seven more homelab runs read (2026-12-30).** Each compared pair was built in folders of its own.
 - **Batch 1224d** (f4cd1f99): the chain (51702557392) was green and the fifty years (51702589537) passed: 9 green, 6
   amber, 14 not graded, the grades of 1224c. Worlds 2 to 5 had the same populations every decade; world 1
@@ -14971,6 +14989,26 @@ siting and its words (steps 3 and 4) are **not** built.
   tests green, 97 scenes of 98. The claims: clippy, the crates' and the host's tests green, 123 scenes of
   127; the draw 63 of 64. The six failures are of four scenes, all among the fifteen this batch mends since the
   commit they were built from; that they pass once joined is still to be seen.
+- **Three slices built for the first time** (52759293912). *Slimmer records* (4979efa6): clippy, the crates' tests,
+  the host's and 208 scenes green. *Harvest by cart* (67d2b419): clippy and the crates' tests green, 7 of 198 scenes
+  red; four are among the fifteen mended before, three are new (the deal kept open at home, the two boats at one
+  bank, the newcomer who finds field work) and are being traced. *Works halls* (5c742b9e) did not compile: two
+  functions named `places_in`, mended when the slices were joined, so its scenes are not read yet.
+- **First build of making what is short, B08** (52761631400, 49558b52; the exact half 79389463): 435 tests of
+  the crates green, and the exact half lives the test village to the same digests as its base but for the
+  content's name. Clippy refused two neighbouring branches that both said false (joined in 81fcf17f). Its scenes
+  did not compile, for a line mended since in 490da040; they are sent again.
+- **Pots of the first year, read not run** (the log of 52759311277 and older ones). About four pots a head answer
+  food really held: founders bring some 380 kg each and nothing to keep it in. No fault that multiplies the want was
+  found, and a village without sacks goes on replacing its pots. That sacks take the pots' place later is likely, and
+  was not printed. **No rule is changed to bring firing sooner.** Left weak: a store is weighed as if its food lay
+  three years; a store is not weighed again once the want is met that day; the only pot is a storage jar.
+- **What holds the second year's ground down, read not run** (the ledgers of 52750957347, four worlds). Against the
+  plan's cautious year .074 ha a head is missing, against a usual year about .016, nearly all of it in the cold
+  valley. The likeliest cause, not shown, is that outside the sowing window nothing presses on breaking ground a
+  household still lacks: 1.5 to 2.9 h of field work on a workable autumn day. That ground is reaped in the third
+  year, so it cannot answer for hunger before the second harvest. Being written with its rule on
+  `claude/autumn-ground`. In the cold valley a spring of few workable days sets a second limit of its own.
 - **The household day's claims, step 1** (52750957347; base 87da00f4, weighed again 803e90ce, drawn 2d3d8e26;
   read by the rule on `claude/one-claim-a-day`). Spring wishes for under a third of a field:
 

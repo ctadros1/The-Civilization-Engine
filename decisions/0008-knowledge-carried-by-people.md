@@ -108,6 +108,10 @@ Reports read: 07-01 (invention), 07-02 (diffusion and loss), 07-03 (the graph), 
 - What a settlement knows is always derived from its people, never stored. Its residents are
   looked over when something asks: a death or a departure, or the knowledge query. In villages
   of hundreds that is cheap. An index from technique to knowers waits until it is not.
+- *Added 2026-12-30 (slice B14a; PROJECT_PLAN §9):* who knows a technique is still derived. What a
+  settlement keeps beside it is how long it has practised a craft: hours, which take hours off the
+  craft's work, fade, and go when nobody there knows it any more. Nobody's knowledge or skill is
+  read from them, and nobody forgets by them.
 - The settlement keeps a short history for each technique that was ever known there: who first
   knew it there, when and how, and when it was lost and who knew it last. That history cannot be
   derived once its people are gone.

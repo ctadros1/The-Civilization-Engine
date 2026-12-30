@@ -499,6 +499,30 @@ fn household_rows(sim: &Sim, h: &Household) -> Vec<Row> {
     rows
 }
 
+/// What settlement `s` has become quicker at by practice (slice B14a), a row for each craft of
+/// which it takes a hundredth off the hours or more.
+fn craft_rows(sim: &Sim, s: PermanentId) -> Vec<Row> {
+    let catalog = &sim.rules.catalog;
+    let practised = sim.people.levels.rows.iter();
+    practised
+        .filter(|((place, _), _)| *place == s)
+        .filter_map(|(&(_, t), &hours)| {
+            let def = catalog.techniques.get(usize::from(t))?;
+            let share = sim.people.hours_share(catalog, s, usize::from(t));
+            let fewer = (100.0 * (1.0 - share)).round();
+            (fewer >= 1.0).then(|| Row {
+                key: format!("craft.{}", def.id),
+                label: format!("Become good at: {}", def.name.to_lowercase()),
+                value: format!("{fewer:.0} % fewer hours"),
+                unit: String::new(),
+                why: format!(
+                    "about {hours:.0} hours of practice here; people who know the craft and move take a part of it with them, and left alone it fades"
+                ),
+            })
+        })
+        .collect()
+}
+
 /// The rows of settlement `s`.
 fn settlement_rows(sim: &Sim, s: PermanentId) -> Vec<Row> {
     let homes: Vec<&Household> = sim
@@ -522,6 +546,7 @@ fn settlement_rows(sim: &Sim, s: PermanentId) -> Vec<Row> {
         trying_row(sim, Some(&lives)),
     ];
     rows.extend(want_rows(sim, &homes));
+    rows.extend(craft_rows(sim, s));
     rows
 }
 

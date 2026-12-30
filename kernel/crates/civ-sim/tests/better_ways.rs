@@ -476,3 +476,27 @@ fn a_world_saved_with_practice_waiting_goes_on_as_the_one_never_saved() {
         }
     }
 }
+
+#[test]
+fn the_settlements_page_says_what_it_has_become_good_at() {
+    use civ_sim::frames::facts::rows;
+    let mut sim = world(3);
+    let home = home_of(&sim, grown(&sim)[0].0);
+    let told = |sim: &Sim| {
+        let mut rows = rows(sim, civ_schema::wire::FactSubject::Settlement, home.get())
+            .expect("the settlement's rows");
+        rows.retain(|r| r.key.starts_with("craft."));
+        rows
+    };
+    // An hour or two of practice is nothing to speak of.
+    practise(&mut sim, home, technique("firing"), 2.0);
+    assert!(told(&sim).is_empty());
+    practise(&mut sim, home, technique("firing"), 3_000.0);
+    let rows = told(&sim);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].key, "craft.core:technique/firing");
+    assert_eq!(rows[0].label, "Become good at: firing brick and tile");
+    // Three quarters of the way to a quarter fewer.
+    assert_eq!(rows[0].value, "19 % fewer hours");
+    assert!(rows[0].why.contains("3000 hours"), "{}", rows[0].why);
+}

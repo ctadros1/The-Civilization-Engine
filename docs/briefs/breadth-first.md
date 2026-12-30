@@ -361,8 +361,11 @@ To deepen later, roughly in order:
   walk to it is not charged, and its skill is not in the weighing; toll flour is worth what flour costs its owner, never
   what it would sell for; what was pounded lately counts as grain to be ground; ninety days are read for a year;
   neighbours are counted though a ford or a flood would keep them away some days, and new homes not until they have a
-  season behind them; why none was built is not kept through a save; and no mill is held in common (B24), which the
-  survey found would pay in a few settlements more.
+  season behind them; why none was built is not kept through a save; no mill is held in common (B24), which the
+  survey found would pay in a few settlements more; what every home of the settlement pays for flour is worked out anew
+  at each household's weighing, which a town of thousands who know the wheel would feel; the first weighing in a world
+  waits on ten years of its ground water; and an hour of digging a race is worth the mill's whole life by its hours, as
+  a wire's or a gas main's is, where a field ditch's is worth a year: the two should be one rule.
 - What a machine's shift still leaves rough (seen with B11a, none built): a kiln or an oven that wants
   one hand is still shared by any number at once; a crew's pace and quality are those of the hand whose
   session ends, not the crew's; a wheel's or an engine's rating is held to by the day, not by the moment;

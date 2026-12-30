@@ -17,6 +17,10 @@ use civ_sim::{NewWorld, Sim};
 /// What spinning and weaving by hand take knowing.
 const CRAFTS: [&str; 3] = ["cordage", "hand_spinning", "weaving"];
 
+/// How much of a machine those hold who keep it in repair: one that stays where it was built is out
+/// of use from the first hour's wear below a whole one, so they build a quarter more.
+const IN_REPAIR: f64 = 1.25;
+
 /// A machine, what making and working it takes knowing beside [`CRAFTS`], and the recipe worked
 /// with it.
 struct Machine {
@@ -260,18 +264,20 @@ fn a_machine_is_wanted_for_what_a_year_of_what_it_makes_would_save() {
     // nothing to wear.
     assert!(!wanted("spinning_wheel", spin, 40.0, 800.0));
     assert!(!wanted("spinning_wheel", weave, 40.0, 30.0));
-    // One that took more work than a family's thread takes in a lifetime is not wanted at all,
-    // though each kilogram would still be spun on it in fewer hours.
-    assert!(!wanted("spinning_wheel", weave, 20_000.0, 800.0));
+    // One that took more work than it would save a family in all its years is not wanted at all,
+    // though each kilogram would still be spun on it in fewer hours, its wear counted.
+    assert!(!wanted("spinning_wheel", weave, 6_000.0, 800.0));
     assert!(wanted("spinning_jenny", weave, 40.0, 800.0));
     assert!(!wanted("spinning_jenny", weave, 20_000.0, 800.0));
     assert!(wanted("frame_loom", weave, 40.0, 800.0));
-    assert!(!wanted("frame_loom", weave, 20_000.0, 800.0));
+    assert!(!wanted("frame_loom", weave, 4_000.0, 800.0));
     assert!(wanted("sewing_machine", weave, 40.0, 800.0));
-    assert!(!wanted("sewing_machine", weave, 20_000.0, 800.0));
-    // One home reads four books in fifteen years: it wants no press at what a press takes.
-    assert!(wanted("printing_press", &[], 40.0, 800.0));
-    assert!(!wanted("printing_press", &[], 7_500.0, 800.0));
+    assert!(!wanted("sewing_machine", weave, 2_000.0, 800.0));
+    // One home goes through four books in twenty years: it wants no press at what a press takes.
+    // They twist cord, as whoever makes paper does, so that they know what a book costs them.
+    let cord = &CRAFTS[..1];
+    assert!(wanted("printing_press", cord, 40.0, 800.0));
+    assert!(!wanted("printing_press", cord, 7_500.0, 800.0));
 }
 
 /// What it takes to make parts on a lathe, and to have a machine to make of them.
@@ -308,7 +314,7 @@ fn the_parts_of_a_machine_are_turned_by_those_who_hold_a_lathe() {
         teach(&mut sim, &grown, &TURNING);
         feed(&mut sim, h, 800.0);
         let (timber, lathe) = (good("core:good/timber"), later("metal_lathe"));
-        set(&mut sim, h, &[(timber, 200.0), (lathe, 1.0)]);
+        set(&mut sim, h, &[(timber, 200.0), (lathe, IN_REPAIR)]);
         // They have cloth to sew: a home with none would spin and weave first.
         set(&mut sim, h, &[(later("cloth"), 20.0), (later("yarn"), 5.0)]);
         if resolved {
@@ -378,7 +384,7 @@ fn each_machine_is_worked_by_those_who_hold_it() {
             // What it is worked on is at home, enough for many of what it makes.
             let mut held: Vec<(usize, f64)> =
                 work.inputs.iter().map(|&(g, a)| (g, a * 20.0)).collect();
-            held.push((later(m.tool), 1.0));
+            held.push((later(m.tool), IN_REPAIR));
             set(&mut sim, h, &held);
             if resolved {
                 by_household(&mut sim);
@@ -411,6 +417,7 @@ const COMFORTS: &[Comfort] = &[
     Comfort {
         good: "book",
         knowing: &[
+            "cordage",
             "papermaking",
             "bookmaking",
             "core:technique/reading",
@@ -433,6 +440,12 @@ fn a_family_that_knows_how_makes_itself_each_comfort_and_none_when_short_of_food
                 let from: Vec<(usize, f64)> = c.from.iter().map(|&(x, n)| (good(x), n)).collect();
                 set(&mut sim, h, &from);
                 feed(&mut sim, h, fed);
+                // There is ash in its heap too, so that it knows what ash costs.
+                for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+                    if x.id == h {
+                        x.midden.ash_kg = 20.0;
+                    }
+                }
                 if resolved {
                     by_household(&mut sim);
                 }

@@ -310,7 +310,9 @@ fn a_detailed_year_goes_on_alike() {
 }
 
 /// What the rows are saved for: the same save read as one from before they were (schema 232),
-/// whose households stand in id order, lives another life from its first midnight.
+/// whose households stand in id order, comes to live another life, where one read as it was saved
+/// lives the same. They part on the first day one household takes what another would have, which
+/// need not be the first.
 #[test]
 fn a_save_from_before_the_rows_were_kept_loads_and_goes_its_own_way() {
     let mut sim = lived(Way::HouseholdResolved, Before::HouseholdReplaced);
@@ -318,11 +320,18 @@ fn a_save_from_before_the_rows_were_kept_loads_and_goes_its_own_way() {
     assert!(in_order(&household_rows(&loaded)) && in_order(&person_rows(&loaded)));
     assert!(loaded.people().households.free_rows().is_empty());
     assert_eq!(differing(&sim, &loaded), ["rows 0"], "as saved");
-    live_a_day(&mut sim);
-    live_a_day(&mut loaded);
+    let mut kept = saved_and_loaded(&mut sim, SAVE_SCHEMA_VERSION);
+    let parted = (1..=7).find(|_| {
+        for s in [&mut sim, &mut loaded, &mut kept] {
+            live_a_day(s);
+        }
+        assert!(differing(&sim, &kept).is_empty(), "the rows were kept");
+        differing(&sim, &loaded).contains(&"houses 0".to_owned())
+    });
+    println!("their households part on day {parted:?}");
     assert!(
-        differing(&sim, &loaded).contains(&"houses 0".to_owned()),
-        "the order households are lived in changes their day"
+        parted.is_some(),
+        "the order households are lived in changes their days"
     );
 }
 

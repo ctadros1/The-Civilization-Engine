@@ -77,6 +77,7 @@ mod knowledge;
 mod lamps;
 mod land;
 mod landmarks;
+mod later_buildings;
 mod learning;
 mod letters;
 mod levees;
@@ -4905,8 +4906,11 @@ impl Population {
                 .storehouse_plan(ctx, hh, labour_per_day, day)
                 .and_then(|c| site(c, Some(hh.home), None, HOME_SHIFT_M))
                 .or_else(|| {
+                    // For its firms with no building of their own, then for those that have
+                    // outgrown theirs (slice B21).
                     self.workshop_plans(ctx, hh, labour_per_day, day)
                         .into_iter()
+                        .chain(self.outgrown_plans(ctx, hh, labour_per_day, day))
                         .find_map(|(c, firm)| site(c, Some(hh.home), Some(firm), HOME_SHIFT_M))
                 })
                 .ok_or(Unbuilt::Nothing)
@@ -5262,16 +5266,13 @@ impl Population {
     fn begin_home(&mut self, ctx: &mut Ctx, household: PermanentId) -> Option<PermanentId> {
         let (_, site) = self.home_sites.remove(&household)?;
         let site = site?;
-        // A workshop is begun only for a firm still open, of this household, with none standing.
+        // A workshop is begun only for a firm still open, of this household, with none standing or
+        // one it has outgrown.
         if let Some(f) = site.firm {
             let wanted = self
                 .firm(f)
                 .is_some_and(|f| f.is_open() && f.owner == household)
-                && !ctx
-                    .land
-                    .buildings
-                    .iter()
-                    .any(|b| b.firm == Some(f) && b.standing());
+                && self.wants_works(ctx.land, ctx.catalog, f, &site.spec);
             if !wanted {
                 return None;
             }
@@ -10524,6 +10525,7 @@ impl Population {
             return;
         };
         let settlement = x.settlement;
+        later_buildings::leave_old_works(ctx.land, catalog, bi);
         // A household that built itself a new home moves in once its roof is on, and the home it
         // leaves is taken down and its ground given up; so is a ruin of the household's that the
         // new building stands in for.

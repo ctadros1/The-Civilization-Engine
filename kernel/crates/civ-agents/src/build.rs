@@ -1646,6 +1646,33 @@ pub fn workshop(
     })
 }
 
+/// The building a firm at work in one with `now` places would leave it for, needing `need` (slice
+/// B21), chosen as [`workshop`] chooses for `need`: `None` unless it needs more than it has, and
+/// that offers [`REBUILD_GAIN`] more places, as a new home must more floor.
+pub fn roomier_workshop(
+    buildings: &[BuildingDef],
+    programs: &[usize],
+    (now, need): (u32, u32),
+    carry_kg: f64,
+    budget_h: f64,
+    time_h: f64,
+) -> Option<(usize, Shape)> {
+    if need <= now {
+        return None;
+    }
+    let least = (f64::from(now) * (1.0 + REBUILD_GAIN)).ceil() as u32;
+    let (p, shape) = workshop(
+        buildings,
+        programs,
+        need.max(least),
+        carry_kg,
+        budget_h,
+        time_h,
+    )?;
+    let offers = |c: &ShapeCost| c.shape == shape && c.work_places >= least;
+    buildings[p].shapes.iter().any(offers).then_some((p, shape))
+}
+
 /// Work on a building: what each of its stages needs, the stage under way and the hours done on
 /// it.
 #[derive(Clone, Debug, PartialEq)]

@@ -875,6 +875,290 @@ fn a_firm_past_a_workshops_places_gets_a_hall_where_it_can_pay_for_one() {
     assert_eq!(choose(shop_most + 1, shop_h - 1.0, 1e9), None);
 }
 
+/// A firm leaves the building it works in only for one with places for all it needs and a quarter
+/// more than it has, at the hours that takes and no other; never while it has room, and never for
+/// one its household cannot pay for (slice B21).
+#[test]
+fn a_firm_leaves_its_workshop_only_for_a_roomier_one_it_can_pay_for() {
+    let (shop, hall) = (
+        program("core:building/workshop"),
+        program("core:building/workshop_hall"),
+    );
+    let buildings = &content().catalog.buildings;
+    let choose = |programs: &[usize], now: u32, need: u32, budget: f64, time: f64| {
+        build::roomier_workshop(buildings, programs, (now, need), CARRY, budget, time)
+    };
+    let of = |(p, shape): (usize, Shape)| {
+        let def = &buildings[p];
+        let c = def.shapes.iter().find(|c| c.shape == shape);
+        let c = c.expect("a shape of its program");
+        (c.work_places, c.hours(CARRY))
+    };
+    let both = [shop, hall];
+    // Room for all it needs: none. One more: a workshop with a quarter more places.
+    assert_eq!(choose(&both, 5, 5, 1e9, 1e9), None);
+    assert_eq!(choose(&both, 5, 0, 1e9, 1e9), None);
+    let next = choose(&both, 5, 6, 1e9, 1e9).expect("a workshop");
+    let (places, hours) = of(next);
+    assert_eq!(next.0, shop);
+    assert!(places >= 7, "{places} places");
+    // Its hours in means and in time, not an hour less of either.
+    assert_eq!(choose(&both, 5, 6, hours, hours), Some(next));
+    assert_eq!(choose(&both, 5, 6, hours - 1.0, 1e9), None);
+    assert_eq!(choose(&both, 5, 6, 1e9, hours - 1.0), None);
+    // In the largest workshop there is, only a hall is roomier: none for those who know of none,
+    // or whose means are a workshop's.
+    let most = buildings[shop].shapes.iter().map(|c| c.work_places).max();
+    let most = most.expect("shapes");
+    assert_eq!(choose(&[shop], most, most + 1, 1e9, 1e9), None);
+    let into = choose(&both, most, most + 1, 1e9, 1e9).expect("a hall");
+    let (places, hours) = of(into);
+    assert_eq!(into.0, hall);
+    assert!(f64::from(places) >= f64::from(most) * 1.25, "{places}");
+    assert_eq!(choose(&both, most, most + 1, hours - 1.0, 1e9), None);
+}
+
+/// Teaches the eldest grown member of `household` technique `id`: who that is.
+fn teach(sim: &mut Sim, household: PermanentId, id: &str) -> PermanentId {
+    let who = {
+        let (pop, now) = (sim.people(), sim.now());
+        let h = pop.household(household).expect("the household");
+        h.members
+            .iter()
+            .filter_map(|m| pop.person(*m))
+            .filter(|p| p.age_years(now) >= 18.0)
+            .max_by(|a, b| a.age_years(now).total_cmp(&b.age_years(now)))
+            .map(|p| p.id)
+            .expect("an adult")
+    };
+    sim.introduce_technique(who, id, false).expect("introduced");
+    who
+}
+
+/// Puts `kg` more of good `id` into `household`'s stores, or takes it out, never below none.
+fn add(sim: &mut Sim, household: PermanentId, id: &str, kg: f64) {
+    let g = good(id);
+    for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
+        if h.id == household {
+            h.stores[g] = (h.stores[g] + kg).max(0.0);
+        }
+    }
+}
+
+/// `n` people have just worked for `firm` at once.
+fn at_work(sim: &mut Sim, firm: PermanentId, n: u8) {
+    let day = sim.now().day_index();
+    for f in sim.people_mut_for_tests().firms.iter_mut() {
+        if f.id == firm {
+            f.most_at_once = n;
+            f.most_at_once_day = day;
+        }
+    }
+}
+
+/// A finished workshop of `bays` bays beside `household`'s home at `home`, `firm`'s: its id.
+fn give_workshop(
+    sim: &mut Sim,
+    household: PermanentId,
+    home: (f32, f32),
+    bays: i32,
+    firm: PermanentId,
+) -> PermanentId {
+    let catalog = &content().catalog;
+    let spec = build::design_shape(
+        &catalog.buildings[program("core:building/workshop")],
+        &catalog.goods,
+        Shape::Bays {
+            bays,
+            storeys: 1,
+            lofts: 0,
+        },
+        (home.0 + 15.0, home.1),
+        Some(home),
+    )
+    .expect("designed");
+    let id = sim
+        .place_building_for_tests(household, spec, civ_grammar::Stage::ALL.len() as u8)
+        .expect("placed");
+    for b in sim.land_mut_for_tests().buildings.iter_mut() {
+        if b.id == id {
+            b.firm = Some(firm);
+        }
+    }
+    id
+}
+
+fn building(sim: &Sim, id: PermanentId) -> Option<&civ_land::Building> {
+    sim.land().buildings.iter().find(|b| b.id == id)
+}
+
+fn places(b: &civ_land::Building) -> u32 {
+    let def = &content().catalog.buildings[program(&b.spec.program)];
+    civ_grammar::expand(&b.spec, &def.rules)
+        .expect("expands")
+        .work_places
+}
+
+/// The building `household` would begin beside its home now, begun, with hands enough about it
+/// that the season is not what stops it.
+fn begins(sim: &mut Sim, household: PermanentId) -> Option<PermanentId> {
+    sim.with_ctx_for_tests(|pop, ctx| pop.begin_beside_home_for_tests(ctx, household, 100.0))
+}
+
+/// `who` works on building `id` until its roof is on.
+fn roof(sim: &mut Sim, who: PermanentId, id: PermanentId) {
+    for _ in 0..civ_grammar::Stage::ALL.len() {
+        if building(sim, id).is_some_and(civ_land::Building::roofed) {
+            return;
+        }
+        sim.with_ctx_for_tests(|pop, ctx| pop.build_work_for_tests(ctx, who, id, 1e5));
+    }
+    let b = building(sim, id).expect("it stands");
+    assert!(b.roofed(), "at stage {} after {} h", b.stage, b.work_h);
+}
+
+/// Timber enough for any of the works these scenes raise.
+const MUCH_TIMBER_KG: f64 = 400_000.0;
+
+#[test]
+fn a_firm_with_no_room_left_for_its_hands_begins_a_roomier_workshop() {
+    let (mut sim, household, home) = housed_framers(3, "core:good/timber", MUCH_TIMBER_KG);
+    let firm = busy_firm(&mut sim, household, 3);
+    let old = give_workshop(&mut sim, household, home, 2, firm);
+    let room = places(building(&sim, old).expect("it"));
+    assert_eq!(begins(&mut sim, household), None, "room for three");
+    at_work(&mut sim, firm, room as u8);
+    assert_eq!(begins(&mut sim, household), None, "room for all {room}");
+    // One more than it has places for.
+    at_work(&mut sim, firm, room as u8 + 1);
+    let new = begins(&mut sim, household).expect("a roomier workshop");
+    let b = building(&sim, new).expect("begun");
+    assert_eq!(b.spec.program, "core:building/workshop");
+    assert_eq!(b.firm, Some(firm));
+    assert!(places(b) > room, "{} places", places(b));
+    // Until its roof is on the firm works where it did, and no other is begun.
+    let catalog = &content().catalog;
+    let site = build::centre_m(&building(&sim, old).expect("it").spec);
+    assert_eq!(
+        sim.people().firm_site(sim.land(), catalog, firm),
+        Some(site)
+    );
+    at_work(&mut sim, firm, 9);
+    assert_eq!(begins(&mut sim, household), None, "one is going up");
+}
+
+/// The machines set in a works want places for their crews, whoever has lately been at work.
+#[test]
+fn a_firm_whose_machines_want_more_hands_than_its_places_begins_a_hall() {
+    let (mut sim, household, home) = housed_framers(3, "core:good/timber", MUCH_TIMBER_KG);
+    teach(&mut sim, household, "core:technique/trussed_roof");
+    let firm = busy_firm(&mut sim, household, 1);
+    let old = give_workshop(&mut sim, household, home, 4, firm);
+    let room = places(building(&sim, old).expect("it"));
+    let goods = &content().catalog.goods;
+    let set = |sim: &mut Sim, id: &str| -> u32 {
+        let g = good(id);
+        for f in sim.people_mut_for_tests().firms.iter_mut() {
+            if f.id == firm {
+                f.stores[g] = 1.0;
+            }
+        }
+        u32::from(goods[g].tool.as_ref().expect("a machine").crew)
+    };
+    let mut hands = 0;
+    for id in ["blast_furnace", "rolling_mill", "converter"] {
+        assert!(hands <= room, "{hands} hands of {room} places");
+        assert_eq!(begins(&mut sim, household), None, "{hands} of {room}");
+        hands += set(&mut sim, &format!("core:good/{id}"));
+    }
+    assert!(hands > room, "{hands} hands of {room} places");
+    let new = begins(&mut sim, household).expect("a hall");
+    let b = building(&sim, new).expect("begun");
+    assert_eq!(b.spec.program, "core:building/workshop_hall");
+    assert!(places(b) >= hands, "{} places", places(b));
+}
+
+/// A works hall from its need to its end (slice B21): only for those who know trusses and can pay;
+/// begun, saved and loaded half built; the firm moves in the moment it is roofed and leaves its
+/// workshop to the household's next; and once it has fallen the firm builds again and its ruin is
+/// cleared. Whichever way the days are lived.
+#[test]
+fn a_firm_moves_into_the_hall_it_builds_and_leaves_its_workshop_to_the_next() {
+    use civ_sim::persist;
+    let catalog = &content().catalog;
+    for resolved in [false, true] {
+        let (mut sim, household, home) = housed_framers(3, "core:good/timber", MUCH_TIMBER_KG);
+        if resolved {
+            let all: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();
+            sim.set_household_resolved(all);
+        }
+        let firm = busy_firm(&mut sim, household, 12);
+        let old = give_workshop(&mut sim, household, home, 4, firm);
+        assert!(places(building(&sim, old).expect("it")) < 12);
+        // Nobody knows trusses: no building it can raise is roomier.
+        assert_eq!(begins(&mut sim, household), None);
+        let who = teach(&mut sim, household, "core:technique/trussed_roof");
+        // Known, and nothing to pay with.
+        add(&mut sim, household, "core:good/timber", -MUCH_TIMBER_KG);
+        assert_eq!(begins(&mut sim, household), None);
+        add(&mut sim, household, "core:good/timber", MUCH_TIMBER_KG);
+        add(&mut sim, household, "core:good/thatch", 20_000.0);
+        let hall = begins(&mut sim, household).expect("a works hall");
+        let b = building(&sim, hall).expect("begun").clone();
+        assert_eq!(b.spec.program, "core:building/workshop_hall");
+        assert_eq!(b.firm, Some(firm));
+        assert!(places(&b) >= 12, "{} places", places(&b));
+        // Half built, saved and loaded, it is the same world and goes on alike.
+        sim.with_ctx_for_tests(|pop, ctx| pop.build_work_for_tests(ctx, who, hall, 40.0));
+        let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+        let saves =
+            commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
+        let kind = commons_persist::SaveKind::Manual;
+        let saved = persist::save(&mut sim, &saves, kind, "hall").expect("saves");
+        let mut loaded = persist::load(&saved.path, content()).expect("loads");
+        loaded.set_household_resolved(sim.household_resolved().clone());
+        let same = |x: &Sim, y: &Sim, when: &str| {
+            let (x, y) = (persist::encode_sections(x), persist::encode_sections(y));
+            assert_eq!(x.len(), y.len());
+            for (p, q) in x.iter().zip(&y) {
+                assert!(p.bytes == q.bytes, "section `{}` differs {when}", p.tag);
+            }
+        };
+        same(&sim, &loaded, "on loading");
+        // Its roof on, the firm works there and nowhere else, in both; the workshop it leaves
+        // stands, spare.
+        for x in [&mut sim, &mut loaded] {
+            roof(x, who, hall);
+            let site = build::centre_m(&b.spec);
+            assert_eq!(x.people().firm_site(x.land(), catalog, firm), Some(site));
+            let left = building(x, old).expect("still standing");
+            assert_eq!(left.firm, None);
+            assert!(x.people().free_workshop(catalog, left));
+        }
+        same(&sim, &loaded, "once roofed");
+        // The household's next firm has it by the next day.
+        let next = busy_firm(&mut sim, household, 1);
+        sim.advance_minutes(24 * 60).expect("advances");
+        assert_eq!(building(&sim, old).expect("it").firm, Some(next));
+        assert_eq!(building(&sim, hall).expect("it").firm, Some(firm));
+        // The hall falls: the firm has nowhere of its own, builds again, and the ruin goes.
+        for x in sim.land_mut_for_tests().buildings.iter_mut() {
+            if x.id == hall {
+                x.stage = civ_grammar::Stage::ALL.len() as u8;
+                x.state = civ_land::BuildingState::Ruin;
+            }
+        }
+        assert_eq!(sim.people().firm_site(sim.land(), catalog, firm), None);
+        at_work(&mut sim, firm, 12);
+        let again = begins(&mut sim, household).expect("it builds again");
+        let who = sim.people().household(household).expect("it").members[0];
+        roof(&mut sim, who, again);
+        assert!(building(&sim, hall).is_none(), "the ruin is cleared");
+        assert_eq!(building(&sim, again).expect("it").firm, Some(firm));
+        assert_eq!(building(&sim, old).expect("it").firm, Some(next));
+    }
+}
+
 /// The month's storm of about one month in a thousand (the land's weather: a median of 0.25 kPa,
 /// its log spread 0.6) with the snow that may lie under it, pascals on a roof's plan.
 const HARD_PEAK_PA: f64 = 1_500.0;

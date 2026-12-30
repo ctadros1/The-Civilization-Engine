@@ -15023,6 +15023,12 @@ the household day spread over the day (L06.4), not finished when this was joined
 - **B30, the way to metal a step at a time** (`5ed850d4`, tests only): short scenes for charcoal and for forging, each with a twin that
   has the step taken out, and a yearly reading of where the hours go. **B30's long proof is red for want of hours**
   (28 % for one founding, 2 % for all three), stays ignored, and keeps its assertion.
+  **Built and run on the homelab (52759311277, 30 December):** clippy clean, all seven short scenes green. The reading
+  lived three foundings ten years at the greatest pace, and nobody found firing: 420, 167 and 0 hours went to it in all,
+  so 30 %, 3 % and 0 % to come through. Curiosity gives firing its turn as written (0.370 of 1,342 sessions where 0.363
+  is its share). Seed 7's map holds no clay at all, so its people make no pot and no oven. In the other two, pots are
+  made in the first year or so and hardly again: 492 held by 127 people fall to 57 in nine years, 149 to 16, by about a
+  fifth a year, and firing is tried at only in homes that made pots of late. The long scene is red, as expected.
 - **L06.2 and L06.3, the household day in three parts** (`34101af7`): a day lived by household is weighed, lived a
   household at a time and closed, last at its midnight. What common work pays is paid as each household's own day ends,
   a declared change. Living by household is still off by default, and the day still lived whole at midnight: nothing is
@@ -21500,6 +21506,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   1. **No rule changes to bring firing sooner.** *Reason:* every rule works as written, and the long scene fails because its own sum was wrong. A rule judged by hours toward metal would write the plot.
   2. **The long scene keeps its assertion and stays red and ignored; its comment says why.** *Reason:* loosening it would hide what is not proven. A reading beside it prints and asserts nothing, and short scenes prove one step each.
   3. **People are not sent to look for a pot's or an oven's clay yet.** *Reason:* a like rule failed seven targets on 2026-10-29, as households went looking for each tool's stone. It is taken up only if the reading shows clay unknown all through and within an hour's walk, and then judged by clay, hours and hunger on other seeds.
+  - **Read (2026-12-30, run 52759311277; §7):** by the rules above, nothing changes. Point 3 is **not** taken up: seed 7 has no clay on its map, so looking for it would find none. *Left open, and only supposed:* so few hours go to firing because a first year's pots last a decade. Whether that many are made for a need, or because making them is weighed too high at the founding, is not read; it is asked before firing is looked at again. A place without clay can come to fired ware only by goods or people from elsewhere, which B19 and trade are to carry.
   4. **Slices written without a compiler are first built on the homelab.** *Reason:* this machine has seats and disk for about three builds at once, and five branches were waiting.
 
 - **One shift, one machine (2026-12-25; breadth-first slice B11a; §7 "slice B11a"; ADR-0033 §8 unchanged):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/one-shift-one-machine` from `f4cd1f99`. **Decisions, each with its reason:**

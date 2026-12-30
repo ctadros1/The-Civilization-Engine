@@ -9,7 +9,7 @@ use civ_land::PlotUse;
 
 use super::{Ctx, Population, cell_of, home_hearth, stores_now};
 use crate::decide::{JobOption, TradeWorth};
-use crate::firm::{BookKind, Entry, Exit, Firm, WageOffer};
+use crate::firm::{AT_ONCE_DAYS, BookKind, Entry, Exit, Firm, WageOffer};
 use crate::history::ChronicleKind;
 use crate::ledger::{Channel, Leg, WageKind};
 use crate::make;
@@ -27,7 +27,7 @@ pub(crate) struct HeldSession {
 }
 
 /// A held session set in the day of its machine: the machine and the crew it wants, and the
-/// minutes after the bell at which the hand began and ended (slice B11a).
+/// minutes after the bell at which the hand began and ended, within the shift (slice B11a).
 struct Stint {
     machine: (usize, u8),
     begun: i64,
@@ -35,7 +35,45 @@ struct Stint {
     held: HeldSession,
 }
 
+/// Who worked for a workshop on the last household-resolved day anybody did, and the most
+/// different people on one such day lately, with that day (slice B11a). For the record.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct DayHands {
+    day: i64,
+    hands: Vec<Handle<Person>>,
+    most: usize,
+    most_day: i64,
+}
+
+impl DayHands {
+    /// `who` worked for it on `day`. Its most is kept as [`Firm::saw_at_once`] keeps its own.
+    fn worked(&mut self, who: Handle<Person>, day: i64) {
+        if self.day != day {
+            self.day = day;
+            self.hands.clear();
+        }
+        if !self.hands.contains(&who) {
+            self.hands.push(who);
+        }
+        let n = self.hands.len();
+        if n >= self.most || day.saturating_sub(self.most_day) > AT_ONCE_DAYS {
+            self.most = n;
+            self.most_day = day;
+        }
+    }
+}
+
 impl Population {
+    /// The most different people who worked for firm `id` on one household-resolved day of the
+    /// [`AT_ONCE_DAYS`] to `day`, 0 where nobody did. Such a day has no hours and each lives it
+    /// alone, so how many were there at once ([`Firm::at_once`]) is not known of it.
+    pub fn hands_in_a_day(&self, id: PermanentId, day: i64) -> u8 {
+        self.day_hands
+            .get(&id)
+            .filter(|d| day.saturating_sub(d.most_day) <= AT_ONCE_DAYS)
+            .map_or(0, |d| u8::try_from(d.most).unwrap_or(u8::MAX))
+    }
+
     /// A firm, open or closed.
     pub fn firm(&self, id: PermanentId) -> Option<&Firm> {
         self.firms.iter().find(|f| f.id == id)
@@ -404,12 +442,15 @@ impl Population {
     /// Runs the machines of the sessions held in a household-resolved day (M10a slice DT;
     /// ADR-0032 §2, crews met in aggregate), by the rule of a day lived by the minute
     /// ([`make::machine_minutes`]; slice B11a). Such a day has no hours, so every hand is taken to
-    /// begin at the bell and to work its own sessions one after another: hands who would have
-    /// followed each other through a day at one machine are at it together here.
+    /// begin at the bell and to work its own sessions one after another, to the shift's end: hands
+    /// who would have followed each other through a day at one machine are at it together here, and
+    /// one who gave a shift in each half of the day (each half is weighed for itself) is at the
+    /// machine for one. All they gave is on the books, as they are paid for it.
     pub(super) fn run_held_crews(&mut self, ctx: &mut Ctx) {
         let held = std::mem::take(&mut self.crew_held);
         let catalog = ctx.catalog;
         let mut stints: Vec<Stint> = Vec::with_capacity(held.len());
+        let todays = crew_shift(ctx).1;
         for s in held {
             let recipe = s.def.recipe.and_then(|r| catalog.recipes.get(r));
             let Some(machine) = recipe.and_then(|r| make::machine_of(&catalog.goods, r)) else {
@@ -417,10 +458,14 @@ impl Population {
             };
             let own = stints.iter().filter(|x| x.held.who == s.who);
             let begun = own.map(|x| x.end).max().unwrap_or(0);
+            // The shift it hires for, or with nobody hired the one it would.
+            let hires = self.firm(s.works).and_then(|f| f.wage);
+            let shift = hires.map_or(0, |w| w.shift_min);
+            let shift = i64::from(if shift > 0 { shift } else { todays });
             stints.push(Stint {
                 machine,
                 begun,
-                end: begun + i64::from(s.minutes),
+                end: (begun + i64::from(s.minutes)).min(shift),
                 held: s,
             });
         }
@@ -588,6 +633,10 @@ impl Population {
         let Some(recipe) = def.recipe.and_then(|r| ctx.catalog.recipes.get(r)) else {
             return;
         };
+        if self.resolving && self.firm(id).is_some_and(Firm::is_open) {
+            let day = ctx.now.day_index();
+            self.day_hands.entry(id).or_default().worked(h, day);
+        }
         // In a household-resolved day the session at a machine wanting a crew is held, and the
         // machine run once the settlement's day is lived (ADR-0032 §2).
         if self.resolving && make::machine_of(&ctx.catalog.goods, recipe).is_some() {
@@ -1191,15 +1240,7 @@ impl Population {
         // A works whose machines want a crew rings a bell at sunrise and hires for its shift, by
         // daylight (M10a slice DT; ADR-0033 §8).
         let (bell_min, shift_min) = if make::crew_of(&catalog.goods, recipe) > 1 {
-            let sun = crate::needs::daylight(
-                params.latitude_deg,
-                civ_land::day_of_year(ctx.now.day_index()),
-            );
-            let bell = sun.0.clamp(0, 1439);
-            let shift = ((fp.shift_h * 60.0).round() as i64)
-                .min(sun.1 - bell)
-                .max(0);
-            (bell as u16, shift as u16)
+            crew_shift(ctx)
         } else {
             (0, 0)
         };
@@ -1795,6 +1836,20 @@ fn is_fixed(goods: &[crate::params::GoodDef], g: usize) -> bool {
         .get(g)
         .and_then(|d| d.tool.as_ref())
         .is_some_and(|t| t.fixed)
+}
+
+/// The bell of a works whose machines want a crew and its shift, minutes, by today's daylight: from
+/// sunrise for the content's hours, and no later than sunset (M10a slice DT; ADR-0033 §8).
+fn crew_shift(ctx: &Ctx) -> (u16, u16) {
+    let sun = crate::needs::daylight(
+        ctx.params.latitude_deg,
+        civ_land::day_of_year(ctx.now.day_index()),
+    );
+    let bell = sun.0.clamp(0, 1439);
+    let shift = ((ctx.params.firm.shift_h * 60.0).round() as i64)
+        .min(sun.1 - bell)
+        .max(0);
+    (bell as u16, shift as u16)
 }
 
 /// Whether `held` of fixed tool `g` wears by a works' work: while it is in use, and a machine that

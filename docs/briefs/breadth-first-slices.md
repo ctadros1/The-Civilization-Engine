@@ -549,7 +549,7 @@ COMMON RULES. Goods conserved. Order of settlements fixed, own RNG keys. Never w
 - **B11c, after B05 and B08:** any good may be a line, with the demand for bar carried back to pig iron, and owners able to work at it. Hours are posted in whole shifts for a whole crew: the least of the backlog, the inputs, the pay a full crew needs and the machines held. The page names which one it was. The flat 21 hours stays for hand-tool workshops.
 - **B11d:** a further machine out of the gain, by B17's sum of what is needed a year. Without this, do not call it works that gain. Then the price and wage steps, on the mended cost.
 - Dropped for now: closing after a year at a loss, which could hardly ever fire. A household remembers its last closing, so that it does not open the same works again next day.
-- **Now, reading only (built 2026-12-25 with B11a; the hours of all the years between two rows are not kept, and print as `-`):** open workshops by line, most hands at once, hours open and taken, in the arc report; and a table of how many families' wants keep one and ten hands busy.
+- **Now, reading only (built 2026-12-25 with B11a; the hours offered in all the years between two rows are not kept, and print as `-`; those worked are the books'):** open workshops by line, most hands at once (in a day, where life is lived by household), hours open and taken, in the arc report; and a table of how many families' wants keep one and ten hands busy.
 
 - **Branch:** `claude/works-that-gain`. **Size:** L. **Waits for:** B08, B09.
 - **Saves and wire:** save: posts, price and wage state, additive

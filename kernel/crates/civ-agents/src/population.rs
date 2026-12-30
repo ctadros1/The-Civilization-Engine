@@ -928,6 +928,9 @@ pub struct Population {
     alongside: knowledge::Alongside,
     /// Whether a household-resolved day is being lived.
     resolving: bool,
+    /// Per workshop, who worked for it on its household-resolved days ([`Self::hands_in_a_day`]):
+    /// for the record, never read by the simulation, never saved.
+    day_hands: FastMap<PermanentId, firm::DayHands>,
     /// Per parked person, the blocks of the household-resolved day last lived and that day's
     /// index (ADR-0032 §6): what the observer is shown, never read by the simulation, never saved.
     day_blocks: FastMap<PermanentId, Vec<resolution::DayBlock>>,

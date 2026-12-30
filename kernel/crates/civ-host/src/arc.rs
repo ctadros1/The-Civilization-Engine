@@ -182,15 +182,18 @@ pub struct Workshops {
     /// How many make each good: one with several lines is counted at each.
     pub by_line: BTreeMap<String, u32>,
     /// The most people seen working for one of them at once in the last [`AT_ONCE_DAYS`] days, and
-    /// what it makes first. `None` where nobody was.
+    /// what it makes first, at the settlements lived by the minute. `None` where nobody was.
     pub most_at_once: Option<(u8, String)>,
+    /// The most different people who worked for one of them on one day, likewise, at the
+    /// settlements lived by household: such a day has no hours, so nobody is seen there at once.
+    pub most_in_a_day: Option<(u8, String)>,
     /// Hours of work their wage offers still have open, and hours taken of them, since each was
     /// last reviewed.
     pub open_h: f64,
     pub taken_h: f64,
-    /// Hours offered and hours taken in all the years since the row before: no count is kept.
+    /// Hours offered in all the years since the row before: no count is kept. Those worked are
+    /// [`Since::workshop_hire_h`].
     pub offered_since_h: Option<f64>,
-    pub taken_since_h: Option<f64>,
 }
 
 /// How the world stands at a year's end.
@@ -579,7 +582,8 @@ fn workshops(sim: &Sim) -> Workshops {
     let name = |line: u16| goods[usize::from(line)].name.to_lowercase();
     let today = sim.now().day_index();
     let mut out = Workshops::default();
-    let open: Vec<&Firm> = sim.people().firms.iter().filter(|f| f.is_open()).collect();
+    let people = sim.people();
+    let open: Vec<&Firm> = people.firms.iter().filter(|f| f.is_open()).collect();
     for f in &open {
         out.open += 1;
         for &line in &f.lines {
@@ -589,13 +593,21 @@ fn workshops(sim: &Sim) -> Workshops {
             out.open_h += w.open_hours();
             out.taken_h += f64::from(w.taken);
         }
-        let n = f.at_once(today);
-        if n > out.most_at_once.as_ref().map_or(0, |m| m.0) {
+        // By household each lives their day alone, so what the works then saw at once is no crowd.
+        let by_household = f
+            .settlement
+            .is_some_and(|s| sim.household_resolved().contains(&s));
+        let (n, most) = if by_household {
+            (people.hands_in_a_day(f.id, today), &mut out.most_in_a_day)
+        } else {
+            (f.at_once(today), &mut out.most_at_once)
+        };
+        if n > most.as_ref().map_or(0, |m| m.0) {
             let line = f
                 .lines
                 .first()
                 .map_or_else(|| "nothing".to_owned(), |&l| name(l));
-            out.most_at_once = Some((n, line));
+            *most = Some((n, line));
         }
     }
     out
@@ -891,23 +903,27 @@ pub fn row_words(r: &Row) -> String {
             listed(w.by_line.iter().map(|(k, n)| format!("{k} {n}")))
         ),
     );
-    line(
-        "most hands at one workshop at once",
-        match &w.most_at_once {
-            Some((n, line)) => format!("{n}, making {line}, in the last {AT_ONCE_DAYS} days"),
-            None => format!("none seen in the last {AT_ONCE_DAYS} days"),
-        },
-    );
+    line("most hands at one workshop", {
+        let seen = [
+            (&w.most_at_once, "at once"),
+            (&w.most_in_a_day, "in a day, lived by household"),
+        ];
+        let told = listed(seen.into_iter().filter_map(|(most, how)| {
+            let (n, line) = most.as_ref()?;
+            Some(format!("{n} {how}, making {line}"))
+        }));
+        format!("{told} (the last {AT_ONCE_DAYS} days)")
+    });
     let hours = |h: Option<f64>| h.map_or_else(|| "-".to_owned(), |h| format!("{h:.0}"));
     line(
         "hours for hire at workshops",
         format!(
             "{:.0} open and {:.0} taken since each last set its wage; since the row before, {} \
-             offered and {} taken",
+             offered and {} worked",
             w.open_h,
             w.taken_h,
             hours(w.offered_since_h),
-            hours(w.taken_since_h)
+            hours(r.since.as_ref().map(|x| x.workshop_hire_h))
         ),
     );
     line("births", or_dash(&|x| x.births.to_string()));
@@ -1313,16 +1329,20 @@ mod tests {
         assert_eq!(w.by_line, lines);
         assert_eq!(w.most_at_once, Some((3, names[0].clone())));
         assert!(close(w.open_h, 21.0) && close(w.taken_h, 10.0), "{w:?}");
-        assert_eq!((w.offered_since_h, w.taken_since_h), (None, None));
+        assert_eq!(w.most_in_a_day, None);
+        assert_eq!(w.offered_since_h, None);
         let words = row_words(&row(&sim, 0, &Counts::of(&sim), None));
         for said in [
             format!(
                 "workshops open, by line: 2 ({} 1, {} 2)",
                 names[1], names[0]
             ),
-            format!("at once: 3, making {}, in the last 60 days", names[0]),
+            format!(
+                "workshop: 3 at once, making {} (the last 60 days)",
+                names[0]
+            ),
             "21 open and 10 taken since each last set its wage; since the row before, - offered \
-             and - taken"
+             and - worked"
                 .to_owned(),
         ] {
             assert!(words.contains(&said), "no {said:?} in {words}");

@@ -14135,13 +14135,16 @@ or API change. B11b to B11d are not built.
   machine runs from the minute its last hand came; hands beyond the crews of all the machines run
   nothing. The stints together are every minute a machine had its crew, once. A day by the minute asks it
   as each session ends (`machine_ran`); a household-resolved day lays its held sessions out from the bell,
-  each hand's own one after another, and asks the same (`run_held_crews`). Those at the same works but at
-  another machine do not count.
+  each hand's own one after another and none past the shift's end, and asks the same (`run_held_crews`).
+  Those at the same works but at another machine, or at another works, do not count.
 - **What follows the machine and what follows the hand:** goods, power and wear go by the minutes it ran; the
   books' hours, practice and pay by each hand's own. An idle session no longer wears the machine. A
   machine worn below whole works on for those at it, and so wears.
 - **How far the two modes agree:** to the rounding of a sum (1e-9 kg asked) where all begin at the bell, however
-  they leave. Sessions are whole minutes in both. Where hands come at different times they do not agree: a
+  they leave, **and all are of one skill and age**. What a crew makes goes at the pace and quality of
+  the hand whose session's end settles it, and which hand that is differs between the modes: four of
+  unlike skill (0 to 1) made 8.3 or 23.3 kg by who was settled first (the review's run). A crew's own
+  pace is left for later. Sessions are whole minutes in both. Where hands come at different times they do not agree: a
   household-resolved day has no hours, so hands who would have followed each other through the day are at
   the machine together, and make less than by the minute; latecomers count from the bell, and make more.
 - **The whole crew in the books:** `make::hands_h`, a recipe's hours times its crew, is what a wage, a backlog
@@ -14158,8 +14161,10 @@ or API change. B11b to B11d are not built.
   now asks for the hour and a half both were there. The amended text is M10a slice DT's, "a hand who came
   later does not count".
 - **Readings, for B11b to B11d** (their own commit). `civ-host arc` prints the open workshops by line, the most hands at one
-  at once in the last 60 days, and the hours its wage offers have open and taken since each was last
-  reviewed. Hours offered and taken in all the years between two rows are not kept, so they print `-`.
+  in the last 60 days, and the hours its wage offers have open and taken since each was last
+  reviewed. The hands are those there at once in a settlement lived by the minute, and the different
+  people of one day in one lived by household, which has no hours: the row says which. Hours offered in
+  all the years between two rows are not kept, so they print `-`; those worked for hire are the books'.
   `cargo test -p civ-content --test later -- --nocapture how_many_families` prints how many families' years keep one hand
   and ten busy at each line, by hand tools and by every machine: a hand of a hand-tool
   workshop at its 21 hours a week, a hand of a crew at a ten-hour shift every day. One baker needs 4 families
@@ -14168,6 +14173,16 @@ or API change. B11b to B11d are not built.
   content gives a yearly figure for is asked: bread, farm tools, tallow and lamps, and what they are made
   of. Houses, pots and clothes are not, worn iron is not welded up again, and goods nobody's year asks for
   are named with `-`.
+- **What its review found, mended (2026-12-30):** by household a hand may give a shift in the first half of the day
+  and most of one again in the second, which ran a furnace 14.6 hours of a ten-hour shift: a day's
+  stints now end with the shift the works hires for, though all the hands gave is booked and paid. The
+  arc report told of one hand at every workshop of a world lived by household, its default: it now counts
+  the day's different people there (`Population::hands_in_a_day`, never saved, read by nothing people
+  do). It said the hours worked between two rows were not known, though it summed them a few lines
+  lower. The scenes' hands now work for the works' wage beside its owner, as a real crew does. New
+  scenes: `a_machine_stands_no_longer_than_its_shift_and_two_worn_ones_are_still_two`,
+  `hands_at_another_works_machine_are_no_crew_of_this_one` and
+  `a_household_resolved_day_counts_the_hands_who_worked_and_not_a_crowd`.
 - **Not done, and known:** nothing sets a machine in a lived works (B11b), so no lived world shows this. A machine worn at all is
   out of use to whoever would next be hired, and nothing mends one in a works' stores: after its first
   shift a works with one furnace hires nobody for it (read in the code, not run). The hired hours are still at most 21 a week, less than
@@ -20718,7 +20733,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
 - **One shift, one machine (2026-12-25; breadth-first slice B11a; §7 "slice B11a"; ADR-0033 §8 unchanged):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/one-shift-one-machine` from `f4cd1f99`. **Decisions, each with its reason:**
   1. **A machine runs while its crew is at it, minute by minute, not session by session.** *Reason:* the old test, whether enough were there when a session began, is what let every hand's session run the machine again; and a rule for who counts for whom has no other answer when hands come and go. It changes DT's prior: a hand who comes late now makes a crew from that minute, and the first hand's wait is all that is lost.
   2. **The minutes are found from who is at work as each session ends; nothing is kept, so saves do not change.** *Reason:* the sum over the endings is exact without a tally. **What it costs:** a session broken off before its end answers for nothing, as before.
-  3. **In a household-resolved day everybody begins at the bell.** *Reason:* that day has no clock (ADR-0032 §2), and a works that wants a crew hires for one shift from its bell. NUDGE, revisited if a works ever runs two shifts.
+  3. **In a household-resolved day everybody begins at the bell, and the machine stops at the shift's end.** *Reason:* that day has no clock (ADR-0032 §2), and a works that wants a crew hires for one shift from its bell; the day weighs each of its halves for itself, so a hand could give more than a shift (added 2026-12-30). NUDGE, revisited if a works ever runs two shifts.
   4. **Everyone's hours are booked and practised in both modes, those of hands the machine had no room for too.** *Reason:* they gave them and are paid for them; the household mode booked a fourth of them, to one hand. Not hiring them is B11c's.
   5. **A machine worn below whole still wears, and runs, for those at it.** *Reason:* the wear of a shift's first minute would otherwise end its wear, and with two furnaces half its iron. It counts as standing until a tenth is gone, as an engine does; there is always the one its hands are at. NUDGE.
   6. **`unit_h` stays the machine's time by the clock, and the crew is multiplied in by one function.** *Reason:* `way_h`, the content's comments and the drives already read it so; the three that did not were the fault.

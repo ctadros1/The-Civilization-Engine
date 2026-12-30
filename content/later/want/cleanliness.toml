@@ -1,0 +1,11 @@
+# To have clean hands, hair and clothes, beyond what water does: a comfort. It makes nobody healthier
+# here: what washing does for health is another question, which this file does not answer.
+#
+# What it is worth is an authoring prior (NUDGE, slice B05). Soap took 4.0 % of English labourers'
+# budgets (research 08-15 §2.3), which of the 1,314 hours a year two grown people work for each of a
+# family of five would be some 50. 24 is half that: those were people with soap in every shop.
+kind = "want"
+id = "later:want/cleanliness"
+name = "Cleanliness"
+hours_per_year = 24.0
+per = "person"

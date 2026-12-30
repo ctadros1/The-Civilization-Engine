@@ -1592,9 +1592,13 @@ inventions, none of which anyone brings:
   cord, spun into yarn, woven into cloth, and that made into garments and blankets. Each is found at the
   work of the one before, the first by those who cut reeds; and each answers the want below.
 
-One want, **warmth and dress**: 150 hours a year for each person, met by a garment each or a blanket
+The want is **warmth and dress**: 150 hours a year for each person, met by a garment each or a blanket
 between two. A practised hand takes some 56 hours over a garment from the cut stems and 100 over a
 blanket, a beginner nearly twice that. A comfort: it makes nobody healthier.
+
+- **Soap** (slice B05): tallow boiled with ash, found by those who render tallow for lamps. It meets the
+  want **cleanliness**, 24 hours a year for each person, and is a comfort too. It is rare until there are
+  beasts to slaughter: a kilogram of tallow takes twenty of game.
 
 ## Planned kinds
 

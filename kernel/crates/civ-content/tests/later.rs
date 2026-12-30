@@ -28,6 +28,9 @@ use civ_land::{Growth, ResourceParams};
 const SKILL: f64 = 0.5;
 /// How far wood, ore, stone, clay, coal and fields lie from the hearth, metres one way.
 const DISTANCE_M: f64 = 1_000.0;
+/// The share of a home's heap that is the ash of its hearth: a kilogram of wood a person a day
+/// leaves 5 g (`core:good/firewood`), beside the half kilogram they throw away.
+const ASH_IN_HEAP: f64 = 0.01;
 /// How rich the places worked are, against the habitat that holds most of each thing at richness 1:
 /// what stands there is what the land rule leaves standing when nobody has worked it.
 const RICHNESS: f64 = 1.0;
@@ -136,6 +139,7 @@ const NOT_BY_HOURS: &[(&str, &str)] = &[
         "warmth and dress, which people want and no work needs",
     ),
     ("later:good/garment", "as the blanket"),
+    ("later:good/soap", "cleanliness, as the blanket"),
 ];
 
 /// Goods nobody can come by from the ground up by making, digging, gathering or growing them, and
@@ -145,7 +149,6 @@ const NO_WAY: &[(&str, &str)] = &[
         "core:good/ammoniacal_liquor",
         "comes with coal gas; no household reckons a second output",
     ),
-    ("core:good/ash", "left by fires, picked out of heaps"),
     (
         "core:good/coal_tar",
         "comes with coal gas; no household reckons a second output",
@@ -387,6 +390,7 @@ impl Costs {
     /// [`DISTANCE_M`] off, grown, or made, round after round until nothing gets cheaper.
     fn with(c: &Catalog, kit: &Kit) -> Self {
         let land = &registry().land.params;
+        let sort_kg_h = registry().people.params.midden.sort_kg_h;
         let n = c.goods.len();
         let mut costs = Self {
             h: vec![None; n],
@@ -424,6 +428,12 @@ impl Costs {
                     if let Some(worn) = costs.wear(c, kit, &a.tools, h) {
                         changed |= costs.offer(g, got(h + walk_h_kg(), worn, &a.id));
                     }
+                }
+                // Sorted out of the heap beside the home: no walk. What else is picked over is what
+                // is left of a worn tool.
+                if a.picks == Some(core("ash")) {
+                    let h = 1.0 / (sort_kg_h * ASH_IN_HEAP);
+                    changed |= costs.offer(core("ash"), got(h, Vec::new(), &a.id));
                 }
             }
             for r in &c.recipes {
@@ -732,7 +742,8 @@ fn use_of(id: &str) -> Option<Use> {
         | "core:good/lift"
         | "core:good/atmospheric_engine"
         | "later:good/blanket"
-        | "later:good/garment" => Use::Untold,
+        | "later:good/garment"
+        | "later:good/soap" => Use::Untold,
         _ => return None,
     })
 }
@@ -1464,6 +1475,7 @@ const HELD: &[(&str, [f64; 6])] = &[
     ("core:good/water_wheel",          [  300.0,  1_400.0,    373.0,     374.0, 40_000.0,     3.0]),
     ("later:good/blanket",             [    4.0,      1.2,     99.1,      99.1,  1_000.0,     0.0]),
     ("later:good/garment",             [    3.0,     0.71,     56.3,      56.3,  1_000.0,     0.0]),
+    ("later:good/soap",                [    1.0,     1.45,     6.32,      6.32,  1_000.0,     0.0]),
     ("core:vehicle/dugout",            [  200.0,  1_300.0,    315.0,     322.0,     12.0,   400.0]),
     ("core:vehicle/handcart",          [   40.0,     60.0,     45.9,      46.8,      8.0,   150.0]),
     ("core:vehicle/locomotive",        [3_000.0,  5_200.0, 51_600.0, 183_000.0,     20.0,   500.0]),

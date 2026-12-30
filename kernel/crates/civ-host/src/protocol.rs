@@ -1234,8 +1234,9 @@ pub struct SnapshotParts<'a> {
 /// thread and once for all who watch: with everybody listed, or with a sample of them for those
 /// who ask for the people in their view (live-scale slice L08).
 pub struct SnapshotBody {
-    /// Everything of the payload but the people and the root.
-    rest: FlatBufferBuilder<'static>,
+    /// Everything of the payload but the people and the root, as it was written from the end back,
+    /// eight bytes to a number.
+    rest: Vec<u64>,
     /// The root's fields, each but what is told of the people.
     args: wire::SnapshotArgs<'static>,
     people: Option<PeopleRows>,
@@ -1273,7 +1274,10 @@ impl SnapshotBody {
     }
 
     fn listing(&self, most: usize) -> Vec<u8> {
-        let mut fbb = self.rest.clone();
+        // A builder cannot be copied, so what it wrote is laid at the very end of another: every
+        // place told in `args` is counted from the end, and so still holds.
+        let mut fbb = FlatBufferBuilder::with_capacity(self.rest.len() * 8 + 1024);
+        fbb.create_vector(&self.rest);
         let living = self.people.as_ref().map_or(0, |p| p.rows.len());
         let people = self
             .people
@@ -1372,8 +1376,15 @@ pub fn snapshot_body(parts: &SnapshotParts<'_>, kept: &mut Kept) -> SnapshotBody
             },
         )
     });
+    // Filled up to eight bytes, by which every part of a payload is aligned at most.
+    fbb.push(0u64);
+    let rest = fbb
+        .unfinished_data()
+        .chunks_exact(8)
+        .map(|b| u64::from_le_bytes(b.try_into().expect("eight bytes")))
+        .collect();
     SnapshotBody {
-        rest: fbb,
+        rest,
         args: wire::SnapshotArgs {
             world,
             clock,

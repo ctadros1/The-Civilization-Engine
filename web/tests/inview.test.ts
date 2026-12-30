@@ -173,6 +173,26 @@ describe("asking for the people in view", () => {
     expect(p.asks).toHaveLength(4);
   });
 
+  it("asks again once zoomed well into what was told, so the count is of what is on screen", async () => {
+    const { p, reader } = page();
+    reader.look();
+    await p.answer(told([1, 2]));
+    p.pass(100);
+    // A little nearer: what is held will do.
+    p.wish = { ...p.wish!, view: { x0: 20, y0: 20, x1: 80, y1: 80 } };
+    reader.look();
+    expect(p.asks).toHaveLength(1);
+    const near = { x0: 40, y0: 40, x1: 60, y1: 60 };
+    p.wish = { ...p.wish!, view: near };
+    reader.look();
+    expect(p.asks).toHaveLength(2);
+    expect(p.asks[1]!.view).toEqual(widened(near));
+    await p.answer(told([1]));
+    p.pass(1000);
+    reader.look();
+    expect(p.asks).toHaveLength(2);
+  });
+
   it("waits its turn: no oftener than a tenth of a second, or twice what an answer takes", async () => {
     const { p, reader } = page();
     reader.look();

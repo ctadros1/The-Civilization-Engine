@@ -6,6 +6,8 @@
 //! on any thread, and in the middle of a midnight that takes a minute. Nothing here is read by the
 //! simulation or saved.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use civ_agents::{DayBlock, Person};
 use civ_core::rng::mix64;
 use civ_core::time::MINUTES_PER_DAY;
@@ -117,18 +119,23 @@ impl PeopleRows {
         sample(self.rows.iter().collect(), most)
     }
 
-    /// How many of a household live, and their eldest (the lowest id among equals; 0 for nobody).
-    fn home(&self, household: u64) -> (u32, u64) {
-        let mut living = 0;
-        let mut eldest: Option<&PersonRow> = None;
-        for r in self.rows.iter().filter(|r| r.household == household) {
-            living += 1;
+    /// How many of each of these households live, and their eldest (the lowest id among equals),
+    /// in one pass over everybody however many are asked after. Nobody of one left out lives.
+    fn homes(&self, asked: &[u64]) -> BTreeMap<u64, (u32, &PersonRow)> {
+        let asked: BTreeSet<u64> = asked.iter().copied().collect();
+        let mut homes = BTreeMap::new();
+        if asked.is_empty() {
+            return homes;
+        }
+        for r in self.rows.iter().filter(|r| asked.contains(&r.household)) {
+            let (living, eldest) = homes.entry(r.household).or_insert((0, r));
+            *living += 1;
             // In the order of ids, so an equal who comes later is not the eldest.
-            if eldest.is_none_or(|e| r.age_years > e.age_years) {
-                eldest = Some(r);
+            if r.age_years > eldest.age_years {
+                *eldest = r;
             }
         }
-        (living, eldest.map_or(0, |e| e.id))
+        homes
     }
 }
 
@@ -236,11 +243,12 @@ pub fn people_in_view(
         .map_or(0, |view| told.iter().filter(|r| view.holds(r.at)).count());
 
     let mut fbb = FlatBufferBuilder::new();
+    let known = of.homes(&query.households);
     let homes: Vec<_> = query
         .households
         .iter()
         .map(|&household| {
-            let (living, eldest) = of.home(household);
+            let (living, eldest) = known.get(&household).map_or((0, 0), |&(n, e)| (n, e.id));
             let args = wire::HomeBriefArgs {
                 household,
                 living,

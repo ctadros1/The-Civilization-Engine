@@ -15,6 +15,10 @@ export const MOST_NAMED = 256;
 /** How much further than the view an ask reaches on each side, in widths and heights of it, so a
  * short pan needs no ask. NUDGE: a quarter (2026-12-30). */
 const MARGIN = 0.25;
+/** How many times as wide as the view what was asked for may be, before a view zoomed into is asked
+ * for by itself: the count said would else be of far more than is on screen, in a world that stands
+ * still. NUDGE: three, twice as near as when it was asked (2026-12-30). */
+const LOOSE = 3;
 /** Least time between two asks, milliseconds: as often as snapshots come at most. */
 const LEAST_MS = 100;
 
@@ -63,6 +67,11 @@ function covers(asked: Box | null, view: Box | null): boolean {
   if (!view) return true;
   if (!asked) return false;
   return asked.x0 <= view.x0 && asked.y0 <= view.y0 && asked.x1 >= view.x1 && asked.y1 >= view.y1;
+}
+
+/** Whether what was asked for is so much wider than `view` that its count says little of it. */
+function loose(asked: Box | null, view: Box | null): boolean {
+  return !!asked && !!view && asked.x1 - asked.x0 > LOOSE * (view.x1 - view.x0);
 }
 
 /** The answer to draw from: the one held, if it is of any of the present view. */
@@ -197,6 +206,7 @@ export class ViewReader {
   private answered(wish: Wish): boolean {
     const { done } = this;
     if (!done || done.rest !== rest(wish) || !covers(done.asked, wish.view)) return false;
+    if (loose(done.asked, wish.view)) return false;
     return !done.part || done.view === JSON.stringify(wish.view);
   }
 

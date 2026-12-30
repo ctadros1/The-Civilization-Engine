@@ -5943,6 +5943,13 @@ fn decode_day_queue(
             last = due;
             left.push((required(h.household(), "a household to live its day")?, due));
         }
+        // The queue tells who is due by its first household, so a place with nobody left would
+        // hold up those after it. A place is let go with its last household, so none is written.
+        if left.is_empty() {
+            return Err(LoadError::Malformed(format!(
+                "settlement {settlement} is living its day with no household left to"
+            )));
+        }
         places.push((settlement, left));
     }
     let amount = |v: f64| {

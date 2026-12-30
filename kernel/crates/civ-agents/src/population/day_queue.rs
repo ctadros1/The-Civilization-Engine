@@ -62,7 +62,7 @@ impl DayQueue {
     }
 
     /// Minutes of its day gone at `at`.
-    fn into_day(&self, at: SimTime) -> i64 {
+    fn minutes_gone(&self, at: SimTime) -> i64 {
         at.minutes() - self.midnight.minutes()
     }
 
@@ -299,7 +299,7 @@ impl Population {
     pub fn households_due(&self, at: SimTime) -> bool {
         self.day_queue
             .as_ref()
-            .is_some_and(|q| q.due(q.into_day(at)))
+            .is_some_and(|q| q.due(q.minutes_gone(at)))
     }
 
     /// The households due by now live their day, each place closed behind its last
@@ -313,7 +313,7 @@ impl Population {
             return;
         };
         let (at, approx) = (ctx.now, ctx.approx);
-        let into = queue.into_day(at);
+        let into = queue.minutes_gone(at);
         (ctx.now, ctx.approx) = (queue.midnight, queue.approx);
         self.living_at = Some(at);
         let day = DayLived::begun(ctx);

@@ -1,0 +1,36 @@
+# Putting off another child: a couple who know the days and the ways of it can wait when they are
+# minded to (slice B13a). It makes nothing and asks for nothing at hand: a craft two people keep
+# between them, from either's knowing it. Every means of it older than any that is made is taken
+# together here, and what each is worth alone is not told apart.
+#
+# What is known: people of 75 natural-fertility populations bore 5.98 children each (SD 1.40), their
+# births 24 to 48 months apart (research 05-01 §2.2), and natural fertility is by its definition
+# having no more or fewer for the children one has (§1.5). So no founder brings it, and without it
+# births go by age, body and nursing alone, as they do. No report says how well such means worked, nor
+# how such a craft was come by: every number here is an authoring prior.
+#
+# Whoever does come to it finds it at gathering plants or at tending the sick, slowly, as routine
+# work's experiment does, or by trying, sooner where a household goes hungry. Their children learn
+# it at home before they are grown. Whether a couple who know it then wait, and how far, is theirs
+# (the people profile's [fertility.plans]).
+kind = "invention"
+id = "later:invention/sparing_births"
+
+[technique]
+id = "later:technique/sparing_births"
+name = "Spacing births"
+can = "put off having another child"
+domain = "later:skill/medicine"
+requires = []
+tried_in = ["core:activity/gather_plants", "core:activity/work_tending_the_sick"]
+needs = []
+e50_h = 10000.0                  # between drying's 2,000 and variolation's 100,000
+learn_h = 20.0
+upbringing = true
+# A couple wholly minded to wait escape four chances in five. No couple is quite wholly minded, so
+# what they escape is less.
+spares_births = 0.8
+
+[technique.answers]
+spoilage = []
+hazards = ["hunger"]

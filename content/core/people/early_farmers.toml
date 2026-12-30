@@ -330,6 +330,19 @@ boys_per_100_girls = 105.0       # 05-01 §2.2
 # is counted as its own: it eats from its household's store.
 pregnancy_kcal_day = [85.0, 285.0, 475.0]
 
+# What minds a couple who know how to put off a child to wait (slice B13a). Founders do not know how,
+# so this is read only where somebody has come to it. Every number is an authoring prior: the
+# reports give none (NUDGE: weights chosen so that a couple of 30 with three children and food for
+# half the wait to the harvest, who escape four chances in five when wholly minded, have births some
+# 45 months apart against 41 without, inside 05-01 §2.2's 24-48 and by the !Kung's 44 of §3.3).
+[fertility.plans]
+children_half = 2.0              # two living children bring half of what many would
+w_always = 0.2                   # for the children they have, whatever their food and her age
+w_food = 0.5                     # for food that will not last until the harvest
+w_age = 0.3                      # for her years, from none at the first age to all at the second
+age_from = 25.0
+age_until = 40.0
+
 [family]                         # couples and households (research 04-08 §1.1-1.4, 06-01 §1.3-1.4)
 # Unpartnered women and men look for a partner between these ages, with this chance a month: an
 # age schedule with persistent nonmarriage, not a wedding age (04-08 §2.1). Tuned so first unions

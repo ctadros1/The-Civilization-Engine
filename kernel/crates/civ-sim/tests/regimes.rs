@@ -229,6 +229,67 @@ fn village_fields_are_held_by_the_settlement_and_given_out_by_need() {
     sound_claims(&sim);
 }
 
+/// The review gives out food ground (slice B20a): a household whose fields are mostly under a crop
+/// nobody eats has no more food ground than it needs, however much it works, so none is taken from
+/// it; and the fibre's ground, which would feed nobody, is not given to those short of food.
+#[test]
+fn ground_under_a_crop_nobody_eats_is_not_food_ground_at_a_review() {
+    let mut sim = with_fields("core:regime/village", 8);
+    // A made-up fibre beside the emmer: the emmer in all but what it gives.
+    let fibre = {
+        let rules = sim
+            .rules_mut_for_tests()
+            .expect("the world's rules are its own");
+        let good = |id: &str| {
+            let at = rules.catalog.goods.iter().position(|g| g.id == id);
+            at.expect("a core good")
+        };
+        let (thatch, seed) = (good("core:good/thatch"), good("core:good/seed_grain"));
+        let mut crop = rules.catalog.crops[rules.people.farm.crop].clone();
+        crop.id = "test:crop/fibre".into();
+        crop.good = thatch;
+        crop.seed_good = seed;
+        rules.catalog.crops.push(crop);
+        rules.catalog.crops.len() - 1
+    };
+    let (rich, members) = *households(&sim)
+        .iter()
+        .min_by_key(|&&(id, n)| (n, id))
+        .expect("households");
+    let day = sim.now().day_index();
+    sim.regime_mut_for_tests().review_day = ((day + 1).rem_euclid(365)) as u16;
+    let to_midnight = 24 * 60 - sim.now().minute_of_day();
+    sim.advance_minutes(to_midnight - 1).expect("advances");
+    between_crops(&mut sim);
+    for f in &mut sim.land_mut_for_tests().fields {
+        f.household = rich;
+    }
+    assert!(
+        worked_ha(&sim, rich) > need_ha(&sim, members) + 0.25,
+        "under emmer it would have ground to give out"
+    );
+    // The first of its fields go under the fibre, until its emmer is no more than it needs.
+    let food_ha = |sim: &Sim| -> f64 {
+        let fields = sim.land().fields.iter();
+        fields
+            .filter(|f| usize::from(f.crop) != fibre)
+            .map(|f| f.rect.area_ha())
+            .sum()
+    };
+    let mut under = 0;
+    while food_ha(&sim) > need_ha(&sim, members) {
+        sim.land_mut_for_tests().fields[under].crop = fibre as u16;
+        under += 1;
+    }
+    assert!(under > 0, "some of its ground is the fibre's");
+    sim.advance_minutes(2).expect("the review comes");
+    assert!(
+        sim.land().fields.iter().all(|f| f.household == rich),
+        "neither its food ground nor its fibre's was given out"
+    );
+    sound_claims(&sim);
+}
+
 #[test]
 fn household_fields_are_divided_among_heirs_when_a_household_is_no_more() {
     let mut sim = with_fields("", 6);

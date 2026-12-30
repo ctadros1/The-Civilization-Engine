@@ -7,6 +7,7 @@ use std::sync::OnceLock;
 
 use civ_agents::ledger::Channel;
 use civ_agents::market::{Market, Offer};
+use civ_agents::person::KnowSource;
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_schema::{flatbuffers, wire};
@@ -122,6 +123,17 @@ fn a_household_short_of_a_tool_buys_one_from_a_neighbour_that_can_spare_it() {
             ("core:good/grain", 3000.0),
         ],
     );
+    // Nobody of its home knows how a sickle is made, or that there is a craft of it.
+    let knapping = sim
+        .rules()
+        .catalog
+        .technique_index("core:technique/knapping")
+        .expect("knapping");
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        if p.household == buyer {
+            p.knows.retain(|k| usize::from(k.technique) != knapping);
+        }
+    }
     let mut traded = false;
     for _ in 0..10 {
         sim.advance_minutes(24 * 60).expect("advances");
@@ -160,6 +172,15 @@ fn a_household_short_of_a_tool_buys_one_from_a_neighbour_that_can_spare_it() {
     assert!(trade.paid > 0.0 && trade.units >= 0.5);
     let bought = pop.household(buyer).expect("buyer").stores[sickle];
     assert!(bought > 0.0, "the buyer holds what it bought");
+    // Whoever bought it saw by it that the craft exists, and learnt nothing of it (slice B19).
+    let seen = pop
+        .people
+        .iter()
+        .filter(|(_, p)| p.household == buyer)
+        .filter_map(|(_, p)| p.know(knapping))
+        .find(|k| k.source == KnowSource::Seen(settlement))
+        .expect("the sickle showed its craft");
+    assert!(!seen.known && seen.hours == 0.0, "{seen:?}");
     assert!(
         pop.household(seller).expect("seller").stores[usize::from(trade.payment)] > 0.0,
         "the seller holds the payment"

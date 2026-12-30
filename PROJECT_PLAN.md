@@ -13783,6 +13783,56 @@ and M6a gives rivers a daily flow.
     *The paired dashboard* (hunger, the ground broken and the hours lost to trying first) and *the arcs at
     pace 1 and 10* are not run: they are the integrator's. *What anyone past pots needs* is B30's
     (`docs/briefs/breadth-first-slices.md` on the batch), and nothing of it was built here.
+  - *Breadth slice B19: crafts pass between families (written 2026-12-25, first compiled and run
+    2026-12-30; no new save, wire or content API number)* (§9, "Crafts pass between families";
+    `docs/briefs/breadth-first-slices.md` B19; ADR-0035 §5 and ADR-0008 §3, amended). **A craft leaves
+    the family that found it.** Once a year each household asks for a craft it sees a use for: one behind
+    a good it bought, holds or goes without and cannot make, one that would take far fewer of its hours,
+    one that might ease a trouble it feels by B06's own score, or, in a quarter of reviews, one of its
+    people has heard of. It asks its close kin first, then those it buys from, then those its people have
+    ties with, all within a lesson's walk and twelve at most besides kin. Kin teach for nothing; friends and
+    regular partners for a fee, less the better they regard the household; one who lives by selling the
+    goods may refuse, and the page says who and why. Grown people learn as well as children, and a second
+    learner is sent where there are hands and food. A fee is owed only for a day a lesson was had, waits
+    while it cannot be spared, and a course nobody keeps for ninety days ends. **News** of a craft goes with
+    what is bought at a neighbour's door and with talk at the hearth, and teaches nothing. **Friends of two
+    homes try together** and pool what they know; the chronicle names who showed the finder the rest.
+    **42 techniques** say how far they can be learnt from a page. Pages tell who taught whom.
+    **What it does to a small world** (`civ-sim --example crafts_spread -- 1 60 2 1`: one seed, two bands of
+    60, five crafts given after a first year, each to one home of each settlement, nobody else able to
+    find them; homes of the two settlements that know each a year later, of 27):
+
+    | | as it is | with learning from others taken out |
+    |---|---|---|
+    | rotary quern | 14 | 2 |
+    | jointed frame | 4 | 2 |
+    | burning charcoal | 3 | 2 |
+    | drying; firing | 2; 2 | 2; 2 |
+
+    27 crafts of every kind were learnt from another household in that year, against none, and people
+    were 126 against 129. **The quern leaves the family at once: it eases the grinding every home does;** the frame and
+    charcoal begin to; drying and firing had not after a year. Everything found in that year was found
+    with nobody of another home showing anything (8 finds, and 13 with learning taken out): trying together
+    works in its scene and has not yet been seen in a lived world. One seed, one year: a first look.
+    **Found by the first run:** the slice compiled and clippy was clean at once, and 13 of its 14 scenes
+    passed. The other found that a course nobody has had a lesson of took the mark for "never", day -1, for a
+    day; it counts from the day it began now (no lived world meets it). The memory account's test found the
+    index of courses named nowhere. Two things that had no scene have one: a tool held, a lack and a slow way
+    of working each send a household for lessons; and a sickle bought at home shows its craft (`market.rs`).
+    **Checks** (`simcheck`): fmt; clippy `-D warnings` (workspace, all targets); the lib tests of
+    `civ-agents` (403), `civ-content` (14) and `civ-sim` (41), and `civ-content`'s other tests (101 and 8);
+    the scenes learning 15, knowledge 13 (one ignored; the three about fees a reader had doubted hold as they
+    stood), discovery 10, progress 6, doors 5 (three long ones ignored), diffusion 10, sickness 25 (two
+    ignored), determinism 1 and market 3. **Red, and red alike without this slice,** by its scene's own set-up,
+    mended on `claude/batch-1225a-next` and left to it:
+    `trying::a_day_lived_by_household_holds_one_session_of_trying_at_most` (the other 15 of trying pass) and
+    `going_on_alike::a_save_from_before_the_rows_were_kept_loads_and_goes_its_own_way` (9 pass, three year-long
+    ones ignored).
+    **Left to the homelab chain:** every other scene module, `civ-host`'s and `civ-ffi`'s tests and the smoke
+    worlds. The web did not change, and its tests were not run.
+    **Not done:** the full reading (`crafts_spread -- 3 60 3 5 1`, 36 world years, some eight hours on one
+    core), the paired dashboard (hunger, and the hours lessons and trying take, first), and the cost: what a
+    weighing of a try costs now that it looks at up to three friends' homes is not measured.
 - **M12, Optional LLM `Deliberator`, multi-viewer, close-up fidelity**
   (MetaHuman-grade notables).
   - *Design (2026-10-30, §9 "M12 design"):* brief `docs/briefs/m12-deliberator-viewers.md` (reads
@@ -21107,3 +21157,15 @@ One line each. Don't re-litigate without a reason written next to the entry.
   14. **Tests changed openly.** The discovery and progress scenes, about food spoiling, make it the one trouble there; the scene that an invention nobody knows moves nobody has nobody trying, since one more thing to come on changes what is drawn; and a session kept by a save now holds that everyone is as they were, not that nobody else had tried; the telegraph scene of a household making its own iron has nobody trying, as the hours fell on its days of smelting; the reach test of what waits on a good nobody wants names forging and no longer copper smelting, whose ore can be fetched. *Reason:* each recorded that spoilage alone was tried at, or that a try needed the goods at home.
   15. **Hunger is counted as the rest of the kernel counts it, by the body's reserve drawn, and not by a meal owed; a want of fuel is of every fuel the household can burn; a tool is missed only where work it knows needs it; between troubles that press alike the draw chooses.** *Reason:* a review found fed households trying for a hunger they had not in days lived by household only, a want of wood no one could feel, and content's order choosing between troubles (2026-12-25; §7).
   16. **What the way to metal still needs is a slice of its own, B30 "Doors to metal", and is not built here.** *Reason:* the reading of an ordinary village (§7) shows the quern and the frame tried at and nothing past pots; this slice had grown past its size, and the first batch waits for B05 in any case.
+- **Crafts pass between families (2026-12-30; the owner's breadth-first direction of 2026-12-23; `docs/briefs/breadth-first-slices.md` B19, `docs/briefs/wave-c-prep.md`; §7 M11, the entry of the same day; ADR-0035 §5 and ADR-0008 §3, amended):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/learn-from-others` from `6d87e337`; no new save, wire or content API number. **Decisions, each with its reason:**
+  1. **A household asks for a craft by what it sees of its own life, never by what the craft may lead to.** *Reason:* any other weight would write the plot.
+  2. **Who may be asked is bounded by the household's own kin, dealings and ties, twelve at most besides kin.** *Reason:* a review must cost a person's ties, not a town's size; and nobody asks a favour of someone they do not know.
+  3. **Whether someone agrees is worked out when asked and never saved.** *Reason:* it follows from ties, trades and beliefs that are saved already; the spec's table of agreements would only have been a copy that could go stale.
+  4. **Kin teach for nothing; a friend never asks less than a quarter of the fee.** *Reason:* the polity pays a schoolteacher for pupils who pay nothing, so a free friend would look like a school.
+  5. **A household that lives by selling a craft's goods weighs that against its regard for whoever asks.** *Reason:* reason 172 of the spec; a rival is refused, and kin never are.
+  6. **A fee is owed only for a day a lesson was had, and waits while the household has no food beyond what it keeps.** *Reason:* before, a learner who found no teacher still paid, and a lean week ended a course for good.
+  7. **Only a fee that could not be held counts toward a school; a refusal does not.** *Reason:* a school cures want of means, not want of goodwill.
+  8. **What two homes find together is the finder's, by one draw, and nobody is paid.** *Reason:* two draws would make company a way to find twice as fast; the other home asks for lessons after, as anyone does.
+  9. **`codified` counts hours of reading for an hour beside a teacher: 2 for measured recipes, 4 for the feel of the hand,** in 42 technique files. *Reason:* the code already read it so; the spec had it the other way round. Authored priors.
+  10. **`NUDGE:` the thresholds are first guesses in one pass:** regard 0.5 for a friend, two bargains for a regular partner, 0.5 a remembered sale and 2 for a workshop, a quarter for the least fee, 90 days to a lapse, 21 days to a harvest, 30 lessons' food for a second learner, 0.75 for a clearly quicker way repaid in two years, three homes for company. *Reason:* no report gives them; the paired dashboard is to say whether lessons take too much of a lean year.
+  11. **A course nobody has had a lesson of lapses from the day it began.** *Reason:* the mark for "never" had been read as a day; only a scene could meet it.

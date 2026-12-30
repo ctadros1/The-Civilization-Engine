@@ -361,10 +361,10 @@ COMMON RULES. Both day modes. No plot. Never weaken a test. A world that still d
 
 ## B19. Crafts pass between families
 
-**Written, not yet run** (2026-12-25), on `claude/learn-from-others`, on top of B06 and B30; no new save, wire or content
-API number. **Nothing of it has been compiled, run or measured yet**: the scenes, the reading below and the paired
-dashboard are all still to come. The rules are in `population/learning.rs`; ADR-0035 §5 and ADR-0008 §3 are amended.
-Where it departs from this spec, and why:
+**Built 2026-12-30** on `claude/learn-from-others` (written 2026-12-25 on top of B06 and B30, first compiled and run on
+2026-12-30); no new save, wire or content API number (`PROJECT_PLAN.md` §7 M11 and §9, "Crafts pass between
+families"). The paired dashboard and the full reading below are still to run. The rules are in
+`population/learning.rs`; ADR-0035 §5 and ADR-0008 §3 are amended. Where it departs from this spec, and why:
 
 - *What a household asks to learn,* in turn: what it bought and could not make, what it holds or goes without and cannot
   make, what it would make in far fewer hours, then the crafts that might ease its hardest felt trouble by B06's own
@@ -381,7 +381,7 @@ Where it departs from this spec, and why:
   one draw. The find is the finder's, who then knows it as any finder does; the chronicle names who showed the rest.
   What the other home knows already is not found with it: that is asked after as lessons. Nobody is paid, and the
   other's hour is not counted against their day.
-- *How far a craft can be written* is in the content's 41 technique files, authored priors. The number is the hours of
+- *How far a craft can be written* is in 42 of the content's technique files, authored priors. The number is the hours of
   reading for an hour beside a teacher, so high means hard, not easy as this spec had it. In a default world nobody
   reads or writes at first, so it does nothing there until someone does.
 - *Who taught whom* is told on person and household pages in rows, from what the living remember of how they came to
@@ -397,9 +397,10 @@ with learning from another household and with it taken out, and told by settleme
 
 `cargo run --release -p civ-sim --example crafts_spread -- 3 60 3 5 1`
 
-Three seeds, three bands of 60, a first year and five after, lived by household: 36 world years. Nobody has timed it;
-the guess is one to three hours on one core of the homelab, and `-- 1 60 2 1` is a first try of a few minutes. No
-suite of the homelab workflow runs it: it needs a scratch branch of its own, as the other readings had.
+Three seeds, three bands of 60, a first year and five after, lived by household: 36 world years. The first try,
+`-- 1 60 2 1` (one seed, two bands, four world years), took 34 minutes on one core of a busy machine and is told in
+`PROJECT_PLAN.md` §7. The full reading is some thirteen times that, so give it a night, not an hour. No suite of the
+homelab workflow runs it: it needs a scratch branch of its own, as the other readings had.
 
 - **Branch:** `claude/learn-from-others`. **Size:** M. **Waits for:** B06.
 - **Saves and wire:** none expected, or one additive table for agreements to teach

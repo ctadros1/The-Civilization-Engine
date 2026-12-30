@@ -359,7 +359,7 @@ pub(super) fn encode(sim: &Sim) -> Vec<SectionData> {
         section(
             SECTION_DAY_QUEUE,
             0,
-            encode_day_queue(&sim.people, rules, &activities, &techniques),
+            encode_day_queue(&sim.people, rules, sim.now(), &activities, &techniques),
         ),
         section(SECTION_WAYS, 0, encode_ways(&sim.land)),
         section(SECTION_BOATS, 0, encode_boats(&sim.land.boats, &sim.rules)),
@@ -5871,15 +5871,18 @@ fn decode_drives(
 }
 
 /// The day lived by household and spread over the clock as it stands, or an empty section if none
-/// is under way.
+/// is under way. At a midnight one that began before it is over, and is let go once the work there
+/// is done: a crash save, the only one made part way through a midnight, leaves it out.
 fn encode_day_queue(
     pop: &Population,
     rules: &Rules,
+    now: SimTime,
     activities: &[&str],
     techniques: &[&str],
 ) -> Vec<u8> {
     let mut fbb = FlatBufferBuilder::new();
-    let Some(day) = pop.saved_day(&rules.catalog) else {
+    let over = |d: &SavedDay| now.minute_of_day() == 0 && d.midnight < now;
+    let Some(day) = pop.saved_day(&rules.catalog).filter(|d| !over(d)) else {
         let root = save::DayQueueSave::create(&mut fbb, &save::DayQueueSaveArgs::default());
         return finish(fbb, root);
     };

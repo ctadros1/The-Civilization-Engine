@@ -423,3 +423,24 @@ fn a_save_whose_day_under_way_is_another_day_is_refused() {
     };
     assert!(format!("{why}").contains("day under way"), "{why}");
 }
+
+/// The clock may stop part way through a midnight, the day that ends there lived but not yet let
+/// go: only a crash save is made there, and it can be looked at.
+#[test]
+fn a_crash_save_part_way_through_a_midnight_leaves_out_the_day_that_ended_there() {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let mut sim = by_household(true);
+    advance_to(&mut sim, 1, MINUTES_PER_DAY - 1);
+    // One piece of work at a time, to the first of the midnight's.
+    while sim.now().minute_of_day() != 0 {
+        sim.advance_minutes_or_stop(1, &mut || true)
+            .expect("advances");
+    }
+    assert!(sim.part_way() && sim.people().day_under_way());
+    let saves = SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("save dir");
+    assert!(persist::save(&mut sim, &saves, SaveKind::Manual, "spread").is_err());
+    let saved = persist::save(&mut sim, &saves, SaveKind::Crash, "spread").expect("saves");
+    let loaded = load(&saved.path);
+    assert_eq!(loaded.now(), sim.now());
+    assert!(!loaded.people().day_under_way());
+}

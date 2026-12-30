@@ -45,7 +45,8 @@ pub(super) const FINISHED: usize = 5;
 pub(super) const REUSED: usize = 6;
 
 /// How preparing stood in a part's list before a block that finished its task, in the order
-/// [`Unlived`] keeps them: what is left over goes only to later blocks.
+/// [`Unlived`] keeps them: what is left over goes only to later blocks. New ground marked out counts
+/// as ground left to prepare, though a part marks out no more than one piece of it.
 pub const PREPARING_EARLIER: [&str; 3] = [
     "no preparing earlier",
     "preparing earlier, its ground finished too",
@@ -64,8 +65,8 @@ pub struct Unlived {
     pub to_share: [f64; DAY_PARTS.len()],
     /// Of them, minutes of parts in which there was nothing to choose.
     pub no_choice: [f64; DAY_PARTS.len()],
-    /// Minutes an option had once a day was chosen for past its one time, and that were given to
-    /// nobody, by its behaviour.
+    /// Minutes an option had once a day was chosen for past its one time in the part, and that were
+    /// given to nobody, by its behaviour.
     pub cut: [[f64; BEHAVIORS]; DAY_PARTS.len()],
     /// Where the minutes past those limits are shared out among a part's other options, what each
     /// behaviour has of them. Reckoned the same whether or not the day does share them out.
@@ -73,7 +74,8 @@ pub struct Unlived {
     /// Minutes wanted and not lived, by what took them ([`LOSSES`]) and behaviour.
     pub lost: [[[f64; BEHAVIORS]; LOSSES.len()]; DAY_PARTS.len()],
     /// Blocks left before they were all lived as their field task was finished, by the task, and
-    /// the minutes that left over.
+    /// the minutes that left over. Minutes passed on to a later block whose own task was finished in
+    /// its turn are left over again and told again here, but once in `unused`.
     pub ended: [[u32; TASKS]; DAY_PARTS.len()],
     pub freed: [[f64; TASKS]; DAY_PARTS.len()],
     /// Of those minutes, the ones no later block used, by how preparing stood

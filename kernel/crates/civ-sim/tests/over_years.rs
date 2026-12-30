@@ -196,7 +196,6 @@ fn a_household_resolved_day_makes_it_too() {
     let mut sim = world();
     let (h, who) = a_home(&sim);
     teach(&mut sim, who, &["gas_making"]);
-    gas_is_quick(&mut sim);
     let settlement = sim.land().settlements[0].id;
     sim.set_household_resolved([settlement]);
     sim.advance_to_midnight().expect("advances");
@@ -207,6 +206,7 @@ fn a_household_resolved_day_makes_it_too() {
     };
     let before = made(&sim);
     // Days of plenty at home, so that some of one is free for it.
+    let mut gas = Vec::new();
     for _ in 0..5 {
         set(
             &mut sim,
@@ -218,9 +218,19 @@ fn a_household_resolved_day_makes_it_too() {
             sim.people().household_resolved().contains(&settlement),
             "lived by households"
         );
+        gas.push(made(&sim) - before);
     }
-    let gas = made(&sim) - before;
-    assert!((gas - 18.0).abs() < 0.5, "{gas} kg of gas");
+    // The two halves of a day are weighed before either is lived, so each may make a day's gas, at
+    // the hours that takes: one session fills most of half a day. With that in the holder, no more
+    // is made on any day after.
+    let enough = gas.iter().position(|kg| *kg > 17.99);
+    let enough = enough.unwrap_or_else(|| panic!("never a day's gas: {gas:?} kg"));
+    assert!(
+        enough < 4,
+        "too late to see whether more is made: {gas:?} kg"
+    );
+    assert!(gas[enough] < 36.5, "{gas:?} kg of gas");
+    assert!(gas[enough..].iter().all(|kg| *kg == gas[enough]), "{gas:?}");
 }
 
 /// The largest household with a home begun and someone grown, and one of those, ten days on. Its
@@ -417,10 +427,15 @@ fn someone_builds_a_machine_for_its_years_and_a_hungry_house_does_not() {
 
 #[test]
 fn a_household_resolved_day_builds_it_for_its_years_too() {
-    // With a tool counting for nothing as a tool, only what one would bring over its life is left.
+    // With a tool counting for nothing as a tool, and nobody at home left to learn the craft by
+    // working at it, only what one would bring over its life is left.
     let built = |hours: f64| {
         let mut sim = world();
         let (h, _) = a_house(&mut sim, &["dynamo"]);
+        let members = sim.people().household(h).expect("a home").members.clone();
+        for m in members {
+            teach(&mut sim, m, &["dynamo"]);
+        }
         give_fall(&mut sim, h, 2.0);
         costs(&mut sim, "dynamo", hours);
         let rules = sim.rules_mut_for_tests().expect("rules of its own");

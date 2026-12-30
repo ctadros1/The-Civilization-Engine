@@ -972,6 +972,17 @@ fn a_tied_neighbour_who_could_build_a_first_home_but_refuses_the_asker_is_passed
         owed(&sim, me, refuser_elder)
     );
     assert_eq!(built(&sim, asker), 0.0, "nobody of the asker did the work");
+    // Ground cleared for a hut takes no materials; its frame does, whether that is begun the same
+    // day or the next. Work on the frame uses what the builder's own household holds.
+    let framed = |sim: &Sim| {
+        let b = building(sim, begun[0].0);
+        b.stage > 1 || b.stage == 1 && b.work_h > 0.0
+    };
+    assert!(
+        hour_by_hour(&mut sim, 30 * 24, framed),
+        "its frame begun within the month"
+    );
+    assert_eq!(built(&sim, asker), 0.0, "nobody of the asker did the work");
     assert!(
         built(&sim, helper) > 0.0,
         "the helper brought the materials"

@@ -25,7 +25,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use civ_agents::effects::{Effects, GoodEffect, Target, Verb};
-use civ_agents::params::{Catalog, GoodUse, PeopleParams};
+use civ_agents::params::{Catalog, GoodUse, PeopleParams, SecondCrop};
 use civ_land::LandParams;
 use civ_world::TerrainParams;
 use serde::de::DeserializeOwned;
@@ -2011,7 +2011,9 @@ fn gate(
 /// can do (a knowing age), and not be one the people profile already gives founders, nor be named
 /// twice (E2006, E3001). A skill must exist, be one the people profile gives founders no level of
 /// (so no default founder's level moves), and be the domain of one of the start's techniques: a
-/// start gives the skill of the work it brings, never a skill on its own.
+/// start gives the skill of the work it brings, never a skill on its own. A crop must exist, be
+/// other than the grain the people profile lives by, be food, and bring back more than its seed
+/// at the share of a harvest people plan by (slice B20c).
 fn resolve_starts(
     c: &mut Collector,
     parsed: &Parsed,
@@ -2092,6 +2094,46 @@ fn resolve_starts(
             }
             skills.push((k, s.founder_level));
         }
+        let farm = people.map(|p| &p.params.farm);
+        let mut crops: Vec<SecondCrop> = Vec::new();
+        for s in &d.file.crops {
+            let Some(ci) = catalog.crops.iter().position(|x| x.id == s.crop) else {
+                missing(c, parsed, &d.rel, "crops", &s.crop);
+                ok = false;
+                continue;
+            };
+            let crop = &catalog.crops[ci];
+            let food = catalog
+                .goods
+                .get(crop.good)
+                .is_some_and(|g| g.purpose == GoodUse::Food && g.kcal_per_kg > 0.0);
+            let planned = crop.yield_kg_per_ha * farm.map_or(1.0, |f| f.plan_yield_share);
+            let problem = if farm.is_some_and(|f| f.crop == ci) {
+                Some("it is the grain the people profile's people live by")
+            } else if crops.iter().any(|x| x.crop == ci) {
+                Some("it is named twice")
+            } else if !food {
+                Some("nobody eats what it gives")
+            } else if planned <= crop.seed_kg_per_ha {
+                Some("in the harvest people plan by, it does not bring back its seed")
+            } else {
+                None
+            };
+            if let Some(why) = problem {
+                c.push(
+                    "E3001",
+                    &d.rel,
+                    None,
+                    format!("`crops` names `{}`: {why}", s.crop),
+                );
+                ok = false;
+                continue;
+            }
+            crops.push(SecondCrop {
+                crop: ci,
+                share: s.share,
+            });
+        }
         if ok {
             starts.push(StartDef {
                 id: d.file.id.clone(),
@@ -2099,6 +2141,7 @@ fn resolve_starts(
                 description: d.file.description.clone(),
                 founders,
                 skills,
+                crops,
             });
         }
     }

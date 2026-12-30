@@ -1,0 +1,48 @@
+# Lentils, a pulse grown by hand beside the emmer (research 08-02 §4.2, 05-02 §2.5, 03-04 §2.4;
+# content API 255, slice B20c). No default founder brings them: they are here for a start that
+# names them (`core:start/pulses`) and for what people may come to by other ways later. Research
+# gives no figure for lentils on hoed ground, so what it says of the one pulse it has a row for
+# (cowpea) stands in for the yield, and every other figure is the emmer's: a second crop then
+# claims no easier season and no lighter work than anyone has shown.
+kind = "crop"
+id = "core:crop/lentil"
+name = "Lentils"
+good = "core:good/lentils"
+seed_good = "core:good/seed_lentils"
+# NUDGE (2026-12-30): the seed rate. 08-02 §4.2 gives cowpea 25 kg/ha (15-40), set in hills, and
+# hoed cereals 90 (70-120); lentils sown broadcast are taken near the cereal's. A design prior.
+seed_kg_per_ha = 80.0
+# NUDGE (2026-12-30): 08-02 §4.2's cowpea, 0.5 t/ha (0.25-0.9): a warm-climate pulse for a cool one.
+yield_kg_per_ha = 500.0
+# NUDGE (2026-12-30): the calendar and the work are the emmer's (its file gives their sources).
+# Cowpea's 55 days/ha against a hoed cereal's 160 says a pulse may be lighter work; nothing says
+# by how much in this valley.
+prepare_from_day = 59
+sow_from_day = 80
+sow_until_day = 125
+late_sowing_loss_per_day = 0.005
+grow_days = 120
+standing_loss_per_day = 0.02
+left_share = 0.02
+untended_loss = 0.4
+break_h_per_ha = 1000.0
+prepare_h_per_ha = 300.0
+sow_h_per_ha = 120.0
+tend_h_per_ha = 200.0
+reap_h_per_ha = 280.0
+thresh_h_per_kg = 0.1
+# Its haulm stays on the ground: nothing here is thatched with it, and no beast is fed yet.
+# Water: the emmer's need (a tuning value); 08-02 §7.2 gives beans a Ky of 1.15.
+kc = [0.4, 1.15, 0.4]
+kc_days = [30, 30, 40, 20]       # initial, development, mid-season, late
+ky = 1.15
+# Nitrogen: 05-02 §2.5 gives dry lentils 242 g of protein a kilogram, over 6.25 of protein to one
+# of nitrogen. The whole crop takes up 0.08 kg for each kilogram of seed it grows and fixes four
+# fifths of that from the air: 0.064 kg, which is 32 kg a tonne of shoot at two kilograms of shoot
+# to one of seed; 03-04 §2.4 gives 30-40 kg a tonne. So a harvest leaves the ground some of what
+# it fixed, and never a set gift: what the crop grows decides it.
+# NUDGE (2026-12-30): the two kilograms of shoot and the four fifths are design priors.
+grain_n_kg_per_kg = 0.0387
+straw_n_kg_per_kg = 0.0
+crop_n_kg_per_kg = 0.08
+fixed_n_share = 0.8

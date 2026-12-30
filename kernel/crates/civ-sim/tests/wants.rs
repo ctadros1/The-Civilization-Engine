@@ -286,6 +286,10 @@ fn a_family_short_of_food_makes_nothing_to_wear() {
     }
 }
 
+/// The garments a family that weaves begins with where another is to buy one of it: more than it
+/// keeps for itself, by what one more is worth to it and costs it there.
+const GARMENTS: f64 = 60.0;
+
 #[test]
 fn a_family_that_cannot_weave_buys_a_garment_for_no_more_than_it_is_worth_to_it() {
     let garment = good(GARMENT);
@@ -308,8 +312,12 @@ fn a_family_that_cannot_weave_buys_a_garment_for_no_more_than_it_is_worth_to_it(
             .map(|(_, p)| p.id)
             .collect();
         teach(&mut sim, &weavers, &CRAFTS);
-        set(&mut sim, seller, &[(garment, 12.0)]);
+        set(&mut sim, seller, &[(garment, GARMENTS)]);
         feed(&mut sim, seller, 30.0);
+        // Weaving takes a fifth of its hours here, so garments are cheap to them: they keep many
+        // apiece, and have more than they wear only past those.
+        let keeps = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, seller))[garment];
+        assert!(keeps + 2.0 < GARMENTS, "they keep {keeps} of {GARMENTS}");
         feed(&mut sim, h, 800.0);
         cut_reeds(&mut sim, h);
         if resolved {

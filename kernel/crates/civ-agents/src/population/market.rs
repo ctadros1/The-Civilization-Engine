@@ -11,7 +11,7 @@ use civ_land::LandParams;
 use civ_world::nav::TravelField;
 
 use super::learning::Asking;
-use super::payment_weight::{TermsWeighed, wanted_as_pay};
+use super::payment_weight::{TermsWeighed, one_load, wanted_as_pay};
 use super::{Ctx, Population, cell_of, fuel_per_day, stores_now, worth};
 use crate::condition;
 use crate::decide::{TradeOption, TradeWorth};
@@ -1461,7 +1461,8 @@ impl Population {
                 } else {
                     MIN_OFFER_KG
                 };
-                if goods[p].tool.is_none() && price * unit > params.household.carry_kg {
+                let kg = self.unit_kg(ctx, p, None);
+                if price * unit * kg > params.household.carry_kg {
                     too_heavy.push(p);
                     continue;
                 }
@@ -2015,7 +2016,8 @@ impl Population {
                 debug_assert!(!closed, "an offer of good {g} passed a test closed to it");
                 // Food bought is limited to a payment one person can carry back.
                 let units = if goods[p].tool.is_none() && d.tool.is_none() && o.price > 0.0 {
-                    units.min(params.household.carry_kg / f64::from(o.price))
+                    let kg = self.unit_kg(ctx, p, Some(hh.id));
+                    units.min(one_load(params.household.carry_kg, f64::from(o.price), kg))
                 } else {
                     units
                 };
@@ -3100,7 +3102,7 @@ impl Population {
                     units = units.min(load);
                 }
                 if pd.tool.is_none() {
-                    units = units.min(load / price);
+                    units = units.min(one_load(load, price, self.unit_kg(ctx, p, Some(hh.id))));
                 }
                 if units.is_nan()
                     || units < least
@@ -3616,7 +3618,7 @@ impl Population {
                 units = units.min(carry);
             }
             if pd.tool.is_none() {
-                units = units.min(carry / price);
+                units = units.min(one_load(carry, price, self.unit_kg(ctx, p, Some(hh.id))));
             }
             if units.is_nan()
                 || units < least

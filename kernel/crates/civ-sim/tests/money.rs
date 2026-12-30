@@ -229,3 +229,130 @@ fn sellers_who_do_not_take_a_money_lower_its_worth_and_beliefs_save_exactly() {
     loaded.advance_minutes(2 * DAY).expect("lives");
     same(&sim, &loaded);
 }
+
+/// Sets what household `h` holds of each good named, by index.
+fn set(sim: &mut Sim, h: PermanentId, amounts: &[(usize, f64)]) {
+    let now = sim.now();
+    let params = sim.rules().people.clone();
+    let goods = sim.rules().catalog.goods.clone();
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == h {
+            x.stores = civ_agents::population::stores_now(x, now, &params, &goods);
+            x.stores.resize(goods.len(), 0.0);
+            x.stores_at = now;
+            for &(g, v) in amounts {
+                x.stores[g] = v;
+            }
+        }
+    }
+}
+
+/// Grams a piece of the scene's coin weighs, as the mint law strikes it.
+const PIECE_G: f32 = 8.0;
+/// Pieces the scene's sickle costs, or about: more than a person carries kilograms.
+const PIECES: f64 = 60.0;
+
+/// A coin is weighed by what its mint struck, not counted as a kilogram (plan §9, "A payment is
+/// carried, not refused"): in a village whose money it is, a sickle of some sixty pieces, half a
+/// kilogram of them, is offered for coin and bought with it, in either kind of day.
+#[test]
+fn a_tool_is_sold_for_more_pieces_of_coin_than_a_person_carries_kilograms() {
+    for resolved in [false, true] {
+        let mut sim = world(3);
+        sim.advance_minutes(DAY).expect("advances");
+        let (buyer, seller, settlement) = pair(&sim);
+        let [coin, grain, sickle] =
+            ["coin", "grain", "sickle"].map(|g| good(&sim, &format!("core:good/{g}")));
+        let n = sim.rules().catalog.goods.len();
+        // Nobody else has a sickle to sell, and the buyer can make none.
+        let homes: Vec<PermanentId> = sim.people().households.iter().map(|(_, x)| x.id).collect();
+        for h in homes {
+            let some = if h == seller { 14.0 } else { 0.0 };
+            set(&mut sim, h, &[(sickle, some)]);
+        }
+        let toolstone = good(&sim, "core:good/toolstone");
+        let timber = good(&sim, "core:good/timber");
+        set(&mut sim, buyer, &[(toolstone, 0.0), (timber, 0.0)]);
+        let knapping = sim
+            .rules()
+            .catalog
+            .technique_index("core:technique/knapping")
+            .expect("knapping");
+        for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+            if p.household == buyer {
+                p.knows.retain(|k| usize::from(k.technique) != knapping);
+            }
+        }
+        // Both have lately bought grain with coin, at so many pieces that a sickle comes to about
+        // PIECES, and coin is what the village mostly pays in.
+        let costs = sim.with_ctx_for_tests(|pop, ctx| pop.own_costs_for_tests(ctx, seller));
+        let margin = 1.0 + sim.rules().people.market.margin;
+        let a_sickle = costs[sickle].expect("they can make one") * margin;
+        let a_kilogram = costs[grain].expect("they grow it");
+        let paid = (100.0 * a_kilogram * PIECES / a_sickle) as f32;
+        let now = sim.now();
+        let keep = sim.rules().people.market.recent_trades;
+        let pop = sim.people_mut_for_tests();
+        if !pop.markets.iter().any(|m| m.settlement == settlement) {
+            pop.markets
+                .push(Market::new(settlement, n, now.day_index()));
+        }
+        let market = pop
+            .markets
+            .iter_mut()
+            .find(|m| m.settlement == settlement)
+            .expect("market");
+        for _ in 0..12 {
+            for (hh, other) in [(buyer, seller), (seller, buyer)] {
+                let trade = civ_agents::ledger::Trade {
+                    at: now,
+                    seller: other,
+                    buyer: hh,
+                    good: grain as u16,
+                    units: 100.0,
+                    payment: coin as u16,
+                    paid,
+                    channel: civ_agents::ledger::Channel::Sale,
+                    from: None,
+                };
+                market.record_trade(trade, 100.0, keep);
+            }
+        }
+        // The buyer has coin beyond any balance it keeps of it.
+        let issuer = PermanentId::from_raw(999_999).expect("an issuer");
+        let day = now.day_index();
+        let pieces = 100.0 * f64::from(paid);
+        assert!(pop.strike_for_tests(coin, issuer, buyer, day, pieces, PIECE_G, 1.0));
+        sim.with_ctx_for_tests(|pop, ctx| pop.money_day_for_tests(ctx));
+
+        // The terms: more pieces than the twenty that were let by, and far under a load.
+        let rows =
+            sim.with_ctx_for_tests(|pop, ctx| pop.terms_for_tests(ctx, seller, &[(sickle, 4.0)]));
+        let row: Offer = *rows
+            .iter()
+            .find(|o| usize::from(o.payment) == coin)
+            .expect("a row for coin");
+        let weighs = f64::from(row.price) * f64::from(PIECE_G) / 1000.0;
+        assert!(row.price > 20.0 && weighs < 20.0, "{} pieces", row.price);
+
+        // And they are paid. Only that row stands at first, so that coin is what decides it.
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            x.offers.retain(|o| usize::from(o.good) != sickle);
+            if x.id == seller {
+                x.offers.push(row);
+            }
+        }
+        if resolved {
+            sim.set_household_resolved([settlement]);
+        }
+        let key = (sickle as u16, coin as u16);
+        let sold = (0..30).find_map(|_| {
+            sim.advance_to_midnight().expect("advances");
+            sim.people().terms_weighed.sold.get(&key).copied()
+        });
+        let sold = sold.unwrap_or_else(|| panic!("no sickle for coin, by household: {resolved}"));
+        assert!(sold.paid > 20.0 * sold.units, "{sold:?}");
+        let kg = sold.paid * f64::from(PIECE_G) / 1000.0;
+        assert!((sold.paid_kg - kg).abs() < 1e-6, "{sold:?}");
+    }
+}

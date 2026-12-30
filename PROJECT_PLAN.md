@@ -15274,6 +15274,9 @@ name, and was written before the code. Saves, wire and content API keep their nu
   an example of civ-sim, lives one world and prints that count, each family's grain beyond its keep, each weaver's want for
   it, and month by month the chances the rule asks for; `table` sets two sides beside each other and says what the rule
   says. The chances are asked of holdings and costs, not of terms posted, so a world without the change is read alike.
+- **1, coin and notes by their weight:** `unit_kg` says what a unit of a payment weighs, and posting, buying, errands and
+  reselling ask it. A good is still a kilogram to the bit, so where no coin is used nothing moves. *Coarse, and kept:* a
+  payer's load is reckoned by the heaviest piece in the purse. The scene is `money::a_tool_is_sold_for_more_pieces_...`.
 
 ---
 

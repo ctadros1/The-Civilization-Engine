@@ -413,6 +413,16 @@ impl Population {
     }
 }
 
+/// How much a load of `load` kilograms of a payment good buys of one that costs `price` of it a
+/// unit, a unit of the payment good weighing `kg`: any amount for a payment that weighs nothing.
+pub(super) fn one_load(load: f64, price: f64, kg: f64) -> f64 {
+    if kg > 0.0 {
+        load / (price * kg)
+    } else {
+        f64::INFINITY
+    }
+}
+
 /// What a seller wants of payment good `p`, its settlement's `money` wholly.
 pub(super) fn wanted_as_pay(holding: &Holding, money: Option<usize>, p: usize) -> f64 {
     if money == Some(p) {
@@ -425,6 +435,18 @@ pub(super) fn wanted_as_pay(holding: &Holding, money: Option<usize>, p: usize) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_load_buys_by_what_the_payment_weighs() {
+        // Grain, a kilogram a kilogram: to the bit what it was before weights were asked.
+        for price in [0.1, 0.7, 3.0, 46.3] {
+            assert_eq!(one_load(20.0, price, 1.0), 20.0 / price);
+        }
+        // Coins of eight grams: 2,500 to a load, and 50 kg of a good at 50 coins a kilogram.
+        assert!((one_load(20.0, 50.0, 0.008) - 50.0).abs() < 1e-9);
+        // A note or a tool is never too heavy.
+        assert_eq!(one_load(20.0, 50.0, 0.0), f64::INFINITY);
+    }
 
     #[test]
     fn what_a_review_left_out_is_counted_by_good_and_payment_good() {

@@ -29,8 +29,8 @@
 //! measured days, so each measured day is a whole household day (M9b slice DJ); `--save-to` also
 //! prints each save section's bytes a person. `--mill KW` gives the first household of each
 //! settlement a ready water wheel of that power at its home, turning whatever the river
-//! (slice B29), and prints the trips its neighbours made to it. Measure speed with `--release`: the simcheck
-//! profile's debug checks scan whole tables.
+//! (slice B29); `--digest` prints the trips its neighbours made to it. Measure speed with
+//! `--release`: the simcheck profile's debug checks scan whole tables.
 
 use std::collections::BTreeMap;
 use std::path::Path;

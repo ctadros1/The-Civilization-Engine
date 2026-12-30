@@ -14340,6 +14340,60 @@ brought back into the batch").** A tool and workflow change: no life, save, wire
   **Left to the homelab chain:** every other scene module, civ-host's tests and the browser's (web and
   saves untouched), and the whole of it merged with B17 and F01, which this branch does not hold.
 
+**Grain to a neighbour's mill, however days are lived (2026-12-25 to 2026-12-30, on
+`claude/grain-to-the-mill`; slice B29's steps 1 and 2 of
+[breadth-first-slices.md](docs/briefs/breadth-first-slices.md), called B29a).** The mill's worth, its
+siting and its words (steps 3 and 4) are **not** built.
+
+- **Households lived by household days take grain to a neighbour's mill**, through the Detailed
+  day's own weighing and effect (ADR-0032, amended 2026-12-25). A part of a trip is a shorter session.
+- **Each repetition is weighed again before it is lived**: it is cut to the grinding left, and none
+  is lived once the household wants no more flour or the wheel's day is spent.
+- **Mended for both ways of living a day**, as the first reading asked:
+  - the hours sat at the mill are charged against what it spares, and a trip that costs more than it
+    spares is not offered. Before, at 0.17 kW, people sat 133 h to spare 111;
+  - a load is held to what the wheel's day still holds. Before, less left made for a longer sitting;
+  - what others of the household have set out to grind counts as good as home, and the grinding stops
+    at the flour still wanted. Before, several members set out for one want, and days by the clock
+    ground about four times what household days did;
+  - a mill whose owner has sold its wheel, moved away or left nobody at home since the customer set
+    off grinds nothing and takes no toll;
+  - the grinder's own pace is taken out of the session, as the wheel grinds as fast for anyone.
+- **To read it by:** a counter of trips, kept apart for the two ways of living a day (not saved),
+  a row of `civ-host arc`, and in `bench_village` a flag `--mill KW` that gives each settlement a ready
+  wheel. **At the merge** with a base whose `population/memory.rs` names every field of the population
+  (the batch of 2026-12-25 does), `mill_trips` goes in its `HOLD_NOTHING`.
+- **Read, a planted wheel in a village of six households**, stores set at each midnight to 400 kg of
+  grain and no flour, eight days (hours sat are without the walk):
+
+  | Wheel | Days lived by | Trips | Grain, kg | Sat, h | Spared, h |
+  |---|---|---|---|---|---|
+  | 2.5 kW | clock | 40 | 394 | 9.6 | 115.5 |
+  | 2.5 kW | household | 40 | 394 | 9.6 | 115.5 |
+  | 0.5 kW | clock | 40 | 393 | 47.2 | 115.1 |
+  | 0.5 kW | household | 41 | 387 | 46.6 | 113.5 |
+  | 0.17 and 0.05 kW | either | none | | | |
+
+  With the 0.5 kW wheel half an hour's walk away, ten days: 16 trips and 235 kg by the clock, 28
+  and 292 kg by household. **The household day sends about a fifth more grain where a trip hardly
+  pays**, in more and smaller loads; the likely reason, not traced, is that it lives the fraction of a trip it wants
+  as a shorter one. The scene holds the two within a tenth next door and a third at that distance.
+- **Read, the same wheel in ordinary lives** (`bench_village --people 200 --days 300 --known --mill 0.5
+  --digest`, nobody's stores touched, one world each way): 248 trips and 697 kg of grain by the clock,
+  247 trips and 555 kg by household. **Not known:** whether a default world comes to have a mill with
+  neighbours at all; every wheel here was given.
+- **Lived worlds without a neighbour's mill are unchanged:** `bench_village --digest` against
+  `6a4dd093`, section by section, release builds of both: village500 (90 days) and ten60 (40 days)
+  differ in `meta` alone.
+- **Checks** (`simcheck` for tests): still running at this commit.
+- **That the scenes would notice**, each rule taken out in a scratch copy: with `Mill` back among what
+  is not taken, the household-day scene, the scene of the day's end and the agreement scene fail; with
+  the sitting not charged, the weighing scene; with the owner not looked at again, the scene of the
+  owner gone; with the repetition not weighed again, not yet shown.
+- **Left to the homelab chain:** every other scene module, `civ-sim`'s own unit tests, Gate C, the
+  browser's (web and saves untouched), and the whole of it on the batch it lands in, which this branch
+  does not hold.
+
 ---
 
 ## 8. Risks and open questions
@@ -20738,3 +20792,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   2. **Every new slice keeps weighing free of writes, and names both places when it touches another's goods, people or money** (four rules added to `docs/briefs/live-scale-slices.md`). *Reason:* it costs little now and is dear to put back later.
   3. **Map tiles for buildings wait for a measured need;** the exact savings, and buildings sent to the page without their parts, come first. *Reason:* the page reads no parts, and a watched village fits one tile or two.
   4. **The memory question for a million people is not put to the owner yet.** The aim stays 16 GB and never above 32, a save in progress included. *Reason:* today's figure, very roughly 30 to 55 GB, is extrapolated from worlds whose people carry a day of detailed records that far places will not have. It is asked once, with a figure measured in a world begun by household.
+- **Grain goes to a neighbour's mill however days are lived (2026-12-25; breadth-first slice B29, steps 1 and 2; ADR-0032's amendment of that day; §7 "Grain to a neighbour's mill, however days are lived"):** Decided by Claude under standing owner authority (2026-12-23).
+  1. **The trip is lived as an ordinary block, not pooled for the settlement.** *Reason:* a pool would be a second model of one thing, and what the observer looks at would decide whether mills are used.
+  2. **The scoring was mended for both ways of living a day before the mill's worth is weighed.** *Reason:* the first reading showed trips that lost their takers time, and a mill weighed on such customers would be built on a false promise. The hours sat are charged; a load is held to the wheel's day and to the flour nobody else of the household is already grinding.
+  3. **The two ways of living a day are held to each other within a tenth next door, and within a third half an hour's walk away.** *Reason:* the first draft of the scene asked for a twentieth at both and failed at the far wheel (139 kg against 156 in five days). Household days there send about a fifth more grain, in smaller loads, which looks like the rule of 2026-12-16 that lives the fraction of a repetition; changing that rule would reach every errand and belongs to its own slice.

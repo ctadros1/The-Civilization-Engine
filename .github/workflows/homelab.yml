@@ -156,20 +156,33 @@ jobs:
             echo "$n: civ-agents built $(cat "$W/$n"-*.log | grep -cE "(Compiling|Checking) civ-agents ") times, 3 wanted" | tee -a "$A/exits.txt"
             popd > /dev/null; df -h "$RUNNER_TEMP" | tail -1
           }
-          # Batch 1231a, eleven slices joined without a compiler: everything a chain would ask, and none of it stops the rest.
-          n=joined; git worktree add --detach "$W/$n" 2ff3e6ef3b45de8bfd4828e6db020b7f8cd77c49; echo "$n is 2ff3e6ef3b45de8bfd4828e6db020b7f8cd77c49" | tee -a "$A/exits.txt"
-          cd "$W/$n/kernel"; export CARGO_TARGET_DIR="$W/target"
-          T="cargo test --locked --profile simcheck --no-fail-fast"
-          run clippy cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
-          run lib $T -p civ-schema -p civ-content -p civ-land -p civ-agents
-          run sim-lib $T -p civ-sim --lib
-          run saves $T -p civ-sim --test scenes -- roundtrip:: old_saves:: deposits:: culture:: start:: wages:: snapshots:: determinism::
-          run scenes $T -p civ-sim --test scenes
-          run host $T -p civ-host
-          run sweep-pair $T -p civ-sim --test scenes -- letting_go::years_are_lived_alike_with_the_yearly_sweep_and_without --exact --ignored --nocapture
-          run smoke cargo run --locked --release -p civ-host -- smoke
-          run tables $T -p civ-content --test later -- --nocapture
-          cp "$W/tables.log" "$A/tables.txt"; tail -60 "$W/sweep-pair.log" > "$A/sweep-pair.txt"
+          # Does harvest by cart change a life where nobody has wheels? Read, it does not; three scenes went red on it, and one of
+          # them passed on two nearby commits without it, on another machine. Each tree keeps a build folder of its own.
+          three=(fetch::a_buyer_who_could_have_bought_cheaper_at_home_is_kept_with_the_deal_it_had_open fetch::an_errand_goes_in_the_boat_it_names_where_two_are_drawn_up_at_one_bank hiring::a_newcomer_without_kin_or_ties_finds_field_work_by_search)
+          # The commits that say they change nothing: each side its own folder and its own build, every section compared.
+          pair() { # NAME REF
+            git worktree add --detach "$W/p-$1" "$2"; find "$W/p-$1" -type f -not -name .git -exec touch {} +
+            run "pair-build-$1" env CARGO_TARGET_DIR="$W/t-$1" cargo build --release --locked --manifest-path "$W/p-$1/kernel/Cargo.toml" -p civ-sim --example bench_village
+            local B="$W/t-$1/release/examples/bench_village"; ( cd "$W/p-$1/kernel" || exit 0
+            timeout 2400 "$B" --people 500 --days 60 --digest > "$W/d-$1-village.txt" 2>&1
+            timeout 2400 "$B" --seed 1 --people 60 --groups 10 --size 2048 --known --max --days 40 --digest > "$W/d-$1-ten.txt" 2>&1
+            timeout 2400 "$B" --seed 1 --people 60 --groups 10 --size 2048 --known --household 1 --days 40 --digest > "$W/d-$1-house.txt" 2>&1 )
+          }
+          against() { # BASE SIDE
+            local x; for x in village ten house; do { echo "## $x, $1 against $2: $(grep -c "^digest" "$W/d-$1-$x.txt") and $(grep -c "^digest" "$W/d-$2-$x.txt") digest lines"
+              diff <(grep "^digest" "$W/d-$1-$x.txt") <(grep "^digest" "$W/d-$2-$x.txt"); tail -4 "$W/d-$2-$x.txt"; } >> "$A/pairs.txt"; done
+          }
+          scenes3() { # NAME: the three scenes as they stood there, in the tree and folder of its pair
+            run "scenes-$1" env CARGO_TARGET_DIR="$W/t-$1" cargo test --locked --profile simcheck --no-fail-fast --manifest-path "$W/p-$1/kernel/Cargo.toml" -p civ-sim --test scenes -- --exact "${three[@]}"
+            grep -E '^test (fetch|hiring)::' "$W/scenes-$1.log" | sed "s/^/$1: /" >> "$A/three.txt"
+          }
+          pair base cf9867a867eb5eaa1fb28dec1944408f500130c0; pair carts 67d2b41903329121483acad35711fa0e559303c1; pair near 5f199c8c4dd94d4500f82d17635a2833f5c9de3b
+          against base carts; against base near
+          scenes3 base; scenes3 carts; scenes3 near
+          sha256sum "$W"/t-*/release/examples/bench_village | tee -a "$A/exits.txt"
+          rm -rf "$W"/t-*
+          slice joined d0a80ae98a50d3a7c79ed44b576d5e198431a5c1 fetch:: hiring:: harvest_carts:: carts::
+          slice machines 81fcf17f181ec34d27bbcb458fac6c8d0602e5fe worth:: market::
           for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()

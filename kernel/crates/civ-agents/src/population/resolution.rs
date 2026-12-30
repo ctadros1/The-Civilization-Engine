@@ -1648,8 +1648,12 @@ mod tests {
     /// always: rounded beside other options it was laid never, or, wanted a little more, always.
     #[test]
     fn a_claim_is_laid_as_often_as_it_is_wanted() {
-        let draw = |day: u64| Rng64::from_key(&[7, PURPOSE_CLAIM, 11, day, 0, 3]).next_f64();
-        let laid = |want: f64| (0..10_000).map(|d| claims_laid(want, draw(d))).sum::<u32>();
+        // A hundred people's mornings over a hundred days, as a village draws them.
+        let draw = |n: u64| {
+            let (who, day) = (1 + n / 100, 60 + n % 100);
+            Rng64::from_key(&[7, PURPOSE_CLAIM, who, day, 0, 3]).next_f64()
+        };
+        let laid = |want: f64| (0..10_000).map(|n| claims_laid(want, draw(n))).sum::<u32>();
         let quarter = laid(0.26);
         // Three standard errors of 10,000 draws either way.
         assert!((2_470..=2_730).contains(&quarter), "{quarter}");

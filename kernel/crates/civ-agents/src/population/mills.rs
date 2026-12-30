@@ -407,9 +407,11 @@ impl Wanted {
         let mut left = can_kg - told.own_kg;
         let there = walk_min.unwrap_or(f64::INFINITY);
         for c in &self.callers {
+            if left <= 0.0 {
+                break;
+            }
             let served = |m: &(PermanentId, f64)| m.0 == c.id || m.1 <= there;
-            if left <= 0.0
-                || self.mills.iter().any(served)
+            if self.mills.iter().any(served)
                 || Population::trip_h(ctx, r, (kw, there), &c.costs, c.wanted).is_none()
             {
                 continue;

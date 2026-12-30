@@ -288,7 +288,8 @@ impl Population {
 
     /// `hours` of a capable adult's work by `who` of `household` on ditch `ditch` (M6b slice BG):
     /// as much channel as those hours dig and form (research 11-12 §2.2), its earth thrown along
-    /// its side; a headrace goes on as its own ground lets it (slice B29). Once all of it is dug, the ditch is finished.
+    /// its side; a headrace goes on as its own ground lets it (slice B29). Once all of it is dug,
+    /// the ditch is finished.
     pub(super) fn ditch_work(
         &mut self,
         ctx: &mut Ctx,

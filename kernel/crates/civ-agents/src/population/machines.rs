@@ -4,7 +4,7 @@
 //! all the hours the machine takes from the ground up. Worked out when a decision asks, for a
 //! machine wanted and not yet standing; nothing is kept.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use civ_core::PermanentId;
 use civ_core::time::DAYS_PER_YEAR;
@@ -361,7 +361,9 @@ impl Population {
     /// Whether household `hh`'s own finished home is lit by no wire, and how far off the other such
     /// homes of its settlement stand, metres, the nearest first.
     fn unlit_homes(&self, ctx: &Ctx, hh: &Household) -> (bool, Vec<f64>) {
-        let unlit = |h: PermanentId| !ctx.land.wires.hookups.iter().any(|k| k.household == h);
+        // Gathered once: a town has many homes, and many of them lit.
+        let lit: BTreeSet<PermanentId> =
+            ctx.land.wires.hookups.iter().map(|k| k.household).collect();
         let mut found: BTreeMap<PermanentId, f64> = BTreeMap::new();
         for b in &ctx.land.buildings {
             if !b.finished()
@@ -376,7 +378,7 @@ impl Population {
             }) else {
                 continue;
             };
-            if unlit(x.id) {
+            if !lit.contains(&x.id) {
                 let (dx, dy) = (x.home.0 - hh.home.0, x.home.1 - hh.home.1);
                 found.insert(x.id, f64::from(dx).hypot(f64::from(dy)));
             }

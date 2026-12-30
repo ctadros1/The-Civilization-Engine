@@ -276,7 +276,7 @@ impl Population {
             .get(&field_key)?
             .reach
             .seconds_to(cell_of(ctx.map, at))?;
-        let total = ctx.params.ditches.dig_hours(d.length_m());
+        let total = super::mills::digging_h(ctx, d);
         Some(DitchFacts {
             ditch: d.work,
             at,
@@ -288,7 +288,7 @@ impl Population {
 
     /// `hours` of a capable adult's work by `who` of `household` on ditch `ditch` (M6b slice BG):
     /// as much channel as those hours dig and form (research 11-12 §2.2), its earth thrown along
-    /// its side. Once all of it is dug, the ditch is finished.
+    /// its side; a headrace goes on as its own ground lets it (slice B29). Once all of it is dug, the ditch is finished.
     pub(super) fn ditch_work(
         &mut self,
         ctx: &mut Ctx,
@@ -300,6 +300,8 @@ impl Population {
         let Some(d) = ctx.land.ditches.iter().find(|d| d.work == ditch).copied() else {
             return;
         };
+        let race = ctx.land.installations.iter().any(|x| x.id == ditch);
+        let race_h = race.then(|| super::mills::digging_h(ctx, &d));
         let Some(e) = ctx
             .land
             .earthworks
@@ -309,8 +311,13 @@ impl Population {
             return;
         };
         let total = d.cut_m3();
-        let dug = (f64::from(e.cut_m3) + hours.max(0.0) / ctx.params.ditches.h_per_m3.max(1e-9))
-            .min(total);
+        let more = match race_h {
+            // The ground over its brim and the banks under it are its digging, not its channel: what
+            // is dug of the channel is the share its hours are of them all.
+            Some(all_h) => total * hours.max(0.0) / all_h.max(1e-9),
+            None => hours.max(0.0) / ctx.params.ditches.h_per_m3.max(1e-9),
+        };
+        let dug = (f64::from(e.cut_m3) + more).min(total);
         e.cut_m3 = dug as f32;
         e.done = if dug >= total - 1e-6 {
             1.0
@@ -322,7 +329,7 @@ impl Population {
         }
         e.cut_m3 = total as f32;
         // A headrace is a ditch whose work an installation shares (M10a slice DR).
-        let sentence = if ctx.land.installations.iter().any(|x| x.id == ditch) {
+        let sentence = if race {
             format!(
                 "{} finished digging a headrace {:.0} m long from the river to their household's \
                  mill.",

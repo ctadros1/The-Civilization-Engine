@@ -20,6 +20,7 @@ use civ_land::RectCm;
 use civ_land::ditches::DitchSegment;
 use civ_land::earth::{EARTH_VERSION, EarthKind, Earthwork};
 use civ_land::power::Installation;
+use civ_land::water::surface_m;
 
 /// Purpose tag for the day of the year a household weighs a mill.
 const PURPOSE_MILL_REVIEW: u64 = 0x6d69_6c6c_7276_7631; // "millrvv1"
@@ -704,16 +705,62 @@ impl Population {
     }
 }
 
+/// The hours digging a headrace along `line`, from its intake to its wheel, really asks (slice
+/// B29): its bed falls `drop_m` over its length from a ditch's depth under the river, and each
+/// stretch of it is dug, or banked up, as a ditch so much deeper as the ground there stands over or
+/// under its brim (a lake's bed where it crosses one, for that is what a bank is raised from);
+/// and across the river at its intake, `river_m` wide, goes a low weir as high as the race is deep,
+/// which holds back its pond.
+pub(super) fn race_hours(
+    map: &WorldMap,
+    dp: &crate::irrigation::DitchPlanParams,
+    line: ([f64; 2], [f64; 2]),
+    drop_m: f64,
+    river_m: f64,
+) -> f64 {
+    let (a, b) = line;
+    let length = (a[0] - b[0]).hypot(a[1] - b[1]);
+    let steps = (length * 4.0 / f64::from(map.cell_size_m)).ceil().max(1.0) as u32;
+    let each = length / f64::from(steps);
+    let brim = surface_m(map, cell_of(map, (a[0] as f32, a[1] as f32)));
+    let race: f64 = (0..steps)
+        .map(|i| {
+            let t = (f64::from(i) + 0.5) / f64::from(steps);
+            let (x, y) = (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t);
+            let over = civ_land::height_at(map, x as f32, y as f32) - (brim - drop_m * t);
+            let deep = crate::irrigation::DitchPlanParams {
+                depth_m: dp.depth_m + over.abs(),
+                ..dp.clone()
+            };
+            deep.dig_hours(each)
+        })
+        .sum();
+    race + dp.dig_hours(river_m)
+}
+
+/// The hours digging ditch `d` takes: a headrace's, whose work an installation shares, by the
+/// ground it runs through ([`race_hours`]); any other's by its length.
+pub(super) fn digging_h(ctx: &Ctx, d: &DitchSegment) -> f64 {
+    let dp = &ctx.params.ditches;
+    if !ctx.land.installations.iter().any(|x| x.id == d.work) {
+        return dp.dig_hours(d.length_m());
+    }
+    let reach = ctx.map.reaches.get(d.reach as usize);
+    let river_m = reach.map_or(0.0, |r| f64::from(r.width_m));
+    race_hours(ctx.map, dp, (d.a, d.b), d.drop_m, river_m)
+}
+
 /// The best site for a mill of way `way` for household `holder` at `home` that makes
 /// `kg_year` of its good a year and would save `saved` hours on each kilogram, its wheel
 /// costing it `wheel_h` (M10a slice DR): an intake on any reach and a wheel further down it,
 /// both within a ditch's longest of home, the wheel on the bank beside the river cell its
 /// water falls back to and no nearer another wheel than `MILL_SPACING_M`, joined by a
 /// headrace falling at a ditch's least gradient that leaves the wheel at least `MIN_HEAD_M`
-/// of fall and crosses no field, plot or well. The wheel's power is reckoned at its reach's
-/// mean flow; a mill that cannot grind all the household makes saves on what it can, less
+/// of fall and crosses no field, plot or well. The fall is from water to water, a lake's surface or
+/// the sea's where the river ends in one. The wheel's power is reckoned at its reach's flow in the
+/// leanest month of a middling year (`civ_land::Water::low_flow_share`); a mill that cannot grind all the household makes saves on what it can, less
 /// `MILL_UPKEEP_H` a year. Of those, the one whose gain over a ditch's years most exceeds its
-/// digging and its wheel.
+/// wheel and the digging its ground really asks ([`race_hours`]).
 fn mill_site(
     ctx: &Ctx,
     holder: PermanentId,
@@ -739,7 +786,7 @@ fn mill_site(
         ]
     };
     let near = |p: [f64; 2]| (p[0] - home[0]).hypot(p[1] - home[1]) <= dp.max_length_m;
-    let ground = |p: [f64; 2]| civ_land::height_at(map, p[0] as f32, p[1] as f32);
+    let low = ctx.land.low_flow_share(ctx.land_params);
     let taken = |p: [f64; 2]| {
         ctx.land
             .installations
@@ -748,7 +795,8 @@ fn mill_site(
     };
     let mut best: Option<MillPlan> = None;
     for (ri, reach) in map.reaches.iter().enumerate() {
-        let flow = f64::from(reach.discharge_m3s);
+        let flow = f64::from(reach.discharge_m3s) * low;
+        let river_m = f64::from(reach.width_m);
         for (i, &a) in reach.cells.iter().enumerate() {
             let intake = centre(a);
             if !near(intake) {
@@ -768,7 +816,7 @@ fn mill_site(
                     continue;
                 }
                 let drop = lp.min_gradient * length;
-                let head = ground(intake) - ground(tail) - drop;
+                let head = surface_m(map, a as usize) - surface_m(map, b as usize) - drop;
                 if head < MIN_HEAD_M {
                     continue;
                 }
@@ -788,9 +836,18 @@ fn mill_site(
                 .power_kw(flow, lp.max_share);
                 let can_kg = kw * MILL_HOURS_A_DAY * DAYS_PER_YEAR as f64 / r.kwh_per_unit * per;
                 let gain_h = saved * kg_year.min(can_kg);
-                let dig_h = dp.dig_hours(length);
-                let net_h = (gain_h - MILL_UPKEEP_H) * dp.life_years - dig_h - wheel_h;
-                if net_h <= 0.0 || best.as_ref().is_some_and(|p| p.net_h >= net_h) {
+                let left_h =
+                    |dig_h: f64| (gain_h - MILL_UPKEEP_H) * dp.life_years - dig_h - wheel_h;
+                let beaten =
+                    |net_h: f64| net_h <= 0.0 || best.as_ref().is_some_and(|p| p.net_h >= net_h);
+                // Through level ground a race asks least, so a site that would not do even there is
+                // measured no further.
+                if beaten(left_h(dp.dig_hours(length + river_m))) {
+                    continue;
+                }
+                let dig_h = race_hours(map, dp, (intake, wheel), drop, river_m);
+                let net_h = left_h(dig_h);
+                if beaten(net_h) {
                     continue;
                 }
                 if !super::ditches::line_clear(ctx, holder, intake, wheel) {
@@ -911,5 +968,70 @@ fn race(
         kept_m3: 0.0,
         seeped_m3: 0.0,
         returned_m3: 0.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::irrigation::DitchPlanParams;
+    use civ_world::Lake;
+
+    /// Slice B29: a race through level ground asks a ditch's digging and its weir's; one through a
+    /// rise, or over a hollow, what the ground there asks besides; and at a lake it is dug from the
+    /// water, not from the bed.
+    #[test]
+    fn a_race_is_dug_by_the_ground_it_runs_through_and_from_the_water_it_takes() {
+        let (mut map, _) = a_brook_joining_a_river();
+        let dp = DitchPlanParams::default();
+        // From one cell's middle to another's, ten cells of eight metres on.
+        let (a, b) = ([12.0, 20.0], [92.0, 20.0]);
+        let hours = |map: &WorldMap, drop_m, river_m| race_hours(map, &dp, (a, b), drop_m, river_m);
+        assert!((hours(&map, 0.0, 0.0) - dp.dig_hours(80.0)).abs() < 1e-6);
+        let weir = hours(&map, 0.0, 6.0) - hours(&map, 0.0, 0.0);
+        assert!((weir - dp.dig_hours(6.0)).abs() < 1e-6);
+        // A cell of its way two metres over the rest, or under it: eight metres of a ditch 2.4 m
+        // deep in place of one 0.4 m deep.
+        let deep = DitchPlanParams {
+            depth_m: 2.4,
+            ..dp.clone()
+        };
+        let more = deep.dig_hours(8.0) - dp.dig_hours(8.0);
+        let level = map.elevation.clone();
+        for by in [2.0, -2.0] {
+            map.elevation[2 * 32 + 6] = 100.0 + by;
+            let asked = hours(&map, 0.0, 0.0) - dp.dig_hours(80.0);
+            assert!(
+                (asked - more).abs() < 1e-3,
+                "{asked} h of {more} for {by} m"
+            );
+        }
+        map.elevation = level;
+        // Its intake in a lake whose water stands level with the land over a bed ten metres down:
+        // the cell it leaves by is banked up from that bed, and the rest runs level.
+        let inlet = 2 * 32 + 1;
+        map.water[inlet] = WATER_LAKE;
+        map.lake_id[inlet] = 1;
+        map.elevation[inlet] = 90.0;
+        map.lakes.push(Lake {
+            id: 1,
+            level_m: 100.0,
+            spill_m: 100.0,
+            closed: false,
+            cell_count: 1,
+            area_m2: 64.0,
+            volume_m3: 640.0,
+            catchment_m2: 64.0,
+            outlet_cell: None,
+            centroid_m: (12.0, 20.0),
+        });
+        let sunk = DitchPlanParams {
+            depth_m: 10.4,
+            ..dp.clone()
+        };
+        let asked = hours(&map, 0.0, 0.0) - dp.dig_hours(80.0);
+        // Half a cell of it lies over the lake.
+        let bank = sunk.dig_hours(4.0) - dp.dig_hours(4.0);
+        assert!((asked - bank).abs() < 1e-3, "{asked} h of {bank}");
     }
 }

@@ -292,6 +292,9 @@ Yes, B29 should hold both, trip first, on one branch and pushable alone. The tri
 
 ## B10. Equipped starts
 
+**The mill town was written on 2026-12-30** by the sceptic's verdict below (`claude/mill-town-start`), not compiled or run;
+see the plan, §9, "The mill town, a labelled scenario". What follows is as it was read on 2026-12-24.
+
 ### State
 
 Partly. A first mill town can be built now and need not wait for B21 or B25. Hut, longhouse,

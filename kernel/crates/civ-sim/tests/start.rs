@@ -402,7 +402,8 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
     // households' tallies), 237 (the tallies, before the crop of each harvest), 240 (that crop,
     // before laws and elections long over kept counts), 241 (the counts, before a day under way was
     // kept), 242 (that day, before what a place has practised was kept) and 243 (that practice,
-    // before a world could be made from a labelled scenario) of this world made without one: each loads, with no start, and is saved again at the current schema.
+    // before a world could be made from a labelled scenario) of this world made without one: each
+    // loads, with no start, and is saved again at the current schema.
     for version in [
         persist::SCHEMA_V225,
         persist::SCHEMA_V226,

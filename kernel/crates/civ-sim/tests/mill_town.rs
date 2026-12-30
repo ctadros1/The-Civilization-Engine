@@ -81,6 +81,12 @@ fn out_of_balance(sim: &Sim) -> Vec<(usize, f64)> {
     )
 }
 
+/// Whether everyone has decided what to do first, and once only.
+fn begun(sim: &Sim) -> bool {
+    let mut people = sim.people().people.iter();
+    people.all(|(_, p)| p.receipts.len() == 1)
+}
+
 fn balances(sim: &Sim) {
     let out = out_of_balance(sim);
     assert!(out.is_empty(), "good and amount: {out:?}");
@@ -141,6 +147,7 @@ fn at_the_first_minute_each_band_has_a_mill_or_is_told_why_not() {
             assert!(members.any(|p| p.knows(way)), "it knows its way");
         }
         assert_eq!(problems(&sim), Vec::<String>::new(), "seed {seed}");
+        assert!(begun(&sim), "seed {seed}: each decides once all is in place");
         println!("seed {seed}: {:?}", sim.told_in_place());
     }
     println!("{stood} mills stood");
@@ -182,8 +189,8 @@ fn what_a_scenario_gives_is_in_the_accounts_from_the_first_minute() {
     assert_eq!(problems(&sim), Vec::<String>::new());
 }
 
-/// The mill is used: as their ready food runs down, days lived by the clock turn grain into flour
-/// by the wheel, its owner's at home or a neighbour's for a toll. A wheel that stands and is never
+/// The mill is used: days lived by the clock turn grain into flour by the wheel, its owner's at home
+/// or a neighbour's for a toll, who may come while they still hold ready food. A wheel that stands and is never
 /// turned would say nothing of a mill.
 #[test]
 fn people_who_were_given_a_mill_grind_at_it() {
@@ -267,6 +274,7 @@ fn any_other_world_is_as_it_was() {
         assert_eq!(on_progress(&sim), None);
         assert!(sim.told_in_place().is_empty());
         assert!(sim.land().installations.is_empty() && sim.land().buildings.is_empty());
+        assert!(begun(&sim), "each has decided what to do first");
         let band = &sim.rules().people.band;
         let (ready, days) = (band.provisions_good, band.provisions_days);
         let kcal = sim.rules().catalog.goods[ready].kcal_per_kg;

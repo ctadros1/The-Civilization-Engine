@@ -66,7 +66,7 @@ fn count(sim: &Sim) -> Count {
         .map(|(_, kg)| kg)
         .sum();
     let [detailed, by_household] = &people.mill_trips;
-    let died = || people.records.iter().filter_map(|(_, r)| r.died);
+    let died = || people.records.values().filter_map(|r| r.died);
     Count {
         own_kg,
         neighbours_kg: detailed.and(by_household).flour_kg,
@@ -165,7 +165,7 @@ fn run(seed: u64, town: bool, budget: Duration) {
     sim.set_speed(SPEED_MAX).expect("the fastest is a speed");
     let (after, mut mouths) = (count(&sim), Mouths::default());
     let mut places = usize::MAX;
-    while lived >= SEASON && lived < ALL && began.elapsed() < budget {
+    while (SEASON..ALL).contains(&lived) && began.elapsed() < budget {
         if places != sim.land().settlements.len() {
             places = sim.land().settlements.len();
             let all: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();

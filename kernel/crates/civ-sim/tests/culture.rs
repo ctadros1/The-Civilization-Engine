@@ -537,8 +537,7 @@ fn a_save_from_before_cultures_loads_as_a_world_without_one() {
     // 232 (a sewer's leaked mass), 234 (the rows people and households stand in), 235 (the
     // deposit rules laid), 236 (a day's work of the drives), 237 (households' tallies), 240 (the
     // crop of each harvest), 241 (laws and elections long over), 242 (a day under way) and 243
-    // (what a place has practised), and a
-    // world made without cultures has none at any.
+    // (what a place has practised), and a world made without cultures has none at any.
     for version in [
         persist::SCHEMA_V230,
         persist::SCHEMA_V231,

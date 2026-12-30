@@ -397,10 +397,11 @@ with learning from another household and with it taken out, and told by settleme
 
 `cargo run --release -p civ-sim --example crafts_spread -- 3 60 3 5 1`
 
-Three seeds, three bands of 60, a first year and five after, lived by household: 36 world years. The first try,
-`-- 1 60 2 1` (one seed, two bands, four world years), took 34 minutes on one core of a busy machine and is told in
-`PROJECT_PLAN.md` §7. The full reading is some thirteen times that, so give it a night, not an hour. No suite of the
-homelab workflow runs it: it needs a scratch branch of its own, as the other readings had.
+Three seeds, three bands of 60, a first year and five after, lived by household: 36 world years. One seed of
+two bands (`-- 1 60 2 5`, twelve world years) took an hour and a half on one core of a busy machine and is told in
+`PROJECT_PLAN.md` §7: after five years the quern was in every home and the other four crafts in a fifth to a half of
+them, against one home a settlement or two without learning from others. The full reading is some seven hours. No
+suite of the homelab workflow runs it: it needs a scratch branch of its own, as the other readings had.
 
 - **Branch:** `claude/learn-from-others`. **Size:** M. **Waits for:** B06.
 - **Saves and wire:** none expected, or one additive table for agreements to teach

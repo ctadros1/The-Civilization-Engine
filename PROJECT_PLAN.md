@@ -13798,22 +13798,29 @@ and M6a gives rivers a daily flow.
     what is bought at a neighbour's door and with talk at the hearth, and teaches nothing. **Friends of two
     homes try together** and pool what they know; the chronicle names who showed the finder the rest.
     **42 techniques** say how far they can be learnt from a page. Pages tell who taught whom.
-    **What it does to a small world** (`civ-sim --example crafts_spread -- 1 60 2 1`: one seed, two bands of
+    **What it does to a small world** (`civ-sim --example crafts_spread -- 1 60 2 5`: one seed, two bands of
     60, five crafts given after a first year, each to one home of each settlement, nobody else able to
-    find them; homes of the two settlements that know each a year later, of 27):
+    find them; homes that know each one, three and five years later, of 27, 29 and 32):
 
     | | as it is | with learning from others taken out |
     |---|---|---|
-    | rotary quern | 14 | 2 |
-    | jointed frame | 4 | 2 |
-    | burning charcoal | 3 | 2 |
-    | drying; firing | 2; 2 | 2; 2 |
+    | rotary quern | 14, 28, 32 | 2, 2, 3 |
+    | jointed frame | 4, 9, 15 | 2, 2, 2 |
+    | burning charcoal | 3, 5, 9 | 2, 2, 3 |
+    | drying | 2, 3, 7 | 2, 2, 2 |
+    | firing | 2, 3, 7 | 2, 2, 2 |
 
-    27 crafts of every kind were learnt from another household in that year, against none, and people
-    were 126 against 129. **The quern leaves the family at once: it eases the grinding every home does;** the frame and
-    charcoal begin to; drying and firing had not after a year. Everything found in that year was found
-    with nobody of another home showing anything (8 finds, and 13 with learning taken out): trying together
-    works in its scene and has not yet been seen in a lived world. One seed, one year: a first look.
+    **Every craft left the family that had it, and with learning from others taken out each stayed in two or
+    three homes** (that arm has not even the few lessons there were before the slice). The quern, which eases
+    the grinding every home does, was in every home by the fifth year, the others in a fifth to a half. In the five years 88 crafts of every kind were learnt from another household, against none; people
+    came to 140 against 145. By themselves people found 15 things against 26, most likely because what can be
+    learnt is no longer looked for (not traced), and one of the 15 was found with what someone of another home
+    showed: trying together happens, and seldom. One seed: a first look, not a rate.
+    **What it costs** (`bench_village`, processor time a day, base `6d87e337` and this side by side on a
+    shared machine): 500 people in detail, 20 days, three runs each, 585, 664 and 633 ms before and 647,
+    661 and 685 after, some 6 % on average and about as much as the runs differ among themselves; 240 people in
+    four settlements lived by household, 60 days, one run each, 342 ms and 349, or 1.42 and 1.45 ms a person.
+    The lives differ, as they are meant to, so part of it is other days and not the asking.
     **Found by the first run:** the slice compiled and clippy was clean at once, and 13 of its 14 scenes
     passed. The other found that a course nobody has had a lesson of took the mark for "never", day -1, for a
     day; it counts from the day it began now (no lived world meets it). The memory account's test found the
@@ -13823,16 +13830,18 @@ and M6a gives rivers a daily flow.
     `civ-agents` (403), `civ-content` (14) and `civ-sim` (41), and `civ-content`'s other tests (101 and 8);
     the scenes learning 15, knowledge 13 (one ignored; the three about fees a reader had doubted hold as they
     stood), discovery 10, progress 6, doors 5 (three long ones ignored), diffusion 10, sickness 25 (two
-    ignored), determinism 1 and market 3. **Red, and red alike without this slice,** by its scene's own set-up,
+    ignored), settlements 52, determinism 1, market 3, roundtrip 115, old_saves 2, inventions 3, start 5,
+    telegraph 21, metal 30, polity 17, firms 9, hiring 16 and custody 14. **Red, and red alike without this
+    slice,** by the scenes' own set-ups,
     mended on `claude/batch-1225a-next` and left to it:
     `trying::a_day_lived_by_household_holds_one_session_of_trying_at_most` (the other 15 of trying pass) and
     `going_on_alike::a_save_from_before_the_rows_were_kept_loads_and_goes_its_own_way` (9 pass, three year-long
     ones ignored).
     **Left to the homelab chain:** every other scene module, `civ-host`'s and `civ-ffi`'s tests and the smoke
     worlds. The web did not change, and its tests were not run.
-    **Not done:** the full reading (`crafts_spread -- 3 60 3 5 1`, 36 world years, some eight hours on one
-    core), the paired dashboard (hunger, and the hours lessons and trying take, first), and the cost: what a
-    weighing of a try costs now that it looks at up to three friends' homes is not measured.
+    **Not done:** the full reading (`crafts_spread -- 3 60 3 5 1`, 36 world years, some seven hours on one
+    core) and the paired dashboard (hunger, and the hours lessons and trying take, first). The two scenes above
+    were not run with their mends and this slice together.
 - **M12, Optional LLM `Deliberator`, multi-viewer, close-up fidelity**
   (MetaHuman-grade notables).
   - *Design (2026-10-30, §9 "M12 design"):* brief `docs/briefs/m12-deliberator-viewers.md` (reads

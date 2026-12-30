@@ -408,3 +408,21 @@ else to rest" gains:
 - **Unchanged:** Detailed worlds, saves, Gate C's tolerances, and what a household reckons its next
   harvest by (`farm::days_to_harvest`) and borrows on, which the owner chose to leave alone.
 - §5 still governs the default: this amendment turns household resolution on nowhere.
+
+## Amendment (2026-12-30): a claim laid is seen by the rest of the day
+
+Decided by Claude under standing owner authority (2026-12-30; plan §9, "A household day weighs again
+after a claim"). A member's morning, afternoon and evening are weighed before any of their day is
+lived (amendments of 2026-10-21 and 2026-12-04). §2 gains:
+
+> Once a member has laid a claim (new ground marked out, a home or a workshop begun), each part of
+> their day not yet lived is weighed again before it is lived, at the minute it was first weighed at,
+> from the home as it now stands. The household sees its options afresh, as after a claim in a
+> Detailed day.
+
+- **Why:** an afternoon weighed onto ground the morning went on to claim marked out a second field on
+  the same rectangle, and one piece of ground gave two crops.
+- **Cost:** one or two weighings a member-day with a claim in it, none on any other.
+- **Unchanged:** the first weighings, how a part's hours are shared and rounded, Detailed worlds and
+  saves. Fields doubled in a save made before this are left as they are: taking one away would take
+  a crop from a household. §5 still governs the default, and Gate C is to be read again.

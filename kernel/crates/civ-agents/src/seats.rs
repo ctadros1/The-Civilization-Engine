@@ -420,6 +420,23 @@ impl Election {
         self.let_go != VoteLetGo::default()
     }
 
+    /// It gives up who weighed standing, who polled and for whom, the positions told, the slates
+    /// and the alliances, counted (L10): for an election no rule asks for these of any more. Which
+    /// factions had backed a slate is kept.
+    pub fn let_names_go(&mut self) {
+        let gone = &mut self.let_go;
+        gone.considered += std::mem::take(&mut self.considered).len() as u32;
+        gone.polled += std::mem::take(&mut self.ballots).len() as u32;
+        gone.alliances += std::mem::take(&mut self.alliances).len() as u32;
+        for c in &mut self.candidates {
+            gone.positions += std::mem::take(&mut c.positions).len() as u32;
+        }
+        let slates = std::mem::take(&mut self.endorsements);
+        gone.backers.extend(slates.into_iter().map(|s| s.0));
+        gone.backers.sort_unstable();
+        gone.backers.dedup();
+    }
+
     /// Whether faction `faction` backed a slate in it.
     pub fn backed_by(&self, faction: PermanentId) -> bool {
         self.endorsements.iter().any(|x| x.0 == faction) || self.let_go.backers.contains(&faction)

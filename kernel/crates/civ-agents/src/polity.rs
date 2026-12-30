@@ -2136,6 +2136,11 @@ pub struct WatchRecord {
     pub next: u32,
 }
 
+/// How far back a reader of a polity's doings looks at least, days: the two years its label is
+/// worked out from (09-15 §4B: 24 months). No name leaves its records sooner (L10), whatever the
+/// memories content gives its rules.
+pub const LOOKED_BACK_DAYS: i64 = 730;
+
 /// How many names a law or a vote was let go of, once no rule asks for them any more (L10; the
 /// yearly sweep of `population/letting_go.rs`). The counts stay as true as the names were; whose
 /// they were was not kept.
@@ -2225,6 +2230,27 @@ impl Law {
                 true
             }
         }
+    }
+
+    /// Those who knew it and are not `here` any more leave its list, counted (L10).
+    pub fn let_go_of_gone(&mut self, here: impl Fn(PermanentId) -> bool) {
+        let named = self.known.len();
+        self.known.retain(|k| here(k.0));
+        self.let_go.known += (named - self.known.len()) as u32;
+    }
+
+    /// It gives up who stood where on it and who knew it, counted (L10): for a law no rule asks
+    /// for the names of any more.
+    pub fn let_names_go(&mut self) {
+        let (present, support, oppose) = self.counts();
+        self.let_go = LetGo {
+            present,
+            support,
+            oppose,
+            known: self.knowers(),
+        };
+        self.stances = Vec::new();
+        self.known = Vec::new();
     }
 
     /// How many have learnt it, named or only counted.

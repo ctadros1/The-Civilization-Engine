@@ -79,6 +79,7 @@ mod land;
 mod landmarks;
 mod learning;
 mod letters;
+mod letting_go;
 mod levees;
 mod licences;
 mod life;
@@ -121,6 +122,7 @@ pub use crime::TakeProbe;
 pub use destructor::{REFUSE, engine_evening_kg};
 pub use fire::softening;
 pub use founding::FoundParts;
+pub use letting_go::names_kept_days;
 pub use mills::MillTrips;
 pub use payments::Burden;
 pub use picking::PickPlace;
@@ -1074,6 +1076,10 @@ pub struct Population {
     /// [`DEFAULT_PARTICIPATION_EVERY`] (the owner's decision of 2026-12-17; ADR-0014 §4 as
     /// amended). A run setting, never saved: a loaded world has the default unless set.
     pub participation_every: u32,
+    /// Every name a polity's records ever held is kept: the yearly sweep of
+    /// `population/letting_go.rs` does nothing (L10). A run setting for the test that lives are
+    /// the same with the sweep as without, never saved; off unless set.
+    pub keep_every_name: bool,
     /// How notables choose their moves, and the model's answers saved so far (ADR-0039 §2–§4):
     /// the mode is a session setting, never saved; the answers are saved.
     pub deliberation: crate::deliberation::Deliberation,

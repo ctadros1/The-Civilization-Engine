@@ -147,6 +147,7 @@ classed! {
         polities: own!(Place),
         every_adult_deliberates: own!(ReadByAll),
         participation_every: own!(ReadByAll),
+        keep_every_name: own!(ReadByAll),
         deliberation: own!(Person, "mixed: the mode is a setting, read by all"),
         order: own!(Person, "mixed: beliefs, debts and loans, cases, bands; some between places"),
         word: own!(Person, "mixed: the claims are one numbered list for the world"),

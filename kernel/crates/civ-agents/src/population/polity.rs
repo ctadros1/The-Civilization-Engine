@@ -1757,6 +1757,9 @@ impl Population {
         // Forums sit this evening on the cases now before them (ADR-0025 §1).
         self.sit_forums(ctx);
         laps::lap("polity_day: sit_forums");
+        // Names no rule asks for any more leave each polity's records once a year (L10).
+        self.letting_go_day(ctx);
+        laps::lap("polity_day: letting_go");
     }
 
     /// Who may not be named or drawn for office template `policy` of polity `pi` on `day` (M7a

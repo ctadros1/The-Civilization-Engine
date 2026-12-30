@@ -1028,6 +1028,30 @@ fn block_near_home(seed: u64, gap_m: f32, wind_ms: f32) -> (Sim, Sim, Vec<Perman
     (load(), load(), huts)
 }
 
+/// The grown people of the first household come home, awake, and take up their day afresh there.
+fn owners_at_home(sim: &mut Sim) {
+    let ((household, home), now) = (first(sim), sim.now());
+    let grown: Vec<PermanentId> = sim
+        .people()
+        .people
+        .iter()
+        .filter(|(_, p)| p.household == household && p.age_years(now) >= 14.0)
+        .map(|(_, p)| p.id)
+        .collect();
+    assert!(!grown.is_empty(), "nobody grown to be at home");
+    for id in grown {
+        let pop = sim.people_mut_for_tests();
+        pop.restart(id);
+        let (_, p) = pop
+            .people
+            .iter_mut()
+            .find(|(_, p)| p.id == id)
+            .expect("lives");
+        (p.pos, p.asleep) = (home, false);
+        sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, id));
+    }
+}
+
 #[test]
 fn people_carry_water_to_roofs_a_fire_threatens_and_save_some() {
     use civ_agents::person::FROM_STORE;
@@ -1038,6 +1062,9 @@ fn people_carry_water_to_roofs_a_fire_threatens_and_save_some() {
         // Nobody cares to carry water in one; in the other, as people do.
         dry.rules_mut_for_tests().expect("rules").people.fire.w_save = 0.0;
         for s in [&mut dry, &mut wet] {
+            // Those whose roofs they are, who would save them before anything else, are by; with
+            // them all at a clay bed 200 m off, two or three loads come and save nothing.
+            owners_at_home(s);
             s.set_fire(huts[0]).expect("set alight");
             s.advance_minutes(120).expect("advances");
             assert!(

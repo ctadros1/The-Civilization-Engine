@@ -21563,6 +21563,12 @@ One line each. Don't re-litigate without a reason written next to the entry.
   - *Why L and M are wide:* the seed line barely moved the ground, yet hunger deaths went from 616 to 559, and one world went from 35 to 0 in a year. A tenth either way is chance. Between a tenth and a fifth above, the seven are lived under one more identity.
   - *The mend is not judged by L.* Two crops on one piece of ground is food from nothing. If L is bad and BASE had double fields, the seven are lived with the mend alone to see whose doing it is. The mend goes in either way, and the deaths are told to the owner as what the false crop had been hiding.
 
+  **Step 2 READ (52791144562, 2026-12-30; base 87da00f4, draw 2d3d8e26).** Every line reads "it has worked".
+  - H: .0818 to .1008 ha a head. I: .2720 to .2873, the worst world down .0035. J: 222 to 238 of 710 without a roof, 2.3 points. K: .0002 to .0006. L: 729 to 617 hunger deaths, 15 % fewer. M: 1,094 to 973 deaths.
+  - No two fields share a piece of ground with the draw; base ended year 1 with 6 to 61 such fields a world.
+  - A fall of 15 % in hunger deaths is not the third that was asked: **the founding hunger is not mended**, and by the width of L it may be chance.
+  - *Owed before the draw goes into a batch:* the last gate below, base against draw.
+
   **What may be said.** If the lines hold: "the household day no longer lays two fields on one piece of ground", and with the draw "and lays the claims it wants". "The founding hunger is mended" may be said only if L falls by a third or more (to 411 or fewer at the old figure). By the readers' slope of about 0.5 points per 0.01 ha, .01 to .02 ha a head in year 1 and .01 in year 2 would save about 30 to 45 of 616, which is inside chance and cannot be claimed.
 
   **Last gate:** Gate C on both fixtures, BASE and the side taken. No row may leave its tolerance that is inside it on BASE. A lone red on the coast's inequality is read again with ten lives, as decided above.

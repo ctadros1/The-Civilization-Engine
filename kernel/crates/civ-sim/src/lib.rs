@@ -36,7 +36,7 @@ use civ_agents::{AgentEvent, Ctx, Founded, Population, Spawned};
 use civ_content::ContentRegistry;
 use civ_core::laps;
 use civ_core::time::DEFAULT_WORLD_START;
-use civ_core::{Cadence, Date, Due, IdAllocator, ScheduleError, Scheduler, SimTime};
+use civ_core::{Cadence, Date, Due, Followups, IdAllocator, ScheduleError, Scheduler, SimTime};
 use civ_land::{Land, LandParams};
 use civ_world::nav::NavGrid;
 use civ_world::{GenError, GenerateRequest, MapStats, Progress, WorldMap};
@@ -1354,7 +1354,7 @@ impl Sim {
         mut people: Population,
     ) -> Sim {
         // Subscriptions are code, not state (civ-core scheduler docs).
-        for cadence in [Cadence::Day, Cadence::Month, Cadence::Year] {
+        for cadence in CADENCES {
             scheduler.subscribe(cadence);
         }
         // The routing view and the trails are drawn from the worn ground, unless the save kept
@@ -2287,8 +2287,9 @@ impl Sim {
                         people.on_day(&mut ctx);
                         laps::lap("on_day: the rest");
                         // Resolutions per settlement (ADR-0032 §1–§3): a change held for this
-                        // midnight takes effect, people's execution is brought in line, and the
-                        // household-resolved settlements live the day now beginning.
+                        // midnight takes effect, and people's execution is brought in line. The
+                        // household-resolved settlements live the day now beginning once all of
+                        // this midnight's work is done ([`begin_day_after`]).
                         // Under the observer's focus, the settlements it does not hold
                         // Detailed, unless a change was set by hand for this midnight.
                         if resolution_next.is_none()
@@ -2323,20 +2324,26 @@ impl Sim {
                         // goes a few days after, but not of whom the observer follows (L14).
                         people.let_go_receipts(at, *followed);
                         laps::lap("receipts let go");
-                        people.live_household_days(&mut ctx);
-                        // Holds whose plans the day ended (the ferry brief §7.5).
-                        people.keep_holds(&mut ctx);
                         // Newborns decide what to do first.
                         for (t, e) in pending.drain(..) {
                             let _ = followups.schedule(t, PHASE_AGENT, SimEvent::Agent(e));
                         }
-                        refresh_nav(nav, map, rules, land);
-                        // A change of mode held for midnight: after the day's work, before the
-                        // new day's first event (ADR-0011 §2).
-                        if let Some(next) = mode_next.take() {
-                            *mode = next;
-                        }
-                        laps::lap("holds and the day's first events");
+                        begin_day_after(
+                            cadence,
+                            at,
+                            meta.seed,
+                            map,
+                            nav,
+                            land,
+                            rules,
+                            regime,
+                            ids,
+                            people,
+                            *approximations,
+                            mode,
+                            mode_next,
+                            followups,
+                        );
                     }
                     Cadence::Month => {
                         advance.months += 1;
@@ -2350,6 +2357,22 @@ impl Sim {
                             .survey(day, &land.settlements, map.width, map.cell_size_m);
                         people.note_trails(land, at);
                         laps::lap("month: paths surveyed");
+                        begin_day_after(
+                            cadence,
+                            at,
+                            meta.seed,
+                            map,
+                            nav,
+                            land,
+                            rules,
+                            regime,
+                            ids,
+                            people,
+                            *approximations,
+                            mode,
+                            mode_next,
+                            followups,
+                        );
                     }
                     Cadence::Year => {
                         advance.years += 1;
@@ -2365,6 +2388,22 @@ impl Sim {
                         // Taste moves toward the year's admired buildings (M3b slice R).
                         people.review_tastes(&rules.catalog, &rules.people, &rules.land, land, at);
                         laps::lap("year: wealth and tastes");
+                        begin_day_after(
+                            cadence,
+                            at,
+                            meta.seed,
+                            map,
+                            nav,
+                            land,
+                            rules,
+                            regime,
+                            ids,
+                            people,
+                            *approximations,
+                            mode,
+                            mode_next,
+                            followups,
+                        );
                     }
                     _ => {}
                 },
@@ -2405,6 +2444,70 @@ impl Sim {
         self.dirty = true;
         Ok(advance)
     }
+}
+
+/// The boundaries the world has work at. The scheduler delivers those due at one instant finest
+/// first, so a midnight's day comes before its month's and its year's.
+const CADENCES: [Cadence; 3] = [Cadence::Day, Cadence::Month, Cadence::Year];
+
+/// The boundary whose work comes last at `at`: the coarsest due there, if any is.
+fn last_cadence(at: SimTime) -> Option<Cadence> {
+    CADENCES.into_iter().filter(|c| c.is_boundary(at)).max()
+}
+
+/// If `cadence` is the last with work at the midnight `at`, begins the new day behind all of that
+/// work (ADR-0032, amended 2026-12-30): the household-resolved settlements live it, on the ways as
+/// a month that begins surveyed them and with the year that ended already reckoned, as whoever
+/// lives by the minute does. Then come the holds their plans ended, the events they set, and a
+/// change of mode held for this midnight.
+#[allow(clippy::too_many_arguments)]
+fn begin_day_after(
+    cadence: Cadence,
+    at: SimTime,
+    seed: u64,
+    map: &WorldMap,
+    nav: &mut Arc<NavGrid>,
+    land: &mut Land,
+    rules: &Rules,
+    regime: &RegimeDef,
+    ids: &mut IdAllocator,
+    people: &mut Population,
+    approximations: Approximations,
+    mode: &mut Mode,
+    mode_next: &mut Option<Mode>,
+    followups: &mut Followups<SimEvent>,
+) {
+    if last_cadence(at) != Some(cadence) {
+        return;
+    }
+    let mut pending = Vec::new();
+    let mut ctx = Ctx {
+        now: at,
+        seed,
+        map,
+        nav,
+        land,
+        land_params: &rules.land,
+        params: &rules.people,
+        catalog: &rules.catalog,
+        regime,
+        ids,
+        schedule: &mut pending,
+        approx: in_mode(approximations, *mode),
+    };
+    people.live_household_days(&mut ctx);
+    // Holds whose plans the day ended (the ferry brief §7.5).
+    people.keep_holds(&mut ctx);
+    for (t, e) in pending {
+        let _ = followups.schedule(t, PHASE_AGENT, SimEvent::Agent(e));
+    }
+    refresh_nav(nav, map, rules, land);
+    // A change of mode held for midnight: after the day's work, before the new day's first event
+    // (ADR-0011 §2).
+    if let Some(next) = mode_next.take() {
+        *mode = next;
+    }
+    laps::lap("holds and the day's first events");
 }
 
 /// The walking grid of `map` with the open crossings' decks and flood depths laid over it (M6b slice BF).
@@ -2448,6 +2551,16 @@ fn refresh_nav(nav: &mut Arc<NavGrid>, map: &WorldMap, rules: &Rules, land: &Lan
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_new_day_begins_behind_the_coarsest_boundary_of_its_midnight() {
+        let at =
+            |year, month, day, hour| SimTime::from_date(year, month, day, hour, 0).expect("a date");
+        assert_eq!(last_cadence(at(1, 3, 2, 0)), Some(Cadence::Day));
+        assert_eq!(last_cadence(at(1, 4, 1, 0)), Some(Cadence::Month));
+        assert_eq!(last_cadence(at(2, 1, 1, 0)), Some(Cadence::Year));
+        assert_eq!(last_cadence(at(1, 3, 2, 6)), None, "no boundary");
+    }
 
     #[test]
     fn names_are_normalised() {

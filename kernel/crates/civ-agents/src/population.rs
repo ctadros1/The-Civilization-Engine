@@ -913,7 +913,8 @@ pub struct Population {
     /// household, credited when the day is lived ([`Self::credit_alongside`]). Filled and emptied
     /// within [`Self::live_household_days`] only, never saved.
     alongside: knowledge::Alongside,
-    /// Whether a household-resolved day is being lived.
+    /// Whether a household-resolved day is being lived: a household its own, or a place its close.
+    /// Light by gas or the wire is not counted then, whatever hour of the day it is lived at (L06).
     resolving: bool,
     /// Per workshop, who worked for it on its household-resolved days ([`Self::hands_in_a_day`]):
     /// for the record, never read by the simulation, never saved.
@@ -1148,7 +1149,8 @@ pub struct Population {
     pub stop_trade_between: bool,
     /// Hours households gave to polities' common works since the last event was handled
     /// (polity, household, hours): paid for under a law of pay for common work as each event
-    /// ends (M7d slice CE3a), so never held across a save.
+    /// ends (M7d slice CE3a), and as each household's own day ends where days are lived by
+    /// household (L06), so never held across a save.
     pub(crate) work_given: Vec<(PermanentId, PermanentId, f64)>,
     /// The households whose review today found a boat worth making (household, vehicle, bank
     /// cell, hours of walking a year it would save): begun as the day's reviews end (M8b slice
@@ -5841,22 +5843,19 @@ impl Population {
             evening,
             until_sunrise_min: until_sunrise as f64,
             // Light for the evening: the lamp's fuel, or the burners' gas lit until they go out
-            // (M10b slice DY).
-            lamp_min: lamp_of(goods, &stores)
-                .map_or(0.0, |l| l.3)
-                .max(
-                    ctx.land
-                        .gas
-                        .lit_until(hh_id, now.minutes())
-                        .map_or(0.0, |u| (u - now.minutes()) as f64),
-                )
-                // Or the wire's light, served for the evening (M11a).
-                .max(
-                    ctx.land
-                        .wires
-                        .lit_until(hh_id, now.minutes())
-                        .map_or(0.0, |u| (u - now.minutes()) as f64),
-                ),
+            // (M10b slice DY), or the wire's light, served for the evening (M11a). A day lived by
+            // household counts on neither, as the evening it plans for is not yet lit (L06).
+            lamp_min: lamp_of(goods, &stores).map_or(0.0, |l| l.3).max(
+                [
+                    ctx.land.gas.lit_until(hh_id, now.minutes()),
+                    ctx.land.wires.lit_until(hh_id, now.minutes()),
+                ]
+                .into_iter()
+                .flatten()
+                .filter(|_| !self.resolving)
+                .map(|u| (u - now.minutes()) as f64)
+                .fold(0.0, f64::max),
+            ),
             food_days: stock / kcal_day.max(1.0),
             food_target_days: params.household.food_target_days,
             food_outlook_days,
@@ -8182,7 +8181,26 @@ impl Population {
             .is_none()
     }
 
+    /// Person `h` sets off walking to `to` and the walk's end is scheduled, with its first
+    /// bottleneck if it passes one (M8b slice CN): `false` if they cannot.
     fn start_walk(&mut self, ctx: &mut Ctx, h: Handle<Person>, to: (f32, f32)) -> bool {
+        if !self.walk_off(ctx, h, to) {
+            return false;
+        }
+        let Some(p) = self.people.get(h) else {
+            return false;
+        };
+        let (id, version, ends) = (p.id, p.act.version, p.act.step_ends);
+        ctx.schedule_step(ends, id, version);
+        if !ctx.land.crossings.list.is_empty() || !ctx.land.enclosures.list.is_empty() {
+            self.schedule_pass(ctx, h, 0.0, None);
+        }
+        true
+    }
+
+    /// Person `h` sets off walking to `to`, with nothing scheduled: all of [`Self::start_walk`] for
+    /// whoever lives their day by household, whose walk ends as it is begun ([`Self::enact`]).
+    fn walk_off(&mut self, ctx: &mut Ctx, h: Handle<Person>, to: (f32, f32)) -> bool {
         self.sync_routes(ctx);
         let now = ctx.now;
         let params = ctx.params;
@@ -8288,14 +8306,8 @@ impl Population {
         p.trip = Some(trip);
         p.act.step_started = now;
         p.act.step_ends = now.plus_minutes(duration as i64);
-        let (id, version, ends) = (p.id, p.act.version, p.act.step_ends);
-        ctx.schedule_step(ends, id, version);
         self.count_trip(ctx, h, crate::travel::Mode::Walk, duration);
         self.count_going(ctx, h);
-        // Its first bottleneck, if it passes one (M8b slice CN).
-        if !ctx.land.crossings.list.is_empty() || !ctx.land.enclosures.list.is_empty() {
-            self.schedule_pass(ctx, h, 0.0, None);
-        }
         if let Some((household, points)) = seen {
             self.see_places(ctx, household, &points);
         }
@@ -9190,7 +9202,7 @@ impl Population {
     /// Whether a lamp burns for work at household `household`'s home at `now` (M10b slice DU):
     /// it holds a whole lamp and its fuel, or its burners are lit by gas (M10b slice DY) or its
     /// home by the wire (M11a) on `land`, it is dark, and one of its members awake at home is at
-    /// work kept to daylight.
+    /// work kept to daylight. While a day is lived by household, only the lamp counts.
     pub fn lamp_lit_home(
         &self,
         catalog: &crate::params::Catalog,
@@ -9205,8 +9217,9 @@ impl Population {
         let t = now.minutes() as f64;
         dark_at(params, now)
             && (lamp_of(&catalog.goods, &x.stores).is_some()
-                || land.gas.lit(household, now.minutes())
-                || land.wires.lit(household, now.minutes()))
+                || (!self.resolving
+                    && (land.gas.lit(household, now.minutes())
+                        || land.wires.lit(household, now.minutes()))))
             && x.members.iter().any(|&m| {
                 self.person(m).is_some_and(|q| {
                     let at = q.position_at(t);
@@ -9441,7 +9454,10 @@ impl Population {
                     None => (now, minutes),
                 };
                 let dark_h = dark_minutes(params, end, lit_min) / 60.0;
+                // Nor by either's light in a day lived by household, before its evening is lit or
+                // not (L06): it burns its own lamp, as its weighing found.
                 if dark_h > 0.0
+                    && !self.resolving
                     && (ctx.land.gas.lit(household, end.minutes() - 1)
                         || ctx.land.wires.lit(household, end.minutes() - 1))
                 {

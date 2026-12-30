@@ -80,6 +80,72 @@ pub(super) struct Planned {
     pub meal_min: u32,
 }
 
+/// What every household lives one household-resolved day by: the day's midnight and light, and the
+/// content's activities for its night and meals.
+#[derive(Clone, Copy, Debug)]
+struct DayLived {
+    /// The midnight that begins it, which all that is lived in it is dated from.
+    midnight: SimTime,
+    /// The minutes of the day the sun rises and sets.
+    sun: (i64, i64),
+    /// Sunrise, a minute of the day.
+    sunrise: i64,
+    /// When its people wake.
+    wake: SimTime,
+    /// How hard sleep is on the body, against rest.
+    sleep_par: f64,
+    /// The content's activity for sleep, an index into the catalog's activities.
+    sleep_def: u16,
+    /// And for meals.
+    eat_def: u16,
+}
+
+impl DayLived {
+    /// The day that begins at `ctx.now`, a midnight.
+    fn begun(ctx: &Ctx) -> Self {
+        let midnight = ctx.now;
+        let doy = civ_land::day_of_year(midnight.day_index());
+        let sun = needs::daylight(ctx.params.latitude_deg, doy);
+        let sunrise = sun.0;
+        let wake = midnight.plus_minutes(sunrise.clamp(0, MINUTES_PER_DAY - 1));
+        let sleep_par = ctx
+            .catalog
+            .activities
+            .iter()
+            .find(|a| a.behavior == Behavior::Sleep)
+            .map_or(1.0, |a| a.par);
+        let def_of = |b: Behavior| {
+            ctx.catalog
+                .activities
+                .iter()
+                .position(|a| a.behavior == b)
+                .map_or(0, |i| i as u16)
+        };
+        DayLived {
+            midnight,
+            sun,
+            sunrise,
+            wake,
+            sleep_par,
+            sleep_def: def_of(Behavior::Sleep),
+            eat_def: def_of(Behavior::Eat),
+        }
+    }
+}
+
+/// What the households of a place leave for its close, while its household-resolved day is half
+/// lived ([`Population::close_place`]). With [`Population::crew_held`] and
+/// [`Population::alongside`], all that such a place holds.
+#[derive(Debug, Default)]
+struct PlaceDay {
+    /// Those who kept company at its hearth, in the order they lived: the minutes, and for how
+    /// many sessions.
+    company: Vec<(PermanentId, u32, u32)>,
+    /// Each member's minutes from waking to the next midnight away from company and at the
+    /// hearth, and that span: the company their relatedness eases toward until then.
+    relating: Vec<(PermanentId, f64, f64, f64)>,
+}
+
 /// Where a household-resolved person's day puts them, block by block (ADR-0032 §6; M9b slice
 /// DK): what the observer is shown of a day lived at midnight, by the clock. Recorded as the day
 /// is lived, never read by the simulation and never saved.
@@ -803,10 +869,16 @@ impl Population {
             .filter(|(_, p)| p.act.steps.is_empty() && p.act.step == PARKED_STEP)
             .map(|(h, _)| h)
             .collect();
-        for h in handles {
+        for &h in &handles {
             if !self.resolved_person(h) {
                 self.decide(ctx, h, 0);
             }
+        }
+        // With no place left to live its day by household, nothing after this sets aside the views
+        // these decisions kept ([`Self::live_household_days`] does where one is), and a save made
+        // at this midnight holds none of them.
+        if self.resolved.is_empty() && !handles.is_empty() {
+            self.forget_views();
         }
     }
 
@@ -820,478 +892,505 @@ impl Population {
     /// workshop, the parts of their day not yet lived are weighed again. Company at the hearth is
     /// drawn once a member-day from the settlement's pool of those who keep it. Effects land now,
     /// at midnight.
+    ///
+    /// It is lived in three parts, so that a day may be spread over the clock (L06): a place is
+    /// begun ([`Self::begin_place`]), each of its households lives its day ([`Self::live_household`])
+    /// and the place is closed ([`Self::close_place`]). Here they follow each other at once, places
+    /// in id order, so at most one is half lived at a time.
     pub fn live_household_days(&mut self, ctx: &mut Ctx) {
         self.day_blocks.clear();
         self.day_blocks_day = ctx.now.day_index();
         if self.resolved.is_empty() {
             return;
         }
-        let (midnight, params) = (ctx.now, ctx.params);
-        let doy = civ_land::day_of_year(midnight.day_index());
-        let sun = needs::daylight(params.latitude_deg, doy);
-        let sunrise = sun.0;
-        let wake = midnight.plus_minutes(sunrise.clamp(0, MINUTES_PER_DAY - 1));
-        let sleep_par = ctx
-            .catalog
-            .activities
-            .iter()
-            .find(|a| a.behavior == Behavior::Sleep)
-            .map_or(1.0, |a| a.par);
-        let def_of = |b: Behavior| {
-            ctx.catalog
-                .activities
-                .iter()
-                .position(|a| a.behavior == b)
-                .map_or(0, |i| i as u16)
-        };
-        let (sleep_def, eat_def) = (def_of(Behavior::Sleep), def_of(Behavior::Eat));
-        let minute = |m: i64| m.clamp(0, MINUTES_PER_DAY) as u16;
+        // The views kept at this midnight by those who decided already (a place brought back) are
+        // set aside before any day is lived, as midnight's day of work set aside the day before's
+        // (ADR-0011 §4), and each household's own once it has lived its day: a save made at this
+        // midnight never holds them, so the world it came from must not either (plan §8 36,
+        // thirty-third).
+        self.forget_views();
+        let day = DayLived::begun(ctx);
         let settlements: Vec<PermanentId> = self
             .resolved
             .iter()
             .copied()
             .filter(|s| !self.held.contains(s))
             .collect();
-        self.resolving = true;
         for s in settlements {
-            let mut company: Vec<(PermanentId, u32, u32)> = Vec::new();
-            // Each member's minutes from waking to the next midnight away from company and at the
-            // hearth, and that span: the company their relatedness eases toward until then.
-            let mut relating: Vec<(Handle<Person>, f64, f64, f64)> = Vec::new();
-            let households: Vec<PermanentId> = self.households_in(s).map(|x| x.id).collect();
-            self.index_buildings(ctx.land);
-            laps::lap("household days: beginning a place");
-            for id in households {
-                let Some(hh) = self.household(id).cloned() else {
-                    continue;
-                };
-                let mut water_cand: Option<(Handle<Person>, decide::Candidate)> = None;
-                for &m in &hh.members {
-                    let Some(&h) = self.index.get(&m) else {
-                        continue;
-                    };
-                    if !self.parked(h) {
-                        continue;
-                    }
-                    // The night, asleep to sunrise, among the household as a night's sleep is
-                    // (the day before was settled at its own company, set when it was lived).
-                    // They wake with the sleep pressure the night leaves, as a Detailed sleeper
-                    // does: asleep it falls by its time constant, never to nought, and the
-                    // morning's weighing prices hard work's effort by it (plan §9, "The household
-                    // day dug ditches by a morning of no effort"). They turn in when, by that
-                    // pressure risen awake, the content's sleep gate opens for them, and the
-                    // night runs from then to sunrise (plan §9, "The household day turns in at
-                    // the content's bedtime").
-                    let mut turn_in = MINUTES_PER_DAY;
-                    if let Some(p) = self.people.get_mut(h) {
-                        settle(p, midnight, params);
-                        p.asleep = true;
-                        p.company = params.social.household_quality as f32;
-                        p.burn_kcal_min = burn_rate(p, midnight, params, sleep_par);
-                        settle(p, wake, params);
-                        p.asleep = false;
-                        let woke = wake.minutes() - midnight.minutes();
-                        turn_in =
-                            turn_in_minute(&params.sleep, f64::from(p.sleep_pressure), woke, sun);
-                    }
-                    let sleep_min = night_minutes(&params.sleep, sun, turn_in);
-                    laps::lap("household days: settling and night");
-                    let plan = self.plan_day(ctx, h, wake);
-                    // The afternoon is weighed as it stands at midday, the evening an hour after
-                    // sunset, in the dark (ADR-0032 §2, amended): what they weigh changes nobody's
-                    // needs.
-                    let noon = (sun.0 + sun.1) / 2;
-                    let afternoon = self.plan_evening(ctx, h, midnight.plus_minutes(noon));
-                    let evening =
-                        self.plan_evening(ctx, h, midnight.plus_minutes(evening_weighed(sun)));
-                    laps::lap(WEIGHING);
-                    self.eat(ctx, h, id);
-                    let Some(plan) = plan else {
-                        continue;
-                    };
-                    let meals = 3.0 * f64::from(plan.meal_min);
-                    // Daylight less the meals is the morning's to share; turning in less sunset the
-                    // evening's.
-                    let daylight = ((sun.1 - sun.0) as f64 - meals).max(0.0);
-                    let evening_min =
-                        (MINUTES_PER_DAY as f64 - sleep_min - meals - daylight).max(0.0);
-                    if water_cand.is_none()
-                        && let Some(c) = plan
-                            .cands
-                            .iter()
-                            .find(|c| behavior_of(ctx, c) == Some(Behavior::FetchWater))
-                    {
-                        water_cand = Some((h, c.clone()));
-                    }
-                    // The night and the meals, as time use counts them (the shares fill the rest).
-                    self.count_time(Behavior::Sleep, sleep_min);
-                    self.count_time(Behavior::Eat, meals);
-                    // The day's energy: each block at its activity's level, rest for the rest.
-                    let rest_par = ctx
-                        .catalog
-                        .activities
-                        .iter()
-                        .find(|a| a.behavior == Behavior::Rest)
-                        .map_or(NEEDS_DAY_PAR, |a| a.par);
-                    let (mut par_minutes, mut active) = (0.0, 0.0);
-                    let (mut away, mut at_hearth) = (0.0, 0.0);
-                    // Each half of the daylight is weighed at its start, the evening in the dark.
-                    // Each part ends at home, for a meal or the night.
-                    let dark = evening_weighed(sun);
-                    let parts = [
-                        Some((&plan, daylight / 2.0, sunrise, noon, eat_def, sunrise)),
-                        afternoon
-                            .as_ref()
-                            .map(|a| (a, daylight / 2.0, noon, sun.1, eat_def, noon)),
-                        evening
-                            .as_ref()
-                            .map(|e| (e, evening_min, sun.1, turn_in, sleep_def, dark)),
-                    ];
-                    // Whether they have laid a claim today.
-                    let mut laid = false;
-                    // What the observer is shown: the night to sunrise, each part's blocks laid
-                    // end to end from its start, a meal at home in what is left of it, and the
-                    // night from turning in.
-                    let night = |from: i64, until: i64| DayBlock {
-                        from: minute(from),
-                        until: minute(until),
-                        def: sleep_def,
-                        at: hh.home,
-                        asleep: true,
-                    };
-                    let mut blocks = vec![night(0, sunrise)];
-                    // Their own part of the place's company, and whether any of it was at
-                    // something that sits there.
-                    let (own_company, mut came) = (company.len(), false);
-                    self.enacted_works = Some(0);
-                    for (part, minutes_to_share, from, to, home_def, weighed_at) in
-                        parts.into_iter().flatten()
-                    {
-                        // The parts were weighed before any of the day was lived. A claim laid
-                        // since takes the ground they were weighed on: lived as they stand, the
-                        // afternoon would mark out a second field on the morning's rectangle, two
-                        // crops from one piece of ground. So they are weighed again at the same
-                        // minute, as a Detailed member who finishes a session decides again, from
-                        // the home the claim may have moved.
-                        let again;
-                        let here;
-                        let (part, hh) = if laid {
-                            laps::lap(LIVING);
-                            again = self.plan_evening(ctx, h, midnight.plus_minutes(weighed_at));
-                            laps::lap(WEIGHING);
-                            here = self.household(id).cloned();
-                            match (again.as_ref(), here.as_ref()) {
-                                (Some(part), Some(here)) => (part, here),
-                                _ => continue,
-                            }
-                        } else {
-                            (part, &hh)
-                        };
-                        let mut t = from;
-                        // Minutes of blocks whose task was done before they were all lived
-                        // (ADR-0032 §2): they go to the part's next block, as many whole
-                        // repetitions of it as they hold, and what is left at the part's end
-                        // to rest at home.
-                        let mut spare = 0.0;
-                        // The day's parts are weighed before any of it is lived, so more than one
-                        // may offer a session of trying: the first is had.
-                        let tried = self.people.get(h).and_then(|p| p.tried) == Some(midnight);
-                        let shared =
-                            shares(ctx, part, minutes_to_share, hh.home, tried, &mut self.dealt);
-                        for share in shared {
-                            let cand = &part.cands[share.i];
-                            let one = option_minutes(ctx, cand, hh.home);
-                            let more = if once(ctx, cand) {
-                                0
-                            } else {
-                                (spare / one).floor() as u32
-                            };
-                            spare -= one * f64::from(more);
-                            let planned = share.whole + more;
-                            let start = t;
-                            // Each repetition is enacted now, unless what it does is done, its
-                            // making's dark minutes counted over when it would have been worked
-                            // in the day: within its part, as its block is, so an afternoon's
-                            // making that its shares round past sunset, or an evening's that
-                            // they round past turning in, burns no lamp the observer is not
-                            // shown. The whole repetitions come first, then the shortened one.
-                            let whole = one * f64::from(planned);
-                            let each = whole / f64::from(planned.max(1));
-                            let (cut, cut_lasts) = share.part.unzip();
-                            let cut_lasts = cut_lasts.unwrap_or(0.0);
-                            let reps_of = planned + u32::from(cut.is_some());
-                            let offset = |n: u32| {
-                                if n <= planned {
-                                    each * f64::from(n)
-                                } else {
-                                    whole + cut_lasts
-                                }
-                            };
-                            let (mut reps, mut worked) = (0, 0);
-                            let at = |n: u32| (start + offset(n).round() as i64).min(to);
-                            // A field's task done before the block's repetitions are all lived
-                            // (by an earlier one, or a member lived before) leaves the member to
-                            // weigh again, as a Detailed member who finishes a field decides
-                            // again: the rest go to the same task on the household's next field
-                            // that needs it, in the block's time, and only with none to the
-                            // part's next block (ADR-0032 §2, amended 2026-12-23; plan §9, "The
-                            // household day's field block goes on"). Each run of repetitions on
-                            // one field, from which repetition and where it is worked.
-                            let mut doing = cand.clone();
-                            let mut runs: Vec<(u32, (f32, f32))> =
-                                vec![(0, work_place(cand, hh.home))];
-                            // The block's minutes from repetition `k` on, and minutes a trip to a
-                            // mill was shorter than its repetition.
-                            let rest = |k: u32| {
-                                if k < planned {
-                                    each * f64::from(planned - k) + cut_lasts
-                                } else {
-                                    cut_lasts
-                                }
-                            };
-                            let mut unlived = 0u32;
-                            for k in 0..reps_of {
-                                // New ground a home was begun on since it was weighed is not
-                                // marked out: the parts after this one weigh it afresh.
-                                let taken = doing.scored.target == Target::NewField
-                                    && part.site.is_some_and(|s| built_on(&ctx.land.plots, s));
-                                if taken || task_done(ctx, &doing) {
-                                    let when = midnight.plus_minutes(at(k));
-                                    let Some(next) = self.next_field(ctx, h, &doing, when) else {
-                                        spare += rest(k);
-                                        break;
-                                    };
-                                    let place = work_place(&next, hh.home);
-                                    match runs.last_mut() {
-                                        Some(run) if run.0 == k => run.1 = place,
-                                        _ => runs.push((k, place)),
-                                    }
-                                    doing = next;
-                                }
-                                // Grain goes to a neighbour's mill only while its household still
-                                // wants flour and the wheel's day still holds some, and for no
-                                // longer than that (slice B29).
-                                let grinding = self.mill_minutes(ctx, h, &doing);
-                                if grinding == Some(0) {
-                                    spare += rest(k);
-                                    break;
-                                }
-                                // Work done at home is walked home to first from wherever the
-                                // last repetition left them, as a Detailed day's next activity
-                                // is.
-                                if work_place(&doing, hh.home) == hh.home {
-                                    away += self.walk_home(ctx, h, doing.scored.def);
-                                }
-                                self.enact_span = Some((
-                                    midnight.plus_minutes(at(k)),
-                                    midnight.plus_minutes(at(k + 1)),
-                                ));
-                                // A shortened last repetition on another field works no longer
-                                // than that field's session.
-                                let work = if k < planned {
-                                    None
-                                } else {
-                                    cut.map(|m| m.min(work_minutes(&doing)))
-                                };
-                                let work = grinding.map_or(work, |left| {
-                                    let full = work.unwrap_or_else(|| work_minutes(&doing));
-                                    unlived += full.saturating_sub(left);
-                                    Some(full.min(left))
-                                });
-                                let fields = ctx.land.fields.len();
-                                self.enact(ctx, h, &doing, part.site, hh, work, true);
-                                self.dealt.laid += u32::from(ctx.land.fields.len() > fields);
-                                // As in a Detailed day, the household sees its options afresh.
-                                if lays_claim(&doing).is_some() {
-                                    laid = true;
-                                    self.changed(id);
-                                }
-                                reps += 1;
-                                worked += work.unwrap_or_else(|| work_minutes(&doing));
-                            }
-                            self.enact_span = None;
-                            if reps == 0 {
-                                continue;
-                            }
-                            let lasts = if reps == planned {
-                                whole
-                            } else if reps > planned {
-                                whole + cut_lasts
-                            } else {
-                                each * f64::from(reps)
-                            } - f64::from(unlived);
-                            spare += f64::from(unlived);
-                            self.dealt.lived += lasts;
-                            let end = (t + lasts.round() as i64).min(to);
-                            if end > t {
-                                // A block for each field its repetitions were lived on.
-                                for (j, &(k, place)) in runs.iter().enumerate() {
-                                    let from = if j == 0 { t } else { at(k).min(end) };
-                                    let until = runs.get(j + 1).map_or(end, |r| at(r.0).min(end));
-                                    if until > from {
-                                        blocks.push(DayBlock {
-                                            from: minute(from),
-                                            until: minute(until),
-                                            def: cand.scored.def,
-                                            at: place,
-                                            asleep: false,
-                                        });
-                                    }
-                                }
-                                t = end;
-                            }
-                            let minutes = f64::from(worked);
-                            let par = ctx
-                                .catalog
-                                .activities
-                                .get(usize::from(cand.scored.def))
-                                .map_or(rest_par, |a| a.par);
-                            par_minutes += par * minutes;
-                            active += minutes;
-                            // Walks are kept alone, as a walk's step keeps them.
-                            away += (lasts - minutes).max(0.0);
-                            match behavior_of(ctx, cand).and_then(kept_among) {
-                                Some(true) => at_hearth += minutes,
-                                Some(false) => {}
-                                None => away += minutes,
-                            }
-                            // Sitting at the hearth, or come to a gathering, a poll or a petition
-                            // there: each is company, as an arrival there is in a Detailed day.
-                            if behavior_of(ctx, cand).and_then(kept_among) == Some(true) {
-                                let minutes = worked;
-                                let session = ctx
-                                    .catalog
-                                    .activities
-                                    .get(usize::from(cand.scored.def))
-                                    .map_or(minutes, |a| a.min_minutes.max(1));
-                                company.push((m, minutes, (minutes / session.max(1)).max(1)));
-                                came |= behavior_of(ctx, cand) != Some(Behavior::Socialize);
-                            }
-                        }
-                        // Home for the meal or the night from wherever the part's last block left
-                        // them, as a Detailed day's next activity walks home first.
-                        away += self.walk_home(ctx, h, home_def);
-                        if t < to {
-                            blocks.push(DayBlock {
-                                from: minute(t),
-                                until: minute(to),
-                                def: eat_def,
-                                at: hh.home,
-                                asleep: false,
-                            });
-                        }
-                    }
-                    // Whoever came to a gathering, a poll or a petition and sat at the hearth
-                    // besides keeps one company for all of it: apart, each block would draw it by
-                    // the same key, and the second would meet the first's people over again.
-                    if came {
-                        let (minutes, sessions) = company[own_company..]
-                            .iter()
-                            .fold((0, 0), |sum, c| (sum.0 + c.1, sum.1 + c.2));
-                        company.truncate(own_company);
-                        company.push((m, minutes, sessions));
-                    }
-                    self.enacted_works = None;
-                    // They sleep where home is now: a first home begun today has moved it.
-                    let bed = self.household(id).map_or(hh.home, |x| x.home);
-                    blocks.push(DayBlock {
-                        at: bed,
-                        ..night(turn_in, MINUTES_PER_DAY)
-                    });
-                    self.day_blocks.insert(m, blocks);
-                    relating.push((h, away, at_hearth, (MINUTES_PER_DAY - sunrise) as f64));
-                    let awake = (MINUTES_PER_DAY - sunrise).max(1) as f64;
-                    let day_par =
-                        (par_minutes + (awake - active).max(0.0) * rest_par) / awake.max(active);
-                    if let Some(p) = self.people.get_mut(h) {
-                        p.burn_kcal_min = burn_rate(p, wake, params, day_par);
-                    }
+            let mut place = PlaceDay::default();
+            for id in self.begin_place(ctx, s) {
+                self.live_household(ctx, &day, id, &mut place);
+            }
+            self.close_place(ctx, place);
+        }
+    }
+
+    /// Begins the household-resolved day of settlement `s`: its households, in the order they are
+    /// to live it.
+    fn begin_place(&mut self, ctx: &Ctx, s: PermanentId) -> Vec<PermanentId> {
+        let households = self.households_in(s).map(|x| x.id).collect();
+        self.index_buildings(ctx.land);
+        laps::lap("household days: beginning a place");
+        households
+    }
+
+    /// Household `id` lives its household-resolved day `day` ([`Self::live_household_days`]), its
+    /// members one after another and then its water. What its place's close needs of it goes into
+    /// `place`. The clock stands at the day's midnight, which its draws and dates are read from. A
+    /// household gone since its place was begun lives nothing.
+    ///
+    /// [`Self::resolving`] holds only while it lives: between two households nobody else's work is
+    /// taken for a household-resolved day's.
+    fn live_household(
+        &mut self,
+        ctx: &mut Ctx,
+        day: &DayLived,
+        id: PermanentId,
+        place: &mut PlaceDay,
+    ) {
+        let params = ctx.params;
+        let DayLived {
+            midnight,
+            sun,
+            sunrise,
+            wake,
+            sleep_par,
+            sleep_def,
+            eat_def,
+        } = *day;
+        let PlaceDay { company, relating } = place;
+        let minute = |m: i64| m.clamp(0, MINUTES_PER_DAY) as u16;
+        let Some(hh) = self.household(id).cloned() else {
+            return;
+        };
+        self.resolving = true;
+        let mut water_cand: Option<(Handle<Person>, decide::Candidate)> = None;
+        for &m in &hh.members {
+            let Some(&h) = self.index.get(&m) else {
+                continue;
+            };
+            if !self.parked(h) {
+                continue;
+            }
+            // The night, asleep to sunrise, among the household as a night's sleep is
+            // (the day before was settled at its own company, set when it was lived).
+            // They wake with the sleep pressure the night leaves, as a Detailed sleeper
+            // does: asleep it falls by its time constant, never to nought, and the
+            // morning's weighing prices hard work's effort by it (plan §9, "The household
+            // day dug ditches by a morning of no effort"). They turn in when, by that
+            // pressure risen awake, the content's sleep gate opens for them, and the
+            // night runs from then to sunrise (plan §9, "The household day turns in at
+            // the content's bedtime").
+            let mut turn_in = MINUTES_PER_DAY;
+            if let Some(p) = self.people.get_mut(h) {
+                settle(p, midnight, params);
+                p.asleep = true;
+                p.company = params.social.household_quality as f32;
+                p.burn_kcal_min = burn_rate(p, midnight, params, sleep_par);
+                settle(p, wake, params);
+                p.asleep = false;
+                let woke = wake.minutes() - midnight.minutes();
+                turn_in = turn_in_minute(&params.sleep, f64::from(p.sleep_pressure), woke, sun);
+            }
+            let sleep_min = night_minutes(&params.sleep, sun, turn_in);
+            laps::lap("household days: settling and night");
+            let plan = self.plan_day(ctx, h, wake);
+            // The afternoon is weighed as it stands at midday, the evening an hour after
+            // sunset, in the dark (ADR-0032 §2, amended): what they weigh changes nobody's
+            // needs.
+            let noon = (sun.0 + sun.1) / 2;
+            let afternoon = self.plan_evening(ctx, h, midnight.plus_minutes(noon));
+            let evening = self.plan_evening(ctx, h, midnight.plus_minutes(evening_weighed(sun)));
+            laps::lap(WEIGHING);
+            self.eat(ctx, h, id);
+            let Some(plan) = plan else {
+                continue;
+            };
+            let meals = 3.0 * f64::from(plan.meal_min);
+            // Daylight less the meals is the morning's to share; turning in less sunset the
+            // evening's.
+            let daylight = ((sun.1 - sun.0) as f64 - meals).max(0.0);
+            let evening_min = (MINUTES_PER_DAY as f64 - sleep_min - meals - daylight).max(0.0);
+            if water_cand.is_none()
+                && let Some(c) = plan
+                    .cands
+                    .iter()
+                    .find(|c| behavior_of(ctx, c) == Some(Behavior::FetchWater))
+            {
+                water_cand = Some((h, c.clone()));
+            }
+            // The night and the meals, as time use counts them (the shares fill the rest).
+            self.count_time(Behavior::Sleep, sleep_min);
+            self.count_time(Behavior::Eat, meals);
+            // The day's energy: each block at its activity's level, rest for the rest.
+            let rest_par = ctx
+                .catalog
+                .activities
+                .iter()
+                .find(|a| a.behavior == Behavior::Rest)
+                .map_or(NEEDS_DAY_PAR, |a| a.par);
+            let (mut par_minutes, mut active) = (0.0, 0.0);
+            let (mut away, mut at_hearth) = (0.0, 0.0);
+            // Each half of the daylight is weighed at its start, the evening in the dark.
+            // Each part ends at home, for a meal or the night.
+            let dark = evening_weighed(sun);
+            let parts = [
+                Some((&plan, daylight / 2.0, sunrise, noon, eat_def, sunrise)),
+                afternoon
+                    .as_ref()
+                    .map(|a| (a, daylight / 2.0, noon, sun.1, eat_def, noon)),
+                evening
+                    .as_ref()
+                    .map(|e| (e, evening_min, sun.1, turn_in, sleep_def, dark)),
+            ];
+            // Whether they have laid a claim today.
+            let mut laid = false;
+            // What the observer is shown: the night to sunrise, each part's blocks laid
+            // end to end from its start, a meal at home in what is left of it, and the
+            // night from turning in.
+            let night = |from: i64, until: i64| DayBlock {
+                from: minute(from),
+                until: minute(until),
+                def: sleep_def,
+                at: hh.home,
+                asleep: true,
+            };
+            let mut blocks = vec![night(0, sunrise)];
+            // Their own part of the place's company, and whether any of it was at
+            // something that sits there.
+            let (own_company, mut came) = (company.len(), false);
+            self.enacted_works = Some(0);
+            for (part, minutes_to_share, from, to, home_def, weighed_at) in
+                parts.into_iter().flatten()
+            {
+                // The parts were weighed before any of the day was lived. A claim laid
+                // since takes the ground they were weighed on: lived as they stand, the
+                // afternoon would mark out a second field on the morning's rectangle, two
+                // crops from one piece of ground. So they are weighed again at the same
+                // minute, as a Detailed member who finishes a session decides again, from
+                // the home the claim may have moved.
+                let again;
+                let here;
+                let (part, hh) = if laid {
                     laps::lap(LIVING);
-                }
-                // Water the household uses in a day, by the trip a member would make for it.
-                if let Some((h, mut cand)) = water_cand {
-                    let who = self.people.get(h).map(|p| p.id);
-                    // The fetcher's day was priced when it was lived (each block at its
-                    // activity's level, ADR-0032 §2); the trips' steps, lived through as a
-                    // Detailed step is, leave the idle level a step's end sets, which would burn
-                    // the whole day at it. The day's level is put back after them (plan §9, "The
-                    // household day's water fetcher keeps the day's energy level").
-                    let day_rate = self.people.get(h).map(|p| p.burn_kcal_min);
-                    self.enacted_works = Some(WATER_WORKS);
-                    for _ in 0..MAX_WATER_TRIPS {
-                        let short = self.household(id).map_or(0.0, |x| {
-                            let day =
-                                x.members.len().max(1) as f64 * x.water_use(&params.household);
-                            day - x.water_at_time(midnight, day)
-                        });
-                        if short <= 0.0 {
+                    again = self.plan_evening(ctx, h, midnight.plus_minutes(weighed_at));
+                    laps::lap(WEIGHING);
+                    here = self.household(id).cloned();
+                    match (again.as_ref(), here.as_ref()) {
+                        (Some(part), Some(here)) => (part, here),
+                        _ => continue,
+                    }
+                } else {
+                    (part, &hh)
+                };
+                let mut t = from;
+                // Minutes of blocks whose task was done before they were all lived
+                // (ADR-0032 §2): they go to the part's next block, as many whole
+                // repetitions of it as they hold, and what is left at the part's end
+                // to rest at home.
+                let mut spare = 0.0;
+                // The day's parts are weighed before any of it is lived, so more than one
+                // may offer a session of trying: the first is had.
+                let tried = self.people.get(h).and_then(|p| p.tried) == Some(midnight);
+                let shared = shares(ctx, part, minutes_to_share, hh.home, tried, &mut self.dealt);
+                for share in shared {
+                    let cand = &part.cands[share.i];
+                    let one = option_minutes(ctx, cand, hh.home);
+                    let more = if once(ctx, cand) {
+                        0
+                    } else {
+                        (spare / one).floor() as u32
+                    };
+                    spare -= one * f64::from(more);
+                    let planned = share.whole + more;
+                    let start = t;
+                    // Each repetition is enacted now, unless what it does is done, its
+                    // making's dark minutes counted over when it would have been worked
+                    // in the day: within its part, as its block is, so an afternoon's
+                    // making that its shares round past sunset, or an evening's that
+                    // they round past turning in, burns no lamp the observer is not
+                    // shown. The whole repetitions come first, then the shortened one.
+                    let whole = one * f64::from(planned);
+                    let each = whole / f64::from(planned.max(1));
+                    let (cut, cut_lasts) = share.part.unzip();
+                    let cut_lasts = cut_lasts.unwrap_or(0.0);
+                    let reps_of = planned + u32::from(cut.is_some());
+                    let offset = |n: u32| {
+                        if n <= planned {
+                            each * f64::from(n)
+                        } else {
+                            whole + cut_lasts
+                        }
+                    };
+                    let (mut reps, mut worked) = (0, 0);
+                    let at = |n: u32| (start + offset(n).round() as i64).min(to);
+                    // A field's task done before the block's repetitions are all lived
+                    // (by an earlier one, or a member lived before) leaves the member to
+                    // weigh again, as a Detailed member who finishes a field decides
+                    // again: the rest go to the same task on the household's next field
+                    // that needs it, in the block's time, and only with none to the
+                    // part's next block (ADR-0032 §2, amended 2026-12-23; plan §9, "The
+                    // household day's field block goes on"). Each run of repetitions on
+                    // one field, from which repetition and where it is worked.
+                    let mut doing = cand.clone();
+                    let mut runs: Vec<(u32, (f32, f32))> = vec![(0, work_place(cand, hh.home))];
+                    // The block's minutes from repetition `k` on, and minutes a trip to a
+                    // mill was shorter than its repetition.
+                    let rest = |k: u32| {
+                        if k < planned {
+                            each * f64::from(planned - k) + cut_lasts
+                        } else {
+                            cut_lasts
+                        }
+                    };
+                    let mut unlived = 0u32;
+                    for k in 0..reps_of {
+                        // New ground a home was begun on since it was weighed is not
+                        // marked out: the parts after this one weigh it afresh.
+                        let taken = doing.scored.target == Target::NewField
+                            && part.site.is_some_and(|s| built_on(&ctx.land.plots, s));
+                        if taken || task_done(ctx, &doing) {
+                            let when = midnight.plus_minutes(at(k));
+                            let Some(next) = self.next_field(ctx, h, &doing, when) else {
+                                spare += rest(k);
+                                break;
+                            };
+                            let place = work_place(&next, hh.home);
+                            match runs.last_mut() {
+                                Some(run) if run.0 == k => run.1 = place,
+                                _ => runs.push((k, place)),
+                            }
+                            doing = next;
+                        }
+                        // Grain goes to a neighbour's mill only while its household still
+                        // wants flour and the wheel's day still holds some, and for no
+                        // longer than that (slice B29).
+                        let grinding = self.mill_minutes(ctx, h, &doing);
+                        if grinding == Some(0) {
+                            spare += rest(k);
                             break;
                         }
-                        // Each trip asks, as one set off would, whether the spring it goes to has
-                        // a load left (§9, "A spring counts the loads promised as well as
-                        // drawn"): once it has none, the trip is planned again from first light
-                        // and goes where the household's people would go now (the river or lake,
-                        // another spring, a well), or, with nowhere, no more are made.
-                        if self.spring_spent(ctx, cand.scored.target, who) {
-                            let again = self.plan_evening(ctx, h, wake).and_then(|p| {
-                                p.cands
-                                    .into_iter()
-                                    .find(|c| behavior_of(ctx, c) == Some(Behavior::FetchWater))
-                            });
-                            match again {
-                                Some(c) if !self.spring_spent(ctx, c.scored.target, who) => {
-                                    cand = c;
-                                }
-                                _ => break,
+                        // Work done at home is walked home to first from wherever the
+                        // last repetition left them, as a Detailed day's next activity
+                        // is.
+                        if work_place(&doing, hh.home) == hh.home {
+                            away += self.walk_home(ctx, h, doing.scored.def);
+                        }
+                        self.enact_span = Some((
+                            midnight.plus_minutes(at(k)),
+                            midnight.plus_minutes(at(k + 1)),
+                        ));
+                        // A shortened last repetition on another field works no longer
+                        // than that field's session.
+                        let work = if k < planned {
+                            None
+                        } else {
+                            cut.map(|m| m.min(work_minutes(&doing)))
+                        };
+                        let work = grinding.map_or(work, |left| {
+                            let full = work.unwrap_or_else(|| work_minutes(&doing));
+                            unlived += full.saturating_sub(left);
+                            Some(full.min(left))
+                        });
+                        let fields = ctx.land.fields.len();
+                        self.enact(ctx, h, &doing, part.site, hh, work, true);
+                        self.dealt.laid += u32::from(ctx.land.fields.len() > fields);
+                        // As in a Detailed day, the household sees its options afresh.
+                        if lays_claim(&doing).is_some() {
+                            laid = true;
+                            self.changed(id);
+                        }
+                        reps += 1;
+                        worked += work.unwrap_or_else(|| work_minutes(&doing));
+                    }
+                    self.enact_span = None;
+                    if reps == 0 {
+                        continue;
+                    }
+                    let lasts = if reps == planned {
+                        whole
+                    } else if reps > planned {
+                        whole + cut_lasts
+                    } else {
+                        each * f64::from(reps)
+                    } - f64::from(unlived);
+                    spare += f64::from(unlived);
+                    self.dealt.lived += lasts;
+                    let end = (t + lasts.round() as i64).min(to);
+                    if end > t {
+                        // A block for each field its repetitions were lived on.
+                        for (j, &(k, place)) in runs.iter().enumerate() {
+                            let from = if j == 0 { t } else { at(k).min(end) };
+                            let until = runs.get(j + 1).map_or(end, |r| at(r.0).min(end));
+                            if until > from {
+                                blocks.push(DayBlock {
+                                    from: minute(from),
+                                    until: minute(until),
+                                    def: cand.scored.def,
+                                    at: place,
+                                    asleep: false,
+                                });
                             }
                         }
-                        self.enact(ctx, h, &cand, None, &hh, None, false);
+                        t = end;
                     }
-                    self.enacted_works = None;
-                    if let (Some(rate), Some(p)) = (day_rate, self.people.get_mut(h)) {
-                        p.burn_kcal_min = rate;
+                    let minutes = f64::from(worked);
+                    let par = ctx
+                        .catalog
+                        .activities
+                        .get(usize::from(cand.scored.def))
+                        .map_or(rest_par, |a| a.par);
+                    par_minutes += par * minutes;
+                    active += minutes;
+                    // Walks are kept alone, as a walk's step keeps them.
+                    away += (lasts - minutes).max(0.0);
+                    match behavior_of(ctx, cand).and_then(kept_among) {
+                        Some(true) => at_hearth += minutes,
+                        Some(false) => {}
+                        None => away += minutes,
+                    }
+                    // Sitting at the hearth, or come to a gathering, a poll or a petition
+                    // there: each is company, as an arrival there is in a Detailed day.
+                    if behavior_of(ctx, cand).and_then(kept_among) == Some(true) {
+                        let minutes = worked;
+                        let session = ctx
+                            .catalog
+                            .activities
+                            .get(usize::from(cand.scored.def))
+                            .map_or(minutes, |a| a.min_minutes.max(1));
+                        company.push((m, minutes, (minutes / session.max(1)).max(1)));
+                        came |= behavior_of(ctx, cand) != Some(Behavior::Socialize);
                     }
                 }
-                laps::lap("household days: the household's water");
-            }
-            // The works' machines whose crews came today run (M10a slice DT).
-            self.run_held_crews(ctx);
-            // Those who worked beside a knower of their household learn by the hours both gave
-            // (M10c slice EB).
-            self.credit_alongside(ctx);
-            // Company at the hearth: each who kept it meets those of the pool (ADR-0032 §2).
-            let mut pool: Vec<PermanentId> = company.iter().map(|c| c.0).collect();
-            pool.sort_unstable();
-            pool.dedup();
-            for (me, minutes, sessions) in company {
-                self.keep_company(ctx, me, &pool, minutes, sessions);
-            }
-            // Relatedness eases toward the company the day kept (research 04-01 §2.3), as each
-            // step's company would have it in a Detailed day: the hearth's for its hours, with
-            // the day's pool there; the household's at home, at meals, for hours no block took
-            // and for the night's start; none away or walking. Set once the day is lived, it is
-            // settled from waking to the next midnight.
-            let social = &params.social;
-            let hearth_q =
-                (social.quality_per_companion * pool.len().saturating_sub(1) as f64).min(1.0);
-            for (h, away, at_hearth, span) in relating {
-                let away = away.min(span);
-                let at_hearth = at_hearth.min(span - away);
-                let home = span - away - at_hearth;
-                if let Some(p) = self.people.get_mut(h) {
-                    p.company = ((social.household_quality * home + hearth_q * at_hearth)
-                        / span.max(1.0)) as f32;
+                // Home for the meal or the night from wherever the part's last block left
+                // them, as a Detailed day's next activity walks home first.
+                away += self.walk_home(ctx, h, home_def);
+                if t < to {
+                    blocks.push(DayBlock {
+                        from: minute(t),
+                        until: minute(to),
+                        def: eat_def,
+                        at: hh.home,
+                        asleep: false,
+                    });
                 }
             }
-            laps::lap("household days: closing a place");
+            // Whoever came to a gathering, a poll or a petition and sat at the hearth
+            // besides keeps one company for all of it: apart, each block would draw it by
+            // the same key, and the second would meet the first's people over again.
+            if came {
+                let (minutes, sessions) = company[own_company..]
+                    .iter()
+                    .fold((0, 0), |sum, c| (sum.0 + c.1, sum.1 + c.2));
+                company.truncate(own_company);
+                company.push((m, minutes, sessions));
+            }
+            self.enacted_works = None;
+            // They sleep where home is now: a first home begun today has moved it.
+            let bed = self.household(id).map_or(hh.home, |x| x.home);
+            blocks.push(DayBlock {
+                at: bed,
+                ..night(turn_in, MINUTES_PER_DAY)
+            });
+            self.day_blocks.insert(m, blocks);
+            relating.push((m, away, at_hearth, (MINUTES_PER_DAY - sunrise) as f64));
+            let awake = (MINUTES_PER_DAY - sunrise).max(1) as f64;
+            let day_par = (par_minutes + (awake - active).max(0.0) * rest_par) / awake.max(active);
+            if let Some(p) = self.people.get_mut(h) {
+                p.burn_kcal_min = burn_rate(p, wake, params, day_par);
+            }
+            laps::lap(LIVING);
+        }
+        // Water the household uses in a day, by the trip a member would make for it.
+        if let Some((h, mut cand)) = water_cand {
+            let who = self.people.get(h).map(|p| p.id);
+            // The fetcher's day was priced when it was lived (each block at its
+            // activity's level, ADR-0032 §2); the trips' steps, lived through as a
+            // Detailed step is, leave the idle level a step's end sets, which would burn
+            // the whole day at it. The day's level is put back after them (plan §9, "The
+            // household day's water fetcher keeps the day's energy level").
+            let day_rate = self.people.get(h).map(|p| p.burn_kcal_min);
+            self.enacted_works = Some(WATER_WORKS);
+            for _ in 0..MAX_WATER_TRIPS {
+                let short = self.household(id).map_or(0.0, |x| {
+                    let day = x.members.len().max(1) as f64 * x.water_use(&params.household);
+                    day - x.water_at_time(midnight, day)
+                });
+                if short <= 0.0 {
+                    break;
+                }
+                // Each trip asks, as one set off would, whether the spring it goes to has
+                // a load left (§9, "A spring counts the loads promised as well as
+                // drawn"): once it has none, the trip is planned again from first light
+                // and goes where the household's people would go now (the river or lake,
+                // another spring, a well), or, with nowhere, no more are made.
+                if self.spring_spent(ctx, cand.scored.target, who) {
+                    let again = self.plan_evening(ctx, h, wake).and_then(|p| {
+                        p.cands
+                            .into_iter()
+                            .find(|c| behavior_of(ctx, c) == Some(Behavior::FetchWater))
+                    });
+                    match again {
+                        Some(c) if !self.spring_spent(ctx, c.scored.target, who) => {
+                            cand = c;
+                        }
+                        _ => break,
+                    }
+                }
+                self.enact(ctx, h, &cand, None, &hh, None, false);
+            }
+            self.enacted_works = None;
+            if let (Some(rate), Some(p)) = (day_rate, self.people.get_mut(h)) {
+                p.burn_kcal_min = rate;
+            }
+        }
+        // The common work its members gave is paid for now, before the next household lives: left
+        // to the next event, as it was, it was lost to a save made at this midnight.
+        self.pay_for_work_given(ctx);
+        // The view its weighings kept (ADR-0032's serial amendment) goes with its day: kept, it
+        // was read by the household's first Detailed decision, if it moved into a Detailed place.
+        self.views.remove(&id);
+        self.resolving = false;
+        laps::lap("household days: the household's water");
+    }
+
+    /// Closes a settlement's household-resolved day once its households have lived theirs, from
+    /// what they left in `place`: its crews' machines run, those who worked beside a knower learn,
+    /// and the company it kept is met.
+    fn close_place(&mut self, ctx: &mut Ctx, place: PlaceDay) {
+        let PlaceDay { company, relating } = place;
+        self.resolving = true;
+        // The works' machines whose crews came today run (M10a slice DT).
+        self.run_held_crews(ctx);
+        // Those who worked beside a knower of their household learn by the hours both gave
+        // (M10c slice EB).
+        self.credit_alongside(ctx);
+        // Company at the hearth: each who kept it meets those of the pool (ADR-0032 §2).
+        let mut pool: Vec<PermanentId> = company.iter().map(|c| c.0).collect();
+        pool.sort_unstable();
+        pool.dedup();
+        for (me, minutes, sessions) in company {
+            self.keep_company(ctx, me, &pool, minutes, sessions);
+        }
+        // Relatedness eases toward the company the day kept (research 04-01 §2.3), as each
+        // step's company would have it in a Detailed day: the hearth's for its hours, with
+        // the day's pool there; the household's at home, at meals, for hours no block took
+        // and for the night's start; none away or walking. Set once the day is lived, it is
+        // settled from waking to the next midnight.
+        let social = &ctx.params.social;
+        let hearth_q =
+            (social.quality_per_companion * pool.len().saturating_sub(1) as f64).min(1.0);
+        for (who, away, at_hearth, span) in relating {
+            let away = away.min(span);
+            let at_hearth = at_hearth.min(span - away);
+            let home = span - away - at_hearth;
+            if let Some(p) = self.person_mut_by_id(who) {
+                p.company = ((social.household_quality * home + hearth_q * at_hearth)
+                    / span.max(1.0)) as f32;
+            }
         }
         self.resolving = false;
-        // The views the day's weighings kept (ADR-0032's serial amendment) are set aside, as
-        // midnight's day of work set aside the day before's (ADR-0011 §4): kept, they were read by
-        // the household's first Detailed decision of the day (one moved since into a Detailed
-        // settlement), and a save made at this midnight, which never holds them, did not read
-        // them (plan §8 36, thirty-third).
-        self.forget_views();
+        laps::lap("household days: closing a place");
     }
 
     /// Person `h` scored as they would stand at `at`, in the evening, with their needs then put
@@ -1412,7 +1511,7 @@ impl Population {
             agreed: None,
         };
         let mut took = 0.0;
-        if self.start_walk(ctx, h, home) {
+        if self.walk_off(ctx, h, home) {
             if let Some(p) = self.people.get_mut(h) {
                 let t = (p.act.step_ends.minutes() - ctx.now.minutes()).max(0);
                 p.act.step_started = ctx.now.plus_minutes(-t);
@@ -1459,9 +1558,10 @@ impl Population {
             match step {
                 // A walk is planned and walked as an event-driven one would be: its route
                 // found (cached), the ground and ways along it worn, deposits looked for and the
-                // trip counted; what it schedules is spent when the person is parked again.
+                // trip counted. Only its end and the bottlenecks on it are not scheduled: it ends
+                // here, before anyone could wait.
                 Step::Walk { to } => {
-                    if !self.start_walk(ctx, h, to) {
+                    if !self.walk_off(ctx, h, to) {
                         break;
                     }
                     // The walk took what it was planned to: its step is dated so.

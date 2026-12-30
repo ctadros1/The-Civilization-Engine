@@ -15,7 +15,7 @@ use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_core::time::MINUTES_PER_DAY;
 use civ_sim::persist::{self, SECTION_META};
-use civ_sim::{NewWorld, Sim};
+use civ_sim::{NewWorld, SPEED_MAX, Sim};
 use commons_persist::{SaveDir, SaveKind, SectionData};
 
 fn content() -> &'static ContentRegistry {
@@ -236,6 +236,115 @@ fn a_save_of_a_household_resolved_world_lives_on_as_if_never_saved() {
         .advance_minutes(5 * MINUTES_PER_DAY)
         .expect("advances");
     assert_same("saved household-resolved and set again", &sim, &resumed);
+}
+
+/// Whoever is brought back decides at the midnight before the other places live their days by
+/// household, and at Max a household's view of its options is kept from one decision to the next. No
+/// save holds one, so none may outlive that midnight's days: neither theirs nor the other places'.
+#[test]
+fn a_save_at_the_midnight_a_place_is_brought_back_at_max_lives_on_as_if_never_saved() {
+    lives_on_from_the_midnight_a_place_is_brought_back(true);
+}
+
+/// And so where every place is brought back at once, with no household day after it.
+#[test]
+fn a_save_at_the_midnight_every_place_is_brought_back_at_max_lives_on_as_if_never_saved() {
+    lives_on_from_the_midnight_a_place_is_brought_back(false);
+}
+
+/// At Max, both places of a world are lived by household, then the first is brought back, and the
+/// second too unless it `stays`: a save made at that midnight, set again as it was, lives on alike.
+fn lives_on_from_the_midnight_a_place_is_brought_back(stays: bool) {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let mut sim = two_settlements();
+    let (first, s) = (sim.land().settlements[0].id, second(&sim));
+    sim.set_speed(SPEED_MAX).expect("Max");
+    sim.set_household_resolved([first, s]);
+    sim.advance_minutes(2 * MINUTES_PER_DAY + 600)
+        .expect("advances");
+    let left: BTreeSet<PermanentId> = stays.then_some(s).into_iter().collect();
+    sim.set_household_resolved(left.clone());
+    sim.advance_to_midnight().expect("advances");
+    assert_eq!(sim.household_resolved(), &left);
+    let mid = save(&mut sim, dir.path(), "brought back");
+    let mut resumed = load(&mid);
+    resumed.set_speed(SPEED_MAX).expect("Max");
+    resumed.set_household_resolved(left);
+    for day in 1..=4 {
+        sim.advance_to_midnight().expect("advances");
+        resumed.advance_to_midnight().expect("advances");
+        assert_same(&format!("day {day}"), &sim, &resumed);
+    }
+}
+
+/// The ways are surveyed as a month begins, and whoever lives by the minute walks its first day on
+/// the ways so surveyed. A place that lives its days by household lives that day behind the survey
+/// too: the survey finds the ground of the month that ended, whichever way the day is lived.
+#[test]
+fn a_months_first_household_day_is_lived_after_its_ways_are_surveyed() {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let mut sim = two_settlements();
+    while sim.now().plus_minutes(MINUTES_PER_DAY).date().day != 1 {
+        sim.advance_to_midnight().expect("advances");
+    }
+    sim.advance_minutes(MINUTES_PER_DAY / 2).expect("advances");
+    let noon = save(&mut sim, dir.path(), "a month's last noon");
+    let (mut detailed, mut resolved) = (load(&noon), load(&noon));
+    let places: Vec<PermanentId> = resolved.land().settlements.iter().map(|s| s.id).collect();
+    resolved.set_household_resolved(places.iter().copied());
+    for world in [&mut detailed, &mut resolved] {
+        world.advance_to_midnight().expect("advances");
+        assert_eq!(world.now().date().day, 1);
+        assert_eq!(world.land().wear.surveyed(), world.now().day_index());
+    }
+    assert_eq!(resolved.household_resolved().len(), places.len());
+    let surveyed = |world: &Sim| -> Vec<(u32, Vec<u8>, Vec<u64>)> {
+        world
+            .land()
+            .wear
+            .surveyed_tiles()
+            .map(|(tile, wear, trail)| (tile, wear.to_vec(), trail.to_vec()))
+            .collect()
+    };
+    assert!(
+        surveyed(&detailed) == surveyed(&resolved),
+        "the survey found the new day's walking"
+    );
+    // The first day was lived at that midnight all the same, and its walking wore the ground.
+    let worn = |world: &Sim| {
+        world
+            .land()
+            .wear
+            .current(world.now().day_index(), &world.rules().land.paths)
+    };
+    assert!(worn(&detailed) != worn(&resolved), "nobody walked");
+}
+
+/// A walk of a household-resolved day ends as it is begun: its end and the bridges and gates on it
+/// are nobody's events, as whoever walked it is parked again before any could come due.
+#[test]
+fn whoever_lives_by_household_schedules_no_step_and_no_pass() {
+    use civ_agents::AgentEvent;
+    let mut sim = two_settlements();
+    let places: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();
+    sim.set_household_resolved(places);
+    sim.advance_to_midnight().expect("advances");
+    let day = sim.now().day_index();
+    let paths = sim.rules().land.paths;
+    let (worn, scheduled, worn_after) = sim.with_ctx_for_tests(|pop, ctx| {
+        assert_eq!(pop.resolution_problems(), Vec::<String>::new());
+        let worn = ctx.land.wear.current(day, &paths);
+        pop.live_household_days(ctx);
+        let scheduled: Vec<AgentEvent> = ctx.schedule.iter().map(|&(_, e)| e).collect();
+        (worn, scheduled, ctx.land.wear.current(day, &paths))
+    });
+    assert!(worn != worn_after, "people walked");
+    assert!(
+        !scheduled
+            .iter()
+            .any(|e| matches!(e, AgentEvent::Step { .. } | AgentEvent::Pass { .. })),
+        "{scheduled:?}"
+    );
 }
 
 #[test]

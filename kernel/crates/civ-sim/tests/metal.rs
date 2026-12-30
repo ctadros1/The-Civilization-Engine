@@ -773,6 +773,50 @@ fn the_store_pays_coin_for_hours_given_to_common_work_as_far_as_it_holds_it() {
     assert!(sim.people().order.coinage.purse(polity).is_none());
 }
 
+/// Days lived by household are lived at midnight, with no event after them: the hours their people
+/// gave to common works are paid for before anyone could save.
+#[test]
+fn common_work_of_a_household_resolved_day_is_paid_for_before_its_midnight_ends() {
+    use civ_agents::ledger::Channel;
+    let (mut sim, hh, minter) = mint_scene(3);
+    let coin = good(&sim, "core:good/coin");
+    let at = sim
+        .people()
+        .household(hh)
+        .and_then(|x| x.settlement)
+        .expect("settled");
+    let polity = sim
+        .people()
+        .polities
+        .iter()
+        .find(|p| p.holds(Some(at)))
+        .map(|p| p.id)
+        .expect("a polity");
+    sim.set_household_resolved([at]);
+    sim.advance_to_midnight().expect("advances");
+    assert!(sim.household_resolved().contains(&at));
+    assert_eq!(sim.people().unreckoned_work_h(), 0.0, "the clock rests");
+    // The store holds 20 pieces of its own issue, and pays eight an hour.
+    let today = sim.now().day_index();
+    assert!(
+        sim.people_mut_for_tests()
+            .strike_for_tests(coin, polity, polity, today, 20.0, 8.0, 1.0)
+    );
+    law_in_force(&mut sim, hh, "core:policy/pay_work", None, minter);
+    let paid = |sim: &Sim| sim.people().transfers.get(Channel::Wage, coin);
+    let before = paid(&sim);
+    sim.with_ctx_for_tests(|pop, ctx| {
+        pop.give_work_for_tests(polity, hh, 2.0);
+        pop.live_household_days(ctx);
+    });
+    assert_eq!(sim.people().unreckoned_work_h(), 0.0);
+    assert!(
+        paid(&sim) - before > 16.0 - 1e-9,
+        "{} pieces paid",
+        paid(&sim) - before
+    );
+}
+
 #[test]
 fn pay_for_common_work_names_coin_and_answers_money_held_idle() {
     let sim = world(3);

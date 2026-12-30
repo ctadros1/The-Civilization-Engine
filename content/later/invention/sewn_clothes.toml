@@ -1,0 +1,62 @@
+# Clothes cut to a shape and sewn, where a garment before was a length of cloth hemmed and wrapped
+# (research 07-07 §5.2, TX14: sheet material, a tool to cut and pierce it, thread; the needle is a
+# splinter of bone made in minutes, and is not counted).
+#
+# Ten hours of cutting and sewing (07-07 §2.3's worked tunic; §2.2 puts a simple garment at 6 to 20 from
+# finished cloth) on 0.8 kg of cloth, 2.4 m² of the 2 to 3 given out for an upper garment (§2.2), a tenth
+# or so of it lost in the cutting. NUDGE (slice B07): that what fits is half as good again to wear as
+# what is wrapped, and that its seams and double places make it last half as long again. The research
+# says that both cloth and work make a garment's worth (§1.5) and puts no figure on either.
+#
+# Found by those who weave and make garments. Nobody arrives with it.
+kind = "invention"
+id = "later:invention/sewn_clothes"
+
+[technique]
+id = "later:technique/tailoring"
+name = "Cutting and sewing"
+can = "cut cloth to a shape and sew it into clothes"
+domain = "later:skill/textiles"
+requires = [["later:technique/weaving"]]
+tried_in = ["later:activity/make_garment", "later:activity/make_blanket"]
+needs = ["later:good/cloth"]
+e50_h = 20000.0                  # an authoring prior
+learn_h = 80.0
+upbringing = true
+
+[technique.answers]
+spoilage = []
+wants = ["later:want/warmth_and_dress"]
+
+[[good]]
+id = "later:good/sewn_clothes"
+name = "Sewn clothes"
+purpose = "tool"
+half_life_days = 547.0
+look = "garment"
+
+# Held as a tool that no work wants, so it wears by the days alone: these hours are never read.
+[good.tool]
+life_h = 1000.0
+per_worker = 0.0
+fixed = false
+
+[[good.effect]]
+verb = "serve"
+target = "later:want/warmth_and_dress"
+amount = 1.0
+quality = 1.5
+
+[[recipe]]
+id = "later:recipe/sew_clothes"
+name = "Sew clothes"
+doing = "sewing"
+unit_h = 10.0
+inputs = [
+  { good = "later:good/cloth", amount = 0.8 },
+  { good = "later:good/yarn", amount = 0.02 },
+]
+outputs = [{ good = "later:good/sewn_clothes", amount = 1.0 }]
+
+[recipe.work]
+par = 1.5                        # done sitting

@@ -13,6 +13,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::OnceLock;
 
+use civ_agents::effects::years_of_use;
 use civ_agents::params::{
     Catalog, GoodDef, GoodUse, PowerSource, RecipeDef, VehicleMode, interpolate,
 };
@@ -139,6 +140,7 @@ const NOT_BY_HOURS: &[(&str, &str)] = &[
         "warmth and dress, which people want and no work needs",
     ),
     ("later:good/garment", "as the blanket"),
+    ("later:good/sewn_clothes", "as the blanket"),
     ("later:good/soap", "cleanliness, as the blanket"),
 ];
 
@@ -526,6 +528,9 @@ struct Year {
     haul_kg: f64,
     /// Hours it burns a lamp: what the fat of its game gives, and no more than its evenings.
     light_h: f64,
+    /// Kilograms of cloth it wears out, a garment on each of them and a blanket over every two: as
+    /// much thread goes into it.
+    cloth_kg: f64,
 }
 
 impl Year {
@@ -555,6 +560,13 @@ impl Year {
         let lamp = c.goods[core("fat_lamp")].light.as_ref().expect("a light");
         let lamp_h = MEAT_KG / recipe("render_tallow").inputs[0].1 / lamp.kg_per_hour;
         let wood = FAMILY * DAYS * months.iter().sum::<f64>() / 12.0;
+        let cloth = |of: &str| {
+            let g = good(of);
+            let sewn = c.recipes.iter().find(|r| r.outputs[0].0 == g);
+            let takes = sewn.expect("it is made").inputs.iter();
+            let kg = takes.filter(|i| i.0 == good("later:good/cloth"));
+            kg.map(|i| i.1).sum::<f64>() / years_of_use(c.goods[g].half_life_days)
+        };
         Self {
             kcal,
             flour_kg,
@@ -564,6 +576,7 @@ impl Year {
             iron_kg: bar("hoe", hoe_h) + bar("sickle", reap_h) + bar("axe", axe_h),
             haul_kg: wood + TIMBER_KG + grain_kg * 2.0,
             light_h: lamp_h.min(EVENING_H * DAYS),
+            cloth_kg: FAMILY * (cloth("later:good/garment") + cloth("later:good/blanket") / 2.0),
         }
     }
 }
@@ -643,6 +656,13 @@ enum Use {
         /// What stands with it, one of each.
         takes: &'static [&'static str],
         fed: Fed,
+    },
+    /// It makes good `of`, `a_year` of it for a family, for fewer hours than are left to one
+    /// without the tools `before`, itself among them.
+    Makes {
+        of: &'static str,
+        before: &'static [&'static str],
+        a_year: fn(&Year) -> f64,
     },
     /// It carries a family's loads home, in place of the cheapest of `before` or of walking.
     Haul { before: &'static [&'static str] },
@@ -725,6 +745,21 @@ fn use_of(id: &str) -> Option<Use> {
             takes: GASWORKS,
             fed: Fed::Gas,
         },
+        "later:good/spinning_wheel" => Use::Makes {
+            of: "later:good/yarn",
+            before: &["later:good/spinning_wheel", "later:good/spinning_jenny"],
+            a_year: |y| y.cloth_kg,
+        },
+        "later:good/spinning_jenny" => Use::Makes {
+            of: "later:good/yarn",
+            before: &["later:good/spinning_jenny"],
+            a_year: |y| y.cloth_kg,
+        },
+        "later:good/frame_loom" => Use::Makes {
+            of: "later:good/cloth",
+            before: &["later:good/frame_loom"],
+            a_year: |y| y.cloth_kg,
+        },
         "core:vehicle/handcart" => Use::Haul { before: &[] },
         "core:vehicle/dugout" | "core:vehicle/wagon" => Use::Haul {
             before: &["core:vehicle/handcart"],
@@ -743,6 +778,7 @@ fn use_of(id: &str) -> Option<Use> {
         | "core:good/atmospheric_engine"
         | "later:good/blanket"
         | "later:good/garment"
+        | "later:good/sewn_clothes"
         | "later:good/soap" => Use::Untold,
         _ => return None,
     })
@@ -944,6 +980,22 @@ impl Table {
                     saves_h: lit * (lamp_h - y.light_h * fuel_h),
                     lasts: (life / y.light_h).min(MOST_YEARS),
                 }
+            }
+            Use::Makes { of, before, a_year } => {
+                let Thing::Tool(g) = x else { return None };
+                let of = good(of);
+                let before: Vec<usize> = before.iter().map(|n| good(n)).collect();
+                let hand = || Kit::hand(c).without(&before);
+                let old = Costs::with(c, &hand()).h(of);
+                let new = Costs::with(c, &hand().with_free(&[g])).h(of);
+                let units = families * a_year(y);
+                let mut made = c.recipes.iter().filter(|r| r.outputs[0].0 == of);
+                let r = made.find(|r| r.tools.contains(&g))?;
+                let use_h = units * r.unit_h / r.outputs[0].1;
+                let mut w = of_tools(use_h, 0.0, units * (old - new));
+                // Some fall to pieces with the years, however little they are worked.
+                w.lasts = w.lasts.min(years_of_use(c.goods[g].half_life_days));
+                w
             }
             Use::Haul { before } => {
                 let Thing::Vehicle(v) = x else { return None };
@@ -1473,9 +1525,13 @@ const HELD: &[(&str, [f64; 6])] = &[
     ("core:good/telegraph_instrument", [   60.0,     22.0,    300.0,     503.0, 30_000.0,     0.0]),
     ("core:good/tilt_hammer",          [  400.0,    960.0,  1_020.0,   2_540.0, 20_000.0,     0.0]),
     ("core:good/water_wheel",          [  300.0,  1_400.0,    373.0,     374.0, 40_000.0,     3.0]),
-    ("later:good/blanket",             [    4.0,      1.2,     99.1,      99.1,  1_000.0,     0.0]),
-    ("later:good/garment",             [    3.0,     0.71,     56.3,      56.3,  1_000.0,     0.0]),
+    ("later:good/blanket",             [    4.0,      1.2,     33.9,      34.0,  1_000.0,     0.0]),
+    ("later:good/frame_loom",          [  100.0,     80.0,    107.0,     107.0, 10_000.0,     0.0]),
+    ("later:good/garment",             [    3.0,     0.71,     20.4,      20.5,  1_000.0,     0.0]),
+    ("later:good/sewn_clothes",        [   10.0,     0.82,     30.3,      30.3,  1_000.0,     0.0]),
     ("later:good/soap",                [    1.0,     1.45,     6.32,      6.32,  1_000.0,     0.0]),
+    ("later:good/spinning_jenny",      [  400.0,     63.0,    433.0,     509.0, 10_000.0,     0.0]),
+    ("later:good/spinning_wheel",      [   40.0,     12.0,     41.0,      41.1,  3_000.0,     0.0]),
     ("core:vehicle/dugout",            [  200.0,  1_300.0,    315.0,     322.0,     12.0,   400.0]),
     ("core:vehicle/handcart",          [   40.0,     60.0,     45.9,      46.8,      8.0,   150.0]),
     ("core:vehicle/locomotive",        [3_000.0,  5_200.0, 51_600.0, 183_000.0,     20.0,   500.0]),

@@ -1,0 +1,78 @@
+# Many spindles turned by one hand: a frame of them that draws and twists a row of threads at a time
+# (research 07-12 §1: spinning skill, woodworking, spindles and the parts that turn them, and neither
+# steam nor a factory).
+#
+# The first ones spun 25.6 hanks a day where a wheel spun 8 of the same thread, 3.2 times as much, and
+# later ones 9.3 times (07-07 §2.1); over the whole of the work 07-12 §2.1 reckons with 2 to 4 times.
+# 3.2 is kept: 4.9 hours a kilogram against the wheel's 15.6.
+#
+# One cost some 70 shillings for 24 spindles, and paid well or ill by what a spinner's hour cost
+# (07-12 §2.1: 38 % a year in one country, 2.5 % in another, a loss in a third, over an assumed ten
+# years). So here: a family that spins for itself alone does not win back its making in the ten, and
+# those who spin to sell may.
+#
+# Found by those who spin on wheels, frame timber and forge iron. Nobody arrives with it.
+kind = "invention"
+id = "later:invention/spinning_jenny"
+
+[technique]
+id = "later:technique/spinning_jenny"
+name = "Many-spindled frame"
+can = "build a frame of many spindles turned by one hand, and spin on it"
+domain = "later:skill/textiles"
+requires = [[
+  "later:technique/spinning_wheel",
+  "core:technique/jointed_frame",
+  "core:technique/forging",
+]]
+tried_in = ["later:activity/spin_on_a_wheel"]
+needs = ["core:good/timber", "core:good/iron"]
+e50_h = 200000.0                 # an authoring prior
+learn_h = 100.0
+upbringing = true
+
+[technique.answers]
+spoilage = []
+activities = ["later:activity/spin_yarn", "later:activity/spin_on_a_wheel"]
+
+# NUDGE (slice B07): the hours, as the research gives a price in money and no work: ten wheels' worth,
+# 400, on 60 kg of timber and 3 kg of iron for spindles and wire. Ten years of the four tenths of a
+# working year that 07-12 §2.1 supposes are some 10,000 hours of use; it lasts those ten years on
+# average, worked or not: half of it is worn in seven.
+[[good]]
+id = "later:good/spinning_jenny"
+name = "Spinning jenny"
+purpose = "tool"
+half_life_days = 2530.0
+
+[good.tool]
+life_h = 10000.0
+per_worker = 0.1
+fixed = true
+
+[[recipe]]
+id = "later:recipe/build_spinning_jenny"
+name = "Build a spinning jenny"
+doing = "building a spinning jenny"
+skill = "core:skill/woodworking"
+unit_h = 400.0
+inputs = [
+  { good = "core:good/timber", amount = 60.0 },
+  { good = "core:good/iron", amount = 3.0 },
+]
+outputs = [{ good = "later:good/spinning_jenny", amount = 1.0 }]
+
+[recipe.work]
+par = 2.5
+
+[[recipe]]
+id = "later:recipe/spin_on_a_jenny"
+name = "Spin on a jenny"
+doing = "spinning at a jenny"
+unit_h = 4.9
+tools = ["later:good/spinning_jenny"]
+inputs = [{ good = "later:good/bast", amount = 1.1 }]
+outputs = [{ good = "later:good/yarn", amount = 1.0 }]
+
+[recipe.work]
+par = 2.2

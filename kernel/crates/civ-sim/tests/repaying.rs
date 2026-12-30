@@ -1,0 +1,305 @@
+//! Machines that only make what people want to have (slice B07): one is wanted where a year of what
+//! the household goes through would win back its cost, made by those who know how, and worked by those
+//! who hold it, in either kind of day. What the goods themselves are worth is `wants.rs`.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::sync::OnceLock;
+
+use civ_agents::person::Flow;
+use civ_agents::population::stores_now;
+use civ_content::ContentRegistry;
+use civ_core::PermanentId;
+use civ_core::time::MINUTES_PER_DAY;
+use civ_sim::{NewWorld, Sim};
+
+/// What spinning and weaving by hand take knowing.
+const CRAFTS: [&str; 3] = ["cordage", "hand_spinning", "weaving"];
+
+/// A machine, what working it takes knowing beside [`CRAFTS`], and the recipe worked with it.
+struct Machine {
+    tool: &'static str,
+    knowing: &'static [&'static str],
+    work: &'static str,
+}
+
+const MACHINES: &[Machine] = &[
+    Machine {
+        tool: "spinning_wheel",
+        knowing: &["spinning_wheel"],
+        work: "spin_on_a_wheel",
+    },
+    Machine {
+        tool: "spinning_jenny",
+        knowing: &["spinning_jenny"],
+        work: "spin_on_a_jenny",
+    },
+    Machine {
+        tool: "frame_loom",
+        knowing: &["frame_loom"],
+        work: "weave_on_a_frame",
+    },
+];
+
+fn content() -> &'static ContentRegistry {
+    static CONTENT: OnceLock<ContentRegistry> = OnceLock::new();
+    CONTENT.get_or_init(|| {
+        let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
+            .expect("content/ is above the crate");
+        civ_content::load(&root)
+            .registry
+            .expect("the content loads")
+    })
+}
+
+/// The content with every later recipe a fifth of the work, so that a scene is weeks and not a
+/// season, and nobody making a little of what they have never had to see what it is good for.
+fn quick() -> ContentRegistry {
+    let mut c = content().clone();
+    for r in &mut c.catalog.recipes {
+        if r.id.starts_with("later:") {
+            r.unit_h *= 0.2;
+        }
+    }
+    c.people.params.knowledge.trying.curious_share = 0.0;
+    c
+}
+
+/// A band of thirty a day after it settled.
+fn world(content: &ContentRegistry) -> Sim {
+    let mut sim = Sim::create_for_tests(
+        &NewWorld {
+            name: "Repaying".to_owned(),
+            seed: 3,
+            preset_id: "core:worldgen/river_valley".to_owned(),
+            size_cells: 512,
+            band_size: 30,
+            neighbours: Vec::new(),
+            neighbours_known: false,
+            start_id: String::new(),
+            cultures: Vec::new(),
+            regime_id: String::new(),
+        },
+        content,
+        [5; 16],
+    )
+    .expect("generates");
+    sim.advance_minutes(MINUTES_PER_DAY).expect("advances");
+    sim
+}
+
+fn good(id: &str) -> usize {
+    content().catalog.good_index(id).expect(id)
+}
+
+fn later(name: &str) -> usize {
+    good(&format!("later:good/{name}"))
+}
+
+fn recipe(name: &str) -> usize {
+    let id = format!("later:recipe/{name}");
+    let list = &content().catalog.recipes;
+    list.iter().position(|r| r.id == id).expect("a recipe")
+}
+
+fn activity(name: &str) -> usize {
+    let id = format!("later:activity/{name}");
+    let list = &content().catalog.activities;
+    list.iter().position(|a| a.id == id).expect("an activity")
+}
+
+/// The largest household and its grown members.
+fn a_household(sim: &Sim) -> (PermanentId, Vec<PermanentId>) {
+    let now = sim.now();
+    let hh = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, x)| x)
+        .max_by_key(|x| (x.members.len(), std::cmp::Reverse(x.id)))
+        .expect("a household");
+    let grown = |m: &PermanentId| {
+        let p = sim.people().person(*m);
+        p.is_some_and(|p| p.age_years(now) >= 20.0)
+    };
+    (hh.id, hh.members.iter().copied().filter(grown).collect())
+}
+
+/// Sets what household `h` holds of each good named, by index.
+fn set(sim: &mut Sim, h: PermanentId, amounts: &[(usize, f64)]) {
+    let now = sim.now();
+    let params = sim.rules().people.clone();
+    let goods = sim.rules().catalog.goods.clone();
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == h {
+            x.stores = stores_now(x, now, &params, &goods);
+            x.stores.resize(goods.len(), 0.0);
+            x.stores_at = now;
+            for &(g, v) in amounts {
+                x.stores[g] = v;
+            }
+        }
+    }
+}
+
+/// Household `h` holds food for `days` days, all of it grain, and wood to burn.
+fn feed(sim: &mut Sim, h: PermanentId, days: f64) {
+    let goods = &content().catalog.goods;
+    let a_day = sim.rules().people.household.daily_kcal_per_person;
+    let people = sim.people().household(h).expect("them").members.len() as f64;
+    let grain = good("core:good/grain");
+    let mut held: Vec<(usize, f64)> = (0..goods.len())
+        .filter(|&g| goods[g].kcal_per_kg > 0.0)
+        .map(|g| (g, 0.0))
+        .collect();
+    held.push((grain, days * people * a_day / goods[grain].kcal_per_kg));
+    held.push((good("core:good/firewood"), 3_000.0));
+    set(sim, h, &held);
+}
+
+/// Each of `who` comes to know every later technique named.
+fn teach(sim: &mut Sim, who: &[PermanentId], names: &[&str]) {
+    let now = sim.now();
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        if who.contains(&p.id) {
+            for t in names {
+                let id = format!("later:technique/{t}");
+                let t = content().catalog.technique_index(&id).expect("known of");
+                p.learn(t, 1_000.0, p.id, 1.0, now);
+            }
+        }
+    }
+}
+
+/// Every settlement lives by household from the next midnight on.
+fn by_household(sim: &mut Sim) {
+    let all: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();
+    sim.set_household_resolved(all);
+}
+
+/// Lives up to `days` days, stopping at the first midnight `done` says to; whether it did.
+fn live(sim: &mut Sim, days: u32, mut done: impl FnMut(&mut Sim) -> bool) -> bool {
+    (0..days).any(|_| {
+        sim.advance_to_midnight().expect("advances");
+        done(sim)
+    })
+}
+
+/// The works those of household `h` last chose.
+fn worked(sim: &Sim, h: PermanentId) -> BTreeSet<usize> {
+    let hh = sim.people().household(h).expect("them");
+    let people = hh.members.iter().filter_map(|m| sim.people().person(*m));
+    people
+        .flat_map(|p| &p.receipts)
+        .map(|r| usize::from(r.chosen.def))
+        .collect()
+}
+
+/// Whether the largest household wants a `tool`, knowing how to make one and `knowing` beside, if one
+/// took `hours` to make of timber alone, with food for `days`.
+fn wanted(tool: &str, knowing: &[&str], hours: f64, days: f64) -> bool {
+    let mut c = content().clone();
+    let (g, timber) = (later(tool), good("core:good/timber"));
+    for r in &mut c.catalog.recipes {
+        if r.outputs.first().is_some_and(|o| o.0 == g) {
+            r.unit_h = hours;
+            r.inputs.retain(|i| i.0 == timber);
+        }
+    }
+    let mut sim = world(&c);
+    let (h, grown) = a_household(&sim);
+    teach(&mut sim, &grown, &[tool]);
+    teach(&mut sim, &grown, knowing);
+    feed(&mut sim, h, days);
+    let costs = sim.with_ctx_for_tests(|pop, ctx| pop.own_costs_for_tests(ctx, h));
+    assert!(costs[g].is_some_and(|c| c >= hours / 2.0), "no cost");
+    sim.with_ctx_for_tests(|pop, ctx| pop.tools_wanted_for_tests(ctx, h))[g] > 0.0
+}
+
+#[test]
+fn a_machine_is_wanted_for_what_a_year_of_what_it_makes_would_save() {
+    let (spin, weave) = (&CRAFTS[..2], &CRAFTS[..]);
+    // Those who spin and weave want a wheel: it spins in a third of the hours.
+    assert!(wanted("spinning_wheel", weave, 40.0, 800.0));
+    // Those who spin and can make nothing of yarn want none, nor those short of food, who will make
+    // nothing to wear.
+    assert!(!wanted("spinning_wheel", spin, 40.0, 800.0));
+    assert!(!wanted("spinning_wheel", weave, 40.0, 30.0));
+    // One that took more work than a family's thread takes in a lifetime is not wanted at all, though
+    // each kilogram would still be spun on it in fewer hours.
+    assert!(!wanted("spinning_wheel", weave, 20_000.0, 800.0));
+    assert!(wanted("spinning_jenny", weave, 40.0, 800.0));
+    assert!(!wanted("spinning_jenny", weave, 20_000.0, 800.0));
+    assert!(wanted("frame_loom", weave, 40.0, 800.0));
+    assert!(!wanted("frame_loom", weave, 20_000.0, 800.0));
+}
+
+#[test]
+fn a_family_goes_through_as_much_thread_as_it_wears_out() {
+    let mut sim = world(content());
+    let (h, grown) = a_household(&sim);
+    let people = sim.people().household(h).expect("them").members.len() as f64;
+    let a_year = |sim: &mut Sim, days: f64| {
+        feed(sim, h, days);
+        sim.with_ctx_for_tests(|pop, ctx| pop.uses_a_year_for_tests(ctx, h, later("yarn")))
+    };
+    assert_eq!(a_year(&mut sim, 800.0), 0.0, "they can make nothing of it");
+    teach(&mut sim, &grown, &CRAFTS);
+    // Between half and one kilogram of cloth each, a garment and a share of a blanket (research 07-07
+    // §3: half to two garments a year).
+    let safe = a_year(&mut sim, 800.0);
+    assert!((0.2 * people..=people).contains(&safe), "{safe} kg");
+    assert_eq!(a_year(&mut sim, 30.0), 0.0, "they are short of food");
+}
+
+#[test]
+fn a_family_that_weaves_makes_itself_a_wheel() {
+    let wheel = later("spinning_wheel");
+    for resolved in [false, true] {
+        let quick = quick();
+        let mut sim = world(&quick);
+        let (h, grown) = a_household(&sim);
+        teach(&mut sim, &grown, &CRAFTS);
+        teach(&mut sim, &grown, &["spinning_wheel"]);
+        feed(&mut sim, h, 800.0);
+        // Its makings are at home: who fetches timber is another scene's.
+        set(&mut sim, h, &[(good("core:good/timber"), 500.0)]);
+        if resolved {
+            by_household(&mut sim);
+        }
+        let has = live(&mut sim, 90, |sim| {
+            let hh = sim.people().household(h).expect("them");
+            hh.flows.get(Flow::Made, wheel) >= 0.9
+        });
+        assert!(has, "no wheel made, by household: {resolved}");
+    }
+}
+
+#[test]
+fn each_machine_is_worked_by_those_who_hold_it() {
+    let mut quick = quick();
+    // They try at nothing, so that they work by what they are taught here.
+    quick.people.params.knowledge.w_try = 0.0;
+    quick.people.params.knowledge.trying.w_least = 0.0;
+    for m in MACHINES {
+        let work = &content().catalog.recipes[recipe(m.work)];
+        for resolved in [false, true] {
+            let mut sim = world(&quick);
+            let (h, grown) = a_household(&sim);
+            teach(&mut sim, &grown, &CRAFTS);
+            teach(&mut sim, &grown, m.knowing);
+            feed(&mut sim, h, 800.0);
+            // What it is worked on is at home, enough for many of what it makes.
+            let mut held: Vec<(usize, f64)> =
+                work.inputs.iter().map(|&(g, a)| (g, a * 20.0)).collect();
+            held.push((later(m.tool), 1.0));
+            set(&mut sim, h, &held);
+            if resolved {
+                by_household(&mut sim);
+            }
+            let at = activity(m.work);
+            let used = live(&mut sim, 60, |sim| worked(sim, h).contains(&at));
+            assert!(used, "{} never worked, by household: {resolved}", m.tool);
+        }
+    }
+}

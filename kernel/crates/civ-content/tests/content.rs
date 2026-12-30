@@ -5977,6 +5977,18 @@ fn the_reach_report_adds_up_a_route_and_says_what_nobody_would_want() {
         sack.unwanted.is_empty() && !sack.idle_work,
         "reeds roof homes"
     );
+    // Each of these is tried at the work of the ones before it, and is for something people want or
+    // do already (slice B07).
+    for id in [
+        "spinning_wheel",
+        "frame_loom",
+        "tailoring",
+        "spinning_jenny",
+    ] {
+        let t = of(&format!("later:technique/{id}"));
+        assert!(!t.founders && t.route.is_some(), "{id}");
+        assert!(t.unwanted.is_empty() && !t.idle_work, "{id}");
+    }
     let text = c.reach.report(&c.catalog, 1.0, None);
     for line in [
         "nor could make a handful of (0):",

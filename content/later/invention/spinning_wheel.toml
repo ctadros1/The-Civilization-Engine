@@ -1,0 +1,66 @@
+# A wheel that turns the spindle by a cord, where a hand gave each turn: wheels and axles put to thread
+# (research 07-07 §5.2, TX16: spinning, wheel and belt, and the carpentry for them; it reached some
+# lands late and its beginnings are disputed).
+#
+# It spins the same yarn as the hand spindle. One experienced spinner drew 50 m in 14 minutes on one,
+# 214 m an hour (07-07 §2.1; §2.2 puts one wheel at 150 to 800): a kilogram of the coarse thread here,
+# 3,333 m, in 15.6 hours where the spindle takes 50. A family that wears two or three kilograms of
+# cloth out in a year wins its making back in the first.
+#
+# Found by those who spin and who know how a wheel is fitted to its axle. Nobody arrives with it.
+kind = "invention"
+id = "later:invention/spinning_wheel"
+
+[technique]
+id = "later:technique/spinning_wheel"
+name = "Spinning wheel"
+can = "build a wheel that turns a spindle, and spin on it"
+domain = "later:skill/textiles"
+requires = [["later:technique/hand_spinning", "core:technique/wheel_and_axle"]]
+tried_in = ["later:activity/spin_yarn"]
+needs = ["core:good/timber"]
+e50_h = 40000.0                  # a little under the cart's own wheels (an authoring prior)
+learn_h = 40.0
+upbringing = true
+
+[technique.answers]
+spoilage = []
+activities = ["later:activity/spin_yarn"]
+
+# NUDGE (slice B07): what a wheel weighs, takes and lasts. The research gives none of the three: 40
+# hours of a woodworker's, as a handcart's, on 12 kg of timber; and 3,000 hours of spinning, less than
+# a family gives it in twenty years, before wheel and bearings are past mending. One serves a home.
+[[good]]
+id = "later:good/spinning_wheel"
+name = "Spinning wheel"
+purpose = "tool"
+half_life_days = 0.0
+
+[good.tool]
+life_h = 3000.0
+per_worker = 0.25
+fixed = false
+
+[[recipe]]
+id = "later:recipe/make_spinning_wheel"
+name = "Make a spinning wheel"
+doing = "making a spinning wheel"
+skill = "core:skill/woodworking"
+unit_h = 40.0
+inputs = [{ good = "core:good/timber", amount = 12.0 }]
+outputs = [{ good = "later:good/spinning_wheel", amount = 1.0 }]
+
+[recipe.work]
+par = 2.5
+
+[[recipe]]
+id = "later:recipe/spin_on_a_wheel"
+name = "Spin on a wheel"
+doing = "spinning at a wheel"
+unit_h = 15.6
+tools = ["later:good/spinning_wheel"]
+inputs = [{ good = "later:good/bast", amount = 1.1 }]
+outputs = [{ good = "later:good/yarn", amount = 1.0 }]
+
+[recipe.work]
+par = 1.8                        # sitting or standing at it, one hand at the wheel

@@ -843,6 +843,28 @@ fn the_kept_list_of_those_on_their_way_to_a_spring_is_as_a_count_of_everyone() {
         w.today.fuel_moisture = 0.12;
     }
     empty(&mut fire);
+    // The huts' own people are beside them. Their neighbours, each home without a drop, go for
+    // their own water first, and would come to the fire only as their day happened to fall.
+    let now = fire.now();
+    let grown: Vec<_> = fire
+        .people()
+        .people
+        .iter()
+        .filter(|(_, x)| x.household == household && x.age_years(now) >= 14.0)
+        .map(|(_, x)| x.id)
+        .collect();
+    assert!(!grown.is_empty(), "nobody grown to be there");
+    for id in grown {
+        let pop = fire.people_mut_for_tests();
+        pop.restart(id);
+        let (_, x) = pop
+            .people
+            .iter_mut()
+            .find(|(_, x)| x.id == id)
+            .expect("lives");
+        (x.pos, x.asleep) = (home, false);
+        fire.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, id));
+    }
     fire.set_fire(huts[0]).expect("set alight");
     let (mut dousers, mut filling, mut filled, mut branched) = (0, 0, 0, false);
     let mut was: Vec<(civ_core::PermanentId, bool)> = Vec::new();

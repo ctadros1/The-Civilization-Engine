@@ -21350,6 +21350,54 @@ One line each. Don't re-litigate without a reason written next to the entry.
   | Figure | The claim stands | The claim is wrong |
   |---|---|---|
   | Rise in ground held between those dates, with commit 2 less without, mean of seven | under .005 ha a head | above .015: open the autumn again |
+- **Ground a household still lacks may press on breaking it out of the sowing season (2026-12-30; `claude/autumn-ground`, on `claude/time-past-the-limit`):** Decided by Claude under standing owner authority (2026-12-30). **An experiment, held until it is read. It is not a remedy for the founding hunger:** year 2's ground is reaped from late July of year 2, so it feeds year 3. The rule below was written before any run of it, and nothing had been compiled when it was written.
+  - *Shown, in the code.* Out of the sowing season nothing presses on breaking ground: `FarmView::urgency` writes nought there, whatever a household is short of. Out of it a household marks out new ground only with seed in store for all it means to crop, the ground under its standing crop included, though that crop brings its own seed (`protected_seed`).
+  - *Shown, in the ledgers of run 52750957347 (household day with the claims drawn once; seeds 2 and 3, bands of 50 and 125, one world each).* Ground sown a head in year 2 was .390, .366, .301 and .267 ha, against .405 in the household's own plan, which is made for a poor year, and .315 at the usual yield. Field hours on a workable day of August to November, as a capable adult's, were 2.87, 2.57, 1.92 and 1.48. The cold valley (seed 3) had 38 workable days in the sowing window, the mild one 55. No one died of hunger in these four worlds up to March of year 3.
+  - *Shown, by earlier runs.* The seed line alone (51698556439) moved year 2's ground from .294 to .302 ha a head. **The seed line and the press together (51698578863) never gave a reading: its runner was shut down after 19.5 minutes.** The press alone has never been compiled or run.
+  - *Only supposed.* That the missing press is why the autumn hours are low: the minute day has the same missing press and works more. That there are about .58 capable adults a head, on which every yardstick of hours rests. That the hours would come from rest, play and talk and not from sleep, wood or roofs. That a spring of few workable days holds the cold valley to about .34 to .36 ha a head however much is broken before it.
+  - *The readings (commit 1), exact.* By month: field hours a head on workable days, by the household's state that day, beside its own hours in the plan; capable adults a head; ground broken but unsown as the window closes, apart from "prepared and lapsed"; roofs whole on 1 November; where cooking is booked; hunger deaths by month, before and after the first threshing of year 2.
+  - *The press (commit 2), changes lives.* 93d6d0f3 with cbc7da82, without their parent, the seed line. One rule for every household: out of the season the ground it still lacks presses on breaking it, by the hours that ground needs over those it can give before the window opens, and never by more than the share of its grain at stake. Nought for a household with ground enough, and nought inside the window. *Reason:* someone who knows that spring is too short for the ground they need starts while the ground is open. It asks for the ground the household already plans and names no figure of ground.
+  - *The seed line (commit 3), changes lives.* 14fea069. *Reason:* the sum charged a household for seed its standing crop brings, so it stands as a correction whatever it brings.
+  - *Looked at and not taken.* A workable share for each month (a second change to lives, with figures of its own: weigh it only if the press is kept). A looser labour test in April, a finer field or a rounded seed plan, anything that forces more sowing, and a lower cost of digging again chosen to raise ground.
+  - **This may be withdrawn if step 1 or step 2 of the claims or of the time past a once-a-day limit is read as wrong,** for it stands on both: their code is under every side below. *Reason:* what is read on ground that is taken away afterwards says nothing of the ground that is left.
+
+  **The rule beforehand.** "Commit 1" is the readings; the base is a32eb9be, `claude/time-past-the-limit`. The words below are the study's own.
+
+  Write this into the plan before anything is run. The rule is judged by whether people short of ground would work on it in the slack season. The figures say only whether it does what it says and what it costs.
+
+  **Worlds:** seeds 2 and 3, bands of 50 and 125, March of year 1 to 6 May of year 2. **Sides, in one run:** A = base with commit 1; B = A with the press alone; C = A with the seed line alone; D = both. Running them together replaces the first agent's step of reading A first, because A cannot say why hours are low.
+
+  **0. Validity.** A must equal the base without commit 1 to the byte. If not, stop. Print capable adults a head first; if it is under .50 or over .65, reckon every yardstick again before reading on.
+
+  **1. Does the press do what it says (B against A)?** Both must hold:
+  - field hours on workable days, August to November, of households with ground open rise by 0.4 h a head or more;
+  - ground broken by 30 November rises by .03 ha a head or more.
+  If either fails, the press does not work as written and nothing below is read as evidence about the cause.
+
+  **2. Was it the cause (year 2 ground, B against A)?** By chance alone two household sides differed by -.003 to +.013 in single worlds. The most to expect is about +.045.
+  - Up .03 or more in the mean, and up in at least three worlds: it answers for the cause.
+  - Up less than .01: wrong as an account of the shortfall; withdraw it.
+  - Between: held.
+  - Read the two valleys apart. In the mild one little is to be expected (.015 and .039 at most).
+
+  **3. Which comes first, press or shut summer?**
+  - C under +.01 again and B up .03 or more: the press.
+  - D above B by .02 or more: the opening matters once something presses; take both.
+  - D above B by less: the seed line goes forward only as a corrected sum, and the plan says so.
+
+  **4. Costs that stop B or D, whatever the ground does:**
+  - roofs whole on 1 November fall by more than 5 points;
+  - wood in store or water fetched falls by more than a tenth;
+  - ground broken but unsown, or prepared and lapsed, rises by more than .010 ha a head;
+  - sleep falls by more than half an hour a day.
+  If a cost was not printed, that counts as not passed, never as no harm.
+
+  **5. Before any promotion.** The seven founding worlds of run 51677503220, four years, with and without.
+  - Read ground as hectares and as hectares a head, since deaths alone raise the second.
+  - Read stores by month, and hunger deaths by month and by age.
+  - Deaths before year 2's harvest cannot be answered by this change except by chance. Those after it can.
+  - Deaths are read, not aimed at. A rise of a tenth in the total holds it until explained; a fifth withdraws it.
+  - If year 2 ground passes .32, the usual-year need, and people still starve after that harvest, ground was not the cause. Look then at how unevenly food lies between households and at when it falls due.
 - **An hour's trying takes an hour (2026-12-30; ADR-0032's amendment of that day; found by a scene of slice B29 in the joined batch):** Decided by Claude under standing owner authority (2026-12-23).
   1. **In a day lived by household, what is had once a day leaves the rest of its time to the part's other options.** *Reason:* a session of trying is had once and lasts an hour, but its probability was charged against the whole half-day. In the scene two members of a household with no field wanted it eight times in ten: of a half-day of six hours they rested half an hour, tried for one and spent four and a half at nothing, and 0.19 of a trip to the mill was wanted where the day before, without trying, one of them wanted 1.38. A Detailed day weighs again after the hour, with trying no longer an option. Twelve such days, each with two hours left of the wheel's: before, they were taken whole on 8, half on 3 and not at all on one; after, whole on all 12.
   2. **It is mended in the kernel, not in the scene.** *Reason:* the scene was right that somebody would go; slice B06, which made trying common, met the old rule here. The bound itself is older (a trade, a claim, a gathering), but such options were seldom wanted more than once in a part.

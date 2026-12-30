@@ -1,9 +1,10 @@
 //! What a household is short of toward what it would make: how it would make each tool it needs or
-//! would sell, and what that, its lamps, its gas mains and its stores are made of (ADR-0006 §2;
+//! would sell, and what that, its lamps, engines, gas mains and stores are made of (ADR-0006 §2;
 //! M7d slice CE; M11d).
 
 use super::ways::Ways;
 use super::{Ctx, LAMP_FUEL_HOURS, MIN_PRESERVE_DAYS, Population, market, worth};
+use crate::params::GoodUse;
 use crate::person::Household;
 use crate::{decide, make};
 
@@ -198,6 +199,37 @@ impl Population {
                 (row.made_for, row.share) = (Some((lamp, short / reserve)), 1.0);
                 row.kg += short;
             }
+        }
+        // And a whole engine it holds its fuel, to a day's work of it (slice B08): made as the
+        // lamp's is, with what it is made of in turn (coal for its gas).
+        for (engine, f, reserve) in self.engines_to_feed(ctx, hh, stores, knows, costs) {
+            if goods.get(f).is_some_and(|d| d.purpose == GoodUse::Fuel) {
+                let more = (reserve - beyond_hearth(f)).max(0.0);
+                if more > 0.0 {
+                    let row = short_list.row(f);
+                    row.fuel_kg += more;
+                    row.share = 1.0;
+                }
+                continue;
+            }
+            let short = (reserve - held_of(f)).max(0.0);
+            if short <= 0.0 {
+                continue;
+            }
+            let mut wanting = market::MaterialWants {
+                short: &mut short_list,
+                counts: 1.0,
+                beyond_hearth: &beyond_hearth,
+                lookup: known.lookup,
+                weigh: &weigh,
+            };
+            wanting.toward(
+                catalog,
+                &held_of,
+                (engine, short / reserve, false),
+                (f, reserve),
+                market::MATERIAL_DEPTH,
+            );
         }
         // A works laying a gas main wants the pipe the rest of it takes, as a tool's material is
         // wanted (M10b slice DY, fourth part).

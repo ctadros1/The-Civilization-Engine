@@ -201,6 +201,13 @@ fn is_other_drive(p: &GoodPower) -> bool {
     }
 }
 
+/// Whether whoever `knows` knows a way of making that takes power.
+fn knows_powered_way(catalog: &Catalog, knows: &dyn Fn(usize) -> bool) -> bool {
+    catalog.recipes.iter().any(|r| {
+        r.tools.iter().any(|&t| is_place(&catalog.goods, r, t)) && r.technique.is_none_or(knows)
+    })
+}
+
 /// The kilowatts one of a drive of power `p` gives running: its rating, and for the sky's the share
 /// of it a day's wind or sun gives.
 fn running_kw(p: &GoodPower) -> f64 {
@@ -985,6 +992,75 @@ impl Population {
         }
     }
 
+    /// The engines household `hh`, holding `stores`, would have fuel by it for, each with the fuel
+    /// it burns and the kilograms of it a day's work takes, no more than there is room to keep: a
+    /// whole engine that burns a named fuel stands idle without some, as a lamp is dark without
+    /// oil. Only one with something to turn, a dynamo beside it or a powered way the household
+    /// `knows`, and a fuel it could get; not one its polity's tip feeds, which draws its own
+    /// ([`Self::refuse_draws`]).
+    ///
+    /// NUDGE: a day's work of fuel (2026-12-30; a design prior; a lamp's fuel is a week of
+    /// evenings). Enough to run on the morrow, and few enough hours that no one lays in a store in
+    /// place of the field. Revisit if engines stand idle for want of fuel between two trips.
+    pub(super) fn engines_to_feed(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &[f64],
+        knows: &dyn Fn(usize) -> bool,
+        costs: &dyn Fn() -> Vec<Option<f64>>,
+    ) -> Vec<(usize, usize, f64)> {
+        let goods = &ctx.catalog.goods;
+        let costs_once = std::cell::OnceCell::new();
+        let price = |x: usize| costs_once.get_or_init(costs).get(x).copied().flatten();
+        let mut fed = Vec::new();
+        for (g, d) in goods.iter().enumerate() {
+            let Some(p) = d.power.as_ref().filter(|p| p.source == PowerSource::Fuel) else {
+                continue;
+            };
+            let (Some(f), whole_ones) = (p.fuel, turning(stores, g)) else {
+                continue;
+            };
+            if whole_ones <= 0.0 {
+                continue;
+            }
+            let dynamo = goods.iter().enumerate().any(|(x, d)| {
+                d.power.is_some_and(|p| p.source == PowerSource::Shaft) && whole(stores, x) > 0.0
+            });
+            if !(dynamo || knows_powered_way(ctx.catalog, knows))
+                || self.refuse_at_hand(ctx, hh, f)
+                || !self.could_feed(ctx, hh, p, knows, &price)
+            {
+                continue;
+            }
+            let mj = goods
+                .get(f)
+                .and_then(|d| d.fuel)
+                .map_or(0.0, |x| x.mj_per_kg);
+            let kwh = whole_ones * running_kw(p) * WORKED_HOURS;
+            let room = make::holder_room(goods, stores, f).unwrap_or(f64::INFINITY);
+            let kg = fuel_kg(kwh, mj, p.efficiency).min(room);
+            if kg > 0.0 {
+                fed.push((g, f, kg));
+            }
+        }
+        fed
+    }
+
+    /// [`Self::engines_to_feed`] of household `household` by what it holds now, for tests.
+    #[doc(hidden)]
+    pub fn engines_to_feed_for_tests(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+    ) -> Vec<(usize, usize, f64)> {
+        self.household(household).map_or_else(Vec::new, |hh| {
+            let knows = |t: usize| self.household_knows(&hh.members, t);
+            let costs = || self.own_costs_of(ctx, hh);
+            self.engines_to_feed(ctx, hh, &hh.stores, &knows, &costs)
+        })
+    }
+
     /// Whether household `hh` would gain by drive good `g` of power `p`, which it could feed
     /// ([`Self::could_feed`]; slice B17): over the years
     /// its life lasts at the work, the hours it would save on what the household makes and needs, by
@@ -1290,12 +1366,7 @@ impl Population {
                 d.power.is_some_and(|p| p.source == PowerSource::Shaft) && recipe_known(g)
             })
         };
-        // A way of making it knows that takes power.
-        let powered_known = || {
-            ctx.catalog.recipes.iter().any(|r| {
-                r.tools.iter().any(|&t| is_place(goods, r, t)) && r.technique.is_none_or(knows)
-            })
-        };
+        let powered_known = || knows_powered_way(ctx.catalog, knows);
         for (g, want) in wants.iter_mut().enumerate() {
             // Capping takes nothing from a good not wanted: it is not weighed.
             if *want <= 0.0 {

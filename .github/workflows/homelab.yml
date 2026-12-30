@@ -117,6 +117,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
 
       - name: Attach local Rust build directories
         if: runner.environment == 'self-hosted'
@@ -128,11 +129,108 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          #!/usr/bin/env bash
+          set -euo pipefail
+          # Diagnostic (scratch, never merged): ground a household still lacks, pressed on out of the sowing season
+          # (PROJECT_PLAN section 9 at 0f5163c2). A `run:` step for the `long` suite of a scratch branch, in place of
+          # "Build and run the long gates" (shell bash, working-directory kernel, checkout with fetch-depth 0, 360 min).
+          # That branch's own commit must hold the two programs and the sums named below; each is held to its sha256.
+          # Four sides: A the readings, B the press alone, C the seed line alone, D both; and base, before the readings,
+          # for rule 0. Seeds 2 and 3, a band of 50 and one of 125, a 1,024-cell map, from the founding to the close of
+          # year 2's sowing window. The rule was written before any run. The clock starts before the builds.
+          all=20400; SECONDS=0
+          export CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0
+          base=a32eb9beeec1717d5a9e0d9584cf034ff494cb65     # the time past a once-a-day limit, and its readings
+          readings=0f5163c28a9c53cfbb10f61f4af73e998936e6c9 # commit 1
+          press=428427f4f85aa301f04ce1f2044d395f9f2a55aa    # commit 2, on commit 1
+          seed=d8ba6c02e84b7777f66ffa2d28baf589255179cd     # commit 3, on commit 2
+          declare -A at=( [base]=$base [A]=$readings [B]=$press [C]=$readings [D]=$seed )
+          # C is made here: a detached tree at commit 1 with commit 3 picked onto it and left uncommitted. It is on no
+          # branch and is never pushed. Its whole content must be this tree, worked out beforehand by git alone.
+          c_tree=647f8f2b560a3ae69c27177b95ad5a9e654326eb
+          sides=(base A B C D)
+          examples=kernel/crates/civ-sim/examples
+          sums=tools/autumn_figures.py # apart from this step, which may hold no more than 21,000 characters
+          declare -A want=(
+            [$examples/field_ledger.rs]=9ad5cf86df8d32bb7b74ca069dd7a23b4746c4e57e1616bae3c323575b7952ee
+            [$examples/save_digests.rs]=4ac6a2c838b3e416c25354b73afb6456f01252698db61c34c02dfe469e8e9b07
+            [$sums]=0401c6a406fcc15560baf9e4ac73c482f6c10f31530eda8c77ad8760325e40f8
+          )
+          for f in "${!want[@]}"; do
+            if [[ $(git show "$GITHUB_SHA:$f" | sha256sum | cut -d' ' -f1) != "${want[$f]}" ]]; then echo "EXIT $f 1; not the one made for this"; exit 1; fi
+          done
+          # A folder nobody has used, so nothing has to be cleared; the runner empties its temporary folder.
+          O="$RUNNER_TEMP/arc"; mkdir -p "$O"; W=$(mktemp -d "$RUNNER_TEMP/autumn.XXXXXX")
+          nproc; free -g | sed -n 2p; df -h "$RUNNER_TEMP" | tail -1; uptime; command -v python3 || echo "NO python3 HERE: sum the figures from what is printed below"
+          for c in "$base" "$readings" "$press" "$seed"; do git cat-file -e "$c^{commit}" 2>/dev/null || git fetch --no-tags origin claude/autumn-ground; done
+
+          # The builds count against the whole too: however slow, they end an hour before it does (124 is that end).
+          in_time() { local left=$(( all - 3600 - SECONDS )); timeout -k 30 "$(( left > 1 ? left : 1 ))" "$@"; }
+          built() { # SIDE NAME ARGUMENTS OF cargo build: in the side's own tree and build folder, with an EXIT line
+            local s=$1 name=$2 code=0; shift 2
+            ( cd "$W/$s/kernel"; export CARGO_TARGET_DIR="$W/target-$s"; in_time cargo build --locked --release "$@" ) > "$W/$name-$s.txt" 2>&1 || code=$?
+            echo "EXIT $name-$s $code; civ-agents compiled $(grep -c 'Compiling civ-agents ' "$W/$name-$s.txt" || true) time(s); $SECONDS s in all" | tee -a "$O/exits.txt"
+            if (( code )); then grep -nE -A14 '^(error|warning)' "$W/$name-$s.txt" | head -200 || true; tail -40 "$W/$name-$s.txt"; fi
+            return "$code"
+          }
+          declare -A reads=() # the sides whose second program built; without it a figure is missing, and never harmless
+          for s in "${sides[@]}"; do # a tree and a build folder for each: one shared folder once gave a false "equal"
+            git worktree add --detach "$W/$s" "${at[$s]}"
+            if [[ $s == C ]]; then
+              git -C "$W/C" -c user.name="Claude" -c user.email="noreply@anthropic.com" cherry-pick --no-commit "$seed"
+              if [[ $(git -C "$W/C" write-tree) != "$c_tree" ]]; then echo "EXIT tree-C 1; commit 3 on commit 1 is not the tree it should be"; exit 1; fi
+              echo "EXIT tree-C 0; commit 1 with commit 3 picked onto it, $c_tree"
+            fi
+            built "$s" build -p civ-host || exit 1
+            if [[ $s == base ]]; then e=save_digests; else e=field_ledger; fi
+            git show "$GITHUB_SHA:$examples/$e.rs" > "$W/$s/$examples/$e.rs"
+            if built "$s" "$e" -p civ-sim --example "$e"; then reads[$s]=1; fi
+          done
+          # The programs must be five, and civ-agents compiled for each: a sum may differ by its folder's name alone.
+          sha256sum "$W"/target-*/release/civ-host | tee -a "$O/exits.txt"
+          differ=$(sha256sum "$W"/target-*/release/civ-host | cut -d' ' -f1 | sort -u | wc -l)
+          compiled=$(grep -l 'Compiling civ-agents ' "$W"/build-*.txt | wc -l)
+          if (( differ != 5 || compiled != 5 )); then echo "EXIT programs 1; $differ programs of 5 differ, civ-agents compiled for $compiled sides of 5: nothing is lived"; exit 1; fi
+          echo "EXIT programs 0; five differ, and civ-agents was compiled for each"
+
+          run() { # NAME SECONDS COMMAND: under a timeout, never past the end of the whole, with an EXIT line
+            local name=$1 most=$2 code=0 left=$(( all - 240 - SECONDS )); shift 2
+            if (( left < 60 )); then echo "NOT FINISHED $name: no time was left to begin it" > "$O/$name.txt"; echo "EXIT $name not begun" | tee -a "$O/exits.txt"; return 0; fi
+            timeout -k 30 "$(( most < left ? most : left ))" "$@" > "$O/$name.txt" 2>&1 || code=$?
+            if (( code )); then printf '\nNOT FINISHED %s: stopped with %s (124 is its timeout)\n' "$name" "$code" >> "$O/$name.txt"; fi
+            echo "EXIT $name $code; $SECONDS s in all" | tee -a "$O/exits.txt"
+          }
+          arc_one() { # SIDE SEED BAND
+            cd "$W/$1/kernel" # each side reads its own tree's content
+            run "arc-seed$2-band$3-$1" 7200 "$W/target-$1/release/civ-host" arc --groups 1 --size 1024 --years 2 --every 1 \
+              --seed "$2" --band "$((10#$3))" --identity 07070707070707070707070707070707
+          }
+          read_one() { # SIDE SEED BAND: the ledger, or for base the digests alone
+            if [[ -z ${reads[$1]:-} ]]; then echo "EXIT read-seed$2-band$3-$1 not begun: its program was not built" | tee -a "$O/exits.txt"; return 0; fi
+            cd "$W/$1/kernel"
+            if [[ $1 == base ]]; then run "digests-seed$2-band$3-base" 7200 "$W/target-base/release/examples/save_digests" "$2" "$((10#$3))" 1024
+            else run "ledger-seed$2-band$3-$1" 7200 "$W/target-$1/release/examples/field_ledger" "$2" "$((10#$3))" household 1024; fi
+          }
+          # Several at once, some cores left over, as a ledger lives two worlds (one of them unread).
+          slots=$(( $(nproc) > 4 ? $(nproc) - 2 : 3 ))
+          start() { while (( $(jobs -rp | wc -l) >= slots )); do wait -n || true; done; "$@" & }
+          # Whole worlds, all their sides together: cut short, it leaves some worlds with every side.
+          for b in 050 125; do for n in 2 3; do for s in "${sides[@]}"; do
+            start arc_one "$s" "$n" "$b"
+            start read_one "$s" "$n" "$b"
+          done; done; done
+          wait
+          echo "all lived; $SECONDS s in all"
+
+          for f in "$O"/*.txt; do echo "=== $f"; cat "$f"; done
+          echo "=== not finished"; grep -h '^NOT FINISHED' "$O"/*.txt || echo 'all that was begun finished'
+          echo "=== checks"; grep -H '^CHECK' "$O"/ledger-*.txt | sed "s#^$O/##" || true
+          git show "$GITHUB_SHA:$sums" > "$W/figures.py"
+          code=0; timeout 100 python3 -I "$W/figures.py" "$O" || code=$?
+          echo "EXIT figures $code; $SECONDS s in all"
+          if (( code )); then echo "THE RULE IS NOT READ: its figures were not summed"; fi
+          echo "EXIT all 0; $SECONDS s in all"
+          for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -142,6 +240,9 @@ jobs:
             ${{ runner.temp }}/consistency.json
             ${{ runner.temp }}/notables.json
             ${{ runner.temp }}/dashboard.json
+            ${{ runner.temp }}/saves
+            ${{ runner.temp }}/arc
+            ${{ runner.temp }}/year.txt
           if-no-files-found: ignore
           retention-days: 14
   # A milestone demo's long run (M10 slice EL; M11d), dispatched by the owner: the example's record is

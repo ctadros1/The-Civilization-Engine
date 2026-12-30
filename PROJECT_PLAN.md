@@ -14787,6 +14787,12 @@ the green jobs below held reds, so the `EXIT` lines are what is read.
   any step, one found firing and charcoal and then spent 43 hours on copper and 144 on the bloomery.
   The two scenes with a part taken out passed and prove nothing while the whole one fails. The
   foundings shrank to between 31 and 87 people; the scene does not print why. B30 is not proven.
+  *Read again the same day, by code and sums:* the scene reckoned 280 hours a year on the step in hand;
+  the one founding that can be counted gave 41. The four finds take about 650 hours at that pace, so one
+  founding has a forged tool in ten years 28 times in a hundred, and all three 2 times. Firing is reached
+  by curiosity alone, in a household that made pots, shared with about a dozen other things open to it.
+  The founding with no hours made no pots; clay out of reach is suspected and not shown. *Next:* the clay,
+  roofs, pots, deaths and sessions printed by year, and a short scene for each step.
 
 ---
 
@@ -21242,3 +21248,8 @@ One line each. Don't re-litigate without a reason written next to the entry.
   5. **L13's gate names flood days too, and walking fields count in the work to be spread or cut.** *Reason:* they are the dearest days, and the plan did not touch half of them.
   6. **B30 lands with the batch if its everyday scenes are green, and its long proof stays red and named as such.** *Reason:* nothing in it does harm, the proof is not weakened, and the hours that go toward firing are the next thing to look at.
   7. **A pair on the homelab builds each side into a folder of its own.** *Reason:* one shared folder gave a false "equal".
+- **The way to metal is read before it is changed (2026-12-30; B30):** Decided by Claude under standing owner authority (2026-12-30).
+  1. **No rule changes to bring firing sooner.** *Reason:* every rule works as written, and the long scene fails because its own sum was wrong. A rule judged by hours toward metal would write the plot.
+  2. **The long scene keeps its assertion and stays red and ignored; its comment says why.** *Reason:* loosening it would hide what is not proven. A reading beside it prints and asserts nothing, and short scenes prove one step each.
+  3. **People are not sent to look for a pot's or an oven's clay yet.** *Reason:* a like rule failed seven targets on 2026-10-29, as households went looking for each tool's stone. It is taken up only if the reading shows clay unknown all through and within an hour's walk, and then judged by clay, hours and hunger on other seeds.
+  4. **Slices written without a compiler are first built on the homelab.** *Reason:* this machine has seats and disk for about three builds at once, and five branches were waiting.

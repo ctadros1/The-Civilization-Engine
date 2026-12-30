@@ -623,6 +623,10 @@ fn a_household_with_goods_to_spare_builds_a_larger_hut_than_it_needs() {
 #[test]
 fn a_household_grown_rich_builds_a_larger_home_beside_its_old_one_and_moves_in() {
     let mut sim = new_world(3, 0);
+    // Nobody finds jointed framing for themselves, by trying or at their building (slice B06):
+    // a household that did put its new wealth into a granary first, and the scene is of homes.
+    let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
+    (k.w_try, k.trying.w_least, k.experiment_share) = (0.0, 0.0, 0.0);
     let rules = sim.rules().clone();
     let hut = &rules.catalog.buildings[rules.people.build.programs[0]];
     let good = |id: &str| {
@@ -2558,6 +2562,21 @@ fn a_hired_hand_does_no_field_work_on_a_wet_day() {
         wet.is_none_or(|task| !task.turns_soil()),
         "on a wet day it offers no work that turns the soil: {wet:?}"
     );
+    // Whoever was out on its ground since before the hour the scene makes wet puts the work down,
+    // as nobody would have taken it up on a day wet from its first minute.
+    let out: Vec<PermanentId> = sim
+        .people()
+        .people
+        .iter()
+        .filter(|(_, p)| {
+            matches!(p.act.target, civ_agents::person::Target::Field(f) if fields.contains(&f))
+        })
+        .map(|(_, p)| p.id)
+        .collect();
+    for id in out {
+        sim.people_mut_for_tests().restart(id);
+        sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, id));
+    }
     // Through the rest of the day, wet throughout, nobody works its ground for hire.
     let worked = |sim: &Sim| -> f64 {
         sim.land()
@@ -4580,7 +4599,14 @@ fn a_household_with_grain_and_no_seed_sets_its_seed_aside_at_the_window() {
     assert!(held(&sim, grain) > 9_990.0, "its grain is left as it was");
 
     // Grain it will eat before its harvest is not put into seed (research 08-02 §2.3: in a
-    // crisis seed is eaten): with no other food, fifty kilograms stay grain.
+    // crisis seed is eaten): with no other food, fifty kilograms stay grain. Sheaves of its last
+    // harvest still to be threshed would be food within days, so none are left.
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        if f.household == hh && f.stage == civ_land::FieldStage::Reaped {
+            (f.sheaves_kg, f.home_kg) = (0.0, 0.0);
+            f.stage = civ_land::FieldStage::Fallow;
+        }
+    }
     for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
         if x.id == hh {
             for (kg, g) in x.stores.iter_mut().zip(&rules.catalog.goods) {

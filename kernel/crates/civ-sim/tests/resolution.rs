@@ -1825,9 +1825,10 @@ fn who_has_tried_at_something_by_day_still_comes_to_a_gathering_in_a_household_r
     for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
         h.stores[meat] += 500.0;
     }
-    let midnight = sim.now();
     sim.advance_to_midnight().expect("advances");
     let came = those_who_came(&sim, pi, &away);
+    // A day lived by household is lived, and dated, at the midnight that begins it.
+    let midnight = sim.now();
     let tried = |p: &&PermanentId| {
         let p = sim.people().person(**p).expect("lives");
         p.tried == Some(midnight)

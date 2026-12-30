@@ -233,6 +233,7 @@ impl Population {
                 "home_sites",
                 "home_grounds",
                 "water_trips",
+                "hauls",
                 "mend_asks",
                 "first_home_for",
                 "stage_needs",

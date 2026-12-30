@@ -986,6 +986,13 @@ impl Population {
                 want[g] = 1.0;
             }
         }
+        // And the timber of a cart worth making for its harvests, until it is begun (B23a).
+        if let Some((g, kg)) = self.harvest_cart_timber(ctx, hh, stores, &costs) {
+            keep[g] = keep[g].max(kg);
+            if held(g) < kg {
+                want[g] = 1.0;
+            }
+        }
         // Notes are wanted as the goods they are redeemed in (M10d slice EH, second part).
         if let Some(note) = goods
             .iter()

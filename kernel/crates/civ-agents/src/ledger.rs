@@ -327,6 +327,10 @@ pub struct Margins {
     /// walks and loading), and the grain carried, kilograms (the owner's choice of 2026-11-30).
     pub carried_h: f64,
     pub carried_kg: f64,
+    /// Of the grain carried, kilograms a cart at the household's door helped home, and the hours it
+    /// spared (slice B23a).
+    pub carted_kg: f64,
+    pub carted_spared_h: f64,
     /// Grain lost in sheaves left lying at the field, kilograms.
     pub sheaves_lost_kg: f64,
     /// Hours of a capable adult's field work given, by task in [`civ_land::FieldTask::ALL`]'s

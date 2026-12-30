@@ -68,6 +68,7 @@ mod founding;
 mod gas;
 mod giving_up;
 pub use giving_up::{PlanView, outlook_night};
+mod harvest_carts;
 mod held;
 mod holds;
 mod ideology;
@@ -853,6 +854,10 @@ pub struct Population {
     /// about, with how many blocks of it there were when it was looked through
     /// ([`Population::could_fetch`]). Derived, never saved.
     ground_borne: std::sync::Mutex<FastMap<(PermanentId, u16), (usize, bool)>>,
+    /// Where each settlement's carts can bring a harvest home from, and what a cart would be worth
+    /// to a household for its own (slice B23a), each kept while what it read stands. Derived,
+    /// never saved.
+    hauls: std::sync::Mutex<harvest_carts::HaulsKept>,
     /// The day's asks for help with mending (research 11-04 §1.6): worked out once a day, saved.
     mend_asks: MendAsks,
     /// Per household helping another with a first home (help with mending's asks), the day and
@@ -2338,6 +2343,7 @@ impl Population {
         self.known_pruned.clear();
         self.landmarks = None;
         self.route_tiles.clear();
+        self.hauls = std::sync::Mutex::default();
         self.fields_moved();
     }
 
@@ -3045,6 +3051,7 @@ impl Population {
     /// changes.
     pub fn forget_derived(&mut self) {
         self.forget_water_trips();
+        self.hauls = std::sync::Mutex::default();
         self.sites.clear();
         self.settlement_homes.clear();
         self.buildings_moved();
@@ -5973,6 +5980,10 @@ impl Population {
             }),
             carry_kg: params.household.carry_kg,
             carry_load_min: params.farm.carry_load_min,
+            by_cart: self
+                .hh_index
+                .get(&hh_id)
+                .map_or_else(Vec::new, |&hh| self.harvest_by_cart(ctx, hh)),
         });
         let field_ha = params.farm.field_m * params.farm.field_m / 10_000.0;
         let wants_land = farm_view
@@ -9941,8 +9952,9 @@ impl Population {
     }
 
     /// Hours of a capable adult's work to carry home the sheaves of a kilogram of field `fi`'s
-    /// grain for household `hh`, by the walk from its home ([`civ_land::CropParams::carry_h_per_kg`]):
-    /// `None` when the field cannot be reached.
+    /// grain for household `hh`: by the walk from its home
+    /// ([`civ_land::CropParams::carry_h_per_kg`]), or by the cart at its door where that takes less
+    /// (slice B23a, [`Self::harvest_by_cart`]). `None` when the field cannot be reached.
     pub(super) fn carry_h_per_kg(
         &self,
         ctx: &Ctx,
@@ -9954,17 +9966,17 @@ impl Population {
             .crops
             .get(usize::from(ctx.land.fields.get(fi)?.crop))?;
         let walk = self.walk_to_field_min(ctx, hh, fi)?;
-        Some(crop.carry_h_per_kg(
-            ctx.params.household.carry_kg,
-            walk,
-            ctx.params.farm.carry_load_min,
-        ))
+        let foot = Self::foot_h_per_kg(ctx, crop, walk);
+        let id = ctx.land.fields[fi].id;
+        let by_cart = self.harvest_by_cart(ctx, hh);
+        let cart = by_cart.iter().find(|c| c.0 == id);
+        Some(cart.map_or(foot, |c| c.1.min(foot)))
     }
 
     /// Carries `hours` of a capable adult's work of field `fi`'s sheaves home for household `hh`
     /// (the owner's choice of 2026-11-30, `docs/briefs/carrying-sheaves.md`): as many loads as the
-    /// hours walk there and back, never more than lie at the field. Returns the kilograms of grain
-    /// carried.
+    /// hours bring, on foot or by its cart, never more than lie at the field. Returns the
+    /// kilograms of grain carried.
     fn carry_sheaves(
         &mut self,
         ctx: &mut Ctx,
@@ -9979,6 +9991,16 @@ impl Population {
         // For the record (changes nothing): the hours the carrying took.
         self.margins.carried_h += kg * h_per_kg;
         self.margins.carried_kg += kg;
+        let crop = ctx.catalog.crops.get(usize::from(ctx.land.fields[fi].crop));
+        if let Some(crop) = crop
+            && let Some(walk) = self.walk_to_field_min(ctx, hh, fi)
+        {
+            let spared = Self::foot_h_per_kg(ctx, crop, walk) - h_per_kg;
+            if spared > 0.0 {
+                self.margins.carted_kg += kg;
+                self.margins.carted_spared_h += kg * spared;
+            }
+        }
         kg
     }
 
@@ -11343,6 +11365,9 @@ impl Population {
         // Goods kept for households with no roof of their own (M10d slice EG, second part).
         self.custody_day(ctx, day);
         laps::lap("custody_day");
+        // Households whose day it is weigh a cart for their harvests, and a way for one (B23a).
+        self.review_harvest_carts(ctx, day);
+        laps::lap("review_harvest_carts");
         // Those that found a boat would save them more walking over its life than making it
         // takes begin one (M8b slice CO, third part).
         self.begin_boats(ctx);

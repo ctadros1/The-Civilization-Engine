@@ -67,6 +67,7 @@ classed! {
         home_grounds: own!(Derived),
         water_trips: own!(Derived),
         ground_borne: own!(Derived),
+        hauls: own!(Derived),
         mend_asks: own!(Household, "the day's asks, by the household asked"),
         first_home_for: own!(Derived),
         stage_needs: own!(Derived),

@@ -354,6 +354,15 @@ To deepen later, roughly in order:
   and its wood, for every recipe: at a middling pace lime is costed at 14 hours a tonne of work (40
   before F01) where a full kiln takes 27, and at none of its wood, and brick at 14 (8 before)
   where a full kiln takes 16.
+- What a mill's worth still leaves rough (seen with B29b, none built): the year is reckoned at its leanest month, not
+  month by month; one low flow serves the whole landscape, where brooks fail sooner than rivers; the pond holds back no
+  water overnight; a race crosses open water at the cost of a bank, with neither a refusal nor a flume; a steeper race
+  would be narrower; the hours of keeping a mill are reckoned and not worked, and its wear is left out; its owner's own
+  walk to it is not charged, and its skill is not in the weighing; toll flour is worth what flour costs its owner, never
+  what it would sell for; what was pounded lately counts as grain to be ground; ninety days are read for a year;
+  neighbours are counted though a ford or a flood would keep them away some days, and new homes not until they have a
+  season behind them; why none was built is not kept through a save; and no mill is held in common (B24), which the
+  survey found would pay in a few settlements more.
 - What a machine's shift still leaves rough (seen with B11a, none built): a kiln or an oven that wants
   one hand is still shared by any number at once; a crew's pace and quality are those of the hand whose
   session ends, not the crew's; a wheel's or an engine's rating is held to by the day, not by the moment;

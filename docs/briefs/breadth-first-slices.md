@@ -414,7 +414,7 @@ COMMON RULES. Older saves load. No world is given a craft by rule; it may still 
 
 ## B29. Grain to a neighbour's mill, and what a mill is worth
 
-**Steps 1 and 2 built 2026-12-30 on `claude/grain-to-the-mill` (B29a; plan §7, "Grain to a neighbour's mill, however days are lived"). Steps 3 and 4 are open:** the trip's weighing now charges the hours sat, so the mill's worth can count as customers those `mill_facts` would send.
+**Steps 1 and 2 built 2026-12-30 on `claude/grain-to-the-mill` (B29a; plan §7, "Grain to a neighbour's mill, however days are lived"). Steps 3 and 4 written 2026-12-30 on `claude/what-a-mill-is-worth` (B29b; plan §7, "What a mill is worth"), without a compiler and not yet run.** The trip's weighing charges the hours sat, and the mill's worth counts as customers those the same rule would send. Owed: the first build, and the reading by the rule of §9; then the arc at pace 1 and 10.
 
 **The survey is read and says go (2026-12-25; PROJECT_PLAN.md §9, "A mill is worth building in about one settlement in four").** It changes BUILD step 3: weigh each site at low flow, not at mean flow; price the race by the engine's own digging through the real ground, trying short races as well as the strongest; read a lake's surface and not its bed; and count the neighbours, without whom a mill repays its owner in 7 % of settlements against saddle querns and in none against rotary ones. Expect no mill in most settlements: that is right, not a fault.
 

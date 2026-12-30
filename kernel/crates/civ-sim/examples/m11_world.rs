@@ -20,8 +20,32 @@
 //! end it prints the M11 laws proposed, saves,
 //! loads, and says whether the control settlements took any of it up.
 //!
+//! Each month it prints, for each taught settlement (slice B08, ADR-0048), what is short for the
+//! dynamo and the gas engine and who works at it: how many households want one, the most of one
+//! that stands built, how many weigh it over its life, and what holds the others back; what is asked
+//! of the neighbours toward it, what is on record and offered, and how many would fill it; and who
+//! chose work for a machine, or to meet what the market is short of, and what of its makings was
+//! bought.
+//!
+//! What it is to show, written before it was run. **Go**: within the years lived, some taught
+//! settlement has finished a whole dynamo or gas engine. **No-go**: none has. The months then say
+//! what held each household back (food, no way to a makings, nothing to turn it or not worth its
+//! cost) and where the work stopped: nothing asked, asked and nobody to fill it, or filled and not
+//! bought. One pass of tuning may answer that, logged as a `NUDGE`; still none after it, nothing that
+//! waits on such a machine is built, and none is given to anyone. Where no taught household ever has
+//! a way to both copper and iron, it is the land that says no, and nothing is tuned for it. The
+//! atmospheric engine is not judged: nobody here is taught it.
+//!
 //! ```sh
 //! cargo run --release -p civ-sim --example m11_world -- <saves folder> [groups] [people] [years] [size]
+//! ```
+//!
+//! On the homelab, eight years as when none was built (the owner's to dispatch; the record is kept
+//! as the artifact `homelab-m11_world-demo`):
+//!
+//! ```sh
+//! gh workflow run homelab.yml --ref claude/make-what-is-short -f suite=demo -f demo=m11_world \
+//!   -f years=8 -f max_minutes=720
 //! ```
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -29,11 +53,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Instant;
 
+use civ_agents::history::Reason;
 use civ_agents::ledger::Channel;
 use civ_agents::params::PowerSource;
 use civ_agents::polity::{LawStatus, PolicyKind};
 use civ_core::PermanentId;
-use civ_core::time::DAYS_PER_YEAR;
+use civ_core::time::{DAYS_PER_YEAR, SimTime};
 use civ_sim::{NewWorld, SPEED_MAX, Sim, persist};
 use commons_persist::{SaveDir, SaveKind};
 
@@ -47,6 +72,12 @@ const YEARS: i64 = 15;
 const SIZE: u32 = 2048;
 const DAY: i64 = 24 * 60;
 const NAME: &str = "Current and Wire";
+/// Days between two readings of the work toward the machines.
+const MONTH: i64 = 30;
+/// The machines whose making is read by the month.
+const MACHINES: [&str; 2] = ["core:good/dynamo", "core:good/gas_engine"];
+/// A machine at least this much of one has been finished: it wears from the day it is.
+const FINISHED: f64 = 0.95;
 
 /// What M11 stands on (M10's power, metals and the charcoal they are smelted and forged with, gas
 /// and letters) and M11's own vocabulary (plan §7, M11; ADR-0036): the dynamo, the gas engine, the
@@ -545,14 +576,19 @@ fn make(saves: &Path, groups: u32, people: u32, years: i64, size: u32) -> Result
     // A sewer's leak reaching a well (plan §8 28, seventh: the reach probe, report only): the
     // contagion's moves are kept 400 days, so each day's arrivals are counted as they are made.
     let mut leaks = Leaks::default();
+    let mut toward = Toward::new(&sim);
     for day in 1..=days {
         let t = Instant::now();
         sim.advance_minutes(DAY).map_err(|e| e.to_string())?;
         walls.push(t.elapsed().as_secs_f64());
         leaks.count(&sim);
+        toward.count(&sim, &taught);
         if sim.people().living() == 0 {
             say(format!("day {}: the land is empty", sim.now().day_index()));
             break;
+        }
+        if day % MONTH == 0 {
+            toward.say_month(&mut sim, &taught);
         }
         if day % DAYS_PER_YEAR == 0 {
             let recent = &walls[walls.len().saturating_sub(DAYS_PER_YEAR as usize)..];
@@ -592,6 +628,7 @@ fn make(saves: &Path, groups: u32, people: u32, years: i64, size: u32) -> Result
         sim.now().day_index(),
         sim.people().living()
     ));
+    toward.say_end(&sim);
     // The M11 laws put to a gathering, whoever proposed them and how they stand.
     say("the M11 laws proposed:".to_owned());
     let mut proposed = 0usize;
@@ -648,6 +685,320 @@ fn make(saves: &Path, groups: u32, people: u32, years: i64, size: u32) -> Result
         sim.people().living()
     ));
     Ok(())
+}
+
+/// The work toward the machines in the taught settlements (slice B08), counted day by day since the
+/// last month was told.
+struct Toward {
+    /// The machines read, by good, with what each is made of.
+    machines: Vec<(usize, Vec<usize>)>,
+    /// What they are made of, and what that is made of.
+    makings: BTreeSet<usize>,
+    /// Up to when choices and trades are counted.
+    since: SimTime,
+    /// By settlement: who chose work for a machine or for what the market is short of.
+    who: BTreeMap<PermanentId, BTreeSet<PermanentId>>,
+    /// By settlement, activity and whether it was for the market: such choices.
+    choices: BTreeMap<(PermanentId, u16, bool), usize>,
+    /// By settlement and good: units of the makings bought. A market remembers its latest trades
+    /// only, so a very busy day is counted short.
+    bought: BTreeMap<(PermanentId, usize), f64>,
+    /// By settlement and machine: the day the first was finished.
+    finished: BTreeMap<(PermanentId, usize), i64>,
+}
+
+/// What is short of one good in a settlement, over its households.
+#[derive(Default)]
+struct Short {
+    /// Kilograms asked for, by how many, and the most one would give for a kilogram, hours.
+    kg: f64,
+    askers: usize,
+    most_h: f64,
+    /// Households that would gather, dig or make it to sell.
+    fillers: usize,
+}
+
+impl Toward {
+    fn new(sim: &Sim) -> Toward {
+        let catalog = &sim.rules().catalog;
+        let made_of = |g: usize| -> BTreeSet<usize> {
+            catalog
+                .recipes
+                .iter()
+                .filter(|r| r.outputs.iter().any(|o| o.0 == g))
+                .flat_map(|r| r.inputs.iter().map(|i| i.0))
+                .collect()
+        };
+        let machines: Vec<(usize, Vec<usize>)> = MACHINES
+            .iter()
+            .filter_map(|id| catalog.good_index(id))
+            .map(|g| (g, made_of(g).into_iter().collect()))
+            .collect();
+        let parts: BTreeSet<usize> = machines.iter().flat_map(|m| m.1.iter().copied()).collect();
+        let mut makings = parts.clone();
+        for &g in &parts {
+            makings.extend(made_of(g));
+        }
+        Toward {
+            machines,
+            makings,
+            since: sim.now(),
+            who: BTreeMap::new(),
+            choices: BTreeMap::new(),
+            bought: BTreeMap::new(),
+            finished: BTreeMap::new(),
+        }
+    }
+
+    /// Counts the choices and trades made in the taught settlements since the last count, and any
+    /// machine finished.
+    fn count(&mut self, sim: &Sim, taught: &BTreeSet<PermanentId>) {
+        let pop = sim.people();
+        for (_, h) in pop.households.iter() {
+            let Some(s) = h.settlement.filter(|s| taught.contains(s)) else {
+                continue;
+            };
+            for &(t, _) in &self.machines {
+                if h.stores.get(t).copied().unwrap_or(0.0) >= FINISHED {
+                    self.finished
+                        .entry((s, t))
+                        .or_insert_with(|| sim.now().day_index());
+                }
+            }
+            for p in h.members.iter().filter_map(|&m| pop.person(m)) {
+                let new = p.receipts.iter().rev().take_while(|r| r.at > self.since);
+                for r in new {
+                    let for_it = |why: Reason| {
+                        let mut terms = r.chosen.terms.iter();
+                        terms.any(|t| t.reason == why && t.points > 0.0)
+                    };
+                    let market = for_it(Reason::MarketShort);
+                    if market || for_it(Reason::OverItsLife) {
+                        self.who.entry(s).or_default().insert(p.id);
+                        *self.choices.entry((s, r.chosen.def, market)).or_default() += 1;
+                    }
+                }
+            }
+        }
+        for m in pop
+            .markets
+            .iter()
+            .filter(|m| taught.contains(&m.settlement))
+        {
+            for t in m.recent.iter().rev().take_while(|t| t.at > self.since) {
+                let g = usize::from(t.good);
+                if self.makings.contains(&g) {
+                    *self.bought.entry((m.settlement, g)).or_default() += f64::from(t.units);
+                }
+            }
+        }
+        self.since = sim.now();
+    }
+
+    /// Tells the month of each taught settlement, and begins the next.
+    fn say_month(&mut self, sim: &mut Sim, taught: &BTreeSet<PermanentId>) {
+        let day = sim.now().day_index();
+        for &s in taught {
+            let homes: Vec<PermanentId> = {
+                let all = sim.people().households.iter();
+                all.map(|(_, h)| h)
+                    .filter(|h| h.settlement == Some(s) && !h.members.is_empty())
+                    .map(|h| h.id)
+                    .collect()
+            };
+            if homes.is_empty() {
+                continue;
+            }
+            say(format!(
+                "  day {day}, {}: toward a machine:",
+                settlement_name(sim, s)
+            ));
+            for (t, parts) in &self.machines {
+                say(format!("    {}", machine_words(sim, &homes, *t, parts)));
+            }
+            say(format!("    {}", short_words(sim, s, &homes)));
+            say(format!("    {}", self.work_words(sim, s)));
+        }
+        self.who.clear();
+        self.choices.clear();
+        self.bought.clear();
+    }
+
+    /// Who worked at it this month in settlement `s`, at what, and what was bought, in words.
+    fn work_words(&self, sim: &Sim, s: PermanentId) -> String {
+        let catalog = &sim.rules().catalog;
+        let choices: Vec<String> = self
+            .choices
+            .iter()
+            .filter(|((at, ..), _)| *at == s)
+            .map(|(&(_, def, market), n)| {
+                let id = catalog
+                    .activities
+                    .get(usize::from(def))
+                    .map_or("?", |a| short_id(&a.id));
+                let why = if market { "to sell" } else { "for its own" };
+                format!("{id} {why} {n}")
+            })
+            .collect();
+        let bought: Vec<String> = self
+            .bought
+            .iter()
+            .filter(|((at, _), _)| *at == s)
+            .map(|(&(_, g), units)| format!("{} {units:.1}", short_id(&catalog.goods[g].id)))
+            .collect();
+        format!(
+            "at it this month: {} people; chosen: {}; of the makings bought: {}",
+            self.who.get(&s).map_or(0, BTreeSet::len),
+            or_nothing(&choices),
+            or_nothing(&bought)
+        )
+    }
+
+    /// Whether any was finished, where and when: the reading the go or no-go is taken from.
+    fn say_end(&self, sim: &Sim) {
+        say("dynamos and gas engines finished in the taught settlements (slice B08):".to_owned());
+        for (&(s, t), day) in &self.finished {
+            say(format!(
+                "  {}: the first {} on day {day}",
+                settlement_name(sim, s),
+                short_id(&sim.rules().catalog.goods[t].id)
+            ));
+        }
+        say(if self.finished.is_empty() {
+            "  none: NO-GO; the months above say what stopped them".to_owned()
+        } else {
+            "  GO".to_owned()
+        });
+    }
+}
+
+/// The last part of a content id.
+fn short_id(id: &str) -> &str {
+    id.rsplit('/').next().unwrap_or(id)
+}
+
+fn or_nothing(words: &[String]) -> String {
+    if words.is_empty() {
+        "nothing".to_owned()
+    } else {
+        words.join(", ")
+    }
+}
+
+/// How households `homes` stand toward machine `t`, made of `parts`, in words: who wants it, how
+/// much of one is built, who weighs it over its life, and what holds each of the others back, the
+/// first that does of food, a part they have no way to, and what it would bring.
+fn machine_words(sim: &mut Sim, homes: &[PermanentId], t: usize, parts: &[usize]) -> String {
+    let (mut wanting, mut whole, mut weighing) = (0usize, 0usize, 0usize);
+    let (mut hungry, mut not_worth) = (0usize, 0usize);
+    let (mut built, mut most_times) = (0.0f64, 0.0f64);
+    let mut no_way: BTreeMap<usize, usize> = BTreeMap::new();
+    for &h in homes {
+        let held = sim
+            .people()
+            .household(h)
+            .and_then(|x| x.stores.get(t).copied())
+            .unwrap_or(0.0);
+        built = built.max(held);
+        if held >= FINISHED {
+            whole += 1;
+            continue;
+        }
+        let (wants, times, costs, (short, keep)) = sim.with_ctx_for_tests(|pop, ctx| {
+            let keeps = pop.keep_for_tests(ctx, h);
+            (
+                keeps.get(t).is_some_and(|&k| k > 0.0),
+                pop.times_over_for_tests(ctx, h, t),
+                pop.own_costs_for_tests(ctx, h),
+                pop.food_short_for_tests(ctx, h),
+            )
+        });
+        if !wants {
+            continue;
+        }
+        wanting += 1;
+        most_times = most_times.max(times);
+        let lacking: Vec<usize> = parts
+            .iter()
+            .copied()
+            .filter(|&g| costs.get(g).copied().flatten().is_none())
+            .collect();
+        if times > 0.0 {
+            weighing += 1;
+        } else if short > 0.25 * keep {
+            hungry += 1;
+        } else if lacking.is_empty() {
+            not_worth += 1;
+        } else {
+            for g in lacking {
+                *no_way.entry(g).or_default() += 1;
+            }
+        }
+    }
+    let goods = &sim.rules().catalog.goods;
+    let no_way: Vec<String> = no_way
+        .iter()
+        .map(|(&g, n)| format!("{} {n}", short_id(&goods[g].id)))
+        .collect();
+    format!(
+        "{}: whole in {whole}, wanted by {wanting}, the most of one built {built:.3}; weighed over \
+         its life by {weighing} (at most {most_times:.1} times its cost); held back by food \
+         {hungry}, by no way of their own to: {}, by nothing to turn it or its worth {not_worth}",
+        short_id(&goods[t].id),
+        or_nothing(&no_way)
+    )
+}
+
+/// What households `homes` of settlement `s` ask for toward their machines, in words, and what
+/// would answer: what the market has on record, what is offered, and who would fill it.
+fn short_words(sim: &mut Sim, s: PermanentId, homes: &[PermanentId]) -> String {
+    let mut short: BTreeMap<usize, Short> = BTreeMap::new();
+    for &h in homes {
+        let (asks, orders) = sim.with_ctx_for_tests(|pop, ctx| {
+            (pop.asks_for_tests(ctx, h), pop.orders_for_tests(ctx, h))
+        });
+        for (g, kg, most_h) in asks {
+            let row = short.entry(g).or_default();
+            row.kg += kg;
+            row.askers += 1;
+            row.most_h = row.most_h.max(most_h);
+        }
+        for (g, ..) in orders {
+            short.entry(g).or_default().fillers += 1;
+        }
+    }
+    let pop = sim.people();
+    let goods = &sim.rules().catalog.goods;
+    let market = pop.market(s);
+    let words: Vec<String> = short
+        .iter()
+        .map(|(&g, x)| {
+            // A household's rows in several payments are one lot.
+            let offered: f64 = homes
+                .iter()
+                .filter_map(|&h| pop.household(h))
+                .map(|h| {
+                    h.offers
+                        .iter()
+                        .filter(|o| usize::from(o.good) == g)
+                        .map(|o| f64::from(o.units))
+                        .fold(0.0, f64::max)
+                })
+                .sum();
+            let on_record = market.and_then(|m| m.unmet.get(g).copied()).unwrap_or(0.0);
+            let at_h = market.and_then(|m| m.unmet_worth(g)).unwrap_or(0.0);
+            format!(
+                "{} {:.1} kg asked by {} (at most {:.2} h a kg), {on_record:.1} on record at \
+                 {at_h:.2} h, {offered:.1} offered, {} would fill it",
+                short_id(&goods[g].id),
+                x.kg,
+                x.askers,
+                x.most_h,
+                x.fillers
+            )
+        })
+        .collect();
+    format!("short: {}", or_nothing(&words))
 }
 
 /// Each settlement's crossings wanted at the end, by near bank and kind (the ferry brief, stage

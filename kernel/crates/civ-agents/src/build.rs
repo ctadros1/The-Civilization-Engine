@@ -1678,7 +1678,7 @@ pub fn workshop(
     let work = || {
         programs
             .iter()
-            .filter_map(|&p| buildings.get(p).map(|d| (p, d)))
+            .filter_map(move |&p| buildings.get(p).map(|d| (p, d)))
             .filter(|(_, d)| d.use_ == civ_land::PlotUse::Work && !d.when.houses_drives())
     };
     // The most places each program offers, the roomiest first.

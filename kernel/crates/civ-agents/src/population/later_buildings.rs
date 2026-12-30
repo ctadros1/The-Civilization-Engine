@@ -87,7 +87,7 @@ impl Population {
                 drives += count;
             }
         }
-        // The least any of them asks: most households stop here.
+        // Most households have too few drives for any such house, and stop here.
         if programs
             .iter()
             .all(|&p| kw <= catalog.buildings[p].when.drive_kw)

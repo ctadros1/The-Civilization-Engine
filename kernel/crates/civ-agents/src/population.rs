@@ -3825,7 +3825,9 @@ impl Population {
     /// that has a home builds a storehouse beside it when the goods its roofs have no room for
     /// would lose more in the open than one costs ([`Population::storehouse_plan`]); else a
     /// workshop for a firm that has had more at work at once than a home has room for
-    /// ([`Population::workshop_plans`]); else a new home only when its means pay for all of one
+    /// ([`Population::workshop_plans`]), a roomier one for a firm that has outgrown its own
+    /// ([`Population::outgrown_plans`]) or a house for its drives
+    /// ([`Population::power_house_plan`]); else a new home only when its means pay for all of one
     /// markedly larger ([`build::new_home`]), beside the old: the first of these it can pay for
     /// and find ground for. Its means are [`Population::home_means`], for a household giving
     /// `labour_per_day`. `Built` while it has a finished home and builds no other; `NoPlace` when

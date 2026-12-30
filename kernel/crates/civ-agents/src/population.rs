@@ -11360,10 +11360,12 @@ impl Population {
         // takes begin one (M8b slice CO, third part).
         self.begin_boats(ctx);
         laps::lap("begin_boats");
-        // Households whose day it is and whose seed is short at the window put grain into seed,
-        // before they weigh borrowing (brief `seed-for-sowing` §3 A).
-        // As the season opens they first settle which of their ground bears what (slice B20c).
+        // As the season opens, households whose day it is settle which of their ground bears a
+        // second crop, if their people grow one (slice B20c): their plan of the grain, and the
+        // seed it asks, follow from it.
         self.turn_fields(ctx, day, false);
+        // Those whose seed is short at the window put grain into seed, before they weigh borrowing
+        // (brief `seed-for-sowing` §3 A).
         self.seed_from_grain(ctx, day, false);
         laps::lap("seed_from_grain");
         // Households whose day it is weigh borrowing, and loans due are paid (M7d slice CA).

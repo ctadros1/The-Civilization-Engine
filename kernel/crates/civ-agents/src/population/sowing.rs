@@ -378,8 +378,8 @@ impl Population {
     /// up to the same share of the ground it works while that is less than it needs: of the fields
     /// it would crop with the grain this year, those that would give the least grain for their
     /// work, and only where the last harvest was of the grain. So it takes no ground that would
-    /// rest and no new ground, and never the same ground two years running. A field let to it, or
-    /// kept for a crop come back for, stays as it is.
+    /// rest and no new ground, and none that gave it at its last harvest. It turns no field let to
+    /// it, nor one kept for a crop come back for.
     fn turn_for(&mut self, ctx: &mut Ctx, hh: Handle<Household>, second: SecondCrop, day: i64) {
         let (now, params, catalog) = (ctx.now, ctx.params, ctx.catalog);
         let goods = &catalog.goods;

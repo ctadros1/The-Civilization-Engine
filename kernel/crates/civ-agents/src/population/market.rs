@@ -868,7 +868,19 @@ impl Population {
                 keep[g] = held(g) - spare;
             }
         }
-        let knows = |t: usize| self.household_knows(&hh.members, t);
+        // The techniques anyone in it knows, read once where its wants are still to be worked out,
+        // which ask of every recipe's and most work's (an exact cut, ADR-0028 §1: each was asked of
+        // every member); a decision that brings its wants leaves only a fuel's or two to ask.
+        let known_techniques = known.is_none().then(|| self.techniques_known(&hh.members));
+        let knows = |t: usize| {
+            let asked = || self.household_knows(&hh.members, t);
+            let Some(all) = &known_techniques else {
+                return asked();
+            };
+            let k = all.binary_search(&(t as u16)).is_ok();
+            debug_assert_eq!(k, asked());
+            k
+        };
         let costs_here = std::cell::OnceCell::new();
         let costs_once = known.map_or(&costs_here, |k| k.costs);
         let costs = || {
@@ -1017,15 +1029,19 @@ impl Population {
                     r.outputs.iter().any(|&(o, _)| o == usize::from(line))
                         && r.technique.is_none_or(knows)
                 }) {
-                    let mut session = vec![0.0f64; goods.len()];
-                    for &(g, amount) in &r.inputs {
-                        session[g] += amount * r.max_units.max(1.0);
-                    }
-                    for &(g, amount) in &r.session_inputs {
-                        session[g] += amount;
-                    }
-                    for (g, kg) in session.into_iter().enumerate() {
-                        if kg > 0.0 && goods[g].fuel.is_some() {
+                    // Only of what the recipe takes: a good it takes twice is summed whole at each.
+                    for &(g, _) in r.inputs.iter().chain(&r.session_inputs) {
+                        if goods[g].fuel.is_none() {
+                            continue;
+                        }
+                        let mut kg = 0.0;
+                        for &(_, amount) in r.inputs.iter().filter(|i| i.0 == g) {
+                            kg += amount * r.max_units.max(1.0);
+                        }
+                        for &(_, amount) in r.session_inputs.iter().filter(|i| i.0 == g) {
+                            kg += amount;
+                        }
+                        if kg > 0.0 {
                             let kept = kg * params.household.fuel_target_days;
                             out[g] = out[g].max(kept);
                         }
@@ -1314,8 +1330,8 @@ impl Population {
             .recipes
             .iter()
             .filter(|r| {
-                r.technique.is_none_or(knows)
-                    && r.inputs.iter().any(|&(i, _)| open(i) && short(i) <= 1e-9)
+                r.inputs.iter().any(|&(i, _)| open(i) && short(i) <= 1e-9)
+                    && r.technique.is_none_or(knows)
             })
             .collect();
         if ways.is_empty() {

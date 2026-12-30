@@ -221,6 +221,9 @@ pub fn own_costs_turned(
     grown: &[Option<f64>],
 ) -> Vec<Option<f64>> {
     let n = catalog.goods.len();
+    // The recipes a round goes through, in the catalogue's order: all in the first, and after it
+    // only those it knows (an exact cut, ADR-0028 §1: the others give nothing in any round).
+    let mut ways: Vec<usize> = (0..catalog.recipes.len()).collect();
     let pick = |a: Option<f64>, b: Option<f64>| match (a, b) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),
@@ -238,7 +241,8 @@ pub fn own_costs_turned(
     let mut paces: Vec<Option<Option<(f64, f64)>>> = vec![None; catalog.recipes.len()];
     for _ in 0..ROUNDS {
         let mut changed = false;
-        for (ri, r) in catalog.recipes.iter().enumerate() {
+        for &ri in &ways {
+            let r = &catalog.recipes[ri];
             let Some(&(out, per)) = r.outputs.first() else {
                 continue;
             };
@@ -303,6 +307,7 @@ pub fn own_costs_turned(
         if !changed {
             break;
         }
+        ways.retain(|&ri| paces[ri] != Some(None));
     }
     cost
 }

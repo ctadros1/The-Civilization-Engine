@@ -14662,8 +14662,8 @@ an election in which more than 50 stand.
   from all 5,862 stances, once for each of the 5,899 members. A body's judgement is worked out once
   now and read by household; a sponsor's followers are found from ties, not by asking every member; and
   three facts the whole town answers alike are asked once a review. The same people weigh, in the same
-  order, on the same draws. **Not yet known:** the time it saves (homelab run 51724630370,
-  `claude/review-pair-diag`). If the review still takes seconds, turns come back as a slice.
+  order, on the same draws. **Not yet known:** the time it saves (run 51724630370 compared the old
+  review with itself, see the readings of 2026-12-30; made again as 52741486332). If the review still takes seconds, turns come back as a slice.
 - **No election where nobody may vote (2026-12-25, B24's small piece, same branch).** A council whose
   last voter had left called an election about every 15 days for ever, each one kept and told in the
   chronicle. None is begun now until somebody may vote; one already under way ends as before.
@@ -14708,7 +14708,8 @@ together afterwards. One fault of compiling was found, a lifetime clippy asked t
   the 57 finished, of 137, of the next group when the run was cut at its two hours. The rest are run
   on the batch as joined.
 - **Not yet known:** how much faster the answers are, and that lived worlds give the same bytes before
-  and after; the homelab's comparison (run 51720784997, `claude/short-lists-diag`) reads both.
+  and after; the homelab's comparison (run 51720784997) failed in its script and was made again as
+  52741469900 (`claude/short-lists-2-diag`).
 
 **Batch 1225a joined, and what reading it whole found (2026-12-25; `claude/batch-1225a`).** The five
 small slices, LAWS1, MIDNIGHT1, L05a, the household streams of Gate C, B06 and B30 are in one tree:
@@ -14726,9 +14727,66 @@ found. Two faults stood, both mended:
   fights use one down to `decide::MIN_TOOL`. It asks that too now, so fewer sessions go to smelting
   and forging for want of an axe people hold.
 
+**Not green yet (read 2026-12-30).** Of the scenes run on this tree (6d87e337), thirteen failed at the
+last count, with some groups still to run; the causes are being found one by one. The mend of the
+evening's meeting is not proven: without it nobody came, which was seen; with it 15 come, but the
+scene's check that they had tried by day still fails.
+
 Not read by anyone in the joined tree: most of the landmark search in `nav.rs` (L05a's own review
 read it), `consistency.rs`, and most of the new tests. By a reader's estimate, good to a factor of
 three, trying costs a few per cent of a town of 10,000's midnight.
+
+**Ten homelab runs read (2026-12-30).** Each was read against the rule written before it. A job's
+colour is not to be trusted for a diagnostic: its script carries on past a failed program, and two of
+the green jobs below held reds, so the `EXIT` lines are what is read.
+- **Farmland, the field ledger** (51682652103, 61c89e90): one founding band of 50 and one of 125 on seeds
+  2 and 3, by household and by the minute, March of year 1 to May of year 2. Of the summer
+  household-days still lacking ground 88 % by household and 92 % by the minute were refused for seed,
+  but only 49 and 34 points of that solely for the seed of a standing crop. In winter "nothing begun"
+  was 4.4 and 1.5 % of free days, nobody lacked a site, and labour refused 11 %. Food on 1 May of
+  year 2 was 78 and 79 days on seed 2 by household, 109 to 254 elsewhere. One of 48 checks failed: a
+  household began a field on one day the ledger had it refused for labour. An extra world of twenty
+  bands of 125 was cut by its time limit in year 3, with 269 dead of hunger in year 2.
+- **Farmland, the seed line alone** (51698556439, b5997694; ground under a crop no longer charged for next
+  year's seed; seven founding worlds against 51677503220): **wrong by the rule.** Year 2's sown ground
+  rose from 0.294 to 0.302 ha a head where 0.04 was asked and under 0.02 was wrong; hunger deaths in
+  years 3 and 4 fell from 413 to 361, where 275 was asked; in the bands of 40 they went from 4 to 6.
+  Roofs on 1 November and ground lapsed on 5 May were not printed.
+- **Farmland, seed line and press** (51698578863): no reading. The runner was shut down after 19.5 minutes.
+- **Landmarks** (51720341135; seeds 3, 4, 5 for a year, 6 for two): no search gave up on either side; the
+  main thread took 145, 161, 147 and 154 ms a day before and 145, 162, 147 and 154 after, the helpers
+  80, 95, 98 and 49 before and 25, 36, 33 and 25 after; peak memory fell by about a quarter. Neither
+  condition of section 9 holds, so they stay. Nothing larger than a village of 162 was read.
+- **The short lists and the weekly review** (51720784997 failed to build; 51724630370 ended green):
+  **neither compared anything.** Both scripts built the two sides into one folder, and the second side
+  took up the first one's libraries. The equal digests of the second run are no proof of LAWS2. Made
+  again with a folder for each side: 52741469900 and 52741486332.
+- **Household shares, L13** (51729272135, d20e1e15; four places of 1,500 to 4,500, 12,000 people): weighing
+  and routes were 81.8, 84.6 and 80.8 % of an ordinary day in three worlds, over the line of about
+  70 %, so the plan stands; by arithmetic alone it gives at most 3.4 to 4.3 times on 8 cores. On the
+  15 days of one world when a flood, a deck or a fence let the known ways go, the two were 44.6 % and
+  walking fields 48.9 %, and the day cost up to 43 CPU s.
+- **How families without a field are fed, before B09** (51729298839, e1687cae; five default worlds of 20
+  years, before B06): 1,200 of 1,212 yearly family readings had a field sown and 4 had no land, so a
+  default world cannot show how the landless live. Those few ate from their stores and earned nothing.
+  With year 4's crop cut to 30 %, 42 of 219 people died of hunger in two years against 5. The reading
+  program's food balance failed in three of ten lives; its column for families begun since the sowing
+  is not to be quoted.
+- **How far the harvest is carried, before B23a** (same run): 8.5 minutes one way, weighted by grain (6.5 to
+  12.2 by world; the mark was 5), about 40 hours a family a year. But a loaded handcart could get home
+  from only 32 % of fields, the near ones, where by a hand sum it saves 4 hours a year and costs 6.
+- **What sleeping rows cost** (same run): sixty things nobody knows (a good, a recipe, an activity and a
+  technique each) made a person's day 26.5 % dearer by the minute and 11.9 % by household. **They also
+  changed the world:** the saved houses differ by day 140, and goods alone are enough. The program
+  suspects how a household reckons whom a tool is for (`tool_ages`); no test has shown it.
+- **Gate C with ten lives a fixture** (51730325734, 79873fd4): passed. The first three lives gave the same
+  verdict on all twenty rows. Of the 120 ways to choose three of the ten only coast inequality ever left
+  its tolerance, in 7. The valley needed 14 streams for ten distinct lives.
+- **B30's long proof** (51730357647, on 4d51c0e8): **failed.** At the greatest pace none of three foundings
+  of 120 had a forged tool in ten years. One never found firing in 406 hours, one put no hour toward
+  any step, one found firing and charcoal and then spent 43 hours on copper and 144 on the bloomery.
+  The two scenes with a part taken out passed and prove nothing while the whole one fails. The
+  foundings shrank to between 31 and 87 people; the scene does not print why. B30 is not proven.
 
 ---
 
@@ -21176,3 +21234,11 @@ One line each. Don't re-litigate without a reason written next to the entry.
   14. **Tests changed openly.** The discovery and progress scenes, about food spoiling, make it the one trouble there; the scene that an invention nobody knows moves nobody has nobody trying, since one more thing to come on changes what is drawn; and a session kept by a save now holds that everyone is as they were, not that nobody else had tried; the telegraph scene of a household making its own iron has nobody trying, as the hours fell on its days of smelting; the reach test of what waits on a good nobody wants names forging and no longer copper smelting, whose ore can be fetched. *Reason:* each recorded that spoilage alone was tried at, or that a try needed the goods at home.
   15. **Hunger is counted as the rest of the kernel counts it, by the body's reserve drawn, and not by a meal owed; a want of fuel is of every fuel the household can burn; a tool is missed only where work it knows needs it; between troubles that press alike the draw chooses.** *Reason:* a review found fed households trying for a hunger they had not in days lived by household only, a want of wood no one could feel, and content's order choosing between troubles (2026-12-25; §7).
   16. **What the way to metal still needs is a slice of its own, B30 "Doors to metal", and is not built here.** *Reason:* the reading of an ordinary village (§7) shows the quern and the frame tried at and nothing past pots; this slice had grown past its size, and the first batch waits for B05 in any case.
+- **What the readings of 2026-12-30 decide (§7, "Ten homelab runs read"):** Decided by Claude under standing owner authority (2026-12-30).
+  1. **Neither farmland rule is taken.** *Reason:* the seed line failed the test written before it ran, and the ledger never called for the press. The rule that would have built nothing where work and walking pass 3.2 h a head a day is not used either: it names no months. The fault stays open and is designed again from the ledger: half of the seed refusals stand even with the standing crop's seed left out, so what a founding band has to eat and to sow, not how it reckons, is looked at first. Worlds of more than about 10,000 people are still not offered.
+  2. **Decisions walk only what a household holds, knows or wants before more rows are written** (B15's first step), and what nobody knows must change nothing. *Reason:* both halves of the rule set beforehand failed.
+  3. **B23a goes ahead after B06, but trails a loaded cart can climb come with it.** *Reason:* the walk is over the mark, and two fields in three cannot be reached.
+  4. **A lone red on Gate C's coast inequality is read again with ten lives before anything is changed for it.** *Reason:* 7 of 120 choices of three gave one where ten lives give none. The gate itself is untouched.
+  5. **L13's gate names flood days too, and walking fields count in the work to be spread or cut.** *Reason:* they are the dearest days, and the plan did not touch half of them.
+  6. **B30 lands with the batch if its everyday scenes are green, and its long proof stays red and named as such.** *Reason:* nothing in it does harm, the proof is not weakened, and the hours that go toward firing are the next thing to look at.
+  7. **A pair on the homelab builds each side into a folder of its own.** *Reason:* one shared folder gave a false "equal".

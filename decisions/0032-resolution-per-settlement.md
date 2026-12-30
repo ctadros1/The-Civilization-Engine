@@ -418,10 +418,13 @@ lived (amendments of 2026-10-21 and 2026-12-04). §2 gains:
 > Once a member has laid a claim (new ground marked out, a home or a workshop begun), each part of
 > their day not yet lived is weighed again before it is lived, at the minute it was first weighed at,
 > from the home as it now stands. The household sees its options afresh, as after a claim in a
-> Detailed day.
+> Detailed day. New ground a home was begun on earlier in the same part is not marked out: its time
+> goes to the household's next field that needs the same work, or to the part's next block.
 
 - **Why:** an afternoon weighed onto ground the morning went on to claim marked out a second field on
-  the same rectangle, and one piece of ground gave two crops.
+  the same rectangle, and one piece of ground gave two crops. And within one part a home is begun
+  before new ground is marked out (activities stand in id order), and only the home's plot asked
+  whether its ground was clear, so a field could be laid over it.
 - **Cost:** one or two weighings a member-day with a claim in it, none on any other.
 - **Unchanged:** the first weighings, how a part's hours are shared and rounded, Detailed worlds and
   saves. Fields doubled in a save made before this are left as they are: taking one away would take

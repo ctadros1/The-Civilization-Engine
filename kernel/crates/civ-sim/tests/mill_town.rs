@@ -237,6 +237,7 @@ fn the_mark_goes_through_a_save_and_a_load() {
     assert_eq!(loaded.told_in_place(), sim.told_in_place());
     assert_eq!(loaded.land().installations, sim.land().installations);
     assert_eq!(told(&loaded), Some(SCENARIO_MARK.to_owned()));
+    assert_eq!(on_progress(&loaded), Some(SCENARIO_MARK.to_owned()));
 }
 
 /// The mark the observer is told of the world (wire 1.128).
@@ -249,6 +250,14 @@ fn told(sim: &Sim) -> Option<String> {
     w.scenario_mark().map(str::to_owned)
 }
 
+/// The mark the Progress page is told of the world.
+fn on_progress(sim: &Sim) -> Option<String> {
+    let told = civ_sim::frames::progress::progress_response(sim);
+    let r = civ_schema::flatbuffers::root::<civ_schema::wire::Response>(&told).expect("decodes");
+    let p = r.body_as_progress().expect("the progress");
+    p.scenario().map(str::to_owned)
+}
+
 /// A world made with no start, or with one that is knowledge alone, is as it was: nothing is in
 /// place, its founders bring the ready food they always did, and it carries no mark.
 #[test]
@@ -257,6 +266,7 @@ fn any_other_world_is_as_it_was() {
         let mut sim = create(content(), 3, start).expect("generates");
         assert_eq!(sim.scenario_mark(), None);
         assert_eq!(told(&sim), None);
+        assert_eq!(on_progress(&sim), None);
         assert!(sim.told_in_place().is_empty());
         assert!(sim.land().installations.is_empty() && sim.land().buildings.is_empty());
         let band = &sim.rules().people.band;

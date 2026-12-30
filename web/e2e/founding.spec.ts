@@ -40,7 +40,12 @@ test("the default dialog creates a world as before: no start, no culture", async
       "None (the people profile's alone)",
       "Kilns and copper",
       "Emmer and lentils",
+      "Mill town",
     ]);
+    // Labelled scenarios stand apart from the rest (wire 1.128) and are never chosen first.
+    await expect(start.locator("optgroup")).toHaveCount(1);
+    await expect(start.locator('optgroup[label="Scenarios"] option')).toHaveText(["Mill town"]);
+    await expect(page.locator("#nw-start-mark")).toBeHidden();
     await expect(page.locator("#nw-start-description")).toContainText("what the people profile gives");
     await expect(page.locator("#nw-start-adds li")).toHaveCount(0);
     // One culture select, for the first band, none chosen.
@@ -66,6 +71,9 @@ test("the default dialog creates a world as before: no start, no culture", async
     await created(page, "Plain Valley");
     const state = await page.evaluate(() => window.__TCE__.state());
     expect([state.world?.startId, state.world?.startName]).toEqual(["", ""]);
+    // Nothing was in place, so its world carries no mark.
+    expect(state.world?.scenarioMark).toBe("");
+    await expect(page.locator("#world-scenario")).toBeHidden();
     expect(state.world?.findingPace).toBe(100_000);
     expect(state.settlements.length).toBeGreaterThan(0);
     for (const s of state.settlements) expect([s.foundingCulture, s.foundingCultureName]).toEqual(["", ""]);
@@ -146,6 +154,53 @@ test("a world created with a start and a culture for its second group shows both
     await panel.getByRole("button", { name: plain[0]!.name, exact: true }).click();
     await expect(panel.locator(".settlement-head h3")).toHaveText(plain[0]!.name);
     await expect(panel.locator(".settlement-founded-by")).toHaveCount(0);
+  } finally {
+    await host.stop();
+  }
+});
+
+test("a labelled scenario fills in its bands and its world says what it is wherever it is shown", async ({
+  page,
+}) => {
+  test.setTimeout(400_000);
+  const mark =
+    "This world was started with machines and buildings already in place. " +
+    "What it shows is not evidence that a world would reach them.";
+  const host = await startHost(tempSaves());
+  try {
+    page.on("pageerror", (e) => console.log(`page error: ${e.message}`));
+    await page.goto(host.url);
+    await page.waitForFunction(() => window.__TCE__?.state().connection === "open");
+    await openDialog(page);
+    const start = page.getByLabel("Known techniques");
+    const groups = page.getByLabel("Neighbouring groups");
+    await start.selectOption({ label: "Mill town" });
+    await expect(page.locator("#nw-start-mark")).toHaveText(mark);
+    await expect(groups).toHaveValue(/^(\d+), \1$/);
+    await expect(page.locator("#nw-cultures select")).toHaveCount(3);
+    // Leaving it takes away what it filled in; groups the observer typed are left alone.
+    await start.selectOption("");
+    await expect(page.locator("#nw-start-mark")).toBeHidden();
+    await expect(groups).toHaveValue("");
+    await groups.fill("20, 20");
+    await start.selectOption({ label: "Mill town" });
+    await expect(groups).toHaveValue("20, 20");
+    if (shots) await page.locator("#new-world-dialog").screenshot({ path: `${shots}/scenario-dialog.png` });
+    await page.getByLabel("Name").fill("Mill Valley");
+    await page.getByLabel("Size").selectOption("512");
+    await page.getByLabel("Seed").fill("3");
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    await created(page, "Mill Valley");
+    // The header, the world panel and the Progress page.
+    await expect(page.locator("#world-scenario")).toHaveText(mark);
+    await expect(page.locator("#world-body .scenario")).toHaveText(mark);
+    await expect(page.locator("#progress-body .scenario")).toHaveText(mark, { timeout: 60_000 });
+    // The world list, before a world is loaded.
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.locator("#save-submit").click();
+    await expect(page.locator("#save-dialog")).toBeHidden();
+    await page.getByRole("button", { name: "Load", exact: true }).click();
+    await expect(page.locator("#load-body tbody tr .scenario").first()).toHaveText(mark);
   } finally {
     await host.stop();
   }

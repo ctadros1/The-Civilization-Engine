@@ -24,6 +24,7 @@ function save(file: string, generation: number, extra: Partial<SaveEntry> = {}):
     parentFolder: "",
     fromGeneration: 0,
     fromSimMinute: 0,
+    scenarioMark: "",
     ...extra,
   };
 }

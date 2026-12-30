@@ -10,7 +10,9 @@ import {
   groupCount,
   paceHint,
   paceText,
+  scenarioNeighbours,
   startById,
+  startGroups,
   startHint,
 } from "../src/founding.js";
 import type { SettlementBrief, Welcome, WorldInfo } from "../src/net/messages.js";
@@ -22,6 +24,17 @@ const START = {
   description: "A few founders also know firing brick and tile and smelting copper.",
   techniques: [1, 2],
   adds: ["One founder in ten also knows firing brick and tile"],
+  scenarioMark: "",
+  bands: 0,
+};
+const MILL_TOWN = {
+  id: "later:start/mill_town",
+  name: "Mill town",
+  description: "Three bands who know the water mill.",
+  techniques: [],
+  adds: ["Each band finds a mill dug and a water wheel in it"],
+  scenarioMark: "This world was started with machines and buildings already in place.",
+  bands: 3,
 };
 const CULTURE = {
   id: "core:culture/households_first",
@@ -75,6 +88,16 @@ describe("the start and cultures a new world is created with (wire 1.123)", () =
     expect(startById(null, START.id)).toBeNull();
     expect(cultureById(WELCOME, CULTURE.id)).toBe(CULTURE);
     expect(cultureById(WELCOME, "")).toBeNull();
+  });
+
+  it("sets labelled scenarios apart and fills in the bands they are meant for (wire 1.128)", () => {
+    expect(startGroups([MILL_TOWN, START])).toEqual({ knowledge: [START], scenarios: [MILL_TOWN] });
+    expect(startGroups([START]).scenarios).toEqual([]);
+    expect(scenarioNeighbours(MILL_TOWN, 30)).toBe("30, 30");
+    expect(scenarioNeighbours({ ...MILL_TOWN, bands: 1 }, 30)).toBe("");
+    // As many groups as the field itself would count, and never more than a world takes.
+    expect(groupCount(scenarioNeighbours(MILL_TOWN, 30))).toBe(3);
+    expect(groupCount(scenarioNeighbours({ ...MILL_TOWN, bands: 99 }, 30))).toBe(MAX_FOUNDING_GROUPS);
   });
 
   it("says what a start and a culture bring, in the kernel's words", () => {

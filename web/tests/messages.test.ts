@@ -282,6 +282,7 @@ describe("decoders", () => {
     const regimeName = b.createString("Village fields");
     const startId = b.createString("core:start/kilns_and_copper");
     const startName = b.createString("Kilns and copper");
+    const mark = b.createString("This world was started with machines and buildings already in place.");
     W.WorldInfo.startWorldInfo(b);
     W.WorldInfo.addWorldId(b, id);
     W.WorldInfo.addName(b, name);
@@ -297,6 +298,8 @@ describe("decoders", () => {
     // Wire 1.123: the start it was created with.
     W.WorldInfo.addStartId(b, startId);
     W.WorldInfo.addStartName(b, startName);
+    // Wire 1.128: what a labelled scenario's world says of itself.
+    W.WorldInfo.addScenarioMark(b, mark);
     const world = W.WorldInfo.endWorldInfo(b);
     const season = b.createString("spring");
     // Wire 1.24: today's weather rides on the clock.
@@ -369,6 +372,9 @@ describe("decoders", () => {
       "core:start/kilns_and_copper",
       "Kilns and copper",
     ]);
+    expect(snapshot.world?.scenarioMark).toBe(
+      "This world was started with machines and buildings already in place.",
+    );
     expect(snapshot.clock).toMatchObject({
       minute: 85_320,
       year: 1,

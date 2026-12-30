@@ -209,7 +209,7 @@ impl Population {
     /// not as grain.
     /// `everyone`: every household now, whatever its review day (for tests).
     pub(super) fn seed_from_grain(&mut self, ctx: &Ctx, day: i64, everyone: bool) {
-        let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
+        let params = ctx.params;
         let ci = params.farm.crop;
         let Some(crops) = farm::Crops::of(ctx.catalog, params) else {
             return;

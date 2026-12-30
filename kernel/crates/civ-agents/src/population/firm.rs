@@ -1702,7 +1702,9 @@ impl Population {
     }
 
     /// Closes workshop `id` for `why`: what it holds goes to its owners, or, with nobody left to
-    /// keep it, is left behind.
+    /// keep it, is left behind. Its record stays for good and holds no goods, so the lists of what
+    /// it held go too, its flows to those of all that is gone (L14): every sum of the books still
+    /// finds them.
     pub(super) fn close_firm(&mut self, ctx: &Ctx, id: PermanentId, why: Exit) {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let Some(f) = self.firm(id).filter(|f| f.is_open()) else {
@@ -1750,25 +1752,27 @@ impl Population {
         let place = self.household(owner).map(|x| x.home);
         if let Some(f) = self.firm_mut(id) {
             // What nobody is left to keep is left behind.
-            for (g, kg) in f.stores.iter_mut().enumerate() {
-                if *kg > 0.0 {
-                    f.flows.add(Flow::Departed, g, *kg);
+            for (g, &kg) in f.stores.iter().enumerate() {
+                if kg > 0.0 {
+                    f.flows.add(Flow::Departed, g, kg);
                     f.books.record(
                         Entry {
                             at: now,
                             kind: BookKind::Lost,
                             good: g as u16,
-                            amount: *kg as f32,
+                            amount: kg as f32,
                             other: None,
                         },
                         0.0,
                         keep,
                     );
                 }
-                *kg = 0.0;
             }
-            f.offers.clear();
+            f.stores = Vec::new();
+            f.offers = Vec::new();
             f.closed = Some((now, why));
+            let flows = std::mem::take(&mut f.flows);
+            self.flows_gone.absorb(&flows);
         }
         self.index_closed(id);
         let what = goods

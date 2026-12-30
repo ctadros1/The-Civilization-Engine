@@ -10247,6 +10247,11 @@ fn decode_firms(bytes: &[u8], rules: &Rules) -> Result<Vec<Firm>, LoadError> {
             let why = Exit::from_code(f.exit()).ok_or_else(|| {
                 LoadError::Malformed(format!("firm {fid} closed for reason {}", f.exit()))
             })?;
+            // A closed firm keeps no list of stores (L14), only if it held nothing at all: one
+            // that did stays as it was saved, for the checks to refuse.
+            if stores.iter().all(|&kg| kg == 0.0) {
+                stores = Vec::new();
+            }
             Some((time(f.closed_at()), why))
         } else {
             None

@@ -10,7 +10,7 @@ use std::sync::OnceLock;
 use civ_agents::firm::{BookKind, Exit, Firm};
 use civ_agents::history::ChronicleKind;
 use civ_agents::market::Market;
-use civ_agents::person::{Step, Target};
+use civ_agents::person::{Flow, Flows, Step, Target};
 use civ_agents::{Population, population};
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
@@ -869,7 +869,14 @@ fn a_workshop_holds_its_kiln_wears_it_on_its_books_and_draws_it_back_when_it_clo
     let kilns = |sim: &Sim| {
         (
             sim.people().household(maker).expect("maker").stores[kiln],
-            sim.people().firm(firm).expect("firm").stores[kiln],
+            // A closed workshop keeps no stores.
+            sim.people()
+                .firm(firm)
+                .expect("firm")
+                .stores
+                .get(kiln)
+                .copied()
+                .unwrap_or(0.0),
         )
     };
     // Something that is not a fixed tool is never a station.
@@ -1537,4 +1544,148 @@ fn the_index_of_workshops_finds_what_a_walk_of_them_all_does() {
     let fresh = keepers(&loaded, b)[0];
     found(&mut loaded, fresh, sickle);
     index_agrees(&loaded, "one founded after loading");
+}
+
+#[test]
+fn a_closed_workshop_lets_go_of_what_it_held_and_every_good_is_still_accounted_for() {
+    // L14: a closed workshop's record stays for good, so the lists of what it held go with it:
+    // its goods to its owners or left behind, its flows to those of all that is gone.
+    let mut sim = two_villages();
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let rules = sim.rules().clone();
+    let goods = &rules.catalog.goods;
+    let good = |id: &str| goods.iter().position(|d| d.id == id).expect(id);
+    let (kiln, brick) = (good("core:good/kiln"), good("core:good/brick"));
+    let fire = rules
+        .catalog
+        .activities
+        .iter()
+        .position(|a| a.id == "core:activity/fire_bricks")
+        .expect("fire_bricks");
+    let (stays, leaves) = (keepers(&sim, a)[0], keepers(&sim, b)[0]);
+    for (h, _) in [stays, leaves] {
+        set(
+            &mut sim,
+            h,
+            &[
+                ("core:good/kiln", 1.0),
+                ("core:good/clay", 400.0),
+                ("core:good/firewood", 400.0),
+            ],
+        );
+    }
+    let start = held(sim.people());
+    let mut shops = Vec::new();
+    for keeper in [stays, leaves] {
+        let firm = found(&mut sim, keeper, brick);
+        sim.with_ctx_for_tests(|pop, ctx| {
+            assert!(pop.put_in_station(ctx, firm, kiln, 1.0));
+            pop.firm_make_for_tests(ctx, keeper.1, fire, 480, firm);
+        });
+        let f = sim.people().firm(firm).expect("a workshop");
+        assert!(f.stores[brick] > 0.0 && f.stores[kiln] > 0.0);
+        shops.push(firm);
+    }
+    let balanced = |sim: &Sim, when: &str| {
+        let end = held(sim.people());
+        let gaps = population::unaccounted(goods.len(), (&start.0, &start.1), (&end.0, &end.1));
+        assert!(gaps.is_empty(), "{when}, unaccounted for: {gaps:?}");
+    };
+    let let_go = |sim: &Sim, id: PermanentId| {
+        let f = sim.people().firm(id).expect("on record");
+        assert!(!f.is_open());
+        assert!(f.stores.is_empty() && f.offers.is_empty());
+        assert_eq!(f.flows, Flows::default());
+        assert!(!f.books.months.is_empty(), "its books stay");
+    };
+    balanced(&sim, "before any closes");
+
+    // Closed by its owners: the kiln and the bricks are theirs again.
+    let kg = |sim: &Sim, h: PermanentId, g: usize| sim.people().household(h).expect("it").stores[g];
+    let (had, bricks) = {
+        let f = sim.people().firm(shops[0]).expect("a workshop");
+        (f.stores[kiln], f.stores[brick])
+    };
+    let before = (kg(&sim, stays.0, kiln), kg(&sim, stays.0, brick));
+    sim.with_ctx_for_tests(|pop, ctx| pop.close_firm_for_tests(ctx, shops[0], Exit::Idle));
+    let_go(&sim, shops[0]);
+    assert!((kg(&sim, stays.0, kiln) - before.0 - had).abs() < 1e-9);
+    assert!((kg(&sim, stays.0, brick) - before.1 - bricks).abs() < 1e-9);
+    balanced(&sim, "closed by its owners");
+
+    // Its owners gone to the other village: what it held is left behind.
+    let gone = |sim: &Sim| sim.people().flows().get(Flow::Departed, kiln).abs();
+    let (left, had) = (
+        gone(&sim),
+        sim.people().firm(shops[1]).expect("a workshop").stores[kiln],
+    );
+    sim.with_ctx_for_tests(|pop, ctx| pop.relocate_for_tests(ctx, leaves.0, a));
+    let_go(&sim, shops[1]);
+    assert!((gone(&sim) - left - had).abs() < 1e-9);
+    balanced(&sim, "left by its owners");
+
+    // Its page is told as ever, and days on every sum still holds.
+    for &id in &shops {
+        assert!(frames::firms::firm_response(&sim, id.get()).is_ok());
+    }
+    sim.advance_minutes(2 * 24 * 60).expect("advances");
+    balanced(&sim, "two days on");
+
+    // Saved as it always was, whether the list is gone or full of nothing, and loaded without it.
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let saves = SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("save dir");
+    let bytes = |sim: &Sim| {
+        let sections = persist::encode_sections(sim);
+        let firms = sections.into_iter().find(|s| s.tag.to_string() == "firms");
+        firms.expect("a section of firms").bytes
+    };
+    let slim = bytes(&sim);
+    for f in &mut sim.people_mut_for_tests().firms {
+        if !f.is_open() {
+            f.stores = vec![0.0; goods.len()];
+        }
+    }
+    assert!(bytes(&sim) == slim, "the save is what it was");
+    let saved = persist::save(&mut sim, &saves, SaveKind::Manual, "closed").expect("saves");
+    let loaded = persist::load(&saved.path, content()).expect("loads");
+    for &id in &shops {
+        let f = loaded.people().firm(id).expect("on record");
+        assert!(!f.is_open() && f.stores.is_empty());
+    }
+    assert!(bytes(&loaded) == slim, "saved again, the same");
+}
+
+#[test]
+fn a_save_whose_closed_workshop_holds_goods_is_refused() {
+    // L14: loading lets go only a list of nothing at all; however little a closed workshop holds,
+    // the save is wrong and says so.
+    let mut sim = two_villages();
+    let a = sim.land().settlements[0].id;
+    let goods = sim.rules().catalog.goods.clone();
+    let brick = goods
+        .iter()
+        .position(|d| d.id == "core:good/brick")
+        .expect("brick");
+    let keeper = keepers(&sim, a)[0];
+    let firm = found(&mut sim, keeper, brick);
+    sim.with_ctx_for_tests(|pop, ctx| pop.close_firm_for_tests(ctx, firm, Exit::Idle));
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let saves = SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("save dir");
+    for kg in [2.0, 1e-300, -1e-300] {
+        let pop = sim.people_mut_for_tests();
+        let f = pop.firms.iter_mut().find(|f| f.id == firm).expect("it");
+        f.stores = vec![0.0; goods.len()];
+        f.stores[brick] = kg;
+        let saved = persist::save(&mut sim, &saves, SaveKind::Manual, "holds").expect("saves");
+        match persist::load(&saved.path, content()) {
+            Err(persist::LoadError::Invalid(problems)) => {
+                assert!(
+                    problems.iter().any(|p| p.contains("outlived it")),
+                    "{kg} kg: {problems:?}"
+                );
+            }
+            Err(e) => panic!("{kg} kg: refused for something else: {e}"),
+            Ok(_) => panic!("{kg} kg: a closed workshop holding goods was taken"),
+        }
+    }
 }

@@ -339,6 +339,11 @@ impl Population {
                 MATERIAL_DEPTH,
             );
             for s in short.rows() {
+                // Food that goes into it is not worked for here: what its own table is short of
+                // comes first, and is weighed as food.
+                if !self.may_ask(ctx, s.good) {
+                    continue;
+                }
                 let fuel = goods
                     .get(s.good)
                     .is_some_and(|d| d.purpose == GoodUse::Fuel);

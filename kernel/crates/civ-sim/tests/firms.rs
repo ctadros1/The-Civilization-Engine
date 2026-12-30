@@ -1463,6 +1463,7 @@ fn the_index_of_workshops_finds_what_a_walk_of_them_all_does() {
     };
 
     // Founded, and founded again: the same one.
+    let own = sim.people().open_firms().count();
     let one = found(&mut sim, here[0], brick);
     index_agrees(&sim, "one founded");
     assert_eq!(found(&mut sim, here[0], brick), one);
@@ -1471,7 +1472,7 @@ fn the_index_of_workshops_finds_what_a_walk_of_them_all_does() {
     let three = found(&mut sim, here[2], brick);
     let far = found(&mut sim, there[0], brick);
     index_agrees(&sim, "five founded");
-    assert_eq!(sim.people().open_firms().count(), 5);
+    assert_eq!(sim.people().open_firms().count(), own + 5);
 
     // Closed, and another set up in its place by the same household.
     sim.with_ctx_for_tests(|pop, ctx| pop.close_firm_for_tests(ctx, two, Exit::Idle));

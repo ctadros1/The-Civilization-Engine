@@ -74,8 +74,10 @@ pub const SAVE_ENGINE_TAG: [u8; 8] = *b"TCE\0\0\0\0\0";
 /// their bodies in it, so that an older one gains, once, the bodies of rules added since (B18; it
 /// was built as 233, which was never released and is refused). 236: what the drives of each
 /// household and workshop have given today, and the fuel burned for it (B17). 237: what each
-/// household's life went to, season by season, and the pace of finding (slice B06).
-pub const SAVE_SCHEMA_VERSION: u32 = 237;
+/// household's life went to, season by season, and the pace of finding (slice B06). 242: the day
+/// lived by household and spread over the clock, as far as it is lived (`docs/briefs/live-scale.md`
+/// L06); 238 to 241 are claimed by work not in this build and are refused.
+pub const SAVE_SCHEMA_VERSION: u32 = 242;
 /// File extension of save generations.
 pub const SAVE_EXTENSION: &str = "tcesave";
 

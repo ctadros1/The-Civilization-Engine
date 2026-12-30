@@ -118,7 +118,7 @@ mod wires;
 pub use boating::{LeftKind, VehiclesLeft};
 pub use contagion::{HANDLED_SWEEP_M2_PER_H, HandledProbe};
 pub use crime::TakeProbe;
-pub use day_queue::LAST_DUE_MIN;
+pub use day_queue::{LAST_DUE_MIN, SavedCrew, SavedDay};
 pub use destructor::{REFUSE, engine_evening_kg};
 pub use fire::softening;
 pub use founding::FoundParts;

@@ -11,6 +11,7 @@
 
 use std::collections::VecDeque;
 
+use super::firm::HeldSession;
 use super::resolution::{DayLived, PlaceDay};
 use super::*;
 
@@ -75,6 +76,46 @@ impl DayQueue {
     }
 }
 
+/// A day under way as a save keeps it ([`Population::saved_day`]): what the queue holds and what
+/// the place half lived has left for its close, with people and settlements by their ids.
+#[derive(Clone, Debug)]
+pub struct SavedDay {
+    /// The midnight that begins the day.
+    pub midnight: SimTime,
+    /// The approximations made as it began.
+    pub approx: Approximations,
+    /// The settlements household-resolved for it.
+    pub resolved: BTreeSet<PermanentId>,
+    /// Those of them held Detailed.
+    pub held: BTreeSet<PermanentId>,
+    /// The places left, in id order, each with its households still to live the day and the minute
+    /// of the day each is due.
+    pub places: Vec<(PermanentId, Vec<(PermanentId, u16)>)>,
+    /// Who kept company at the first place's hearth: the minutes, and for how many sessions.
+    pub company: Vec<(PermanentId, u32, u32)>,
+    /// Its members' minutes from waking to the next midnight away from company and at the hearth,
+    /// and that span.
+    pub relating: Vec<(PermanentId, f64, f64, f64)>,
+    /// The sessions at its works' machines that want a crew.
+    pub crews: Vec<SavedCrew>,
+    /// The hours given each technique at each household, by one learning it or, where nobody is
+    /// named, by those knowing it together.
+    pub alongside: Vec<(PermanentId, u16, Option<PermanentId>, f64)>,
+}
+
+/// A session at a works' machine that wants a crew, as a save keeps it.
+#[derive(Clone, Copy, Debug)]
+pub struct SavedCrew {
+    /// The works.
+    pub works: PermanentId,
+    /// Who came.
+    pub who: PermanentId,
+    /// The activity worked, by its place in the content.
+    pub activity: u16,
+    /// How many minutes.
+    pub minutes: u32,
+}
+
 /// The minute of the day a household is due whose day comes after that of `before` of the `all`
 /// members queued: the work is spread by how many live it, from 00:01 on.
 fn due_minute(before: usize, all: usize) -> u16 {
@@ -114,6 +155,92 @@ impl Population {
             .iter()
             .flat_map(|q| &q.places)
             .flat_map(|p| p.households.iter().copied())
+    }
+
+    /// The day under way, for a save. A session at a machine of someone who has died since is left
+    /// out: it is let go at the place's close.
+    pub fn saved_day(&self, catalog: &Catalog) -> Option<SavedDay> {
+        let q = self.day_queue.as_ref()?;
+        let learning = self.alongside.groups().into_iter().flat_map(|(h, t, l)| {
+            l.into_iter()
+                .map(move |(who, hours)| (h, t as u16, Some(who), hours))
+        });
+        let knowing = self
+            .alongside
+            .held
+            .iter()
+            .map(|(&(h, t), &hours)| (h, t as u16, None, hours));
+        Some(SavedDay {
+            midnight: q.midnight,
+            approx: q.approx,
+            resolved: q.resolved.clone(),
+            held: q.held.clone(),
+            places: q
+                .places
+                .iter()
+                .map(|p| (p.settlement, p.households.iter().copied().collect()))
+                .collect(),
+            company: q.half.company.clone(),
+            relating: q.half.relating.clone(),
+            crews: self
+                .crew_held
+                .iter()
+                .filter_map(|s| {
+                    Some(SavedCrew {
+                        works: s.works,
+                        who: self.people.get(s.who)?.id,
+                        activity: catalog.index_of(&s.def.id)? as u16,
+                        minutes: s.minutes,
+                    })
+                })
+                .collect(),
+            alongside: learning.chain(knowing).collect(),
+        })
+    }
+
+    /// Takes up the day a save kept, into a population just loaded: its places are household-
+    /// resolved, their people parked as they were saved, until the next midnight.
+    pub fn restore_day(&mut self, day: SavedDay, catalog: &Catalog) {
+        self.resolved.clone_from(&day.resolved);
+        self.held.clone_from(&day.held);
+        self.crew_held = day
+            .crews
+            .iter()
+            .filter_map(|c| {
+                Some(HeldSession {
+                    works: c.works,
+                    def: catalog.activities.get(usize::from(c.activity))?.clone(),
+                    who: *self.index.get(&c.who)?,
+                    minutes: c.minutes,
+                })
+            })
+            .collect();
+        for (household, technique, learner, hours) in day.alongside {
+            let t = usize::from(technique);
+            match learner {
+                Some(who) => self.alongside.attend(household, t, who, hours),
+                None => self.alongside.give(household, t, hours),
+            }
+        }
+        self.day_queue = Some(Box::new(DayQueue {
+            midnight: day.midnight,
+            approx: day.approx,
+            resolved: day.resolved,
+            held: day.held,
+            places: day
+                .places
+                .into_iter()
+                .map(|(settlement, households)| PlaceLeft {
+                    settlement,
+                    households: households.into(),
+                })
+                .collect(),
+            half: PlaceDay {
+                company: day.company,
+                relating: day.relating,
+            },
+            loaded: true,
+        }));
     }
 
     /// The resolutions were set by hand, which a day come with a loaded world waits for.

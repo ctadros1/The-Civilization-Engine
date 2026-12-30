@@ -1,5 +1,5 @@
 //! What a machine is worth wanting for (breadth first, slice B08; ADR-0048): a held engine has its
-//! fuel made for it.
+//! fuel made for it, and one yet to be built pulls by what it would bring over its years.
 
 use std::path::Path;
 use std::sync::OnceLock;
@@ -10,6 +10,7 @@ use civ_agents::person::Flow;
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_core::time::MINUTES_PER_DAY;
+use civ_land::power::Installation;
 use civ_sim::{NewWorld, Sim};
 
 fn content() -> &'static ContentRegistry {
@@ -220,4 +221,227 @@ fn a_household_resolved_day_makes_it_too() {
     }
     let gas = made(&sim) - before;
     assert!((gas - 18.0).abs() < 0.5, "{gas} kg of gas");
+}
+
+/// The largest household with a home begun and someone grown, and one of those, ten days on. Its
+/// home is finished, it has food for years and no lamp, and that one knows `techniques`.
+fn a_house(sim: &mut Sim, techniques: &[&str]) -> (PermanentId, PermanentId) {
+    sim.advance_minutes(10 * MINUTES_PER_DAY).expect("lives");
+    let now = sim.now();
+    let (_, building, h, who) = sim
+        .land()
+        .buildings
+        .iter()
+        .filter(|b| sim.rules().catalog.is_dwelling(&b.spec.program))
+        .filter_map(|b| {
+            let x = sim.people().household(b.household)?;
+            let who = x.members.iter().copied().find(|&m| {
+                sim.people()
+                    .person(m)
+                    .is_some_and(|p| (20.0..60.0).contains(&p.age_years(now)))
+            })?;
+            Some((x.members.len(), b.id, x.id, who))
+        })
+        .max()
+        .expect("a home with someone grown");
+    for b in &mut sim.land_mut_for_tests().buildings {
+        if b.id == building {
+            b.stage = civ_grammar::Stage::ALL.len() as _;
+        }
+    }
+    teach(sim, who, techniques);
+    set(sim, h, &[("grain", 100_000.0)]);
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        for (kg, g) in x.stores.iter_mut().zip(&content().catalog.goods) {
+            if g.light.is_some() {
+                *kg = 0.0;
+            }
+        }
+    }
+    (h, who)
+}
+
+/// Gives `owner` a fall of water, its headrace dug, that turns a wheel at `kw` kilowatts.
+fn give_fall(sim: &mut Sim, owner: PermanentId, kw: f64) {
+    let id = sim.allocate_id_for_tests();
+    let home = sim.people().household(owner).expect("a home").home;
+    let land = sim.land_mut_for_tests();
+    land.installations.push(Installation {
+        id,
+        reach: 0,
+        at: [f64::from(home.0), f64::from(home.1)],
+        head_m: 2.0,
+        race_m3s: 0.5,
+        efficiency: 0.3,
+        rated_kw: kw,
+        owner,
+        building: None,
+    });
+    land.reach_discharges[0] = 50.0;
+}
+
+/// Makes good `id` take `hours` of work to build and nothing else, in this world alone.
+fn costs(sim: &mut Sim, id: &str, hours: f64) {
+    let g = good(id);
+    let rules = sim.rules_mut_for_tests().expect("rules of its own");
+    for r in &mut rules.catalog.recipes {
+        if r.outputs.first().is_some_and(|o| o.0 == g) {
+            r.unit_h = hours;
+            r.inputs.clear();
+            r.session_inputs.clear();
+            r.tools.clear();
+        }
+    }
+}
+
+/// How many times over machine `id` would repay household `h`.
+fn times(sim: &mut Sim, h: PermanentId, id: &str) -> f64 {
+    sim.with_ctx_for_tests(|pop, ctx| pop.times_over_for_tests(ctx, h, good(id)))
+}
+
+#[test]
+fn a_dynamo_is_worth_the_light_of_its_years_to_a_household_sure_of_its_food() {
+    let mut sim = world();
+    let (h, _) = a_house(&mut sim, &["dynamo"]);
+    costs(&mut sim, "dynamo", 600.0);
+    assert_eq!(times(&mut sim, h, "dynamo"), 0.0, "nothing to turn it");
+    give_fall(&mut sim, h, 2.0);
+    let whole = times(&mut sim, h, "dynamo");
+    assert!(whole > 1.0, "{whole}");
+    // Twice the work is worth half as much of it, and one of more work than it saves, nothing.
+    costs(&mut sim, "dynamo", 1_200.0);
+    let half = times(&mut sim, h, "dynamo");
+    assert!((half / whole - 0.5).abs() < 1e-9, "{half} of {whole}");
+    costs(&mut sim, "dynamo", 1.0e6);
+    assert_eq!(times(&mut sim, h, "dynamo"), 0.0);
+    costs(&mut sim, "dynamo", 600.0);
+    // Five years of evenings in place of twenty: more than a quarter of the worth, since the first
+    // years count for most.
+    let life = |sim: &mut Sim, hours: f64| {
+        let rules = sim.rules_mut_for_tests().expect("rules of its own");
+        let d = &mut rules.catalog.goods[good("dynamo")];
+        std::mem::replace(&mut d.tool.as_mut().expect("a tool").life_h, hours)
+    };
+    let was = life(&mut sim, 5.0 * 4.0 * 365.0);
+    let short = times(&mut sim, h, "dynamo") / whole;
+    let expected = (1.0 - (-0.25f64).exp()) / (1.0 - (-1.0f64).exp());
+    assert!((short - expected).abs() < 1e-9, "{short}, not {expected}");
+    life(&mut sim, was);
+    // Its own home's light is most of it: without a roof over it, less.
+    for b in &mut sim.land_mut_for_tests().buildings {
+        if b.household == h {
+            b.stage = 0;
+        }
+    }
+    assert!(times(&mut sim, h, "dynamo") < whole);
+}
+
+#[test]
+fn an_engine_is_charged_for_the_dynamo_it_has_yet_to_stand_beside() {
+    let mut sim = world();
+    let (h, _) = a_house(&mut sim, &["dynamo", "gas_engine"]);
+    costs(&mut sim, "dynamo", 600.0);
+    costs(&mut sim, "gas_engine", 800.0);
+    let both = times(&mut sim, h, "gas_engine");
+    assert!(both > 1.0, "{both}");
+    set(&mut sim, h, &[("dynamo", 1.0)]);
+    let alone = times(&mut sim, h, "gas_engine");
+    assert!((alone / both - 1_400.0 / 800.0).abs() < 1e-9, "{alone}");
+    // Where water falls, that would turn the dynamo for nothing.
+    give_fall(&mut sim, h, 2.0);
+    assert_eq!(times(&mut sim, h, "gas_engine"), 0.0);
+}
+
+#[test]
+fn a_wheel_is_worth_the_grinding_it_spares() {
+    let mut sim = world();
+    let (h, _) = a_house(&mut sim, &["rotary_quern", "jointed_frame", "water_wheel"]);
+    costs(&mut sim, "water_wheel", 100.0);
+    assert_eq!(times(&mut sim, h, "water_wheel"), 0.0, "no fall to turn it");
+    give_fall(&mut sim, h, 2.0);
+    let worth = times(&mut sim, h, "water_wheel");
+    assert!(worth > 1.0, "{worth}");
+    costs(&mut sim, "water_wheel", 1.0e6);
+    assert_eq!(times(&mut sim, h, "water_wheel"), 0.0);
+}
+
+#[test]
+fn someone_builds_a_machine_for_its_years_and_a_hungry_house_does_not() {
+    let mut sim = world();
+    let building = activity("build_dynamo");
+    let (h, who) = a_house(&mut sim, &["dynamo"]);
+    give_fall(&mut sim, h, 2.0);
+    costs(&mut sim, "dynamo", 600.0);
+    to_morning(&mut sim);
+    nothing_but(&mut sim, &[building]);
+    let points = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.decide_now_for_tests(ctx, who));
+        let p = sim.people().person(who).expect("them");
+        let r = p.receipts.back().expect("a receipt");
+        let weighed = [Some(&r.chosen), r.runner_up.as_ref()]
+            .into_iter()
+            .flatten()
+            .find(|s| usize::from(s.def) == building)
+            .unwrap_or_else(|| panic!("building was not weighed: {:?}", r.excluded));
+        let of = |reason| -> f32 {
+            let terms = weighed.terms.iter().filter(|t| t.reason == reason);
+            terms.map(|t| t.points).sum()
+        };
+        (of(Reason::OverItsLife), of(Reason::Tools))
+    };
+    let w = sim.rules().people.decision.clone();
+    let (life, tools) = points(&mut sim);
+    assert!(f64::from(life) > w.w_tools, "{life}");
+    assert!(f64::from(life) <= w.w_food + 1e-5, "{life}");
+    assert_eq!(tools, 0.0);
+    // One of more work than it saves is wanted as any tool is.
+    costs(&mut sim, "dynamo", 1.0e6);
+    let (life, tools) = points(&mut sim);
+    assert_eq!(life, 0.0);
+    assert!(tools > 0.0);
+    // And so is a good one by a household with nothing to eat.
+    costs(&mut sim, "dynamo", 600.0);
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == h {
+            for (kg, g) in x.stores.iter_mut().zip(&content().catalog.goods) {
+                if g.kcal_per_kg > 0.0 {
+                    *kg = 0.0;
+                }
+            }
+        }
+    }
+    let (life, tools) = points(&mut sim);
+    assert_eq!(life, 0.0);
+    assert!(tools > 0.0);
+}
+
+#[test]
+fn a_household_resolved_day_builds_it_for_its_years_too() {
+    // With a tool counting for nothing as a tool, only what one would bring over its life is left.
+    let built = |hours: f64| {
+        let mut sim = world();
+        let (h, _) = a_house(&mut sim, &["dynamo"]);
+        give_fall(&mut sim, h, 2.0);
+        costs(&mut sim, "dynamo", hours);
+        let rules = sim.rules_mut_for_tests().expect("rules of its own");
+        rules.people.decision.w_tools = 0.0;
+        let home = sim.people().household(h).expect("a home");
+        let settlement = home.settlement.expect("a settled home");
+        sim.set_household_resolved([settlement]);
+        for _ in 0..5 {
+            sim.advance_to_midnight().expect("advances");
+            set(
+                &mut sim,
+                h,
+                &[("bread", 40.0), ("grain", 100_000.0), ("firewood", 900.0)],
+            );
+        }
+        assert!(
+            sim.people().household_resolved().contains(&settlement),
+            "lived by households"
+        );
+        sim.people().household(h).expect("a home").stores[good("dynamo")]
+    };
+    assert_eq!(built(1.0e6), 0.0);
+    assert!(built(600.0) > 0.0);
 }

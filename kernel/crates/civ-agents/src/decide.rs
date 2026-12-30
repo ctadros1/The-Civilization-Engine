@@ -522,6 +522,18 @@ pub struct PatchOption {
     /// over its hours (salvage picked to sell, ADR-0044 §2 as amended 2026-12-17); 0 for none.
     pub sale_kg: f64,
     pub sale_share: f64,
+    /// For a material or fuel wanted for a machine worth more over its life than it costs: what
+    /// bringing it home is worth (slice B08; ADR-0048).
+    pub over_life: Option<OverLife>,
+}
+
+/// What a good is worth to a household toward the machines it is for, weighed over their lives
+/// (ADR-0048): the kilograms they still want, and what each brings nearer, hours of the
+/// household's work.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct OverLife {
+    pub kg: f64,
+    pub hours_kg: f64,
 }
 
 /// A walk to look for a body (M11d): from `at` across to `across` and home, `loop_min` the
@@ -542,6 +554,12 @@ pub struct ProspectWalk {
 pub const PROSPECT_HOPE: f64 = 1.0;
 
 impl PatchOption {
+    /// The hours of its work the household is nearer to, over the life of the machines the good is
+    /// for, by `kg` of it brought home: 0 where it is for none worth that.
+    fn over_life_h(&self, kg: f64) -> f64 {
+        self.over_life.map_or(0.0, |o| kg.min(o.kg) * o.hours_kg)
+    }
+
     /// What bringing `worth` of the materials it is for counts for, and as what: as much as that
     /// for a tool, and the share of its worth a good that meets a want leaves, so that a faint
     /// want never sends anyone out as a missing tool does.
@@ -868,6 +886,9 @@ pub struct MakeOption {
     /// Made at the workshop's own building, once it has one with its roof on (slice O): where,
     /// metres, and the one-way walk there, minutes. `None` for work at home.
     pub site: Option<((f32, f32), f64)>,
+    /// Made toward a machine worth more over its life than it costs: the hours of the household's
+    /// work, over that life, the session brings nearer (slice B08; ADR-0048); 0 for anything else.
+    pub over_life_h: f64,
 }
 
 /// Least of a tool, in standard tools, that still does the work (the last of a worn one).
@@ -1033,6 +1054,29 @@ fn term(terms: &mut Vec<Term>, reason: Reason, points: f64) {
             reason,
             points: points as f32,
         });
+    }
+}
+
+/// The terms of work toward a tool, which counts for `worth` of one for reason `why`, with the
+/// season pressing on it where work waits on the tool. Where it brings a machine nearer by
+/// `life_h` hours of the household's work over that machine's life, and those count for more, they
+/// stand in place of the rest: each as an hour's walk does, and together no more than food does to
+/// a household with none, so that no machine comes before eating (ADR-0048).
+fn tool_terms(
+    terms: &mut Vec<Term>,
+    w: &DecisionParams,
+    (why, worth): (Reason, f64),
+    waited_on: bool,
+    life_h: f64,
+) {
+    let tools = w.w_tools * worth;
+    let waiting = if waited_on { w.w_deadline * worth } else { 0.0 };
+    let life = (w.w_walk_hour * life_h).min(w.w_food);
+    if life > tools + waiting {
+        term(terms, Reason::OverItsLife, life);
+    } else {
+        term(terms, why, tools);
+        term(terms, Reason::Deadline, waiting);
     }
 }
 
@@ -1581,11 +1625,9 @@ pub fn candidates(
                         // (wood for its charcoal), as a material is (M11d, sixth part).
                         let tools = toward(patch.fuel_tool_kg);
                         if tools > 0.0 {
-                            let (why, tools) = patch.toward_tools(tools);
-                            term(&mut terms, why, w.w_tools * tools);
-                            if patch.tool_blocked {
-                                term(&mut terms, Reason::Deadline, w.w_deadline * tools);
-                            }
+                            let toward = patch.toward_tools(tools);
+                            let life_h = patch.over_life_h(kg);
+                            tool_terms(&mut terms, w, toward, patch.tool_blocked, life_h);
                         }
                     }
                     GoodUse::Material | GoodUse::Tool | GoodUse::Store => {
@@ -1613,11 +1655,9 @@ pub fn candidates(
                             Reason::Deadline,
                             w.w_deadline * patch.urgency.clamp(0.0, 2.0) * build,
                         );
-                        let (why, tools) = patch.toward_tools(tools);
-                        term(&mut terms, why, w.w_tools * tools);
-                        if patch.tool_blocked {
-                            term(&mut terms, Reason::Deadline, w.w_deadline * tools);
-                        }
+                        let toward = patch.toward_tools(tools);
+                        let life_h = patch.over_life_h(kg);
+                        tool_terms(&mut terms, w, toward, patch.tool_blocked, life_h);
                     }
                 }
                 term(
@@ -2978,14 +3018,10 @@ pub fn candidates(
                     MakeWorth::Curious { points } => term(&mut terms, Reason::Curiosity, points),
                     MakeWorth::Called { owed } => term(&mut terms, Reason::Tend, w.w_tend * owed),
                     MakeWorth::Tool { tool, need } => {
-                        term(&mut terms, Reason::Tools, w.w_tools * need.clamp(0.0, 1.0));
-                        if blocked.contains(&tool) {
-                            term(
-                                &mut terms,
-                                Reason::Deadline,
-                                w.w_deadline * need.clamp(0.0, 1.0),
-                            );
-                        }
+                        let toward = (Reason::Tools, need.clamp(0.0, 1.0));
+                        // Less of it where the lamp cuts the session short.
+                        let life_h = option.over_life_h * minutes / option.minutes.max(minutes);
+                        tool_terms(&mut terms, w, toward, blocked.contains(&tool), life_h);
                     }
                 }
                 term(
@@ -3612,6 +3648,7 @@ mod tests {
                 worth: MakeWorth::Tool { tool: 0, need: 0.5 },
                 firm: None,
                 site: None,
+                over_life_h: 0.0,
             })
         };
         let makes = |d: usize| d == 2;
@@ -3744,6 +3781,7 @@ mod tests {
                 picks: false,
                 sale_kg: 0.0,
                 sale_share: 0.0,
+                over_life: None,
             })
         };
         let shop = Workshop {
@@ -3827,6 +3865,7 @@ mod tests {
                 picks: false,
                 sale_kg: 0.0,
                 sale_share: 0.0,
+                over_life: None,
             })
         };
         let none = |_: usize| false;
@@ -3907,6 +3946,7 @@ mod tests {
                     picks: false,
                     sale_kg: 0.0,
                     sale_share: 0.0,
+                    over_life: None,
                 })
             };
             let best_make = |_: usize, _: &[usize]| {
@@ -3916,6 +3956,7 @@ mod tests {
                     worth,
                     firm: None,
                     site: None,
+                    over_life_h: 0.0,
                 })
             };
             let shop = Workshop {
@@ -3976,6 +4017,217 @@ mod tests {
         }
     }
 
+    /// The choices of someone whose household lacks a machine none can be worked without: a load of
+    /// its ore half an hour off (0), a session building it (1), rest (2), a meal (3), water (4)
+    /// and wild food (5). `over` is what the ore is worth over the machine's life, and `life_h`
+    /// what the session is.
+    fn toward_a_machine(f: &Facts, over: Option<OverLife>, life_h: f64) -> Vec<Candidate> {
+        let gather = |id: &str, resource: usize| ActivityDef {
+            resource: Some(resource),
+            ..activity(id, Behavior::Gather, Vec::new(), 1.0)
+        };
+        let defs = vec![
+            gather("gather_ore", 0),
+            ActivityDef {
+                max_walk_minutes: 0,
+                ..activity("build", Behavior::Make, Vec::new(), 1.0)
+            },
+            activity("rest", Behavior::Rest, Vec::new(), 1.0),
+            activity("eat", Behavior::Eat, Vec::new(), 1.0),
+            activity("fetch_water", Behavior::FetchWater, Vec::new(), 1.0),
+            gather("gather_plants", 1),
+        ];
+        let patch = |def: usize| {
+            let food = def == 5;
+            Some(PatchOption {
+                patch: def as u32,
+                walk_min: if food { 10.0 } else { 30.0 },
+                kg_per_hour: 20.0,
+                purpose: if food {
+                    GoodUse::Food
+                } else {
+                    GoodUse::Material
+                },
+                kcal_per_kg: if food { 1_000.0 } else { 0.0 },
+                fuel_ratio: 1.0,
+                stored_days: 0.0,
+                need_kg: 0.0,
+                urgency: 1.0,
+                tool_need_kg: if food { 0.0 } else { 2_000.0 },
+                fuel_tool_kg: 0.0,
+                tool_blocked: !food,
+                served: None,
+                at: (50.0, 0.0),
+                deposit: None,
+                by_ride: None,
+                prospect: None,
+                picks: false,
+                sale_kg: 0.0,
+                sale_share: 0.0,
+                over_life: over.filter(|_| !food),
+            })
+        };
+        let make = |_: usize, _: &[usize]| {
+            Ok(MakeOption {
+                units: 0.01,
+                minutes: 180.0,
+                worth: MakeWorth::Tool { tool: 0, need: 0.5 },
+                firm: None,
+                site: None,
+                over_life_h: life_h,
+            })
+        };
+        let shop = Workshop {
+            free_tools: &[0.0],
+            held_tools: &[0.0],
+            best_make: &make,
+            makes_tool: &|d| d == 1,
+            knows: &|_| true,
+            work: &|_| 1.0,
+        };
+        let water = WaterOption {
+            cell: 1,
+            walk_min: 10.0,
+            at: (50.0, 0.0),
+            well: None,
+            lift_min: 0.0,
+        };
+        candidates(
+            &defs,
+            &weights(),
+            f,
+            &limits(),
+            &patch,
+            &|_| Ok(field()),
+            Some(water),
+            &|| None,
+            &|| None,
+            &|| Err(Reason::NoReport),
+            &|| None,
+            Err(Reason::Built),
+            &shop,
+            &|| Err(Reason::NoProblem),
+            &|| Err(Reason::WouldNotTake),
+            &Vec::new,
+        )
+        .0
+    }
+
+    fn scored(cands: &[Candidate], def: u16) -> &Scored {
+        &cands
+            .iter()
+            .find(|c| c.scored.def == def)
+            .unwrap_or_else(|| panic!("{def} is an option"))
+            .scored
+    }
+
+    /// The points option `def` has for `reason`: 0 for none.
+    fn points_for(cands: &[Candidate], def: u16, reason: Reason) -> f32 {
+        scored(cands, def)
+            .terms
+            .iter()
+            .filter(|t| t.reason == reason)
+            .map(|t| t.points)
+            .sum()
+    }
+
+    #[test]
+    fn a_load_for_a_machine_is_worth_what_it_brings_over_the_machines_life() {
+        let ore = |kg: f64, hours_kg: f64| {
+            toward_a_machine(&facts(), Some(OverLife { kg, hours_kg }), 0.0)
+        };
+        let all = |cands: &[Candidate]| -> Vec<(Reason, u32)> {
+            scored(cands, 0)
+                .terms
+                .iter()
+                .map(|t| (t.reason, t.points.to_bits()))
+                .collect()
+        };
+        // A tool nothing is reckoned of over its life counts as it always did: two thirds of a
+        // tool for a full load, and of what work waiting on it adds.
+        let plain = toward_a_machine(&facts(), None, 0.0);
+        let load = 20.0 / 30.0;
+        let w = weights();
+        assert_eq!(
+            points_for(&plain, 0, Reason::Tools),
+            (w.w_tools * load) as f32
+        );
+        assert_eq!(
+            points_for(&plain, 0, Reason::Deadline),
+            (w.w_deadline * load) as f32
+        );
+        assert_eq!(points_for(&plain, 0, Reason::OverItsLife), 0.0);
+        // So does a machine whose load would bring fewer hours nearer than that counts for: 4 to
+        // 6.7.
+        assert_eq!(all(&ore(2_000.0, 0.2)), all(&plain));
+        // One that would bring more is weighed by them, an hour as an hour's walk is, in place of
+        // the rest.
+        for (kg, hours_kg) in [(2_000.0, 0.35), (5.0, 1.4)] {
+            let cands = ore(kg, hours_kg);
+            let points = points_for(&cands, 0, Reason::OverItsLife);
+            assert!((points - 7.0).abs() < 1e-5, "{points} for {kg} kg");
+            assert_eq!(points_for(&cands, 0, Reason::Tools), 0.0);
+            assert_eq!(points_for(&cands, 0, Reason::Deadline), 0.0);
+        }
+        // And never above what an empty store of food is.
+        let best = points_for(&ore(2_000.0, 100.0), 0, Reason::OverItsLife);
+        assert_eq!(best, w.w_food as f32);
+    }
+
+    #[test]
+    fn a_machine_worth_its_work_is_built_in_place_of_resting_and_another_is_not() {
+        let build = |life_h: f64| toward_a_machine(&facts(), None, life_h);
+        let idle = scored(&build(0.0), 2).total;
+        let faint = build(0.0);
+        assert_eq!(points_for(&faint, 1, Reason::OverItsLife), 0.0);
+        assert!(scored(&faint, 1).total < idle, "half a tool, three hours");
+        let worth_it = build(6.0);
+        assert!((points_for(&worth_it, 1, Reason::OverItsLife) - 6.0).abs() < 1e-5);
+        assert!(scored(&worth_it, 1).total > idle);
+        // By a lamp that lasts half the session, half of it.
+        let dusk = Facts {
+            dark: true,
+            daylight_left_min: 0.0,
+            lamp_min: 90.0,
+            ..facts()
+        };
+        let lit = toward_a_machine(&dusk, None, 6.0);
+        assert!((points_for(&lit, 1, Reason::OverItsLife) - 3.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn no_machine_comes_before_eating_drinking_or_an_empty_store() {
+        let best = Some(OverLife {
+            kg: 2_000.0,
+            hours_kg: 1.0e6,
+        });
+        let at = |f: Facts| toward_a_machine(&f, best, 1.0e6);
+        let first = |f: Facts, need: u16, why: &str| {
+            let cands = at(f);
+            let need = scored(&cands, need).total;
+            for machine in [0, 1] {
+                let pull = scored(&cands, machine).total;
+                assert!(need > pull, "{why}: {need} to {pull}");
+            }
+        };
+        let hungry = Facts {
+            hunger: 1.0,
+            has_food: true,
+            ..facts()
+        };
+        first(hungry, 3, "a meal");
+        let dry = Facts {
+            water_days: 0.0,
+            ..facts()
+        };
+        first(dry, 4, "water");
+        let empty = Facts {
+            food_days: 0.0,
+            ..facts()
+        };
+        first(empty, 5, "food");
+    }
+
     #[test]
     fn work_at_home_runs_by_lamplight_after_dark_as_long_as_the_fuel_lasts() {
         // M10b slice DU (ADR-0034 §9): daylight-only making at home may run after dark by the
@@ -3995,6 +4247,7 @@ mod tests {
                 worth: MakeWorth::Tool { tool: 0, need: 0.5 },
                 firm: None,
                 site: None,
+                over_life_h: 0.0,
             })
         };
         let shop = Workshop {
@@ -4152,6 +4405,7 @@ mod tests {
                     worth: MakeWorth::Sale { share: 0.5 },
                     firm: Some(firm),
                     site,
+                    over_life_h: 0.0,
                 })
             }
         };
@@ -4189,6 +4443,7 @@ mod tests {
                     },
                     firm: None,
                     site: None,
+                    over_life_h: 0.0,
                 })
             }
         };

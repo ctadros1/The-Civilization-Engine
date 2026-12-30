@@ -3761,6 +3761,9 @@ pub(super) struct MaterialWants<'a> {
     pub short: &'a mut super::shortfall::ShortList,
     /// What the one this is asked for counts for ([`super::shortfall::Short::share`]).
     pub counts: f64,
+    /// How many times over the machine this is for would repay all its hours
+    /// ([`Population::times_over`]); 0 for anything else.
+    pub times: f64,
     /// What it holds of a good beyond its hearth's keep.
     pub beyond_hearth: &'a dyn Fn(usize) -> f64,
     /// The catalogue's makers, and what its ways are weighed by ([`way_to_material`]).
@@ -3787,6 +3790,11 @@ impl MaterialWants<'_> {
         row.blocked |= blocked;
         if short > 0.0 {
             row.share = row.share.max(self.counts);
+        }
+        // A fuel is counted below, by what its hearth can spare.
+        let good = catalog.goods.get(g);
+        if self.times > 0.0 && good.is_none_or(|d| d.purpose != GoodUse::Fuel) {
+            row.over_life(short, self.times);
         }
         if depth == 0 {
             return;
@@ -3819,6 +3827,7 @@ impl MaterialWants<'_> {
                 row.fuel_kg += more;
                 if more > 0.0 {
                     row.share = row.share.max(self.counts);
+                    row.over_life(more, self.times);
                 }
             }
             self.toward(catalog, held, (t, need, blocked), (i, a), depth - 1);

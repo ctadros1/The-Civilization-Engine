@@ -32,7 +32,7 @@ const WORKED_HOURS: f64 = 8.0;
 
 /// The most years a drive's gain is counted over, whatever its life, as an engine's at a pit is (a
 /// design prior).
-const MAX_DRIVE_YEARS: f64 = 20.0;
+pub(super) const MAX_DRIVE_YEARS: f64 = 20.0;
 
 /// What a machine would save its household: hours of its own work a year, and the years that is
 /// counted for.
@@ -185,7 +185,7 @@ pub fn turning(stores: &[f64], g: usize) -> f64 {
 }
 
 /// The whole dynamos of good `g` in `stores`: one partly built, or worn below whole, turns nothing.
-fn whole(stores: &[f64], g: usize) -> f64 {
+pub(super) fn whole(stores: &[f64], g: usize) -> f64 {
     (stores.get(g).copied().unwrap_or(0.0) + 1e-9)
         .floor()
         .max(0.0)
@@ -210,7 +210,7 @@ fn knows_powered_way(catalog: &Catalog, knows: &dyn Fn(usize) -> bool) -> bool {
 
 /// The kilowatts one of a drive of power `p` gives running: its rating, and for the sky's the share
 /// of it a day's wind or sun gives.
-fn running_kw(p: &GoodPower) -> f64 {
+pub(super) fn running_kw(p: &GoodPower) -> f64 {
     let share = if p.source == PowerSource::Sky {
         p.share.clamp(0.0, 1.0)
     } else {
@@ -1086,7 +1086,7 @@ impl Population {
     /// The hours a kilowatt-hour of the work of a drive of power `p` would cost household `hh` at
     /// `price`, beside its own wear: nothing of the sky's, an engine's fuel, or what is paid for a
     /// motor's current. `None` where it can put no figure on it.
-    fn drive_kwh_h(
+    pub(super) fn drive_kwh_h(
         &self,
         ctx: &Ctx,
         hh: &Household,
@@ -1113,7 +1113,7 @@ impl Population {
     /// What drive good `g` of power `p`, a kilowatt-hour of its work costing `kwh_h`, would save
     /// household `hh`: by the powered way it knows and has the other tools for that saves it most
     /// over the years. `None` where it has no such way it can put a figure on.
-    fn drive_saves(
+    pub(super) fn drive_saves(
         &self,
         ctx: &Ctx,
         hh: &Household,

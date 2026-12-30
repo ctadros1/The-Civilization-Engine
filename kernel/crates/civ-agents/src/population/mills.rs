@@ -37,7 +37,7 @@ const MILL_SPACING_M: f64 = 50.0;
 pub(crate) const TOLL_SHARE: f64 = 1.0 / 16.0;
 /// Hours a year keeping a mill asks: dressing its stones and clearing its race (a design prior,
 /// logged as a NUDGE in PROJECT_PLAN: reckoned in the choice, not yet worked).
-const MILL_UPKEEP_H: f64 = 100.0;
+pub(super) const MILL_UPKEEP_H: f64 = 100.0;
 /// The fewest days between two counts from which a year's making is read.
 const MIN_SEEN_DAYS: i64 = 180;
 

@@ -123,6 +123,11 @@ impl<'a, 'c> Ways<'a, 'c> {
         Some((interpolate(&s.speed, level).max(1e-6), quality.max(1e-6)))
     }
 
+    /// The recipes that make good `g`, in the catalogue's order.
+    pub(super) fn makers(&self, g: usize) -> &[usize] {
+        self.lookup.makers(g)
+    }
+
     /// The pace of [`Self::pace`] alone.
     pub(super) fn speed(&self, r: &RecipeDef) -> Option<f64> {
         self.pace(r).map(|(speed, _)| speed)
@@ -132,7 +137,7 @@ impl<'a, 'c> Ways<'a, 'c> {
     /// cost; salvage at the fewer of picking it and of buying it; a dug good, which its own costs
     /// leave out, at its hours of digging; or, for what is made of such a good (an oven of clay),
     /// the least of the ways it knows of making it, `depth` steps back.
-    fn price(&self, g: usize, depth: u32) -> Option<f64> {
+    pub(super) fn price(&self, g: usize, depth: u32) -> Option<f64> {
         if let Some(&p) = self.prices.borrow().get(&(g, depth)) {
             return p;
         }
@@ -470,7 +475,7 @@ pub(super) fn works<'a>(
 
 /// The most of its first output a session of recipe `r` gives, or a day's work of it where it
 /// sets no most.
-fn full_batch(r: &RecipeDef) -> f64 {
+pub(super) fn full_batch(r: &RecipeDef) -> f64 {
     let per = r.outputs.first().map_or(1.0, |&(_, a)| a);
     let units = if r.max_units > 0.0 {
         r.max_units

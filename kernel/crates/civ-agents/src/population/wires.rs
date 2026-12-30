@@ -66,7 +66,7 @@ pub(super) fn hours_per_kcal(
 
 impl Population {
     /// The dynamos of the catalogue, by good index.
-    fn dynamo_goods(ctx: &Ctx) -> Vec<usize> {
+    pub(super) fn dynamo_goods(ctx: &Ctx) -> Vec<usize> {
         ctx.catalog
             .goods
             .iter()
@@ -196,7 +196,11 @@ impl Population {
 
     /// What an hour of light is worth to household `x`, whose own costs are `costs`, in hours of its
     /// own: an hour of its work, or of a lamp it holds whole, the least.
-    fn light_hour_h(x: &Household, goods: &[crate::params::GoodDef], costs: &[Option<f64>]) -> f64 {
+    pub(super) fn light_hour_h(
+        x: &Household,
+        goods: &[crate::params::GoodDef],
+        costs: &[Option<f64>],
+    ) -> f64 {
         goods
             .iter()
             .enumerate()

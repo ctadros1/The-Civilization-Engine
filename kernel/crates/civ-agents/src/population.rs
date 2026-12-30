@@ -84,6 +84,7 @@ mod levees;
 mod licences;
 mod life;
 mod loads;
+mod machines;
 mod made_of;
 mod market;
 mod mending;
@@ -6355,6 +6356,7 @@ impl Population {
                                 picks: false,
                                 sale_kg: 0.0,
                                 sale_share: 0.0,
+                                over_life: short.trip_over_life(),
                             },
                         ));
                     }
@@ -6430,6 +6432,7 @@ impl Population {
                         picks: false,
                         sale_kg: 0.0,
                         sale_share: 0.0,
+                        over_life: None,
                     });
                 };
                 // Out to the pit on a line's train (M10b slice DX, fourth part), where the ride's
@@ -6506,6 +6509,7 @@ impl Population {
                 picks: true,
                 sale_kg,
                 sale_share,
+                over_life: short.trip_over_life(),
             })
         };
         let find_patch = |def: usize| -> Option<PatchOption> {
@@ -6616,6 +6620,7 @@ impl Population {
                             picks: false,
                             sale_kg: 0.0,
                             sale_share: 0.0,
+                            over_life: short.trip_over_life(),
                         },
                     ));
                 }
@@ -6838,6 +6843,7 @@ impl Population {
                     },
                     firm: None,
                     site: None,
+                    over_life_h: 0.0,
                 });
             }
             // The hearth's days of a fuel are kept from a recipe that makes no food, as they are
@@ -6884,6 +6890,7 @@ impl Population {
                     },
                     firm: None,
                     site: None,
+                    over_life_h: 0.0,
                 });
             }
             // A batch runs unattended (M10a slice DP, ADR-0033 §2): while one of this recipe is
@@ -7112,12 +7119,25 @@ impl Population {
             // at the hearth, a household never forged its bar).
             let material = out_good.tool.is_none() && matches!(worth, MakeWorth::Tool { .. });
             let setup = r.session_h > 0.0 || !r.session_inputs.is_empty();
-            let session = if material && !setup {
-                a.min_minutes
-            } else {
-                a.max_minutes
+            // One toward a machine worth more over its life than it costs brings that nearer by
+            // each hour, so it lasts until it counts for as much as it can (slice B08; ADR-0048).
+            let machine = match worth {
+                MakeWorth::Tool { tool, .. } => short_list.of(if material { out } else { tool }),
+                _ => shortfall::Short::default(),
             };
-            let by_time = make::units_in(r, f64::from(session), speed);
+            let times = machine.times_over();
+            let session = if times > 0.0 && !setup {
+                let w = &params.decision;
+                let most_h = w.w_food / (w.w_walk_hour * times).max(1e-9);
+                (most_h * 60.0)
+                    .max(f64::from(a.min_minutes))
+                    .min(f64::from(a.max_minutes))
+            } else if material && !setup {
+                f64::from(a.min_minutes)
+            } else {
+                f64::from(a.max_minutes)
+            };
+            let by_time = make::units_in(r, session, speed);
             let units = from_inputs.min(wanted).min(by_time);
             if units.is_nan() || units <= 1e-6 {
                 return Err((Reason::NoInputs, None));
@@ -7215,12 +7235,26 @@ impl Population {
                 }
                 _ => None,
             };
+            // Its share of all the hours the machine takes, at the pace those are reckoned at,
+            // brings that share of its worth nearer: as far as the machine wants what is made.
+            let over_life_h = if times > 0.0 && matches!(worth, MakeWorth::Tool { .. }) {
+                let made = units
+                    * r.outputs
+                        .iter()
+                        .find(|&&(g, _)| g == out)
+                        .map_or(0.0, |&(_, amount)| amount);
+                let work_h = (units * r.unit_h + r.session_h) / weigh.speed(r).unwrap_or(speed);
+                work_h * times * (machine.life_kg / made.max(1e-9)).min(1.0)
+            } else {
+                0.0
+            };
             Ok(MakeOption {
                 units,
                 minutes: make::minutes_for(r, units, speed),
                 worth,
                 firm,
                 site,
+                over_life_h,
             })
         };
         let makes_tool = |def: usize| {

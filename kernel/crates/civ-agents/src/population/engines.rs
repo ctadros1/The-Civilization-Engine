@@ -213,7 +213,7 @@ impl Population {
 
     /// The hours a kilowatt-hour of the work of an engine of power `power` would cost household
     /// `x`, whose goods cost it `costs`: of the fuels it can burn, the one that costs it fewest.
-    fn engine_fuel_h(
+    pub(super) fn engine_fuel_h(
         &self,
         ctx: &Ctx,
         x: &Household,
@@ -244,7 +244,7 @@ impl Population {
     /// fuel's, `per_kwh` for a kilowatt-hour of its own fuels, over the engine's years. `None`
     /// where the pit is not its own, or has not been bailed long enough to read a year of, or
     /// nothing says what the fuel would cost.
-    fn pit_saves(
+    pub(super) fn pit_saves(
         &self,
         ctx: &Ctx,
         x: &Household,

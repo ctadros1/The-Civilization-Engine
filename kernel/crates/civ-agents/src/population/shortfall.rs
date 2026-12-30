@@ -3,7 +3,7 @@
 //! M7d slice CE; M11d).
 
 use super::ways::Ways;
-use super::{Ctx, LAMP_FUEL_HOURS, MIN_PRESERVE_DAYS, Population, market, worth};
+use super::{Ctx, LAMP_FUEL_HOURS, MIN_PRESERVE_DAYS, Population, machines, market, worth};
 use crate::params::GoodUse;
 use crate::person::Household;
 use crate::{decide, make};
@@ -48,6 +48,41 @@ pub(super) struct Short {
     /// needed: a tool's need, by the share of its worth it leaves for one that meets a want, or
     /// the share of a trip's worth of food the store's making would keep.
     pub made_for: Option<(usize, f64)>,
+    /// Units of it that go toward a machine worth more over its life than it costs (slice B08;
+    /// ADR-0048), and each unit times how many times over that repays its hours: of the machine
+    /// itself, what is still to be built of it.
+    pub life_kg: f64,
+    pub life_times: f64,
+    /// Hours of the household's work a unit of that costs it: 0 where nothing says.
+    pub cost_h: f64,
+}
+
+impl Short {
+    /// `amount` more of it goes toward a machine that repays its hours `times` over.
+    pub(super) fn over_life(&mut self, amount: f64, times: f64) {
+        if times > 0.0 {
+            self.life_kg += amount;
+            self.life_times += amount * times;
+        }
+    }
+
+    /// How many times over the machines it is for would repay an hour spent on it: 0 for none.
+    pub(super) fn times_over(&self) -> f64 {
+        if self.life_kg > 0.0 {
+            self.life_times / self.life_kg
+        } else {
+            0.0
+        }
+    }
+
+    /// What bringing it home is worth over the life of the machines it is for, if it is for any.
+    pub(super) fn trip_over_life(&self) -> Option<decide::OverLife> {
+        let hours_kg = self.cost_h * self.times_over();
+        (hours_kg > 0.0).then_some(decide::OverLife {
+            kg: self.life_kg,
+            hours_kg,
+        })
+    }
 }
 
 /// What a household is short of, one row a good, in the catalogue's order. A handful of goods, so
@@ -144,6 +179,7 @@ impl Population {
         let beyond_hearth = |g: usize| {
             (held_of(g) - market::hearth_keep(params, goods, g, fuel_day, knows)).max(0.0)
         };
+        let own_costs = std::cell::OnceCell::new();
         for (t, need) in tool_need.iter().enumerate() {
             if *need <= 0.0 && for_sale.get(t).copied().unwrap_or(0.0) <= 0.0 {
                 continue;
@@ -158,6 +194,24 @@ impl Population {
             let part = make::still_to_build(goods, t, *need);
             let blocked = !meets_want
                 && make::tools_for_by(goods, known.lookup, t, &held_of) < decide::MIN_TOOL;
+            // A machine it has none of in use is weighed by what it would bring over its life
+            // (slice B08; ADR-0048), and so is the work still to be done on it.
+            let times = if blocked && *need > 0.0 && goods[t].power.is_some() {
+                let asking = machines::Asking {
+                    hh,
+                    stores,
+                    knows,
+                    costs: own_costs.get_or_init(costs),
+                    weigh: &weigh,
+                    way: &|x| known.way_to_tool(catalog, x, &weigh),
+                };
+                self.times_over(ctx, &asking, t)
+            } else {
+                0.0
+            };
+            if times > 0.0 {
+                short_list.row(t).over_life(part, times);
+            }
             let (need, counts) = if meets_want {
                 let share = need * shares.get(t).copied().unwrap_or(0.0);
                 let share = share.max(for_sale.get(t).copied().unwrap_or(0.0));
@@ -168,6 +222,7 @@ impl Population {
             let mut wanting = market::MaterialWants {
                 short: &mut short_list,
                 counts,
+                times,
                 beyond_hearth: &beyond_hearth,
                 lookup: known.lookup,
                 weigh: &weigh,
@@ -219,6 +274,7 @@ impl Population {
             let mut wanting = market::MaterialWants {
                 short: &mut short_list,
                 counts: 1.0,
+                times: 0.0,
                 beyond_hearth: &beyond_hearth,
                 lookup: known.lookup,
                 weigh: &weigh,
@@ -280,6 +336,7 @@ impl Population {
             let mut wanting = market::MaterialWants {
                 short: &mut short_list,
                 counts: 1.0,
+                times: 0.0,
                 beyond_hearth: &beyond_hearth,
                 lookup: known.lookup,
                 weigh: &weigh,
@@ -293,6 +350,9 @@ impl Population {
                     if worth_it { market::MATERIAL_DEPTH } else { 0 },
                 );
             }
+        }
+        for s in short_list.0.iter_mut().filter(|s| s.life_kg > 0.0) {
+            s.cost_h = weigh.price(s.good, market::MATERIAL_DEPTH).unwrap_or(0.0);
         }
         Shortfall {
             short: short_list,
@@ -317,5 +377,30 @@ mod tests {
         assert_eq!(list.of(7).kg, 2.5);
         assert_eq!((list.of(3).fuel_kg, list.of(3).blocked), (5.0, true));
         assert_eq!(list.of(4), Short::default());
+    }
+
+    #[test]
+    fn a_good_for_two_machines_is_worth_the_mean_of_them_by_the_kilogram() {
+        let mut ore = Short {
+            kg: 60.0,
+            cost_h: 0.5,
+            ..Short::default()
+        };
+        assert_eq!((ore.times_over(), ore.trip_over_life()), (0.0, None));
+        // Toward a hoe, nothing is reckoned over its life.
+        ore.over_life(10.0, 0.0);
+        assert_eq!(ore.trip_over_life(), None);
+        // Thirty kilograms toward one worth its hours twice over, ten toward one worth six times.
+        ore.over_life(30.0, 2.0);
+        ore.over_life(10.0, 6.0);
+        assert_eq!(ore.times_over(), 3.0);
+        let trip = decide::OverLife {
+            kg: 40.0,
+            hours_kg: 1.5,
+        };
+        assert_eq!(ore.trip_over_life(), Some(trip));
+        // Where nothing says what it costs, nothing says what a trip for it brings nearer.
+        ore.cost_h = 0.0;
+        assert_eq!(ore.trip_over_life(), None);
     }
 }

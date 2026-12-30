@@ -33,8 +33,11 @@ of 0.9 for effort, range 0.8 to 1.0), `docs/briefs/what-machines-cost.md`.
    reviews count): 11.4 years for 20. The hours are those the household's own reviews reckon: work
    done by power in place of by hand, a pit not bailed, light. A dynamo is credited what its owner
    gets, its own home's light and what its neighbours would pay by the meter, less the lines and what
-   turns it, and never what the neighbours save.
-3. **Its cost.** All the hours it takes from the ground up, by the ways the household would use.
+   turns it, and never what the neighbours save. The neighbours are taken to be as the owner is, each
+   with a straight line to itself; the reviews ask each of them, and choose the lines, once it stands.
+   Water is taken to run a race full, since the machine is weighed for its years and not for today.
+3. **Its cost.** All the hours it takes from the ground up, by the ways the household would use, and
+   for an engine that is to turn a dynamo not yet made, the dynamo's too.
    Where nothing says what some part would cost, there is no worth over its life, and the pull is as
    before. So it is while no body of its ore is known.
 4. **A step is worth its share.** The worth, times the share of the whole work the step does: a load
@@ -48,7 +51,8 @@ of 0.9 for effort, range 0.8 to 1.0), `docs/briefs/what-machines-cost.md`.
    would each be worth nearly a whole machine, every pull would end at the cap, and the cap, a number
    somebody chose, would decide instead of the discount.
 7. **A long session is chosen by what it brings.** Work toward such a machine lasts until its worth
-   reaches the cap, within the activity's shortest and longest.
+   reaches the cap, within the activity's shortest and longest. One that asks a setup each time (a
+   charcoal mound) is sized by its makings, as before.
 
 The reviews that set a mill, an engine, a line, a well or a bridge go on counting their years whole.
 

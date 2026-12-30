@@ -1719,7 +1719,7 @@ fn encode_polities(pop: &Population, rules: &Rules, goods: &[&str]) -> Vec<u8> {
             stores.resize(goods.len(), 0.0);
             let stores = fbb.create_vector(&stores);
             // One law; an old one (schema 241) writes no empty lists of names.
-            let mut law_save = |l: &Law, old: bool| {
+            let mut law_save = |l: &civ_agents::polity::Law, old: bool| {
                 let kept = |n: usize| !old || n > 0;
                 let stances: Vec<save::StanceSave> = l
                     .stances

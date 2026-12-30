@@ -380,6 +380,19 @@ fn awake(sim: &mut Sim, plain: &Catalog) -> BTreeMap<&'static str, (usize, Strin
         for o in x.offers.iter().filter(|o| usize::from(o.good) >= goods) {
             note("offered by a household", good(usize::from(o.good)));
         }
+        for o in x.offers.iter().filter(|o| usize::from(o.payment) >= goods) {
+            note(
+                "taken in payment by a household",
+                good(usize::from(o.payment)),
+            );
+        }
+        for season in [&x.tallies.now, &x.tallies.last] {
+            for g in season.lacked.iter().map(|l| usize::from(l.0)) {
+                if g >= goods {
+                    note("gone without by a household", good(g));
+                }
+            }
+        }
         for b in x.batches.iter().filter(|b| b.recipe >= recipes) {
             note(
                 "under way at a hearth",
@@ -390,6 +403,12 @@ fn awake(sim: &mut Sim, plain: &Catalog) -> BTreeMap<&'static str, (usize, Strin
     for f in &pop.firms {
         for g in tail(&f.stores) {
             note("held by a workshop", good(g));
+        }
+        for o in f.offers.iter().filter(|o| usize::from(o.payment) >= goods) {
+            note(
+                "taken in payment by a workshop",
+                good(usize::from(o.payment)),
+            );
         }
         for &l in f.lines.iter().filter(|&&l| usize::from(l) >= goods) {
             note("a workshop's line", good(usize::from(l)));
@@ -731,8 +750,9 @@ fn reader(tag: &str) -> &'static str {
              sleeping activity is left out like any other (decide.rs:2874)"
         }
         "houses" => {
-            "make.rs:129 tool_ages (a tool no work takes is wanted by every grown member; one only \
-             unknown work takes, by none) and what population/market.rs:828 holding_with keeps by it"
+            "population/market.rs post_terms: a household takes in payment what it wants and has a \
+             price of, so a food nobody ever made must have none (population/known_rows.rs \
+             price_food_by_energy); else make.rs tool_ages, for a tool no work takes"
         }
         "market" => {
             "population/market.rs:1178: a tool wanted and offered by nobody is written down as \
@@ -954,65 +974,61 @@ fn print_times(lived: &[Rounds], arms: &[Arm]) {
 /// stands, with what each could walk instead.
 const LOOPS: &[(&str, &str)] = &[
     (
-        "decide.rs:1151 and 1173, candidates; population.rs:6800, best_make",
+        "decide.rs candidates; population.rs best_make",
         "every activity at every decision; a make activity nobody knows is weighed whole and only \
-         then left out (population.rs:7299). Walk those whose technique someone at home knows; keep \
-         the four reasons a choice shows, and what decide.rs:2872 takes from work not known",
+         then left out. The four reasons a choice shows, and the tool work not known names as \
+         waited on, both come of that, so it is not exact to pass such work over",
     ),
     (
-        "value.rs:229 inside 227, own_costs_turned",
-        "every recipe, up to four times over, at the first ask of each decision and review; around \
-         it population/market.rs:702 to 757 fills six lists by good or technique, and \
-         population.rs:6020 copies the answer at every ask. Walk the recipes of known techniques, \
-         in the catalogue's order",
+        "population.rs decide",
+        "a cell for every good, every good some five times, every recipe once for the stores it \
+         could make, and a cell and a kind of place for every activity",
     ),
     (
-        "person.rs:1613, stores_and_ash_at_time (stores_now)",
-        "every good, with a power for each that spoils, held or not; once a decision, and for every \
-         neighbour asked for food and again for fuel (population.rs:5399, 5402), and in some ninety \
-         other places. Walk the goods held",
+        "population/market.rs holding_with",
+        "every good three times and two lists, once a decision and at every review; for a household \
+         with a workshop every recipe a line",
     ),
     (
-        "population/market.rs:870, 951 and 958, holding_with",
-        "every good three times and two new lists, once a decision and at every review; for a \
-         household with a workshop 1042 walks every recipe a line, with a list by good for each",
+        "make.rs tool_ages",
+        "every activity, and three lists by good or technique, at every decision, and twice at the \
+         week's look (population/trying.rs look_at)",
     ),
     (
-        "population/ways.rs:362 to 394, cap_unpaid_wants",
-        "for each tool wanted and not held, every good (368), every recipe up to three times (373, \
-         382, 394) and every activity (375); population/ways.rs:145 every recipe for each good \
-         priced that it has no cost of, and 78 every activity for each recipe paced",
+        "value.rs own_costs_turned; population/market.rs own_costs_with",
+        "every recipe once at the first ask of each decision and review, and then those it knows; \
+         around it six lists by good or technique, copied at every ask",
     ),
     (
-        "make.rs:137, tool_ages",
-        "every activity, and three lists by good or technique, at every decision",
+        "make.rs Lookup",
+        "every good and every recipe, once a question: made once with the catalogue, it would cost \
+         nothing",
     ),
     (
-        "population.rs:6035 to 6160, decide",
-        "a cell for every good, every good five times and every recipe once (6144); 6054 every \
-         recipe for each light. make.rs:272, 296 and 328 read the whole catalogue again for each \
-         decision's Lookup: made once with the catalogue, they would cost nothing",
+        "population/market.rs best_deal_among, for_sale and the review",
+        "two lists by good a search for a seller, and every tool against what the market asks",
     ),
     (
-        "population/market.rs:1793 and 1808, best_deal_among; 3648, for_sale; 1121 and 1178, the review",
-        "every good, two lists a search for a seller, and every tool against what the market asks",
-    ),
-    (
-        "population/shortfall.rs:67 and 76, shortfall",
+        "population/shortfall.rs shortfall",
         "every good for its way, and four lists by good, at every decision",
     ),
     (
-        "make.rs:534, available",
+        "person.rs stores_and_ash_at_time (stores_now)",
+        "a number for every good, read some six times: a good itself only where it is held, but for \
+         the holders of gas (make.rs keep_to_holders)",
+    ),
+    (
+        "population/ways.rs cap_unpaid_wants",
+        "every recipe and every activity, once a question where a tool is wanted",
+    ),
+    (
+        "make.rs available",
         "every good for each input of each recipe weighed, but only for someone in real hunger",
     ),
     (
-        "population/trying.rs:36, try_option; population/knowledge.rs:419, discover",
+        "population/trying.rs try_option; population/knowledge.rs discover",
         "every technique: the first at a decision by one who has not tried lately, the second after \
-         every piece of work. Walk the techniques an activity can find",
-    ),
-    (
-        "population.rs:5616 and 6221, decide; population/drive.rs:1094, turned_by",
-        "a cell and a kind of place for every activity, and every good for each kind of drive",
+         every piece of work",
     ),
 ];
 

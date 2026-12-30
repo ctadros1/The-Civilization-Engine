@@ -143,6 +143,10 @@ fn a_common_store_that_spoils_is_answered_by_a_storehouse_raised_together_that_t
     use civ_agents::polity::{IssueKind, LawStatus, Outcome, PolicyKind};
     use civ_core::PermanentId;
     let mut sim = village(5);
+    // Nobody finds how to frame a granary for themselves, by trying or at their building (slice
+    // B06), before the scene teaches them all.
+    let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
+    (k.w_try, k.trying.w_least, k.experiment_share) = (0.0, 0.0, 0.0);
     sim.advance_minutes(DAY).expect("advances");
     let settlement = sim
         .people()

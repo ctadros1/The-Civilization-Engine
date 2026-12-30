@@ -129,48 +129,291 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          # Diagnostic (scratch, never merged): slices written without a compiler are built for the first time.
-          # Clippy with warnings denied, then the crates' own tests, then the scenes each slice touches.
-          # Read the EXIT lines, never the job's colour.
-          set +e; export CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0; SECONDS=0; all=20400
-          A="$RUNNER_TEMP/arc"; mkdir -p "$A"; W=$(mktemp -d "$RUNNER_TEMP/first.XXXXXX")
-          nproc; free -g | sed -n 2p; df -h "$RUNNER_TEMP" | tail -1; uptime
-          run() { # NAME COMMAND: its whole output kept, its end and its failures in the results
-            local name=$1 code=0 left=$(( all - SECONDS )); shift
-            if (( left < 120 )); then echo "EXIT $name not begun: no time left" | tee -a "$A/exits.txt"; return 0; fi
-            timeout -k 30 "$left" "$@" > "$W/$name.log" 2>&1 || code=$?
-            echo "EXIT $name $code; $SECONDS s in all; $(grep -h '^test result' "$W/$name.log" | tr '\n' ' ')" | tee -a "$A/exits.txt"
-            if (( code )); then { echo "##### $name"; grep -nE -A14 '^(error|warning)' "$W/$name.log" | head -400
-              grep -nE '\.\.\. FAILED|panicked at' -A6 "$W/$name.log" | head -300; tail -15 "$W/$name.log"; } > "$A/fail-$name.txt"; fi
-            return 0
+          # Diagnostic (scratch, never merged): the fifty-year dashboard pair and Gate C on the batch's own code, step 4 of
+          # "Time past a once-a-day limit" (PROJECT_PLAN section 9 at d26c4276, points 3 and 4). Without the mend and with it.
+          # The rule was written before any run: no grade falls, it may go in; any green falls to red, it may not.
+          # Needs 720 minutes: Gate C, then ten worlds of fifty years, each lived by a program of its own and graded together
+          # on each side. Meant for node1; node3 lives as much in all but each world 2.5 to 2.8 times slower, and has less to spare.
+          all=41400; SECONDS=0; byte=3c # the worlds' identity, sixteen times this byte, the same on both sides
+          seeds=(4 1 3 2 5) # the longest first, as run 51702589537 lived them
+          export CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0
+          unset TCE_OBSERVATION_DIR TCE_DASHBOARD_BY_HOUSEHOLD # ten worlds at once would write over each other's figures
+          declare -A at=( [without]=1f97108d05682af245fcf2ff0452fe077343e529 [with]=5f199c8c4dd94d4500f82d17635a2833f5c9de3b )
+          # The scratch lines that let the dashboard live by household, in this branch's own commit and on no shared branch.
+          file=household.patch
+          want=468872dc773afe4abe7528a1ced5fdac4a98f1f1e85b64d5e19a16ced3b9c6a1
+          A="$RUNNER_TEMP/arc"; mkdir -p "$A"; W=$(mktemp -d "$RUNNER_TEMP/pair50.XXXXXX")
+          git show "$GITHUB_SHA:$file" > "$W/$file"
+          if [[ $(sha256sum < "$W/$file" | cut -d' ' -f1) != "$want" ]]; then echo "EXIT patch 1; not the patch made for this"; exit 1; fi
+          nproc; free -m | sed -n 2p; df -h "$RUNNER_TEMP" | tail -1; uptime
+          command -v python3 || echo "NO python3 HERE: compare the two sides from what is printed below"
+          for s in without with; do git cat-file -e "${at[$s]}" 2> /dev/null || git fetch --no-tags origin claude/batch-1230a; done
+          if [[ $(git rev-parse "${at[with]}^") != "${at[without]}" || $(git diff --name-only "${at[without]}" "${at[with]}" -- :/kernel :/content) != kernel/crates/civ-agents/src/population/resolution.rs ]]; then
+            echo "EXIT sides 1; they differ in more, or in less, than the household day"; exit 1; fi
+
+          say() { echo "EXIT $*; $SECONDS s in all" | tee -a "$A/exits.txt"; }
+          run() { # NAME KEPT COMMAND: held to what is left of the whole but for KEPT seconds, with an EXIT line
+            local name=$1 code=0 left=$(( all - $2 - SECONDS )); shift 2
+            if (( left < 120 )); then echo "NOT FINISHED $name: no time was left to begin it" > "$A/$name.txt"; say "$name not begun"; return 0; fi
+            timeout -k 30 "$left" "$@" > "$A/$name.txt" 2>&1 || code=$?
+            # 1 is a reading (a red gate, a world whose own checks failed), and its report is written all the same.
+            if (( code > 1 )); then printf '\nNOT FINISHED %s: stopped with %s (124 is its timeout)\n' "$name" "$code" >> "$A/$name.txt"; fi
+            say "$name $code"
           }
-          slice() { # NAME REF SCENES...
-            local n=$1 at; at=$2; shift 2
-            git worktree add --detach "$W/$n" "$at"; echo "$n is $at" | tee -a "$A/exits.txt"
-            # One build folder: every file is made newer than the last build, or a slice takes the last one's crates.
-            find "$W/$n" -type f -not -name .git -exec touch {} +
-            pushd "$W/$n/kernel" > /dev/null; export CARGO_TARGET_DIR="$W/target"
-            run "$n-clippy" cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
-            run "$n-lib" cargo test --locked --profile simcheck --no-fail-fast -p civ-content -p civ-land -p civ-agents
-            run "$n-scenes" cargo test --locked --profile simcheck -p civ-sim --test scenes -- "$@"
-            echo "$n: civ-agents built $(cat "$W/$n"-*.log | grep -cE "(Compiling|Checking) civ-agents ") times, 3 wanted" | tee -a "$A/exits.txt"
-            popd > /dev/null; df -h "$RUNNER_TEMP" | tail -1
+          build() { # SIDE KIND: the side as it stands in its own tree and build folder (one shared folder once gave a false "equal")
+            local code=0
+            ( cd "$W/$1/kernel"; export CARGO_TARGET_DIR="$W/target-$1"; timeout -k 30 3600 cargo build --locked --release -p civ-host ) > "$W/build-$2-$1.txt" 2>&1 || code=$?
+            say "build-$2-$1 $code; civ-host compiled $(grep -c 'Compiling civ-host ' "$W/build-$2-$1.txt" || true) time(s)"
+            if (( code )); then grep -nE -A14 '^(error|warning)' "$W/build-$2-$1.txt" | head -200 || true; tail -20 "$W/build-$2-$1.txt"; return 1; fi
+            cp "$W/target-$1/release/civ-host" "$W/$2-$1"
           }
-          # Batch 1231a, eleven slices joined without a compiler: everything a chain would ask, and none of it stops the rest.
-          n=joined; git worktree add --detach "$W/$n" 2ff3e6ef3b45de8bfd4828e6db020b7f8cd77c49; echo "$n is 2ff3e6ef3b45de8bfd4828e6db020b7f8cd77c49" | tee -a "$A/exits.txt"
-          cd "$W/$n/kernel"; export CARGO_TARGET_DIR="$W/target"
-          T="cargo test --locked --profile simcheck --no-fail-fast"
-          run clippy cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
-          run lib $T -p civ-schema -p civ-content -p civ-land -p civ-agents
-          run sim-lib $T -p civ-sim --lib
-          run saves $T -p civ-sim --test scenes -- roundtrip:: old_saves:: deposits:: culture:: start:: wages:: snapshots:: determinism::
-          run scenes $T -p civ-sim --test scenes
-          run host $T -p civ-host
-          run sweep-pair $T -p civ-sim --test scenes -- letting_go::years_are_lived_alike_with_the_yearly_sweep_and_without --exact --ignored --nocapture
-          run smoke cargo run --locked --release -p civ-host -- smoke
-          run tables $T -p civ-content --test later -- --nocapture
-          cp "$W/tables.log" "$A/tables.txt"; tail -60 "$W/sweep-pair.log" > "$A/sweep-pair.txt"
-          for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
+          gate() { # LIVES: Gate C, one side after the other with all the cores, by the programs as committed, without the scratch lines
+            for s in without with; do
+              cd "$W/$s/kernel"
+              run "gatec-$1-$s" 120 "$W/committed-$s" consistency --household --household-runs "$1" --threads "$(nproc)" --json "$A/gatec-$1-$s.json"
+            done
+          }
+          cat > "$W/pair50.py" <<'PY'
+          import json, os, re, sys
+
+          WHAT, A = sys.argv[1], sys.argv[2]  # what to judge, and the folder of the reports
+          SIDES = ("without", "with")
+          WORLDS, YEARS, ROWS = range(1, 6), 50, 29
+          IDENTITY = "3c" * 16
+
+
+          def gate(side, lives):
+              """The gate's rows by fixture and name, and what else keeps it from being read."""
+              try:
+                  r = json.load(open(f"{A}/gatec-{lives}-{side}.json"))
+              except (OSError, ValueError) as e:
+                  return None, [f"no report ({e.__class__.__name__})"]
+              why = [f"{sum(1 for x in r['runs'] if x['failures'])} runs failed their checks"] if any(x["failures"] for x in r["runs"]) else []
+              why += [f"fixture {x['fixture'] + 1} gave {x['distinct']} of {x['wanted']} lives" for x in r["household_samples"] if x["distinct"] < x["wanted"]]
+              rows = {(c["fixture"] + 1, c["aggregate"]): c for c in r["comparisons"]}
+              return rows, why + ([f"{len(rows)} rows, not 20"] if len(rows) != 20 else [])
+
+
+          def judge_gate(lives):
+              got = {s: gate(s, lives) for s in SIDES}
+              why = [f"{s}: {x}" for s in SIDES for x in got[s][1]]
+              a, b = got["without"][0], got["with"][0]
+              left = []
+              for k in sorted(set(a or ()) & set(b or ())):
+                  p, q = a[k], b[k]
+                  if p["detailed"] != q["detailed"]:
+                      why.append(f"the minute's own mean moved in {k}, which the mend may not do")
+                  if p["pass"] and not q["pass"]:
+                      left.append(k)
+                  cell = lambda c: f"{100 * c['difference']:+.1f} %{'' if c['pass'] else ' OUT'}" if c["difference"] is not None else "-"
+                  print(f"  {lives} lives, fixture {k[0]} {k[1]:<10} without {cell(p):>12}  with {cell(q):>12}  tolerance {100 * q['tolerance']:.0f} %")
+              if not why and all(a[k]["accelerated"] == b[k]["accelerated"] for k in a):
+                  why.append("no row moved at all: the two programs live alike")
+              word = "NOT READ" if why else "IT MAY NOT GO IN" if left else "IT MAY GO IN"
+              print(f"RULE Gate C, {lives} lives: {word} (rows that left their tolerance with the mend: {left or 'none'}{'; ' + '; '.join(why) if why else ''})")
+              return word, left
+
+
+          WORLD = re.compile(r"^(\d+)\s+(\D+?)\s+(\d+)\s+(\d+)\s+((?:\d+|-)(?:/(?:\d+|-))+)\s+(\S.*)$")
+          ROW = re.compile(r"^(\S.*?)\s+(green|amber|gray|RED)\s+(\S.*)$")
+          LIVED = re.compile(r"really lived by household on (\d+) of (\d+) days somebody lived in it, (\d+) of (\d+) person-days, a place held Detailed on (\d+); (\d+) days lived in all")
+
+
+          def kinds(failed):
+              """What a world's own checks found, without its names, numbers and years."""
+              return {re.sub(r"[^a-z ]+", "", re.split(r" in year|, first|: ", x)[0].split("'s ")[-1].lower()).strip() for x in failed.split("; ") if x}
+
+
+          def dashboard(side):
+              """A side's worlds by seed and its rows by name, as the dashboard printed them."""
+              try:
+                  text = open(f"{A}/dash-{side}.txt").read()
+              except OSError:
+                  text = ""
+              if "Sanity dashboard" not in text:
+                  # Not joined: the worlds that were lived are still told, so that the missing one is named.
+                  text = "Sanity dashboard\n"
+                  for w in WORLDS:
+                      try:
+                          text += "".join(x for x in open(f"{A}/world-{w}-{side}.txt") if WORLD.match(x))
+                      except OSError:
+                          pass
+              worlds, rows, began = {}, {}, False
+              for line in text.split("\n"):
+                  line = re.sub(r"^\d{4}-\d\d-\d\dT\S+Z ", "", line.rstrip())
+                  if line.startswith("Sanity dashboard"):
+                      worlds, rows, began = {}, {}, True
+                  elif began and re.match(r"^\d+ passed, .*the dashboard (passed|FAILED)", line):
+                      break
+                  elif began and not rows and (m := WORLD.match(line)):
+                      how = m[6]
+                      lived = LIVED.search(how)
+                      who = re.search(r"identity ([0-9a-f]{32})$", how)
+                      worlds[int(m[1])] = {
+                          "life": (m[2], m[4], m[5], how), "people": m[5], "failed": how.split("; really lived")[0].partition("FAILED: ")[2],
+                          "lived": [int(x) for x in lived.groups()] if lived else None, "identity": who[1] if who else None,
+                      }
+                  elif began and (m := ROW.match(line)):
+                      rows[m[1]] = (m[2], m[3])
+              return worlds, rows
+
+
+          def judge_pair():
+              got = {s: dashboard(s) for s in SIDES}
+              why, note = [], []
+              for s in SIDES:
+                  worlds, rows = got[s]
+                  missing = [w for w in WORLDS if w not in worlds]
+                  if missing:
+                      why.append(f"{s}: world {', '.join(map(str, missing))} missing")
+                  for seed, w in sorted(worlds.items()):
+                      if w["identity"] != IDENTITY:
+                          why.append(f"{s}: world {seed} has the identity {w['identity']}, not the one asked")
+                      if w["lived"] is None:
+                          why.append(f"{s}: world {seed} does not say how it was lived")
+                          continue
+                      by, peopled, person_by, person, held, days = w["lived"]
+                      share = person_by / person if person else 0.0
+                      print(f"  {s:<8} world {seed}: people {w['people']}; by household {by} of {peopled} days, {100 * share:.1f} % of person-days, a place held on {held}; {days} days")
+                      if days != YEARS * 365:
+                          why.append(f"{s}: world {seed} lived {days} days, not {YEARS * 365}")
+                      if not peopled:
+                          why.append(f"{s}: world {seed} had nobody living")
+                      elif not by:
+                          why.append(f"{s}: world {seed} was lived by the minute")
+                      elif 2 * by < peopled or share < 0.5:
+                          why.append(f"{s}: world {seed} was lived by the minute more than by household")
+                      elif share < 0.9:
+                          note.append(f"{s}: world {seed} lived {100 * (1 - share):.0f} % of its person-days by the minute")
+                  if len(rows) != ROWS:
+                      why.append(f"{s}: {len(rows)} rows, not {ROWS}")
+              (wa, a), (wb, b) = got["without"], got["with"]
+              if set(a) != set(b):
+                  why.append(f"rows on one side only: {', '.join(sorted(set(a) ^ set(b)))}")
+              same = [w for w in WORLDS if w in wa and w in wb and wa[w]["life"] == wb[w]["life"]]
+              if len(same) == len(WORLDS) and a == b:
+                  why.append("the two sides lived alike in every world and row: one program, or a mend that never acts")
+              elif same:
+                  note.append(f"world {', '.join(map(str, same))} came out the same on both sides")
+              fell, broke, rose = [], [], []
+              order = ("green", "gray", "amber", "RED")  # as the dashboard's own grades are ordered (civ-host, economy::Grade)
+              for k in a:
+                  if k not in b:
+                      continue
+                  p, q = a[k][0], b[k][0]
+                  print(f"  {k:<28} without {p:<6} with {q:<6}{'' if p == q else '  MOVED'}")
+                  if p == q:
+                      continue
+                  said = f"{k}: {p} to {q}"
+                  if p == "green" and q == "RED":
+                      broke.append(said)
+                  else:
+                      (fell if order.index(q) > order.index(p) else rose).append(said + (" (no longer judged)" if q == "gray" else ""))
+                  print(f"      without: {a[k][1][:600]}\n      with:    {b[k][1][:600]}")
+              checks = [w for w in WORLDS if w in wa and w in wb and kinds(wb[w]["failed"]) - kinds(wa[w]["failed"])]
+              if checks:
+                  fell.append(f"world {', '.join(map(str, checks))} fails a check of its own only with the mend")
+                  for w in checks:
+                      print(f"      world {w} with: {wb[w]['failed'][:600]}")
+              both = [f"{s}: world {w} ({x['failed'][:160]})" for s in SIDES for w, x in sorted(got[s][0].items()) if x["failed"]]
+              if both:
+                  note.append(f"own checks failed in {'; '.join(both)}")
+              # The rule can only say no by a row that is green without the mend: said, so that a pair with few of them is seen.
+              for s, rows in zip(SIDES, (a, b)):
+                  print(f"  graded {s}: " + ", ".join(f"{sum(1 for g, _ in rows.values() if g == o)} {o}" for o in order))
+              print(f"  green without the mend, so able to fall to red: {', '.join(k for k in a if a[k][0] == 'green') or 'none'}")
+              if a and not any(g == "green" for g, _ in a.values()):
+                  why.append("no row is green without the mend, so none could fall")
+              word = "NOT READ" if why else "IT MAY NOT GO IN, HELD" if broke else "BETWEEN THE RULE'S TWO WORDS, HELD FOR A LOOK" if fell else "IT MAY GO IN"
+              print(f"RULE no green falls to red: {'broken by ' + '; '.join(broke) if broke else 'not read' if why else 'kept'}")
+              print(f"RULE no grade falls: {'broken by ' + '; '.join(broke + fell) if broke + fell else 'not read' if why else 'kept'}")
+              print(f"  grades that rose: {'; '.join(rose) or 'none'}")
+              for x in why:
+                  print(f"  NOT READ because {x}")
+              for x in note:
+                  print(f"  note: {x}")
+              return word
+
+
+          def life(name):
+              """A report without its clock and without what the scratch lines say of it."""
+              r = json.load(open(f"{A}/{name}.json"))
+              return [{k: v for k, v in w.items() if k not in ("seconds", "saves", "lived")} for w in r["worlds"]]
+
+
+          if WHAT == "first":
+              # One year of world 2, lived every way: nothing here stops the run, but a line that says CHANGED is to be read.
+              for a, b, said in (("year-committed-with", "year-minute-with", "the scratch lines, not asked"), ("year-minute-without", "year-minute-with", "the mend, in a world lived by the minute")):
+                  x, y = life(a), life(b)
+                  moved = sorted(k for p, q in zip(x, y) for k in p if p[k] != q.get(k))
+                  print(f"{said}: {'CHANGED ' + ', '.join(moved) if moved or len(x) != len(y) else 'change nothing'}")
+              print("the two sides by household in their first year:", "alike" if life("year-household-without") == life("year-household-with") else "apart")
+          elif WHAT == "gate":
+              word, left = judge_gate(3)
+              if word == "IT MAY NOT GO IN" and left == [(2, "gini")]:
+                  print("LONE RED on the coast's inequality: by the plan's decision 4 of 2026-12-30 it is read again with ten lives")
+                  if os.path.exists(f"{A}/gatec-10-with.txt"):
+                      word, left = judge_gate(10)
+              print(f"=== GATE C IN ALL: {word}")
+          else:
+              print(f"=== THE FIFTY-YEAR PAIR IN ALL: {judge_pair()}")
+          PY
+          judge() { timeout 100 python3 -I "$W/pair50.py" "$1" "$A" > "$A/$1-figures.txt" 2>&1 || echo "EXIT $1-figures $?"; cat "$A/$1-figures.txt"; }
+
+          for s in without with; do git worktree add --detach "$W/$s" "${at[$s]}"; build $s committed; done
+          if cmp -s "$W/committed-without" "$W/committed-with"; then say "programs 1, the sides are one program"; exit 1; fi
+
+          echo "=== GATE C on ${at[without]} and ${at[with]} themselves"
+          gate 3; judge gate
+          if grep -q '^LONE RED' "$A/gate-figures.txt"; then gate 10; judge gate; fi
+
+          for s in without with; do git -C "$W/$s" apply --check "$W/$file"; git -C "$W/$s" apply "$W/$file"; build $s scratch; done
+          sha256sum "$W"/committed-* "$W"/scratch-* | tee -a "$A/exits.txt"
+
+          live() { # NAME KEPT PROGRAM SIDE SEED YEARS: one of the dashboard's worlds; each side reads its own tree's content
+            cd "$W/$4/kernel"
+            run "$1" "$2" "$W/$3-$4" dashboard --only "$5" --years "$6" --identity "$(printf "$byte%.0s" {1..16})" --json "$A/$1.json"
+          }
+          # Four worlds at a time are what node1 lived in four gigabytes; on node3's twelve threads all ten go together.
+          slots=$(nproc); if (( slots > 10 )); then slots=10; fi
+          room=$(( $(awk '/^MemAvailable/ { print $2 }' /proc/meminfo) / 1000000 )); if (( slots > room && slots > 4 )); then slots=$(( room > 4 ? room : 4 )); fi
+          echo "$slots worlds at a time"
+          start() { while (( $(jobs -rp | wc -l) >= slots )); do wait -n || true; done; "$@" & }
+
+          # Before hours are spent, one year of world 2: the scratch lines change nothing until they are asked, and when they
+          # are asked the world is lived by household.
+          soon=$(( all - SECONDS - 2400 ))
+          start live year-committed-with $soon committed with 2 1
+          for s in without with; do start live "year-minute-$s" $soon scratch $s 2 1; done
+          for s in without with; do TCE_DASHBOARD_BY_HOUSEHOLD=1 start live "year-household-$s" $soon scratch $s 2 1; done
+          wait
+          judge first
+          for s in without with; do
+            grep -oE 'really lived by household .* days lived in all' "$A/year-minute-$s.txt" "$A/year-household-$s.txt" || true
+            if ! grep -q 'really lived by household on 0 of 365 ' "$A/year-minute-$s.txt"; then say "year 1, a world lived by the minute does not say so"; exit 1; fi
+            if ! grep -qE 'really lived by household on [1-9][0-9]* of 365 ' "$A/year-household-$s.txt"; then say "year 1, a world was not lived by household"; exit 1; fi
+          done
+          say "year 0, one year lived either way says how it was lived"
+
+          echo "=== THE FIFTY-YEAR PAIR"
+          export TCE_DASHBOARD_BY_HOUSEHOLD=1
+          for seed in "${seeds[@]}"; do for s in without with; do start live "world-$seed-$s" 600 scratch $s "$seed" 50; done; done
+          wait
+          for s in without with; do
+            parts=(); for seed in 1 2 3 4 5; do if [[ -s $A/world-$seed-$s.json ]]; then parts+=("$A/world-$seed-$s.json"); fi; done
+            if (( ${#parts[@]} )); then cd "$W/$s/kernel"; run "dash-$s" 300 "$W/scratch-$s" dashboard-combine "${parts[@]}" --json "$A/dash-$s.json"; fi
+          done
+          judge pair
+          for s in without with; do echo "=== the dashboard $s the mend"; cat "$A/dash-$s.txt" || true; done
+          unset TCE_DASHBOARD_BY_HOUSEHOLD
+
+          # The scratch lines' own test, and the reports' that they touch; nothing above waits for it.
+          ( cd "$W/with/kernel"; export CARGO_TARGET_DIR="$W/target-with"
+            run test-scratch 120 cargo test --locked --release -p civ-host --lib -- a_world_says_how_its_days a_report_that_lacks_any_field five_worlds_lived_alone )
+          echo "=== not finished"; grep -h '^NOT FINISHED' "$A"/*.txt || echo 'all finished'
+          echo "=== in all"; cat "$A/exits.txt"; grep -h '^=== .* IN ALL' "$A"/*-figures.txt || true
+          for f in "$A"/gatec-*.txt "$A"/world-*.txt "$A/test-scratch.txt"; do echo "=== $f"; cat "$f"; done
+          echo "EXIT all 0; $SECONDS s in all"
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

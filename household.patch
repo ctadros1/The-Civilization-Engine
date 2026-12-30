@@ -1,0 +1,300 @@
+diff --git a/kernel/crates/civ-host/src/dashboard.rs b/kernel/crates/civ-host/src/dashboard.rs
+index 3b7a567..e67317b 100644
+--- a/kernel/crates/civ-host/src/dashboard.rs
++++ b/kernel/crates/civ-host/src/dashboard.rs
+@@ -114,6 +114,26 @@ pub struct DashboardOptions {
+ /// How the worlds advance, as a report says it.
+ pub const MODE: &str = "the first month Detailed, then Accelerated at Max";
+ 
++/// Scratch, never merged (plan §9, "Time past a once-a-day limit", step 4): set to anything but
++/// nothing or `0`, the worlds are lived by household after their first month, as `civ-host arc`
++/// lives them. Unset, they are lived as they always were.
++pub const BY_HOUSEHOLD: &str = "TCE_DASHBOARD_BY_HOUSEHOLD";
++
++/// How the worlds advance with [`BY_HOUSEHOLD`] set. It is not [`MODE`], so [`combine`] refuses to
++/// join worlds lived one way with worlds lived the other.
++pub const HOUSEHOLD_MODE: &str =
++    "the first month Detailed, then Accelerated at Max with every settlement lived by household";
++
++/// Whether [`BY_HOUSEHOLD`] asks for worlds lived by household.
++pub fn by_household() -> bool {
++    std::env::var_os(BY_HOUSEHOLD).is_some_and(|v| !v.is_empty() && v != "0")
++}
++
++/// How the worlds advance now, as a report says it.
++pub fn mode_now() -> &'static str {
++    if by_household() { HOUSEHOLD_MODE } else { MODE }
++}
++
+ /// Founding groups a dashboard world is made with (M5a slice AK).
+ pub const GROUPS: u32 = 2;
+ 
+@@ -246,6 +266,61 @@ pub struct WorldRun {
+     pub wanted: WantedSeen,
+     /// Ferrying one's own across over the run (the ferry brief §7.12): reported, never graded.
+     pub ferry: FerrySeen,
++    /// How it was really lived after its first month (scratch): reported, never graded.
++    pub lived: LivedSeen,
++}
++
++/// How a world was really lived after its first month, day by day (scratch, never merged). It is
++/// read at each midnight from what everyone's day was, never from what was asked, so a world lived
++/// person by person by mistake says so.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
++pub struct LivedSeen {
++    /// Days lived.
++    pub days: u32,
++    /// Of those, days that began with someone living.
++    pub peopled: u32,
++    /// Days on which someone's day was lived by household.
++    pub by_household: u32,
++    /// Days on which a settlement set to be lived by household was held Detailed (a fire, a band,
++    /// a move under way: ADR-0032 §1).
++    pub held: u32,
++    /// Days lived, summed over the people living as each began.
++    pub person_days: u64,
++    /// Of those, the ones lived by household.
++    pub person_days_by_household: u64,
++}
++
++impl LivedSeen {
++    /// Counts the day that begins now, at a midnight whose work is done: by then everyone lived by
++    /// household has lived it, and has its blocks to show.
++    pub fn count(&mut self, sim: &Sim) {
++        let (pop, now) = (sim.people(), sim.now());
++        let by_household = pop
++            .people
++            .iter()
++            .filter(|(_, p)| pop.day_block(p.id, now).is_some())
++            .count() as u64;
++        self.days += 1;
++        self.peopled += u32::from(pop.living() > 0);
++        self.by_household += u32::from(by_household > 0);
++        self.held += u32::from(!pop.held_detailed().is_empty());
++        self.person_days += pop.living() as u64;
++        self.person_days_by_household += by_household;
++    }
++
++    /// In words, for the world's line.
++    pub fn words(&self) -> String {
++        format!(
++            "really lived by household on {} of {} days somebody lived in it, {} of {} \
++             person-days, a place held Detailed on {}; {} days lived in all",
++            self.by_household,
++            self.peopled,
++            self.person_days_by_household,
++            self.person_days,
++            self.held,
++            self.days
++        )
++    }
+ }
+ 
+ /// What a world's households did with their own boats across the water over its run (the ferry
+@@ -2505,7 +2580,7 @@ pub fn run(
+     Dashboard {
+         version: env!("CARGO_PKG_VERSION"),
+         content: content.fingerprint_hex(),
+-        mode: MODE,
++        mode: mode_now(),
+         preset: PRESET,
+         size: options.size,
+         years: options.years,
+@@ -2563,10 +2638,11 @@ pub fn combine(parts: Vec<Part>) -> Result<Dashboard, String> {
+     let (content, size, years) = (first.content.clone(), first.size, first.years);
+     let groups = first.groups;
+     let version = env!("CARGO_PKG_VERSION");
++    let mode = mode_now();
+     for p in &parts {
+-        if p.version != version || p.mode != MODE || p.preset != PRESET {
++        if p.version != version || p.mode != mode || p.preset != PRESET {
+             return Err(format!(
+-                "a report of version {} ({}, {}) cannot be combined by version {version} ({MODE}, \
++                "a report of version {} ({}, {}) cannot be combined by version {version} ({mode}, \
+                  {PRESET})",
+                 p.version, p.mode, p.preset
+             ));
+@@ -2598,7 +2674,7 @@ pub fn combine(parts: Vec<Part>) -> Result<Dashboard, String> {
+     Ok(Dashboard {
+         version,
+         content,
+-        mode: MODE,
++        mode,
+         preset: PRESET,
+         size,
+         years,
+@@ -2690,11 +2766,18 @@ pub(crate) fn count_failures(sim: &Sim, world: &mut WorldRun) {
+ }
+ 
+ /// Lives the world its years a day at a time at Max, from the first midnight after its first
+-/// month, checking each year's end.
++/// month, checking each year's end; by household if [`BY_HOUSEHOLD`] asks for it.
+ fn live(sim: &mut Sim, options: DashboardOptions, saves: Option<&Path>, world: &mut WorldRun) {
+     let years = options.years;
+-    let to_max = sim
+-        .set_speed(SPEED_MAX)
++    let begun = if by_household() {
++        // As `civ-host arc` lives a skip: at Max, every settlement by household from this
++        // midnight on. The world ends with the run, so nothing is put back.
++        let _ = sim.begin_skip();
++        Ok(())
++    } else {
++        sim.set_speed(SPEED_MAX)
++    };
++    let to_max = begun
+         .map_err(|e| e.to_string())
+         .and_then(|()| sim.advance_to_midnight().map_err(|e| e.to_string()));
+     if let Err(e) = to_max {
+@@ -2702,6 +2785,7 @@ fn live(sim: &mut Sim, options: DashboardOptions, saves: Option<&Path>, world: &
+         return;
+     }
+     let mut run = LongRun::begin(sim);
++    run.lived = Some(LivedSeen::default());
+     world.founders = run.founders;
+     let start = sim.now().minutes();
+     let mut most = run.founders;
+@@ -2753,6 +2837,7 @@ fn live(sim: &mut Sim, options: DashboardOptions, saves: Option<&Path>, world: &
+             }
+         }
+     }
++    world.lived = run.lived.unwrap_or_default();
+     world.lived_building_months = run.lived_building_months;
+     count_failures(sim, world);
+     // The largest settlement's Gini of goods at each year's end.
+@@ -4155,6 +4240,9 @@ pub fn format_world(w: &WorldRun) -> String {
+     } else {
+         how.push(format!("FAILED: {}", w.failures.join("; ")));
+     }
++    if w.lived.days > 0 {
++        how.push(w.lived.words());
++    }
+     if !w.identity.is_empty() {
+         how.push(format!("identity {}", w.identity));
+     }
+@@ -4551,6 +4639,58 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn a_world_says_how_its_days_were_really_lived_not_how_they_were_asked_to_be() {
++        // Scratch: five days lived person by person count none by household, and the next five,
++        // begun as a skip, count every one.
++        let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
++            .expect("content/ is above the crate");
++        let content = civ_content::load(&root).registry.expect("content loads");
++        let mut sim = Sim::create_for_tests(
++            &NewWorld {
++                name: "Really lived".into(),
++                seed: 2,
++                preset_id: PRESET.to_owned(),
++                size_cells: 512,
++                band_size: 30,
++                neighbours: Vec::new(),
++                neighbours_known: false,
++                start_id: String::new(),
++                cultures: Vec::new(),
++                regime_id: String::new(),
++            },
++            &content,
++            [5; 16],
++        )
++        .expect("world");
++        let five = |sim: &mut Sim| {
++            sim.advance_to_midnight().expect("midnight");
++            let mut run = LongRun::begin(sim);
++            run.lived = Some(LivedSeen::default());
++            let to = sim.now().minutes() + 5 * civ_core::time::MINUTES_PER_DAY;
++            run.live_to(sim, to).expect("lives");
++            run.lived.expect("counted")
++        };
++        sim.set_speed(SPEED_MAX).expect("Max");
++        let minute = five(&mut sim);
++        assert_eq!((minute.days, minute.peopled), (5, 5), "{minute:?}");
++        assert_eq!(
++            (minute.by_household, minute.person_days_by_household),
++            (0, 0),
++            "{minute:?}"
++        );
++        assert!(minute.person_days >= 5, "{minute:?}");
++        let _ = sim.begin_skip();
++        let household = five(&mut sim);
++        assert_eq!((household.days, household.peopled), (5, 5), "{household:?}");
++        assert!(household.by_household > 0, "{household:?}");
++        assert!(
++            household.person_days_by_household > 0
++                && household.person_days_by_household <= household.person_days,
++            "{household:?}"
++        );
++    }
++
+     #[test]
+     fn every_month_lived_counts_its_buildings_once_the_last_of_a_call_too() {
+         // The failures row's years (research 11-06 §2.4): a year lived from a month's first day
+@@ -6298,6 +6438,14 @@ mod tests {
+                 days_across: f(242),
+                 across_now: n(243),
+             },
++            lived: LivedSeen {
++                days: n(244),
++                peopled: n(245),
++                by_household: n(246),
++                held: n(247),
++                person_days: u64::from(n(248)),
++                person_days_by_household: u64::from(n(249)),
++            },
+         }
+     }
+ 
+diff --git a/kernel/crates/civ-host/src/main.rs b/kernel/crates/civ-host/src/main.rs
+index 58089e2..d187a8d 100644
+--- a/kernel/crates/civ-host/src/main.rs
++++ b/kernel/crates/civ-host/src/main.rs
+@@ -1125,6 +1125,13 @@ fn dashboard_intro(worlds: &str, size: u32, years: u32) {
+          the minute and then {years} years a day at a time at Max, checked at every year's end",
+         dashboard::PRESET,
+     );
++    if dashboard::by_household() {
++        println!(
++            "scratch, not the dashboard of the plan: {} is set, so {}",
++            dashboard::BY_HOUSEHOLD,
++            dashboard::HOUSEHOLD_MODE
++        );
++    }
+     if years < dashboard::YEARS {
+         println!(
+             "only {years} of the dashboard's {} years: a quick look, not the dashboard",
+diff --git a/kernel/crates/civ-host/src/smoke.rs b/kernel/crates/civ-host/src/smoke.rs
+index 3522719..7675dff 100644
+--- a/kernel/crates/civ-host/src/smoke.rs
++++ b/kernel/crates/civ-host/src/smoke.rs
+@@ -389,6 +389,9 @@ pub struct LongRun {
+     pub moves: Moves,
+     /// Each outbreak that has ended, judged as the month after it began (M6a slice BB).
+     pub epidemics: crate::dashboard::EpidemicsSeen,
++    /// How each day was really lived, counted as it begins, for a run that asks (scratch: the
++    /// dashboard's). A run that asks is lived a day at a time, as an observed one is.
++    pub lived: Option<crate::dashboard::LivedSeen>,
+ }
+ 
+ /// Each settlement's accounts over a run, summed over its settlements (ADR-0018 §3).
+@@ -441,6 +444,7 @@ impl LongRun {
+             accounting: Vec::new(),
+             moves: Moves::default(),
+             epidemics: crate::dashboard::EpidemicsSeen::default(),
++            lived: None,
+         }
+     }
+ 
+@@ -490,8 +494,11 @@ impl LongRun {
+             };
+             let next = SimTime::from_date(ny, nm, 1, 0, 0).map_or(end, |t| t.minutes());
+             let to = next.min(end);
+-            if self.observation.enabled() {
++            if self.observation.enabled() || self.lived.is_some() {
+                 while sim.now().minutes() < to {
++                    if let Some(lived) = &mut self.lived {
++                        lived.count(sim);
++                    }
+                     sim.advance_minutes((to - sim.now().minutes()).min(MINUTES_PER_DAY))
+                         .map_err(|e| e.to_string())?;
+                     self.observation.poll(sim);

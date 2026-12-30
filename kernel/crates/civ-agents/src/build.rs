@@ -1443,6 +1443,62 @@ pub fn framed_alternatives(
         .collect()
 }
 
+/// The shapes of `programs`, of rooms to let, a household might build in place of `chosen`, a
+/// program's index in `buildings` and a shape of it (slice B21): no less floor to sleep on, since
+/// that is what lets, covering `need` no worse, larger than the home of `current_m2` square metres
+/// it has by [`REBUILD_GAIN`], and `affordable` in their hours (`carry_kg` a load). Of each program
+/// the one that takes fewest hours and the one with most floor to sleep on: rent grows with that
+/// floor as hours do, so what is best to let lies at one end or the other.
+pub fn rooms_alternatives(
+    buildings: &[BuildingDef],
+    programs: &[usize],
+    need: &HomeNeed,
+    chosen: (usize, Shape),
+    current_m2: f64,
+    carry_kg: f64,
+    affordable: &dyn Fn(f64) -> bool,
+) -> Vec<(usize, Shape)> {
+    let Some((cov, living)) = buildings.get(chosen.0).and_then(|d| {
+        let c = d.shapes.iter().find(|c| c.shape == chosen.1)?;
+        Some((coverage(d, c, need), c.living_m2))
+    }) else {
+        return Vec::new();
+    };
+    let least = current_m2.max(0.0) * (1.0 + REBUILD_GAIN);
+    let mut out = Vec::new();
+    for &p in programs {
+        let Some(def) = buildings.get(p) else {
+            continue;
+        };
+        let open: Vec<&ShapeCost> = def
+            .shapes
+            .iter()
+            .filter(|c| {
+                c.living_m2 + 1e-9 >= living
+                    && c.floor_m2 + 1e-9 >= least
+                    && coverage(def, c, need) >= cov
+                    && affordable(c.hours(carry_kg))
+            })
+            .collect();
+        let hours = |c: &ShapeCost| c.hours(carry_kg);
+        let fewest = open
+            .iter()
+            .copied()
+            .min_by(|a, b| hours(a).total_cmp(&hours(b)));
+        let most = open.iter().copied().max_by(|a, b| {
+            a.living_m2
+                .total_cmp(&b.living_m2)
+                .then(hours(b).total_cmp(&hours(a)))
+        });
+        out.extend(fewest.map(|c| (p, c.shape)));
+        out.extend(
+            most.filter(|m| fewest.is_none_or(|f| f.shape != m.shape))
+                .map(|c| (p, c.shape)),
+        );
+    }
+    out
+}
+
 /// What goods kept in a store instead of in the open would save over `horizon_days`, in hours of
 /// its household's own work: `goods_kg` kilograms of each good, worth `cost_h` hours a kilogram,
 /// in `room` kilograms of room by kind ([`civ_grammar::storage`]). The goods that gain most from a
@@ -1904,6 +1960,7 @@ pub(crate) mod tests {
             skill: None,
             upkeep: crate::params::Upkeep::default(),
             systems: [None; 5],
+            when: Default::default(),
         }
     }
 
@@ -2352,6 +2409,7 @@ pub(crate) mod tests {
             skill: None,
             upkeep: crate::params::Upkeep::default(),
             systems: [None; 5],
+            when: Default::default(),
         };
         let good = |id: &str| GoodDef {
             fuel: None,

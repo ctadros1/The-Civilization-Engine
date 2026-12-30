@@ -1446,6 +1446,17 @@ pub struct BuildingDef {
     /// (ADR-0037 §3), and version 5's concrete frame (ADR-0037, amendment of 2026-11-01); `None`
     /// where none does.
     pub systems: [Option<usize>; 5],
+    /// Who weighs building one at all (slice B21).
+    pub when: BuildingWhen,
+}
+
+/// What a household must have for it to weigh a building program (slice B21), beside knowing how.
+/// The default asks nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BuildingWhen {
+    /// A dwelling weighed only by a household whose spare floor would let, by the lets begun and
+    /// the roofless in its settlement (ADR-0040 §5).
+    pub to_let: bool,
 }
 
 /// How one kind of a building's parts wears or decays (ADR-0009 §4).

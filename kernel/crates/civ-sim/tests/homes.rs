@@ -918,6 +918,69 @@ fn a_firm_leaves_its_workshop_only_for_a_roomier_one_it_can_pay_for() {
     assert_eq!(choose(&both, most, most + 1, hours - 1.0, 1e9), None);
 }
 
+/// Rooms to let are weighed with a home only when they give as much floor to sleep on, hold what
+/// it holds, are roomier than the home there is, and are within the means (slice B21).
+#[test]
+fn rooms_are_weighed_with_a_home_they_sleep_as_many_as() {
+    let (house, rooms) = (
+        program("core:building/longhouse"),
+        program("core:building/yard_rooms"),
+    );
+    let buildings = &content().catalog.buildings;
+    let of = |p: usize, shape: Shape| {
+        let c = buildings[p].shapes.iter().find(|c| c.shape == shape);
+        c.expect("a shape of its program")
+    };
+    let need = |storage_kg: f64| HomeNeed {
+        residents: 5,
+        storage_kg,
+    };
+    let weigh = |chosen: Shape, storage_kg: f64, current: f64, means: f64| {
+        build::rooms_alternatives(
+            buildings,
+            &[rooms],
+            &need(storage_kg),
+            (house, chosen),
+            current,
+            CARRY,
+            &|h| h <= means,
+        )
+    };
+    // Eight bays with lofts over all: half its floor is for sleeping.
+    let long = Shape::Bays {
+        bays: 8,
+        storeys: 1,
+        lofts: 8,
+    };
+    let sleeps = of(house, long).living_m2;
+    let found = weigh(long, 500.0, 30.0, 1e9);
+    assert_eq!(found.len(), 2, "{found:?}");
+    let shapes = &buildings[rooms].shapes;
+    for &(p, shape) in &found {
+        assert_eq!(p, rooms);
+        assert!(of(p, shape).living_m2 >= sleeps);
+    }
+    let open = || shapes.iter().filter(move |c| c.living_m2 >= sleeps);
+    let least = open().map(|c| c.hours(CARRY)).fold(f64::INFINITY, f64::min);
+    let most = open().map(|c| c.living_m2).fold(0.0, f64::max);
+    assert_eq!(hours(rooms, found[0].1), least);
+    assert_eq!(of(rooms, found[1].1).living_m2, most);
+    // Within the means, not an hour past them.
+    assert_eq!(weigh(long, 500.0, 30.0, least), [found[0]]);
+    assert!(weigh(long, 500.0, 30.0, least - 1.0).is_empty());
+    // Not where what the house would hold has no room in them, nor where they would be no
+    // roomier than the home there is, nor beside a house that sleeps more than any of them.
+    let held = of(house, long).storage_kg;
+    assert!(shapes.iter().all(|c| c.storage_kg < held));
+    assert!(weigh(long, held, 30.0, 1e9).is_empty());
+    assert!(weigh(long, 500.0, 200.0, 1e9).is_empty());
+    for c in &buildings[house].shapes {
+        for (p, shape) in weigh(c.shape, 500.0, 30.0, 1e9) {
+            assert!(of(p, shape).living_m2 + 1e-9 >= c.living_m2);
+        }
+    }
+}
+
 /// Teaches the eldest grown member of `household` technique `id`: who that is.
 fn teach(sim: &mut Sim, household: PermanentId, id: &str) -> PermanentId {
     let who = {
@@ -1000,9 +1063,9 @@ fn places(b: &civ_land::Building) -> u32 {
 }
 
 /// The building `household` would begin beside its home now, begun, with hands enough about it
-/// that the season is not what stops it.
+/// that the season is not what stops it, its home being all it wants.
 fn begins(sim: &mut Sim, household: PermanentId) -> Option<PermanentId> {
-    sim.with_ctx_for_tests(|pop, ctx| pop.begin_beside_home_for_tests(ctx, household, 100.0))
+    sim.with_ctx_for_tests(|pop, ctx| pop.begin_for_tests(ctx, household, 100.0, Some(1e9)))
 }
 
 /// `who` works on building `id` until its roof is on.
@@ -1285,7 +1348,7 @@ fn least_margin(
 #[test]
 fn every_shape_of_the_later_buildings_stands() {
     use civ_agents::params::Taste;
-    for id in ["core:building/workshop_hall"] {
+    for id in ["core:building/workshop_hall", "core:building/yard_rooms"] {
         let p = program(id);
         let def = &content().catalog.buildings[p];
         let tastes = [f32::MIN, f32::MAX]

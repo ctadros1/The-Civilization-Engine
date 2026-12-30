@@ -4232,8 +4232,14 @@ impl Population {
                         Some(_) => h <= budget_h,
                     }
             };
-            let compact = build::compact_alternatives(program, chosen.1, &need, carry, &affordable);
-            Some((chosen, compact))
+            let mut others: Vec<_> =
+                build::compact_alternatives(program, chosen.1, &need, carry, &affordable)
+                    .into_iter()
+                    .map(|shape| (chosen.0, shape))
+                    .collect();
+            // And rooms to let, where they would let (slice B21).
+            others.extend(self.rooms_instead(ctx, hh, chosen, (&need, current), &affordable));
+            Some((chosen, others))
         };
         let goods = &catalog.goods;
         let reach = self.homes.get(&field_key).map(|f| &f.reach);
@@ -4837,11 +4843,10 @@ impl Population {
         // The shape it would build and those on less ground are each weighed with the plot it
         // would take, in hours: building it and its ground's walks, levelling and fees, the least
         // in all taken, the one first chosen among equals (M8d slice CZ, ADR-0031 §2).
-        let home_on_ground = |c: Option<((usize, build::Shape), Vec<build::Shape>)>,
-                              first: bool| {
-            let ((p, chosen), compact) = c.ok_or(Unbuilt::Nothing)?;
-            let program = &catalog.buildings[p];
-            let shape_h = |shape: build::Shape| {
+        type Choice = (usize, build::Shape);
+        let home_on_ground = |c: Option<(Choice, Vec<Choice>)>, first: bool| {
+            let (chosen, others) = c.ok_or(Unbuilt::Nothing)?;
+            let shape_h = |program: &crate::params::BuildingDef, shape: build::Shape| {
                 program
                     .shapes
                     .iter()
@@ -4850,9 +4855,9 @@ impl Population {
             };
             // What its spare sleeping floor would let for over the years a site is weighed, where
             // lets have been seen (ADR-0040 §5).
-            let (base_m2, per_m2) = letting::sleeping(program);
             let residents = hh.members.len().max(1) as f64;
-            let rent_h = |shape: build::Shape| {
+            let rent_h = |program: &crate::params::BuildingDef, shape: build::Shape| {
+                let (base_m2, per_m2) = letting::sleeping(program);
                 program
                     .shapes
                     .iter()
@@ -4865,7 +4870,7 @@ impl Population {
             // What its members would climb to the storeys they sleep on, on the trips they make,
             // over the same years (ADR-0042 §1).
             let trips_year: f64 = places().iter().map(|p| p.1).sum();
-            let climb_h = |shape: build::Shape| {
+            let climb_h = |program: &crate::params::BuildingDef, shape: build::Shape| {
                 years * Self::design_climb_h_year(ctx, hh, program, shape, trips_year)
             };
             // A plot keeping the rules and plans its builders keep, if any it seeks keeps them,
@@ -4880,15 +4885,17 @@ impl Population {
                 {
                     break;
                 }
-                for &shape in std::iter::once(&chosen).chain(&compact) {
+                for &(p, shape) in std::iter::once(&chosen).chain(&others) {
+                    let program = &catalog.buildings[p];
                     let Some(home) = choose_home((p, shape), first, obey) else {
                         continue;
                     };
                     let ground_h = home.receipt.map_or(0.0, |r| f64::from(r.hours));
                     // And what the goods its design names take over the program's own (slice B27).
                     let named_h = self.named_extra_h(ctx, hh, held_now(), &home.spec, program);
-                    let total =
-                        shape_h(shape) + named_h + ground_h - rent_h(shape) + climb_h(shape);
+                    let total = shape_h(program, shape) + named_h + ground_h
+                        - rent_h(program, shape)
+                        + climb_h(program, shape);
                     let wet = under(&home.spec);
                     if best
                         .as_ref()
@@ -5086,9 +5093,12 @@ impl Population {
     }
 
     /// The home programs a household of `members` may build: the people profile's dwellings, in
-    /// its order, that someone among them knows how to build (or that need no technique).
+    /// its order, that someone among them knows how to build (or that need no technique). Rooms
+    /// to let are weighed apart ([`Self::rooms_instead`]).
     pub(crate) fn home_programs(&self, ctx: &Ctx, members: &[PermanentId]) -> Vec<usize> {
-        self.programs_for(ctx, members, civ_land::PlotUse::Dwelling)
+        let mut homes = self.programs_for(ctx, members, civ_land::PlotUse::Dwelling);
+        homes.retain(|&p| !ctx.catalog.buildings[p].when.to_let);
+        homes
     }
 
     /// The programs of use `use_` a household of `members` may build: the people profile's, in

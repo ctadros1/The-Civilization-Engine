@@ -1093,7 +1093,7 @@ fn buildings_check_their_numbers_and_materials() {
     }
     // People build programs that exist, among them at least one home the founders know how to
     // build; a horizon for storehouses is a number of days.
-    let programs = "programs = [\"core:building/hut\", \"core:building/longhouse\", \"core:building/granary\", \"core:building/workshop\", \"core:building/workshop_hall\"]";
+    let programs = "programs = [\"core:building/hut\", \"core:building/longhouse\", \"core:building/granary\", \"core:building/workshop\", \"core:building/workshop_hall\", \"core:building/yard_rooms\"]";
     for (to, code, needle) in [
         (
             "programs = [\"core:building/hut\", \"core:building/palace\"]",
@@ -1149,7 +1149,8 @@ fn buildings_check_their_numbers_and_materials() {
             "core:building/longhouse",
             "core:building/granary",
             "core:building/workshop",
-            "core:building/workshop_hall"
+            "core:building/workshop_hall",
+            "core:building/yard_rooms"
         ]
     );
     // Frame programs: a longhouse, a raised granary and a workshop, their rules from `[frame]`.
@@ -1297,6 +1298,29 @@ fn buildings_check_their_numbers_and_materials() {
         least > most,
         "{least} places in the least hall, {most} in the largest workshop"
     );
+    // Rooms to let stand on the storeyed posts their technique opens, three storeys at the least,
+    // of a longhouse's materials; and only they ask that their floor would let.
+    let (house, rooms) = (
+        of("core:building/longhouse"),
+        of("core:building/yard_rooms"),
+    );
+    assert!(rooms > of("core:building/workshop"));
+    let (house, rooms) = (&c.buildings[house], &c.buildings[rooms]);
+    assert_eq!(rooms.use_, civ_land::PlotUse::Dwelling);
+    assert_eq!(rooms.materials, house.materials);
+    assert_eq!(rooms.systems, house.systems);
+    assert!(rooms.technique.is_some());
+    assert_eq!(rooms.technique, rooms.systems[1]);
+    assert!(rooms.shapes.iter().all(
+        |s| matches!(s.shape, civ_agents::build::Shape::Bays { storeys, .. } if storeys >= 3)
+    ));
+    let to_let: Vec<&str> = c
+        .buildings
+        .iter()
+        .filter(|b| b.when.to_let)
+        .map(|b| b.id.as_str())
+        .collect();
+    assert_eq!(to_let, ["core:building/yard_rooms"]);
     // Framing and the systems it opens are found by building huts (M8d slice CZ); none is known
     // to founders.
     let building_huts = c
@@ -1380,6 +1404,27 @@ fn buildings_check_their_numbers_and_materials() {
             "{needle}: {:?}",
             report.diagnostics
         );
+    }
+    // Only a dwelling is built to let, and who weighs a program is asked nothing else.
+    for (when, needle) in [
+        (
+            "to_let = true",
+            "`when.to_let` is for a program whose `use` is `dwelling`",
+        ),
+        ("to_sell = true", "to_sell"),
+    ] {
+        let body = real("building/workshop.toml")
+            .replace("\n[design] ", &format!("\n[when]\n{when}\n\n[design] "));
+        assert_ne!(body, real("building/workshop.toml"), "the edit applies");
+        let report = load_fixture(&[
+            ("worldgen/river_valley.toml", &preset),
+            ("building/workshop.toml", &body),
+        ]);
+        let said = report
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains(needle));
+        assert!(said, "{needle}: {:?}", report.diagnostics);
     }
     // A granary built to a raise and an overhang that put its ladder beyond the roof's edge
     // gives nothing to build, and no bay may be as short as a post is thick.

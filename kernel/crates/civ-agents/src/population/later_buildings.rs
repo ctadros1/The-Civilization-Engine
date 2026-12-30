@@ -1,7 +1,8 @@
 //! Buildings raised because of the ones already there (slice B21): a firm that has outgrown the
 //! building it works in plans a roomier one beside its owners' home, and moves into it when its
 //! roof is on. The old one is left spare in the same step, for the household's next firm
-//! ([`Population::hand_on_workshops`]). Nothing here is kept: each plan is weighed from the
+//! ([`Population::hand_on_workshops`]). And a household whose spare floor would let weighs a block
+//! of rooms with the home it would build ([`Population::rooms_instead`]). Nothing here is kept: each plan is weighed from the
 //! buildings, the firms and their machines as they stand.
 
 use super::*;
@@ -61,6 +62,37 @@ impl Population {
             .filter(|&(_, crew, _)| crew > 1)
             .map(|(_, crew, held)| u32::from(crew) * held.round() as u32)
             .sum()
+    }
+
+    /// The blocks of rooms household `hh` might build in place of `chosen`, the home it would build
+    /// otherwise, to live in one part of and let the rest (slice B21;
+    /// [`build::rooms_alternatives`]): none unless spare floor would let there now, by the lets
+    /// begun and the roofless in its settlement (ADR-0040 §5). `need` is what
+    /// it needs of a home, and the floor of the one it has. Where a rule on height its builders
+    /// keep allows fewer storeys than a block has, none is found ground for.
+    pub(super) fn rooms_instead(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        chosen: (usize, build::Shape),
+        (need, current): (&build::HomeNeed, Option<f64>),
+        affordable: &dyn Fn(f64) -> bool,
+    ) -> Vec<(usize, build::Shape)> {
+        let buildings = &ctx.catalog.buildings;
+        let mut rooms = self.programs_for(ctx, &hh.members, PlotUse::Dwelling);
+        rooms.retain(|&p| buildings[p].when.to_let);
+        if rooms.is_empty() || self.rent_credit_h_year(ctx, hh, 1.0) <= 0.0 {
+            return Vec::new();
+        }
+        build::rooms_alternatives(
+            buildings,
+            &rooms,
+            need,
+            chosen,
+            current.unwrap_or(0.0),
+            ctx.params.household.carry_kg,
+            affordable,
+        )
     }
 
     /// Whether firm `f` has outgrown the building it works in on day `day`: the places that has,
@@ -158,19 +190,35 @@ impl Population {
                 .is_some_and(|b| places_of(catalog, spec) > self.places_in(catalog, b)))
     }
 
-    /// Household `household`, living where it does and giving `labour_per_day` hours, begins the
-    /// store or workshop it would lay out now beside its home, its home being all it wants: for
-    /// tests.
+    /// What household `household`, with a home of `home` square metres if any, would lay out now,
+    /// giving `labour_per_day` hours: for tests.
     #[doc(hidden)]
-    pub fn begin_beside_home_for_tests(
+    pub fn would_build_for_tests(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        labour_per_day: f64,
+        home: Option<f64>,
+    ) -> Option<BuildingSpec> {
+        let hh = self.household(household)?;
+        self.new_building(ctx, hh, None, hh.id, labour_per_day, home)
+            .ok()
+            .map(|site| site.spec)
+    }
+
+    /// Household `household` begins what it would lay out now
+    /// ([`Self::would_build_for_tests`]): for tests.
+    #[doc(hidden)]
+    pub fn begin_for_tests(
         &mut self,
         ctx: &mut Ctx,
         household: PermanentId,
         labour_per_day: f64,
+        home: Option<f64>,
     ) -> Option<PermanentId> {
         let hh = self.household(household)?.clone();
         let site = self
-            .new_building(ctx, &hh, None, hh.id, labour_per_day, Some(1e9))
+            .new_building(ctx, &hh, None, hh.id, labour_per_day, home)
             .ok()?;
         self.home_sites
             .insert(household, (ctx.now.day_index(), Some(site)));

@@ -426,3 +426,18 @@ lived (amendments of 2026-10-21 and 2026-12-04). §2 gains:
 - **Unchanged:** the first weighings, how a part's hours are shared and rounded, Detailed worlds and
   saves. Fields doubled in a save made before this are left as they are: taking one away would take
   a crop from a household. §5 still governs the default, and Gate C is to be read again.
+
+## Amendment (2026-12-30): a claim's fraction is drawn
+
+Decided by Claude under standing owner authority (2026-12-30; plan §9, "A household day weighs again
+after a claim"), and in force only if that entry's first reading calls for it. The amendment of
+2026-12-16's "other fractions are rounded by largest remainder as before" excepts claims:
+
+> A claim (new ground, a home, a workshop) wanted a fraction of a time in a part of a day is laid
+> with that chance, drawn by the world's seed, the person, the day, the part and the activity.
+
+- **Why:** a claim is laid whole or not at all. Rounded with the rest, a small wish is dropped every
+  day and a large one granted every day; drawn, each is laid as often as it is wanted.
+- **Unchanged:** every other option's count, which is still rounded as if the claims were too; a
+  person's own stream of draws; saves. A drawn claim may overfill or underfill its part, which the
+  plan's rule watches.

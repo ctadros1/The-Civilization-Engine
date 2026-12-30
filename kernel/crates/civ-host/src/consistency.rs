@@ -58,9 +58,10 @@ pub const RUNS: usize = 20;
 /// PROJECT_PLAN §9, "Gate C's household side lives three runs a fixture"). Three, so that a per-head
 /// aggregate is not decided by one event in one run, an infant who dies or lives. Each lives the
 /// fixture's first day Accelerated under its own tie-break stream (see `run`), since a
-/// household-resolved world draws nothing a stream orders; their mean is held to the Detailed
-/// mean by the same tolerances. Distinct ones since 2026-12-25: streams 2 and 3 had lived one year
-/// figure for figure, so three runs were two samples (PROJECT_PLAN §9, 2026-12-23).
+/// household-resolved world draws nothing a stream orders (what a day claims is drawn by the
+/// world's seed, whatever the stream); their mean is held to the Detailed mean by the same
+/// tolerances. Distinct ones since 2026-12-25: streams 2 and 3 had lived one year figure for
+/// figure, so three runs were two samples (PROJECT_PLAN §9, 2026-12-23).
 pub const HOUSEHOLD_RUNS: usize = 3;
 /// Most streams tried on a fixture for each distinct household life wanted: where the first day
 /// has too few ways to go, the gate stops here and is red rather than reads twins as samples.
@@ -605,11 +606,12 @@ fn run(
     // Gate C: every settlement lives household-resolved from the fixture's second midnight. The
     // first day is lived Accelerated, as Gate B's compared runs live it, in the order the run's
     // own tie-break stream gives the events of an instant: a household-resolved world draws
-    // nothing a stream orders (its plans share hours by expectation and are applied in a fixed
-    // order), so runs household-resolved from the fixture's midnight are one run lived again,
-    // figure for figure (homelab run 47410629990, and again on 2026-12-17). Keyed draws, a death's
-    // among them, stay the world's, as the Detailed runs' do (PROJECT_PLAN §9, "Gate C's household
-    // side lives three runs a fixture").
+    // nothing a stream orders (its plans share hours by expectation, draw their claims by the
+    // world's seed and are applied in a fixed order), so runs household-resolved from the
+    // fixture's midnight are one run lived again, figure for figure (homelab run 47410629990, and
+    // again on 2026-12-17). Keyed draws, a death's and a day's claims among them, stay the
+    // world's, as the Detailed runs' do (PROJECT_PLAN §9, "Gate C's household side lives three
+    // runs a fixture").
     //
     // So the first day alone parts the streams, and only where two people's steps end in the same
     // minute and touch one thing: who came to the hearth first and who found them there, whose

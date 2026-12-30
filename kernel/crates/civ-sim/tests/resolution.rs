@@ -1579,6 +1579,35 @@ fn nobody_lays_a_second_field_on_the_ground_they_claimed_that_morning() {
     );
 }
 
+#[test]
+fn a_household_resolved_day_lays_the_small_claims_it_wants() {
+    // ADR-0032 §2, amended 2026-12-30: a claim is laid whole or not at all, and was rounded with
+    // a part's other options, so a small wish for new ground was dropped whenever something else
+    // had the larger remainder. It is drawn now, and laid as often as it is wanted. The same first
+    // spring as in the scene before, by the parts of days that wanted under a third of a claim.
+    let mut sim = two_groups();
+    let both: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();
+    sim.set_household_resolved(both);
+    sim.advance_to_midnight().expect("advances");
+    let rules = sim.rules().clone();
+    let crop = &rules.catalog.crops[rules.people.farm.crop];
+    while crop.can_prepare(sim.now().day_index()) {
+        sim.advance_to_midnight().expect("advances");
+    }
+    let d = &sim.people().dealt;
+    let (wanted, dealt) = (d.wanted[0][0], f64::from(d.dealt[0][0]));
+    let error = d.variance[0][0].sqrt();
+    println!(
+        "{wanted:.1} wanted in {} parts of a day, {dealt} dealt, standard error {error:.1}",
+        d.parts[0][0]
+    );
+    assert!(wanted >= 10.0, "the premise: small wishes for new ground");
+    assert!(
+        (dealt - wanted).abs() <= 3.0 * error,
+        "{dealt} dealt of {wanted:.1} wanted, standard error {error:.1}"
+    );
+}
+
 /// What a day of `sim`, both its settlements household-resolved, looks at: buildings for each
 /// time a household's own were asked for, and households for each place found, to tell them of it.
 fn looked_at(sim: &mut Sim) -> (f64, f64) {

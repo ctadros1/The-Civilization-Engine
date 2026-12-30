@@ -433,6 +433,17 @@ fn whole_counts(want: &[f64], cap: &[f64], shortened: &[bool]) -> Vec<u32> {
     counts
 }
 
+/// The draw of a claim's fraction in a household-resolved day.
+const PURPOSE_CLAIM: u64 = 0x636c_6169_6d64_6179; // "claimday"
+
+/// Times a claim wanted `want` times is laid, `u` a draw in [0, 1). A claim is laid whole or not
+/// at all, so its fraction cannot be lived shortened; rounded with the rest, a small wish would be
+/// dropped every day and a large one granted every day, while drawn, each is laid as often as it
+/// is wanted.
+fn claims_laid(want: f64, u: f64) -> u32 {
+    want.floor() as u32 + u32::from(u < want - want.floor())
+}
+
 /// How many times a day each option is lived (ADR-0032 §2): each option is chosen with the
 /// probability [`decide::choose`] would give it, and lasts its work and its walk there and back,
 /// so over `waking` minutes it is chosen `waking · p / Σ p·T` times. Only [`SHARED`] behaviours
@@ -442,10 +453,14 @@ fn whole_counts(want: &[f64], cap: &[f64], shortened: &[bool]) -> Vec<u32> {
 /// crowd out an evening's gathering or poll. Each is lived its whole repetitions, and the fraction of one left as a last
 /// repetition shortened to fit it where its work can be ([`shortened`]); every other option's
 /// count is rounded by largest remainder as it was before ([`whole_counts`]; plan §9, "The
-/// household day lives the fraction of a repetition"). What was wanted and dealt is counted in
-/// `dealt`.
+/// household day lives the fraction of a repetition"), but a claim's, which is drawn
+/// ([`claims_laid`]) by `who` lives the day, the day, and which `part` of it this is (0 the
+/// morning, 1 the afternoon, 2 the evening). What was wanted and dealt is counted in `dealt`.
+#[allow(clippy::too_many_arguments)]
 fn shares(
     ctx: &Ctx,
+    who: PermanentId,
+    part: u64,
     plan: &Planned,
     waking: f64,
     home: (f32, f32),
@@ -503,8 +518,14 @@ fn shares(
         .collect();
     let caps: Vec<f64> = idx.iter().map(|&i| cap(i)).collect();
     let shortened: Vec<bool> = parts.iter().map(Option::is_some).collect();
-    let counts = whole_counts(&want, &caps, &shortened);
+    let mut counts = whole_counts(&want, &caps, &shortened);
     for (k, &i) in idx.iter().enumerate() {
+        if lays_claim(&plan.cands[i]).is_some() {
+            let def = u64::from(plan.cands[i].scored.def);
+            let day = ctx.now.day_index() as u64;
+            let key = [ctx.seed, PURPOSE_CLAIM, who.get(), day, part, def];
+            counts[k] = claims_laid(want[k], Rng64::from_key(&key).next_f64());
+        }
         let b = behavior_of(ctx, &plan.cands[i]);
         if let Some(m) = Behavior::ALL
             .iter()
@@ -955,9 +976,8 @@ impl Population {
                     // something that sits there.
                     let (own_company, mut came) = (company.len(), false);
                     self.enacted_works = Some(0);
-                    for (part, minutes_to_share, from, to, home_def, weighed_at) in
-                        parts.into_iter().flatten()
-                    {
+                    let parts = (0..).zip(parts).filter_map(|(n, p)| Some((n, p?)));
+                    for (nth, (part, minutes_to_share, from, to, home_def, weighed_at)) in parts {
                         // The parts were weighed before any of the day was lived. A claim laid
                         // since takes the ground they were weighed on: lived as they stand, the
                         // afternoon would mark out a second field on the morning's rectangle, two
@@ -987,8 +1007,16 @@ impl Population {
                         // The day's parts are weighed before any of it is lived, so more than one
                         // may offer a session of trying: the first is had.
                         let tried = self.people.get(h).and_then(|p| p.tried) == Some(midnight);
-                        let shared =
-                            shares(ctx, part, minutes_to_share, hh.home, tried, &mut self.dealt);
+                        let shared = shares(
+                            ctx,
+                            m,
+                            nth,
+                            part,
+                            minutes_to_share,
+                            hh.home,
+                            tried,
+                            &mut self.dealt,
+                        );
                         for share in shared {
                             let cand = &part.cands[share.i];
                             let one = option_minutes(ctx, cand, hh.home);
@@ -1614,6 +1642,32 @@ mod tests {
             whole_counts(&want, &cap, &[true, false, false]),
             vec![2, 0, 0]
         );
+    }
+
+    /// A claim wanted a quarter of a time is laid about one time in four, and one wanted whole
+    /// always: rounded beside other options it was laid never, or, wanted a little more, always.
+    #[test]
+    fn a_claim_is_laid_as_often_as_it_is_wanted() {
+        let draw = |day: u64| Rng64::from_key(&[7, PURPOSE_CLAIM, 11, day, 0, 3]).next_f64();
+        let laid = |want: f64| (0..10_000).map(|d| claims_laid(want, draw(d))).sum::<u32>();
+        let quarter = laid(0.26);
+        // Three standard errors of 10,000 draws either way.
+        assert!((2_470..=2_730).contains(&quarter), "{quarter}");
+        assert_eq!(laid(1.0), 10_000);
+        assert_eq!(laid(0.0), 0);
+        // As they were rounded, on any day.
+        let cap = [f64::INFINITY, f64::INFINITY, 1.0];
+        assert_eq!(whole_counts(&[1.4, 0.45, 0.26], &cap, &[false; 3])[2], 0);
+        assert_eq!(whole_counts(&[1.4, 0.45, 0.8], &cap, &[false; 3])[2], 1);
+    }
+
+    /// The morning's draw is not the afternoon's: one who does not lay a claim in the first may
+    /// in the second.
+    #[test]
+    fn each_part_of_a_day_draws_its_claims_apart() {
+        let draw = |part: u64| Rng64::from_key(&[7, PURPOSE_CLAIM, 11, 60, part, 3]).next_f64();
+        assert_ne!(draw(0), draw(1));
+        assert_ne!(draw(1), draw(2));
     }
 
     /// Claims are counted by how much of one was wanted, so that a small wish lost is not hidden

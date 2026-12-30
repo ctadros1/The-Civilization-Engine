@@ -1875,12 +1875,11 @@ impl Population {
                     short_kcal <= 0.0
                 } else if salvage(g) {
                     short_of(g) <= 1e-6
-                } else if for_machine(g, d).is_some() {
-                    false
-                } else if d.purpose == GoodUse::Material
-                    && d.fuel.is_none()
-                    && worked(g)
-                    && held(g) < holding.keep.get(g).copied().unwrap_or(0.0)
+                } else if for_machine(g, d).is_some()
+                    || (d.purpose == GoodUse::Material
+                        && d.fuel.is_none()
+                        && worked(g)
+                        && held(g) < holding.keep.get(g).copied().unwrap_or(0.0))
                 {
                     false
                 } else if (d.purpose == GoodUse::Fuel

@@ -1582,6 +1582,14 @@ impl Population {
             }
         }
         let alive = |pop: &Self, id: PermanentId| pop.person(id).is_some();
+        // A day of -1 is no day: a course nobody has had a lesson of counts from its beginning.
+        let last = |e: &Enrolment| {
+            if e.paid < 0 {
+                e.since
+            } else {
+                e.since.max(e.paid)
+            }
+        };
         let kept: Vec<_> = self
             .enrolments
             .iter()
@@ -1591,7 +1599,7 @@ impl Population {
                 alive(self, e.learner)
                     && self.person(e.teacher).is_some_and(|q| q.knows(t))
                     && self.person(e.learner).is_some_and(|q| !q.knows(t))
-                    && yesterday - e.since.max(e.paid) < LAPSE_DAYS
+                    && yesterday - last(e) < LAPSE_DAYS
             })
             .collect();
         self.enrolments = kept;

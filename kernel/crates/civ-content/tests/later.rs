@@ -142,6 +142,7 @@ const NOT_BY_HOURS: &[(&str, &str)] = &[
     ("later:good/garment", "as the blanket"),
     ("later:good/sewn_clothes", "as the blanket"),
     ("later:good/soap", "cleanliness, as the blanket"),
+    ("later:good/spectacles", "clear sight, as the blanket"),
 ];
 
 /// Goods nobody can come by from the ground up by making, digging, gathering or growing them, and
@@ -779,7 +780,8 @@ fn use_of(id: &str) -> Option<Use> {
         | "later:good/blanket"
         | "later:good/garment"
         | "later:good/sewn_clothes"
-        | "later:good/soap" => Use::Untold,
+        | "later:good/soap"
+        | "later:good/spectacles" => Use::Untold,
         _ => return None,
     })
 }
@@ -1530,6 +1532,7 @@ const HELD: &[(&str, [f64; 6])] = &[
     ("later:good/garment",             [    3.0,     0.71,     20.4,      20.5,  1_000.0,     0.0]),
     ("later:good/sewn_clothes",        [   10.0,     0.82,     30.3,      30.3,  1_000.0,     0.0]),
     ("later:good/soap",                [    1.0,     1.45,     6.32,      6.32,  1_000.0,     0.0]),
+    ("later:good/spectacles",          [   12.0,     0.11,     12.4,      12.4,  1_000.0,     0.0]),
     ("later:good/spinning_jenny",      [  400.0,     63.0,    433.0,     509.0, 10_000.0,     0.0]),
     ("later:good/spinning_wheel",      [   40.0,     12.0,     41.0,      41.1,  3_000.0,     0.0]),
     ("core:vehicle/dugout",            [  200.0,  1_300.0,    315.0,     322.0,     12.0,   400.0]),

@@ -1,6 +1,7 @@
 //! Machines that only make what people want to have (slice B07): one is wanted where a year of what
 //! the household goes through would win back its cost, made by those who know how, and worked by those
-//! who hold it, in either kind of day. What the goods themselves are worth is `wants.rs`.
+//! who hold it, in either kind of day. And the comforts of the same slice, made and held by those who
+//! know how. What a good for a want is worth at all is `wants.rs`.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -300,6 +301,54 @@ fn each_machine_is_worked_by_those_who_hold_it() {
             let at = activity(m.work);
             let used = live(&mut sim, 60, |sim| worked(sim, h).contains(&at));
             assert!(used, "{} never worked, by household: {resolved}", m.tool);
+        }
+    }
+}
+
+/// A comfort, what making it takes knowing, and what its makers have at home: of what it is made of,
+/// and of what that is made of.
+struct Comfort {
+    good: &'static str,
+    knowing: &'static [&'static str],
+    from: &'static [(&'static str, f64)],
+}
+
+const COMFORTS: &[Comfort] = &[Comfort {
+    good: "spectacles",
+    knowing: &["glassmaking", "spectacles"],
+    from: &[
+        ("core:good/toolstone", 10.0),
+        ("core:good/ash", 10.0),
+        ("core:good/timber", 10.0),
+    ],
+}];
+
+#[test]
+fn a_family_that_knows_how_makes_itself_each_comfort_and_none_when_short_of_food() {
+    let quick = quick();
+    for c in COMFORTS {
+        let g = later(c.good);
+        for resolved in [false, true] {
+            let made = |fed: f64, days: u32| {
+                let mut sim = world(&quick);
+                let (h, grown) = a_household(&sim);
+                teach(&mut sim, &grown, c.knowing);
+                let from: Vec<(usize, f64)> = c.from.iter().map(|&(x, n)| (good(x), n)).collect();
+                set(&mut sim, h, &from);
+                feed(&mut sim, h, fed);
+                if resolved {
+                    by_household(&mut sim);
+                }
+                live(&mut sim, days, |sim| {
+                    if fed < 100.0 {
+                        feed(sim, h, fed);
+                    }
+                    let hh = sim.people().household(h).expect("them");
+                    hh.flows.get(Flow::Made, g) >= 0.9
+                })
+            };
+            assert!(made(800.0, 120), "no {}, by household: {resolved}", c.good);
+            assert!(!made(30.0, 40), "{}, by household: {resolved}", c.good);
         }
     }
 }

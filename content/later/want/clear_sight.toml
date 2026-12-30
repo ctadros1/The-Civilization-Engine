@@ -1,0 +1,11 @@
+# To see what is close at hand: a thread, a needle, a mark on a tally, a splinter in a finger. Eyes
+# past their middle years lose it, and most homes have a pair of those.
+#
+# What it is worth is an authoring prior (NUDGE, slice B07), as the research has nothing on failing
+# sight: 30 hours a year to a home, a third of an hour an evening through the three darkest months.
+# It is a comfort: nobody works faster for it, reads better or lives longer.
+kind = "want"
+id = "later:want/clear_sight"
+name = "Clear sight"
+hours_per_year = 30.0
+per = "household"

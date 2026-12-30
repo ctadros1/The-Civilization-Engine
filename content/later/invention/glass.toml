@@ -1,0 +1,59 @@
+# Glass melted of crushed flint and wood ash in a wood fire (research 07-05 §3.3, G1: something that
+# gives silica, something that makes it melt, a furnace and pots that stand the heat; §2.1 puts one
+# old way at 900 to 950 °C and then 1,000 to 1,100, which a kiln for brick comes near).
+#
+# The silica is flint, which every settlement knaps its tools from, and not sand: this land has no
+# sand of its own yet. The ash is picked from the household's own heap or a works' tip, some ten
+# kilograms a year from a family's hearth, so glass stays a thing made by the handful.
+#
+# 1 to 6 hours and 2 to 15 kg of dry wood a kilogram of raw glass (07-05 §2.3): four hours and ten
+# kilograms here, for small fires. NUDGE (slice B07): the shares of flint and ash, which the research
+# does not give; a quarter of the two goes off as gas, or stays in the pot.
+#
+# Glass is of no use by itself: it is what others make things of. A vessel of it would do what a pot
+# does already, and panes wait for a house to have windows.
+#
+# Found at the kiln and the potter's fire, by those who fire brick. Nobody arrives with it.
+kind = "invention"
+id = "later:invention/glass"
+
+[technique]
+id = "later:technique/glassmaking"
+name = "Glassmaking"
+can = "melt flint and ash into glass"
+domain = "core:skill/pottery"
+requires = [["core:technique/firing"]]
+tried_in = [
+  "core:activity/make_pots",
+  "core:activity/fire_bricks",
+  "core:activity/fire_tiles",
+  "core:activity/burn_lime",
+]
+needs = ["core:good/toolstone", "core:good/firewood"]
+e50_h = 60000.0                  # an authoring prior
+learn_h = 200.0
+upbringing = true
+
+[technique.answers]
+spoilage = []
+
+[[good]]
+id = "later:good/glass"
+name = "Glass"
+purpose = "material"
+half_life_days = 0.0
+
+[[recipe]]
+id = "later:recipe/melt_glass"
+name = "Melt glass"
+doing = "melting glass"
+unit_h = 4.0
+inputs = [
+  { good = "core:good/toolstone", amount = 0.7 },
+  { good = "core:good/ash", amount = 0.6 },
+  { good = "core:good/firewood", amount = 10.0 },
+]
+outputs = [{ good = "later:good/glass", amount = 1.0 }]
+
+[recipe.work]
+par = 3.0

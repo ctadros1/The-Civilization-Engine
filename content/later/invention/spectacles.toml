@@ -1,0 +1,60 @@
+# Two pieces of glass ground to a curve and set in a frame of wood, for eyes that no longer see what
+# is near. The research has nothing on them, and warns that glass for windows is not yet the clear
+# glass lenses want (07-05 §3.3, G4), so everything here is an authoring prior.
+#
+# NUDGE (slice B07): twelve hours to pick out the clearest of the glass, grind it on stone with flint
+# grit and polish it, and to cut the frame; 60 g of glass, most of which is ground away; and that
+# half of them are lost or broken in ten years.
+#
+# Found by those who make glass and grind stone, over glass that makes things look larger. Nobody
+# arrives with it.
+kind = "invention"
+id = "later:invention/spectacles"
+
+[technique]
+id = "later:technique/spectacles"
+name = "Spectacles"
+can = "grind glass into lenses and frame them for weak eyes"
+domain = "core:skill/stoneworking"
+requires = [["later:technique/glassmaking", "core:technique/stone_shaping"]]
+tried_in = ["later:activity/melt_glass"]
+needs = ["core:good/toolstone"]  # what grinds it; the glass is what they are melting
+e50_h = 40000.0                  # an authoring prior
+learn_h = 100.0
+upbringing = true
+
+[technique.answers]
+spoilage = []
+wants = ["later:want/clear_sight"]
+
+[[good]]
+id = "later:good/spectacles"
+name = "Spectacles"
+purpose = "tool"
+half_life_days = 3650.0
+look = "spectacles"
+
+# Held as a tool that no work wants, so it wears by the days alone: these hours are never read.
+[good.tool]
+life_h = 1000.0
+per_worker = 0.0
+fixed = false
+
+[[good.effect]]
+verb = "serve"
+target = "later:want/clear_sight"
+amount = 1.0
+
+[[recipe]]
+id = "later:recipe/grind_spectacles"
+name = "Grind spectacles"
+doing = "grinding lenses"
+unit_h = 12.0
+inputs = [
+  { good = "later:good/glass", amount = 0.06 },
+  { good = "core:good/timber", amount = 0.05 },
+]
+outputs = [{ good = "later:good/spectacles", amount = 1.0 }]
+
+[recipe.work]
+par = 1.8

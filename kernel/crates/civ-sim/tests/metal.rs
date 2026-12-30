@@ -793,7 +793,8 @@ fn common_work_of_a_household_resolved_day_is_paid_for_before_its_midnight_ends(
         .map(|p| p.id)
         .expect("a polity");
     sim.set_household_resolved([at]);
-    sim.advance_minutes(DAY).expect("advances");
+    sim.advance_to_midnight().expect("advances");
+    assert!(sim.household_resolved().contains(&at));
     assert_eq!(sim.people().unreckoned_work_h(), 0.0, "the clock rests");
     // The store holds 20 pieces of its own issue, and pays eight an hour.
     let today = sim.now().day_index();

@@ -79,10 +79,11 @@ fn households(sim: &Sim) -> Vec<(PermanentId, usize)> {
 /// those fields are expected to give (ADR-0012 §4).
 fn need_ha(sim: &Sim, members: usize) -> f64 {
     let rules = sim.rules();
-    let crop = &rules.catalog.crops[rules.people.farm.crop];
+    let ci = rules.people.farm.crop;
+    let crop = &rules.catalog.crops[ci];
     let kcal = rules.catalog.goods[crop.good].kcal_per_kg;
     let day = sim.now().day_index();
-    let expected = civ_agents::farm::expected_yield_kg_ha(sim.land().fields.iter(), crop, day);
+    let expected = civ_agents::farm::expected_yield_kg_ha(sim.land().fields.iter(), crop, ci, day);
     civ_agents::farm::need_area_ha(members, &rules.people, crop, kcal, expected)
 }
 

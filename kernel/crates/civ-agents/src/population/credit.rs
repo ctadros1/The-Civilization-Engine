@@ -118,9 +118,10 @@ impl Population {
     fn weigh_borrowing(&mut self, ctx: &Ctx, day: i64) {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let cp = &params.credit;
-        let Some(crop) = ctx.catalog.crops.get(params.farm.crop) else {
+        let Some(crops) = crate::farm::Crops::of(ctx.catalog, params) else {
             return;
         };
+        let crop = crops.grain();
         let review = i64::from(cp.review_days.max(1));
         let mut ids: Vec<PermanentId> = self
             .households
@@ -149,7 +150,7 @@ impl Population {
             if fields.peek().is_none() {
                 continue;
             }
-            let to_harvest = crate::farm::days_to_harvest(crop, fields, day);
+            let to_harvest = crate::farm::days_to_harvest(&crops, fields, day);
             // Short of seed at the window, beyond its grain: the seed is asked for as well, in the
             // crop's grain (brief `seed-for-sowing` §3 B).
             let seed_short = self.seed_short_kg(ctx, id, day);

@@ -11,7 +11,7 @@ use civ_world::{WATER_LAND, WorldMap};
 
 use crate::decide::FieldOption;
 use crate::history::Reason;
-use crate::params::PeopleParams;
+use crate::params::{Catalog, GoodDef, GoodUse, PeopleParams};
 
 /// Purpose tag for choosing new ground (ADR-0003 keyed randomness).
 pub const PURPOSE_SITE: u64 = 0x7369_7465_3030_3031; // "site0001"
@@ -28,11 +28,83 @@ const PLAN_YEARS: f64 = 3.0;
 /// value).
 const HARVEST_IN_DAYS: f64 = 7.0;
 
+/// What fields are read against (slice B20a): every crop the content has, by which a field is
+/// read as its own, and the grain the people live by, by which they plan (`farm.crop`).
+#[derive(Clone, Copy, Debug)]
+pub struct Crops<'a> {
+    all: &'a [CropParams],
+    goods: &'a [GoodDef],
+    grain: usize,
+}
+
+impl<'a> Crops<'a> {
+    /// The crops `all`, giving `goods`, of which `grain` is the grain: `None` where there is no
+    /// such crop.
+    pub fn new(all: &'a [CropParams], goods: &'a [GoodDef], grain: usize) -> Option<Crops<'a>> {
+        (grain < all.len()).then_some(Crops { all, goods, grain })
+    }
+
+    /// The crops of `catalog`, with the grain `params` names.
+    pub fn of(catalog: &'a Catalog, params: &PeopleParams) -> Option<Crops<'a>> {
+        Crops::new(&catalog.crops, &catalog.goods, params.farm.crop)
+    }
+
+    /// The grain the people live by.
+    pub fn grain(&self) -> &'a CropParams {
+        &self.all[self.grain]
+    }
+
+    /// Food energy of what `crop` gives, kcal per kilogram.
+    fn kcal_per_kg(&self, crop: &CropParams) -> f64 {
+        self.goods.get(crop.good).map_or(0.0, |g| g.kcal_per_kg)
+    }
+
+    /// Whether people eat what crop `ci` gives: the grain always, and any other whose good is
+    /// food. A fibre feeds nobody.
+    fn feeds(&self, ci: usize) -> bool {
+        ci == self.grain
+            || self
+                .all
+                .get(ci)
+                .and_then(|c| self.goods.get(c.good))
+                .is_some_and(|g| g.purpose == GoodUse::Food && g.kcal_per_kg > 0.0)
+    }
+
+    /// The crop of field `f`, if people eat what it gives.
+    pub fn feeding(&self, f: &Field) -> Option<&'a CropParams> {
+        let ci = usize::from(f.crop);
+        self.all.get(ci).filter(|_| self.feeds(ci))
+    }
+}
+
+/// A crop as a household grows it: what its fields under that crop are read by (slice B20a).
+#[derive(Clone, Copy, Debug)]
+pub struct Grown<'a> {
+    /// Its index in the content's crops, which fields name it by.
+    pub ci: usize,
+    /// The crop.
+    pub crop: &'a CropParams,
+    /// Food energy of what it gives, kcal per kilogram (0 for one nobody eats).
+    pub kcal_per_kg: f64,
+    /// Its seed in store, kilograms.
+    pub seed_kg: f64,
+    /// The share of the days of its sowing window the ground can usually be worked.
+    pub workable_share: f64,
+    /// What a kilogram of dung is known to add to its next harvest ([`Manuring::grain_per_kg`]).
+    pub dung_kg_per_kg: f64,
+}
+
 /// What a household knows of its farming on one day.
 #[derive(Clone, Debug)]
 pub struct FarmView<'a> {
-    /// The crop it grows.
+    /// The grain it lives by, and by which it plans its ground.
     pub crop: &'a CropParams,
+    /// The grain's index in the content's crops.
+    pub ci: usize,
+    /// The other crops its fields are under, each with its own seed, calendar and worth (slice
+    /// B20a); empty for a household that grows the grain alone. Every other field is read as the
+    /// grain's.
+    pub others: Vec<Grown<'a>>,
     /// Food energy of the crop's grain, kcal per kilogram.
     pub kcal_per_kg: f64,
     /// Its fields.
@@ -117,17 +189,19 @@ pub fn need_area_ha(
     need_grain_kg(members, params, kcal) / net.max(1.0)
 }
 
-/// The yield a household expects of its fields on `day`, kilograms a hectare: what each has
-/// given ([`Field::expected_kg_per_ha`]) weighted by its area, or with no fields what the crop
-/// gives on average ground (ADR-0012 §4).
+/// The yield a household expects of its fields of crop `ci` on `day`, kilograms a hectare: what
+/// each has given ([`Field::expected_kg_per_ha`]) weighted by its area, or with none under that
+/// crop what it gives on average ground (ADR-0012 §4). Fields under another crop say nothing of
+/// this one (slice B20a).
 pub fn expected_yield_kg_ha<'a>(
     fields: impl Iterator<Item = &'a Field>,
     crop: &CropParams,
+    ci: usize,
     day: i64,
 ) -> f64 {
     let year = civ_land::calendar_year(day);
     let (mut kg, mut ha) = (0.0, 0.0);
-    for f in fields {
+    for f in fields.filter(|f| usize::from(f.crop) == ci) {
         kg += f.expected_kg_per_ha(crop, year) * f.area_ha();
         ha += f.area_ha();
     }
@@ -136,6 +210,33 @@ pub fn expected_yield_kg_ha<'a>(
     } else {
         crop.yield_kg_per_ha
     }
+}
+
+/// The food an ordinary harvest of `fields` brings, kcal, as their records say on `day`: each
+/// crop's that people eat, at the yield its own fields are expected to give
+/// ([`expected_yield_kg_ha`]) less its own seed (slice B20a). 0 without such a field.
+pub fn expected_harvest_kcal<'a>(
+    crops: &Crops,
+    fields: impl Iterator<Item = &'a Field> + Clone,
+    day: i64,
+) -> f64 {
+    let mut kcal = 0.0;
+    for (ci, crop) in crops.all.iter().enumerate() {
+        if !crops.feeds(ci) {
+            continue;
+        }
+        let area: f64 = fields
+            .clone()
+            .filter(|f| usize::from(f.crop) == ci)
+            .map(Field::area_ha)
+            .sum();
+        if area <= 0.0 {
+            continue;
+        }
+        let per_ha = expected_yield_kg_ha(fields.clone(), crop, ci, day);
+        kcal += (per_ha - crop.seed_kg_per_ha).max(0.0) * area * crops.kcal_per_kg(crop);
+    }
+    kcal
 }
 
 /// Seed a household never eats, `(good, kg)`: the seed for the ground it means to crop and has
@@ -228,17 +329,21 @@ pub fn plan_share(workable_share: f64, peak_ratio: f64) -> f64 {
     (workable_share.clamp(0.0, 1.0) * peak_ratio.max(1.0)).min(1.0)
 }
 
-/// Days from `day` until a household's next harvest begins to come in: its first sown field
-/// ripening, or with none sown the crop's calendar (sown at the start of the next sowing window it
+/// Days from `day` until a household's next harvest of food begins to come in: its first sown field
+/// ripening, or with none sown the grain's calendar (sown at the start of the next sowing window it
 /// can still use, ripe `grow_days` later), and then the days reaping and threshing take to bring
-/// the first grain in. Sheaves waiting to be threshed are grain within days.
+/// the first grain in. Sheaves waiting to be threshed are grain within days. Each field ripens by
+/// its own crop, and one under a crop nobody eats brings no food (slice B20a).
 pub fn days_to_harvest<'a>(
-    crop: &CropParams,
+    crops: &Crops,
     fields: impl Iterator<Item = &'a Field>,
     day: i64,
 ) -> f64 {
     let mut next: Option<f64> = None;
     for f in fields {
+        let Some(crop) = crops.feeding(f) else {
+            continue;
+        };
         let days = match f.stage {
             FieldStage::Sown => (f.ripe_day(crop) - day).max(0) as f64 + HARVEST_IN_DAYS,
             FieldStage::Reaped => HARVEST_IN_DAYS,
@@ -247,6 +352,7 @@ pub fn days_to_harvest<'a>(
         next = Some(next.map_or(days, |n: f64| n.min(days)));
     }
     next.unwrap_or_else(|| {
+        let crop = crops.grain();
         let year = civ_core::time::DAYS_PER_YEAR;
         let doy = day.rem_euclid(year);
         let sow = if doy <= i64::from(crop.sow_until_day) {
@@ -302,12 +408,41 @@ pub(crate) fn to_sow_h(f: &Field, crop: &CropParams) -> f64 {
     }
 }
 
+/// Whether the times for preparing and sowing `a` and `b` overlap, so that one household's hands
+/// must do both at once.
+fn same_season(a: &CropParams, b: &CropParams) -> bool {
+    a.prepare_from_day <= b.sow_until_day && b.prepare_from_day <= a.sow_until_day
+}
+
 impl<'a> FarmView<'a> {
-    /// The grain field `f` is expected to give a hectare beyond its seed, as the household plans
-    /// it: a cautious share of what it has given ([`Field::expected_kg_per_ha`]).
+    /// The crop field `f` is under, as the household grows it (slice B20a).
+    fn own(&self, f: &Field) -> Grown<'a> {
+        let ci = usize::from(f.crop);
+        self.others
+            .iter()
+            .find(|g| g.ci == ci)
+            .copied()
+            .unwrap_or_else(|| Grown {
+                ci: self.ci,
+                crop: self.crop,
+                kcal_per_kg: self.kcal_per_kg,
+                seed_kg: self.seed_kg,
+                workable_share: self.workable_share,
+                dung_kg_per_kg: self.manuring.map_or(0.0, |m| m.grain_per_kg),
+            })
+    }
+
+    /// Whether field `f` is under the grain the household plans its ground by.
+    fn is_grain(&self, f: &Field) -> bool {
+        self.others.iter().all(|g| g.ci != usize::from(f.crop))
+    }
+
+    /// What field `f` is expected to give a hectare beyond its seed, as the household plans it: a
+    /// cautious share of what it has given ([`Field::expected_kg_per_ha`]).
     fn net_kg_ha(&self, f: &Field) -> f64 {
-        let expected = f.expected_kg_per_ha(self.crop, civ_land::calendar_year(self.day));
-        (expected * self.plan_yield_share - self.crop.seed_kg_per_ha).max(0.0)
+        let crop = self.own(f).crop;
+        let expected = f.expected_kg_per_ha(crop, civ_land::calendar_year(self.day));
+        (expected * self.plan_yield_share - crop.seed_kg_per_ha).max(0.0)
     }
 
     /// Whether field `f` lies beyond a field's walk ([`FarmView::beyond_walk`]).
@@ -330,7 +465,9 @@ impl<'a> FarmView<'a> {
     /// before it is sown, until they are expected to grow what the household needs. The fields
     /// it can spare rest (research 08-02 §6: the land a household holds is not the land it
     /// sows), and ground beyond a field's walk rests once near ground replaces it
-    /// ([`FarmView::near_enough`]).
+    /// ([`FarmView::near_enough`]). Its fields under other crops it means to crop as they are:
+    /// they grow none of the grain it needs, so they neither fill that plan nor wait on it
+    /// (slice B20a).
     pub fn cropping(&self) -> Vec<&'a Field> {
         self.cropping_beside(0.0)
     }
@@ -348,14 +485,18 @@ impl<'a> FarmView<'a> {
             }
             let begun = matches!(f.stage, FieldStage::Prepared | FieldStage::Sown)
                 || (f.stage == FieldStage::Fallow && f.work_h > 0.0);
-            if begun {
+            if begun || !self.is_grain(f) {
                 chosen.push(f);
             } else {
                 let kg = self.net_kg_ha(f) * f.area_ha();
                 spare.push((self.far(f), kg / to_sow_h(f, crop).max(1e-6), f));
             }
         }
-        let mut grown: f64 = chosen.iter().map(|f| self.net_kg_ha(f) * f.area_ha()).sum();
+        let mut grown: f64 = chosen
+            .iter()
+            .filter(|f| self.is_grain(f))
+            .map(|f| self.net_kg_ha(f) * f.area_ha())
+            .sum();
         let mut new_kg = new_kg;
         spare.sort_by(|a, b| {
             a.0.cmp(&b.0)
@@ -386,13 +527,15 @@ impl<'a> FarmView<'a> {
     /// on it, so a household whose ground lies beyond the walk wants ground near home; the new
     /// ground, counted at the crop's yield on average ground, takes the place in the plan of
     /// ground beyond the walk not yet begun, which is otherwise still worked (plan §8 37,
-    /// seventh; the owner's decision of 2026-12-17).
+    /// seventh; the owner's decision of 2026-12-17). New ground is for the grain: ground under
+    /// another crop grows none of what it needs and takes none of the grain's seed, but its work
+    /// takes the household's hands when its season is the grain's (slice B20a).
     pub fn wants_new_field(&self, ha: f64, clear_h_per_ha: f64) -> bool {
         let crop = self.crop;
         let all: f64 = self
             .fields
             .iter()
-            .filter(|f| self.in_plan(f, true))
+            .filter(|f| self.is_grain(f) && self.in_plan(f, true))
             .map(|f| self.net_kg_ha(f) * f.area_ha())
             .sum();
         if all + 1e-9 >= self.need_kg {
@@ -401,61 +544,92 @@ impl<'a> FarmView<'a> {
         let new_kg = ha * (crop.yield_kg_per_ha * self.plan_yield_share - crop.seed_kg_per_ha);
         let cropping = self.cropping_beside(new_kg.max(0.0));
         let share = plan_share(self.workable_share, self.peak_ratio);
+        let with_grain = |f: &Field| self.is_grain(f) || same_season(self.own(f).crop, crop);
         if crop.can_prepare(self.day) {
             let unsown: f64 = cropping
                 .iter()
-                .filter(|f| matches!(f.stage, FieldStage::Fallow | FieldStage::Prepared))
+                .filter(|f| {
+                    self.is_grain(f) && matches!(f.stage, FieldStage::Fallow | FieldStage::Prepared)
+                })
                 .map(|f| f.area_ha())
                 .sum();
             if self.seed_kg + 1e-9 < (unsown + ha) * crop.seed_kg_per_ha {
                 return false;
             }
-            let left: f64 = cropping.iter().map(|f| to_sow_h(f, crop)).sum();
+            let left: f64 = cropping
+                .iter()
+                .filter(|f| with_grain(f))
+                .map(|f| to_sow_h(f, self.own(f).crop))
+                .sum();
             let new = ha * (crop.break_h_per_ha + clear_h_per_ha + crop.sow_h_per_ha);
             return left + new <= self.labour_per_day * sowing_days_left(crop, self.day) * share;
         }
-        let next: f64 = cropping.iter().map(|f| f.area_ha()).sum::<f64>() + ha;
+        let next: f64 = cropping
+            .iter()
+            .filter(|f| self.is_grain(f))
+            .map(|f| f.area_ha())
+            .sum::<f64>()
+            + ha;
         if self.seed_kg + 1e-9 < next * crop.seed_kg_per_ha {
             return false;
         }
         let breaking: f64 = cropping
             .iter()
-            .filter(|f| !f.broken)
-            .map(|f| (f.stage_work_h(crop) - f64::from(f.work_h)).max(0.0))
+            .filter(|f| !f.broken && with_grain(f))
+            .map(|f| (f.stage_work_h(self.own(f).crop) - f64::from(f.work_h)).max(0.0))
             .sum::<f64>()
             + ha * (crop.break_h_per_ha + clear_h_per_ha);
-        let spring = next * (crop.prepare_h_per_ha + crop.sow_h_per_ha);
+        let beside: f64 = cropping
+            .iter()
+            .filter(|f| !self.is_grain(f) && with_grain(f))
+            .map(|f| {
+                let own = self.own(f).crop;
+                f.area_ha() * (own.prepare_h_per_ha + own.sow_h_per_ha)
+            })
+            .sum();
+        let spring = next * (crop.prepare_h_per_ha + crop.sow_h_per_ha) + beside;
         breaking <= self.labour_per_day * days_to_window(crop, self.day) * share
             && spring <= self.labour_per_day * window_days(crop) * share
     }
 
-    /// Of `days` of the sowing window, those the ground can usually be worked.
-    fn workable_days(&self, days: f64) -> f64 {
-        days * self.workable_share.clamp(0.0, 1.0)
+    /// Whether the season for preparing and sowing any crop it grows is open today.
+    fn sowing_season(&self) -> bool {
+        self.crop.can_prepare(self.day) || self.others.iter().any(|g| g.crop.can_prepare(self.day))
     }
 
     /// Field work left for `task` over the work the household can still give it before its
     /// season closes (research 04-02 §1.3: remaining person-hours over available hours before
-    /// the deadline). Threshing has no deadline.
+    /// the deadline). Threshing has no deadline. Each field's work is its own crop's, against the
+    /// first of their deadlines (slice B20a).
     pub fn urgency(&self, task: FieldTask) -> f64 {
-        let crop = self.crop;
         let day = self.day;
         let (work, days): (f64, f64) = match task {
             // Ground broken out of the season has no deadline yet.
-            FieldTask::Prepare | FieldTask::Sow if !crop.can_prepare(day) => (0.0, f64::INFINITY),
+            FieldTask::Prepare | FieldTask::Sow if !self.sowing_season() => (0.0, f64::INFINITY),
             FieldTask::Prepare | FieldTask::Sow => {
-                let work = self
-                    .cropping()
-                    .iter()
-                    .filter(|f| f.task(crop, day).is_some())
-                    .map(|f| to_sow_h(f, crop))
-                    .sum();
-                (work, self.workable_days(sowing_days_left(crop, day)))
+                let mut work = 0.0;
+                let mut days = f64::INFINITY;
+                for f in self.cropping() {
+                    let own = self.own(f);
+                    if !own.crop.can_prepare(day) || f.task(own.crop, day).is_none() {
+                        continue;
+                    }
+                    let left = to_sow_h(f, own.crop);
+                    if left > 0.0 {
+                        work += left;
+                        // Of the days left of its window, those the ground can usually be worked.
+                        days = days.min(
+                            sowing_days_left(own.crop, day) * own.workable_share.clamp(0.0, 1.0),
+                        );
+                    }
+                }
+                (work, days)
             }
             FieldTask::Tend => {
                 let mut work = 0.0;
                 let mut days = f64::INFINITY;
                 for f in &self.fields {
+                    let crop = self.own(f).crop;
                     if f.task(crop, day) == Some(FieldTask::Tend) {
                         let needed = crop.tend_h_per_ha * f.crop_ha();
                         work += (needed - f64::from(f.tended_h)).max(0.0);
@@ -465,12 +639,13 @@ impl<'a> FarmView<'a> {
                 (work, days)
             }
             FieldTask::Reap => {
-                // Reaping is due before a quarter of the ripe crop is lost standing.
-                let grace = 0.25 / crop.standing_loss_per_day.max(1e-6);
                 let mut work = 0.0;
                 let mut days = f64::INFINITY;
                 for f in &self.fields {
+                    let crop = self.own(f).crop;
                     if f.task(crop, day) == Some(FieldTask::Reap) {
+                        // Reaping is due before a quarter of the ripe crop is lost standing.
+                        let grace = 0.25 / crop.standing_loss_per_day.max(1e-6);
                         work += (f.stage_work_h(crop) - f64::from(f.work_h)).max(0.0);
                         let standing = (day - f.ripe_day(crop)) as f64;
                         days = days.min((grace - standing).max(1.0));
@@ -489,8 +664,9 @@ impl<'a> FarmView<'a> {
 
     /// Hours of a capable adult's work to carry home the sheaves of a kilogram of grain from field
     /// `f`, `walk` minutes' walk from home ([`CropParams::carry_h_per_kg`]).
-    fn carry_h_per_kg(&self, walk: f64) -> f64 {
-        self.crop
+    fn carry_h_per_kg(&self, f: &Field, walk: f64) -> f64 {
+        self.own(f)
+            .crop
             .carry_h_per_kg(self.carry_kg, walk, self.carry_load_min)
     }
 
@@ -499,17 +675,17 @@ impl<'a> FarmView<'a> {
     /// [`FarmView::urgency`] reckons reaping's: each field's sheaves in loads, walked there and
     /// back.
     fn carry_urgency(&self, walk_min: &dyn Fn(&Field) -> Option<f64>) -> f64 {
-        let crop = self.crop;
-        let grace = Field::sheaves_grace_days(crop);
         let (mut work, mut days) = (0.0, f64::INFINITY);
         for f in &self.fields {
+            let crop = self.own(f).crop;
             if f.task(crop, self.day) != Some(FieldTask::Carry) {
                 continue;
             }
             let Some(walk) = walk_min(f) else {
                 continue;
             };
-            work += f64::from(f.sheaves_kg) * self.carry_h_per_kg(walk);
+            work += f64::from(f.sheaves_kg) * self.carry_h_per_kg(f, walk);
+            let grace = Field::sheaves_grace_days(crop);
             let lying = (self.day - f.stage_since.day_index()) as f64;
             days = days.min((grace - lying).max(1.0));
         }
@@ -522,8 +698,9 @@ impl<'a> FarmView<'a> {
     /// What carrying field `f`'s sheaves home, `walk` minutes' walk away, is worth: the food the
     /// grain brings per hour of carrying and threshing it, and the hours of carrying left.
     fn carry_worth(&self, f: &Field, walk: f64) -> (f64, f64) {
-        let h_per_kg = self.carry_h_per_kg(walk);
-        let per_hour = self.kcal_per_kg / (h_per_kg + self.crop.thresh_h_per_kg).max(1e-9);
+        let own = self.own(f);
+        let h_per_kg = self.carry_h_per_kg(f, walk);
+        let per_hour = own.kcal_per_kg / (h_per_kg + own.crop.thresh_h_per_kg).max(1e-9);
         (per_hour, f64::from(f.sheaves_kg) * h_per_kg)
     }
 
@@ -531,7 +708,8 @@ impl<'a> FarmView<'a> {
     /// harvest brings per hour of the work it still needs, its sheaves' carrying home counted
     /// (2026-12-01), and the hours this task still needs.
     fn worth(&self, f: &Field, task: FieldTask, walk: f64) -> (f64, f64) {
-        let crop = self.crop;
+        let own = self.own(f);
+        let crop = own.crop;
         let water = match (self.climatology, f.stage) {
             (Some(c), FieldStage::Sown) => c.expected_crop_factor(
                 usize::from(f.crop),
@@ -541,8 +719,8 @@ impl<'a> FarmView<'a> {
             _ => 1.0,
         };
         let expected = f.expected_kg(crop, self.day, water);
-        let remaining = f.remaining_work_h(crop, self.day, expected, self.carry_h_per_kg(walk));
-        let per_hour = expected * self.kcal_per_kg / remaining.max(1e-6);
+        let remaining = f.remaining_work_h(crop, self.day, expected, self.carry_h_per_kg(f, walk));
+        let per_hour = expected * own.kcal_per_kg / remaining.max(1e-6);
         let left = match task {
             FieldTask::Tend => (crop.tend_h_per_ha * f.crop_ha() - f64::from(f.tended_h)).max(0.0),
             _ => (f.stage_work_h(crop) - f64::from(f.work_h)).max(0.0),
@@ -559,11 +737,10 @@ impl<'a> FarmView<'a> {
         &self,
         walk_min: &dyn Fn(&Field) -> Option<f64>,
     ) -> Result<FieldOption, Reason> {
-        let crop = self.crop;
         let Some(m) = self.manuring else {
             return Err(Reason::NoFieldWork);
         };
-        if m.grain_per_kg <= 0.0 || m.midden_kg < m.midden.load_kg {
+        if m.midden_kg < m.midden.load_kg {
             return Err(Reason::NoFieldWork);
         }
         let year = civ_land::calendar_year(self.day);
@@ -571,12 +748,14 @@ impl<'a> FarmView<'a> {
         for f in self.cropping() {
             let ready =
                 (f.stage == FieldStage::Fallow && f.broken) || f.stage == FieldStage::Prepared;
-            if !ready {
+            let own = self.own(f);
+            let crop = own.crop;
+            if !ready || own.dung_kg_per_kg <= 0.0 {
                 continue;
             }
             let new_ground = crop.yield_kg_per_ha * f64::from(f.ground);
             let short_kg = (new_ground - f.expected_kg_per_ha(crop, year)).max(0.0) * f.area_ha();
-            let usable = m.midden_kg.min(short_kg / m.grain_per_kg);
+            let usable = m.midden_kg.min(short_kg / own.dung_kg_per_kg);
             let Some(walk) = walk_min(f) else {
                 continue;
             };
@@ -589,7 +768,7 @@ impl<'a> FarmView<'a> {
                 field: Some(f.id),
                 walk_min: walk,
                 at: f.rect.centre_m(),
-                kcal_per_hour: m.grain_per_kg * self.kcal_per_kg / h_per_kg,
+                kcal_per_hour: own.dung_kg_per_kg * own.kcal_per_kg / h_per_kg,
                 hours_left: usable * h_per_kg,
                 room: self.room,
                 urgency: 0.0,
@@ -639,17 +818,19 @@ impl<'a> FarmView<'a> {
         // In the window, ground is prepared only as far as the seed held will sow it (research
         // 08-20 §1.1: the area sown is the least of the land, the seed and the labour; seed is
         // not shared, so none comes before sowing). Ground prepared, or under way, takes its seed
-        // first; prepared beyond it, the ground would lapse unsown.
-        let seeding = task == FieldTask::Prepare && crop.can_prepare(self.day);
+        // first; prepared beyond it, the ground would lapse unsown. Each crop's ground asks its own
+        // seed (slice B20a).
         let to_sow = |f: &Field| {
             f.stage == FieldStage::Prepared || (f.stage == FieldStage::Fallow && f.work_h > 0.0)
         };
-        let committed_ha: f64 = self
-            .fields
-            .iter()
-            .filter(|f| to_sow(f))
-            .map(|f| f.area_ha())
-            .sum();
+        let committed_ha = |ci: usize| -> f64 {
+            self.fields
+                .iter()
+                .filter(|f| to_sow(f) && self.own(f).ci == ci)
+                .map(|f| f.area_ha())
+                .sum()
+        };
+        let grain_committed_ha = committed_ha(self.ci);
         let mut seedless = false;
         // Ground to prepare or sow beyond every walk a decision reads (`walk_min` gives none) is
         // out of reach (plan §8 37, seventh).
@@ -666,7 +847,8 @@ impl<'a> FarmView<'a> {
             }
         };
         for f in &self.fields {
-            if f.task(crop, self.day) != Some(task) {
+            let own = self.own(f);
+            if f.task(own.crop, self.day) != Some(task) {
                 continue;
             }
             let sowing = matches!(task, FieldTask::Prepare | FieldTask::Sow);
@@ -674,13 +856,18 @@ impl<'a> FarmView<'a> {
                 continue;
             }
             any = true;
-            if task == FieldTask::Sow && self.seed_kg <= 1e-6 {
+            if task == FieldTask::Sow && own.seed_kg <= 1e-6 {
                 seedless = true;
                 continue;
             }
-            if seeding {
-                let others = committed_ha - if to_sow(f) { f.area_ha() } else { 0.0 };
-                if self.seed_kg + 1e-9 < (others + f.area_ha()) * crop.seed_kg_per_ha {
+            if task == FieldTask::Prepare && own.crop.can_prepare(self.day) {
+                let committed = if own.ci == self.ci {
+                    grain_committed_ha
+                } else {
+                    committed_ha(own.ci)
+                };
+                let others = committed - if to_sow(f) { f.area_ha() } else { 0.0 };
+                if own.seed_kg + 1e-9 < (others + f.area_ha()) * own.crop.seed_kg_per_ha {
                     seedless = true;
                     continue;
                 }
@@ -729,11 +916,13 @@ impl<'a> FarmView<'a> {
         // In the sowing season, while ground beyond a field's walk it means to crop is unsown, no
         // new ground is broken: it sows the ground it holds before breaking ground near home to
         // replace it, which it does out of the season or once that ground is sown (plan §8 37,
-        // seventh; the owner's decision of 2026-12-17).
+        // seventh; the owner's decision of 2026-12-17). New ground is for the grain, so it is the
+        // grain's ground that it waits for.
         let far_waiting = || {
             crop.can_prepare(self.day)
                 && self.fields.iter().any(|f| {
-                    self.far(f)
+                    self.is_grain(f)
+                        && self.far(f)
                         && cropping.contains(&f.id)
                         && matches!(f.stage, FieldStage::Fallow | FieldStage::Prepared)
                 })
@@ -750,7 +939,7 @@ impl<'a> FarmView<'a> {
                 holder: civ_land::Party::Household(site.placeholder),
                 lease: None,
                 rect: site.rect,
-                crop: 0,
+                crop: self.ci as u16,
                 stage: FieldStage::Fallow,
                 stage_since: civ_core::SimTime::ZERO,
                 work_h: 0.0,
@@ -1165,6 +1354,8 @@ mod tests {
     fn view<'a>(crop: &'a CropParams, fields: Vec<&'a Field>, day: i64) -> FarmView<'a> {
         FarmView {
             crop,
+            ci: 0,
+            others: Vec::new(),
             kcal_per_kg: 3340.0,
             fields,
             beyond_walk: Vec::new(),
@@ -1567,27 +1758,28 @@ mod tests {
     #[test]
     fn the_next_harvest_is_the_first_sown_field_ripening_or_the_next_season() {
         let c = crop();
+        let crops = Crops::new(std::slice::from_ref(&c), &[], 0).expect("the grain");
         let mut sown = field(2, FieldStage::Sown);
         sown.sown_day = 90;
         let ripe = sown.ripe_day(&c);
         let fallow = field(3, FieldStage::Fallow);
         // A sown field ripens on its day, and the first grain is in a week later.
-        let d = days_to_harvest(&c, [&fallow, &sown].into_iter(), 100);
+        let d = days_to_harvest(&crops, [&fallow, &sown].into_iter(), 100);
         assert!((d - ((ripe - 100) as f64 + HARVEST_IN_DAYS)).abs() < 1e-9);
         // With nothing sown, in the sowing window: sown today, ripe the crop's growing days on.
-        let d = days_to_harvest(&c, [&fallow].into_iter(), 100);
+        let d = days_to_harvest(&crops, [&fallow].into_iter(), 100);
         assert!((d - (f64::from(c.grow_days) + HARVEST_IN_DAYS)).abs() < 1e-9);
         // Before the window, from its first day; after it, from next year's.
-        let d = days_to_harvest(&c, std::iter::empty(), 30);
+        let d = days_to_harvest(&crops, std::iter::empty(), 30);
         let first = f64::from(c.sow_from_day) - 30.0;
         assert!((d - (first + f64::from(c.grow_days) + HARVEST_IN_DAYS)).abs() < 1e-9);
-        let d = days_to_harvest(&c, std::iter::empty(), 300);
+        let d = days_to_harvest(&crops, std::iter::empty(), 300);
         let next = f64::from(c.sow_from_day) + 365.0 - 300.0;
         assert!((d - (next + f64::from(c.grow_days) + HARVEST_IN_DAYS)).abs() < 1e-9);
         // Sheaves in the field are grain within days.
         let reaped = field(4, FieldStage::Reaped);
         assert_eq!(
-            days_to_harvest(&c, [&reaped].into_iter(), 200),
+            days_to_harvest(&crops, [&reaped].into_iter(), 200),
             HARVEST_IN_DAYS
         );
     }
@@ -1837,5 +2029,316 @@ mod tests {
         );
         assert!(FieldTask::Prepare.turns_soil() && FieldTask::Sow.turns_soil());
         assert!(!FieldTask::Tend.turns_soil() && !FieldTask::Reap.turns_soil());
+    }
+
+    // A made-up second crop beside the emmer (slice B20a): a food sown later, ripening sooner,
+    // with its own seed, work and food; and a made-up fibre, which nobody eats.
+
+    fn pulse() -> CropParams {
+        CropParams {
+            id: "test:crop/pulse".into(),
+            name: "Pulse".into(),
+            good: 2,
+            seed_good: 3,
+            seed_kg_per_ha: 150.0,
+            yield_kg_per_ha: 1000.0,
+            prepare_from_day: 90,
+            sow_from_day: 110,
+            sow_until_day: 150,
+            grow_days: 90,
+            standing_loss_per_day: 0.05,
+            prepare_h_per_ha: 500.0,
+            sow_h_per_ha: 160.0,
+            tend_h_per_ha: 100.0,
+            reap_h_per_ha: 300.0,
+            thresh_h_per_kg: 0.2,
+            ..crop()
+        }
+    }
+
+    fn fibre() -> CropParams {
+        CropParams {
+            id: "test:crop/fibre".into(),
+            name: "Fibre".into(),
+            good: 4,
+            seed_good: 5,
+            grow_days: 60,
+            ..crop()
+        }
+    }
+
+    fn good(id: &str, purpose: GoodUse, kcal_per_kg: f64) -> GoodDef {
+        GoodDef {
+            fuel: None,
+            power: None,
+            light: None,
+            holder: None,
+            telegraph: None,
+            lift: None,
+            money: None,
+            id: id.into(),
+            name: id.into(),
+            purpose,
+            kcal_per_kg,
+            half_life_days: 0.0,
+            sheltered_half_life_days: 0.0,
+            eaten: crate::params::Eaten::Never,
+            cook_wood_kg: 0.0,
+            shared: false,
+            reserve_for: None,
+            tool: None,
+            timber: None,
+            store: None,
+            fire: None,
+        }
+    }
+
+    fn goods() -> Vec<GoodDef> {
+        vec![
+            good("grain", GoodUse::Food, 3340.0),
+            good("seed_grain", GoodUse::Food, 3340.0),
+            good("pulse", GoodUse::Food, 3400.0),
+            good("seed_pulse", GoodUse::Food, 3400.0),
+            good("fibre", GoodUse::Material, 0.0),
+            good("fibre_seed", GoodUse::Food, 5000.0),
+        ]
+    }
+
+    /// Field `id` under crop `ci`.
+    fn under(ci: u16, id: u64, stage: FieldStage) -> Field {
+        Field {
+            crop: ci,
+            ..field(id, stage)
+        }
+    }
+
+    /// The pulse as a household beside its emmer grows it, `seed_kg` of its seed in store.
+    fn grown(crop: &CropParams, seed_kg: f64) -> Grown<'_> {
+        Grown {
+            ci: 1,
+            crop,
+            kcal_per_kg: 3400.0,
+            seed_kg,
+            workable_share: 1.0,
+            dung_kg_per_kg: 0.0,
+        }
+    }
+
+    #[test]
+    fn each_field_ripens_by_its_own_crop_and_a_fibre_brings_no_food() {
+        let (all, goods) = ([crop(), pulse(), fibre()], goods());
+        let crops = Crops::new(&all, &goods, 0).expect("the grain");
+        let sown = |ci: u16, id: u64, day: i64| {
+            let mut f = under(ci, id, FieldStage::Sown);
+            f.sown_day = day;
+            f
+        };
+        // Emmer sown on day 90 is ripe on day 210; the pulse sown on day 115 on day 205.
+        let (emmer, pulse) = (sown(0, 2, 90), sown(1, 3, 115));
+        let wait =
+            |fields: &[&Field], day: i64| days_to_harvest(&crops, fields.iter().copied(), day);
+        assert_eq!(wait(&[&emmer], 150), 60.0 + HARVEST_IN_DAYS);
+        assert_eq!(wait(&[&pulse], 150), 55.0 + HARVEST_IN_DAYS);
+        assert_eq!(wait(&[&emmer, &pulse], 150), 55.0 + HARVEST_IN_DAYS);
+        assert_eq!(wait(&[&pulse, &emmer], 150), 55.0 + HARVEST_IN_DAYS);
+        // The fibre is ripe first, and in sheaves, and feeds nobody: the harvest looks no nearer.
+        let (flax, sheaves) = (sown(2, 4, 90), under(2, 5, FieldStage::Reaped));
+        assert_eq!(
+            wait(&[&flax, &sheaves, &emmer], 150),
+            60.0 + HARVEST_IN_DAYS
+        );
+        // Growing the fibre alone, it waits on the grain's calendar, as with nothing sown.
+        assert_eq!(wait(&[&flax, &sheaves], 150), wait(&[], 150));
+        assert!(crops.feeding(&emmer).is_some_and(|c| c.id == all[0].id));
+        assert!(crops.feeding(&pulse).is_some_and(|c| c.id == all[1].id));
+        assert!(crops.feeding(&flax).is_none());
+        assert!(crops.feeding(&sown(9, 6, 90)).is_none(), "no such crop");
+        assert!(Crops::new(&all, &goods, 3).is_none(), "no such grain");
+    }
+
+    #[test]
+    fn a_fields_harvests_say_what_its_own_crop_gives() {
+        let (all, goods) = ([crop(), pulse(), fibre()], goods());
+        let crops = Crops::new(&all, &goods, 0).expect("the grain");
+        let day = 100;
+        let mut emmer = under(0, 2, FieldStage::Fallow);
+        emmer.soil.record = vec![harvest(0, 500.0)];
+        let mut pulse = under(1, 3, FieldStage::Fallow);
+        pulse.soil.record = vec![harvest(0, 1300.0)];
+        let flax = under(2, 4, FieldStage::Fallow);
+        let all_three = [&emmer, &pulse, &flax];
+        let expected = |ci: usize| expected_yield_kg_ha(all_three.into_iter(), &all[ci], ci, day);
+        assert_eq!(expected(0), 500.0, "the emmer's own, whatever lies beside");
+        assert_eq!(expected(1), 1300.0);
+        // With no field of a crop, what it gives on average ground.
+        let none = expected_yield_kg_ha([&emmer].into_iter(), &all[1], 1, day);
+        assert_eq!(none, 1000.0);
+        // The food to come is each food crop's, less its own seed; the fibre's is none.
+        let kcal = |fields: &[&Field]| expected_harvest_kcal(&crops, fields.iter().copied(), day);
+        let ha = emmer.area_ha();
+        let grain = (500.0 - 90.0) * ha * 3340.0;
+        assert_eq!(kcal(&[&emmer]), grain);
+        assert_eq!(kcal(&all_three), grain + (1300.0 - 150.0) * ha * 3400.0);
+        assert_eq!(kcal(&[&flax]), 0.0);
+        assert_eq!(kcal(&[]), 0.0);
+    }
+
+    #[test]
+    fn ground_under_another_crop_neither_meets_the_grains_plan_nor_takes_its_seed() {
+        let (c, p) = (crop(), pulse());
+        let beans = under(1, 3, FieldStage::Fallow);
+        // It needs what a quarter of a hectare of emmer grows, and holds that ground in pulse.
+        let mut v = view(&c, vec![&beans], 100);
+        v.need_kg = 150.0;
+        v.others = vec![grown(&p, 40.0)];
+        assert!(v.wants_new_field(0.25, 0.0), "it grows none of the grain");
+        v.seed_kg = 0.25 * 90.0;
+        assert!(v.wants_new_field(0.25, 0.0), "the pulse has its own seed");
+        v.seed_kg = 0.2 * 90.0;
+        assert!(!v.wants_new_field(0.25, 0.0), "no seed for the new ground");
+        // The same ground under emmer is ground enough.
+        let grain = under(0, 3, FieldStage::Fallow);
+        let mut same = view(&c, vec![&grain], 100);
+        same.need_kg = 150.0;
+        assert!(!same.wants_new_field(0.25, 0.0));
+        // Both crops' ground is worked in the one spring: 165 h on the pulse and 280 h on the new
+        // ground, in 26 days.
+        v.seed_kg = 100.0;
+        v.labour_per_day = 445.5 / 26.0;
+        assert!(v.wants_new_field(0.25, 0.0));
+        v.labour_per_day = 444.5 / 26.0;
+        assert!(!v.wants_new_field(0.25, 0.0), "no hands for both");
+        // It means to crop the pulse's ground whether or not its emmer meets its need.
+        let emmer = under(0, 2, FieldStage::Fallow);
+        let mut both = view(&c, vec![&emmer, &beans], 100);
+        both.others = vec![grown(&p, 40.0)];
+        both.need_kg = 150.0;
+        let ids = |v: &FarmView| -> Vec<u64> { v.cropping().iter().map(|f| f.id.get()).collect() };
+        assert_eq!(ids(&both), [3, 2]);
+        both.need_kg = 0.0;
+        assert_eq!(ids(&both), [3], "the emmer rests, the pulse does not");
+    }
+
+    #[test]
+    fn a_field_is_sown_in_its_own_crops_season_with_its_own_seed() {
+        let (c, p) = (crop(), pulse());
+        let (emmer, beans) = (
+            under(0, 2, FieldStage::Prepared),
+            under(1, 3, FieldStage::Prepared),
+        );
+        let walk = |_: &Field| Some(5.0);
+        let fair = |_: &RectCm| None;
+        let sow = |v: &FarmView| {
+            v.best(FieldTask::Sow, 4.0, None, &walk, &fair)
+                .map(|o| o.field)
+        };
+        let mut v = view(&c, vec![&emmer, &beans], 100);
+        v.others = vec![grown(&p, 40.0)];
+        // Day 100 is in the emmer's time for sowing, not the pulse's; day 140 the other way.
+        assert_eq!(sow(&v), Ok(Some(emmer.id)));
+        v.day = 140;
+        assert_eq!(sow(&v), Ok(Some(beans.id)));
+        // 40 h of the pulse's sowing, in the 11 days its own window has left; none of the emmer's.
+        let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
+        assert!(near(v.urgency(FieldTask::Sow), 40.0 / (20.0 * 11.0)));
+        v.others[0].workable_share = 0.5;
+        assert!(near(v.urgency(FieldTask::Sow), 40.0 / (20.0 * 5.5)));
+        // On day 115 both are sown, each with its own seed.
+        v.day = 115;
+        v.seed_kg = 0.0;
+        assert_eq!(sow(&v), Ok(Some(beans.id)));
+        (v.seed_kg, v.others[0].seed_kg) = (100.0, 0.0);
+        assert_eq!(sow(&v), Ok(Some(emmer.id)));
+        v.seed_kg = 0.0;
+        assert_eq!(sow(&v), Err(Reason::NoSeed));
+        // Ground is prepared as far as its own crop's seed will sow it: a quarter of a hectare
+        // asks 37.5 kg of the pulse's.
+        let bare = under(1, 4, FieldStage::Fallow);
+        let mut v = view(&c, vec![&bare], 115);
+        let prepare = |v: &FarmView| {
+            v.best(FieldTask::Prepare, 4.0, None, &walk, &fair)
+                .map(|o| o.field)
+        };
+        v.others = vec![grown(&p, 38.0)];
+        v.seed_kg = 0.0;
+        assert_eq!(prepare(&v), Ok(Some(bare.id)));
+        (v.seed_kg, v.others[0].seed_kg) = (100.0, 37.0);
+        assert_eq!(prepare(&v), Err(Reason::NoSeed));
+    }
+
+    /// Fields under a crop beside the grain are read as they would be were that crop the grain.
+    #[test]
+    fn another_crops_fields_are_worked_as_they_would_be_were_it_the_grain() {
+        let (c, p) = (crop(), pulse());
+        let mut growing = under(1, 2, FieldStage::Sown);
+        growing.sown_day = 115;
+        let mut ripe = under(1, 3, FieldStage::Sown);
+        ripe.sown_day = 60;
+        let mut lying = under(1, 4, FieldStage::Reaped);
+        lying.sheaves_kg = 100.0;
+        lying.stage_since = SimTime::from_minutes(155 * 24 * 60);
+        let mut home = under(1, 5, FieldStage::Reaped);
+        home.home_kg = 80.0;
+        let fields = vec![&growing, &ripe, &lying, &home];
+        let day = 157;
+        let mut beside = view(&c, fields.clone(), day);
+        beside.others = vec![grown(&p, 40.0)];
+        let mut alone = view(&p, fields.clone(), day);
+        (alone.ci, alone.kcal_per_kg, alone.seed_kg) = (1, 3400.0, 40.0);
+        let emmer = view(&c, fields.clone(), day);
+        let walk = |_: &Field| Some(10.0);
+        let fair = |_: &RectCm| None;
+        for task in [
+            FieldTask::Tend,
+            FieldTask::Reap,
+            FieldTask::Carry,
+            FieldTask::Thresh,
+        ] {
+            assert_eq!(beside.urgency(task), alone.urgency(task), "{task:?}");
+            let (a, b) = (
+                beside.best(task, 4.0, None, &walk, &fair),
+                alone.best(task, 4.0, None, &walk, &fair),
+            );
+            assert!(a.is_ok(), "{task:?}: {a:?}");
+            let read = |o: FieldOption| (o.field, o.kcal_per_hour, o.hours_left, o.urgency);
+            assert_eq!(a.map(read), b.map(read), "{task:?}");
+            assert_ne!(
+                a.map(|o| o.kcal_per_hour),
+                emmer
+                    .best(task, 4.0, None, &walk, &fair)
+                    .map(|o| o.kcal_per_hour),
+                "{task:?}: not as emmer"
+            );
+        }
+        assert_eq!(beside.carry_urgency(&walk), alone.carry_urgency(&walk));
+        assert!(beside.carry_urgency(&walk) > 0.0);
+        for &f in &fields {
+            assert_eq!(beside.net_kg_ha(f), alone.net_kg_ha(f));
+        }
+    }
+
+    #[test]
+    fn dung_goes_where_its_own_crop_takes_it_up() {
+        let (c, p, m) = (crop(), pulse(), midden());
+        let mut beans = under(1, 2, FieldStage::Prepared);
+        beans.soil.record = vec![harvest(0, 500.0)];
+        let walk = |_: &Field| Some(5.0);
+        let mut v = view(&c, vec![&beans], 100);
+        v.manuring = Some(Manuring {
+            midden_kg: 1000.0,
+            grain_per_kg: 0.05,
+            midden: &m,
+        });
+        v.others = vec![grown(&p, 40.0)];
+        assert_eq!(
+            v.best_to_manure(&walk).map(|o| o.field),
+            Err(Reason::NoFieldWork),
+            "dung is known to do nothing for it"
+        );
+        v.others[0].dung_kg_per_kg = 0.04;
+        let o = v.best_to_manure(&walk).expect("a field to dung");
+        let h_per_kg = m.h_per_kg(5.0);
+        assert_eq!(o.field, Some(beans.id));
+        assert!((o.kcal_per_hour - 0.04 * 3400.0 / h_per_kg).abs() < 1e-6);
     }
 }

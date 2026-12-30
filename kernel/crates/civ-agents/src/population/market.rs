@@ -854,8 +854,8 @@ impl Population {
         let mut want = vec![0.0; n];
         let members = hh.members.len().max(1);
         let kcal_day = members as f64 * params.household.daily_kcal_per_person;
-        let outlook = catalog.crops.get(params.farm.crop).map_or(0.0, |c| {
-            farm::days_to_harvest(c, self.fields_of(ctx.land, hh.id), ctx.now.day_index())
+        let outlook = farm::Crops::of(catalog, params).map_or(0.0, |c| {
+            farm::days_to_harvest(&c, self.fields_of(ctx.land, hh.id), ctx.now.day_index())
                 + params.household.harvest_margin_days
         });
         let food_keep = outlook * kcal_day * (1.0 + FOOD_KEEP_MARGIN);

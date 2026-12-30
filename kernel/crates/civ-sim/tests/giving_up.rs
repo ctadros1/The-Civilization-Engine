@@ -2887,14 +2887,15 @@ mod outlook {
 
     /// The days to `household`'s next harvest, as the hazard and the outlook reckon the wait.
     fn wait(sim: &Sim, household: PermanentId) -> f64 {
-        let crop = sim.rules().catalog.crops[0].clone();
+        let rules = sim.rules();
+        let crops = civ_agents::farm::Crops::of(&rules.catalog, &rules.people).expect("a crop");
         let day = sim.now().day_index();
         let fields = sim
             .land()
             .fields
             .iter()
             .filter(|f| f.household == household);
-        civ_agents::farm::days_to_harvest(&crop, fields, day)
+        civ_agents::farm::days_to_harvest(&crops, fields, day)
     }
 
     /// The mean share of their bodies' reserve `household`'s members have drawn.
@@ -4938,11 +4939,8 @@ fn crowding_unknown_to_a_household_is_invisible_until_a_member_sees_it() {
             let wait = sim.with_ctx_for_tests(|pop, ctx| {
                 let x = pop.household(*h).expect("lives").clone();
                 let fields = ctx.land.fields.iter().filter(|f| f.household == x.id);
-                civ_agents::farm::days_to_harvest(
-                    &ctx.catalog.crops[0],
-                    fields,
-                    ctx.now.day_index(),
-                )
+                let crops = civ_agents::farm::Crops::of(ctx.catalog, ctx.params).expect("a crop");
+                civ_agents::farm::days_to_harvest(&crops, fields, ctx.now.day_index())
             });
             let keep = (2.0 * hh.food_target_days).max(wait + hh.harvest_margin_days);
             holding(sim, &[*h], keep + extra, 0.0);
@@ -5342,7 +5340,8 @@ fn a_host_keeps_its_wait_to_the_harvest_however_often_asked() {
     let need = host_members.len() as f64 * k;
     let wait = sim.with_ctx_for_tests(|_, ctx| {
         let fields = ctx.land.fields.iter().filter(|f| f.household == host);
-        civ_agents::farm::days_to_harvest(&ctx.catalog.crops[0], fields, ctx.now.day_index())
+        let crops = civ_agents::farm::Crops::of(ctx.catalog, ctx.params).expect("a crop");
+        civ_agents::farm::days_to_harvest(&crops, fields, ctx.now.day_index())
     });
     let keep_days =
         (2.0 * rules.household.food_target_days).max(wait + rules.household.harvest_margin_days);

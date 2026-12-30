@@ -260,7 +260,7 @@ impl Population {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let h = &params.household;
         let gp = &params.giving_up;
-        let crop = ctx.catalog.crops.get(params.farm.crop);
+        let crops = farm::Crops::of(ctx.catalog, params);
         let x = self.household(household)?;
         if x.members.is_empty() || self.moves.contains_key(&household) {
             return None;
@@ -294,11 +294,15 @@ impl Population {
             return None;
         }
         let fields = || self.fields_of(ctx.land, household);
-        let coming = crop.is_some_and(|c| {
-            fields().any(|f| match f.stage {
-                FieldStage::Sown => (f.ripe_day(c) - day) as f64 <= h.leave_unless_ripe_within_days,
-                FieldStage::Reaped => true,
-                _ => false,
+        let coming = crops.is_some_and(|c| {
+            fields().any(|f| {
+                c.feeding(f).is_some_and(|own| match f.stage {
+                    FieldStage::Sown => {
+                        (f.ripe_day(own) - day) as f64 <= h.leave_unless_ripe_within_days
+                    }
+                    FieldStage::Reaped => true,
+                    _ => false,
+                })
             })
         });
         if coming {
@@ -334,9 +338,9 @@ impl Population {
                     0.0
                 }
             });
-        let wait = crop.map_or(365.0, |c| farm::days_to_harvest(c, fields(), day));
+        let wait = crops.map_or(365.0, |c| farm::days_to_harvest(&c, fields(), day));
         // The crop a kilogram of seed would sow brings, net of its own seed, kcal.
-        let crop_kcal_per_kg = crop.map_or(0.0, |c| {
+        let crop_kcal_per_kg = crops.map(|c| c.grain()).map_or(0.0, |c| {
             let kcal = goods.get(c.good).map_or(0.0, |g| g.kcal_per_kg);
             if c.seed_kg_per_ha > 0.0 {
                 (c.yield_kg_per_ha / c.seed_kg_per_ha - 1.0).max(0.0) * kcal

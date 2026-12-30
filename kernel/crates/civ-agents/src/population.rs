@@ -2082,12 +2082,9 @@ impl Population {
     /// Days household `x` waits for its next harvest ([`farm::days_to_harvest`] over its fields;
     /// 0 with no crop in the rules).
     pub(crate) fn harvest_wait(&self, ctx: &Ctx, x: &Household) -> f64 {
-        ctx.catalog
-            .crops
-            .get(ctx.params.farm.crop)
-            .map_or(0.0, |c| {
-                farm::days_to_harvest(c, self.fields_of(ctx.land, x.id), ctx.now.day_index())
-            })
+        farm::Crops::of(ctx.catalog, ctx.params).map_or(0.0, |c| {
+            farm::days_to_harvest(&c, self.fields_of(ctx.land, x.id), ctx.now.day_index())
+        })
     }
 
     /// What household `household` can spare a household in need now, kcal: for tests.
@@ -5698,8 +5695,9 @@ impl Population {
         };
         // The food that would see the household through to its next harvest, with a margin
         // (research 08-01 §2.3: a seasonal reserve until the next reliable food, plus 0-90 days).
-        let food_outlook_days = ctx.catalog.crops.get(params.farm.crop).map_or(0.0, |c| {
-            farm::days_to_harvest(c, self.fields_of(ctx.land, hh_id), now.day_index())
+        let grown = farm::Crops::of(ctx.catalog, params);
+        let food_outlook_days = grown.map_or(0.0, |c| {
+            farm::days_to_harvest(&c, self.fields_of(ctx.land, hh_id), now.day_index())
                 + params.household.harvest_margin_days
         });
         // A band they joined that musters within the day (M6c slice BJ).
@@ -5922,7 +5920,8 @@ impl Population {
         // Its fields beyond the farthest walk to a field, read from the walking field its
         // decisions plan from (plan §8 37, seventh), and whether the ground within it is as much
         // as it needs, as the land review reckons need: until it is, the ground beyond is worked
-        // at its walk's cost (the owner's decision of 2026-12-17).
+        // at its walk's cost (the owner's decision of 2026-12-17). Ground under a crop nobody eats
+        // is no part of that need (slice B20a).
         let field_walk_s = params.farm.max_walk_minutes * 60.0;
         let walks = self.homes.get(&field_key).map(|h| &h.reach);
         let (mut beyond_walk, mut near_ha) = (Vec::new(), 0.0);
@@ -5930,16 +5929,18 @@ impl Population {
             let within = walks
                 .and_then(|r| r.seconds_to(cell_of(ctx.map, f.rect.centre_m())))
                 .is_some_and(|s| f64::from(s) <= field_walk_s);
-            if within {
-                near_ha += f.rect.area_ha();
-            } else {
+            if !within {
                 beyond_walk.push(f.id);
+            } else if grown.is_none_or(|c| c.feeding(f).is_some()) {
+                near_ha += f.rect.area_ha();
             }
         }
         let near_enough =
             beyond_walk.is_empty() || near_ha >= self.need_ha(ctx, hh_id, hh.members.len());
         let farm_view = crop.map(|c| FarmView {
             crop: c,
+            ci: params.farm.crop,
+            others: self.other_crops(ctx, hh_id, &stores),
             kcal_per_kg: grain_kcal,
             // A field a plan reserved begins no crop again; one standing comes in (M8c slice CU).
             fields: self
@@ -10058,9 +10059,9 @@ impl Population {
 
     /// Applies `hours` of a capable adult's `task` on `field` by person `who` of `household`:
     /// seed comes out of the household's store, and threshed grain goes in, next season's seed
-    /// first (the area it plans to sow at the crop's seed rate, with what the seed loses in store
-    /// until sowing: research 08-01 §1.5, seed is kept by planned area, never as a share of the
-    /// harvest).
+    /// first (the area it plans to sow of the field's own crop at that crop's seed rate, with what
+    /// the seed loses in store until sowing: research 08-01 §1.5, seed is kept by planned area,
+    /// never as a share of the harvest).
     fn field_work(
         &mut self,
         ctx: &mut Ctx,

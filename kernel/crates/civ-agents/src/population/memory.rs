@@ -220,6 +220,7 @@ impl Population {
                 "hired_hands",
                 "hire_pools",
                 "children",
+                "courses",
                 "reach_cells",
                 "facilities",
             ],

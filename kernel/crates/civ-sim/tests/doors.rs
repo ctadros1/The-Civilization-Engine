@@ -5,7 +5,7 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
-use civ_agents::knowledge::Pace;
+use civ_agents::knowledge::{Pace, mean_find_h};
 use civ_agents::params::{Answers, GoodUse, Hazard};
 use civ_agents::person::{KnowSource, KnownPatch};
 use civ_agents::tallies::{Look, Tallies};
@@ -354,7 +354,9 @@ fn as_before(content: &ContentRegistry, names: &[&str]) -> ContentRegistry {
 fn toward(sim: &Sim, name: &str) -> f64 {
     let t = technique(sim, name);
     let all = sim.people().trying.all();
-    all.filter(|x| usize::from(x.0) == t).map(|x| x.1).sum()
+    // Added to nought, as the sum of no hours at all prints as "-0".
+    all.filter(|x| usize::from(x.0) == t)
+        .fold(0.0, |hours, x| hours + x.1)
 }
 
 /// The world's one settlement lives by household from the next midnight on.
@@ -405,6 +407,138 @@ fn people_who_fire_kilns_and_burn_charcoal_try_at_iron_within_a_season_without_c
     let (with, without) = (a_season(&open), a_season(&shut));
     assert!(with > 0.0, "nobody tried at iron");
     assert_eq!(without, 0.0, "at the old works alone nobody does");
+}
+
+/// One step of the way to metal on its own: `name`, found where somebody of each home knows
+/// `known`, `raw` has been gathered and `work` done lately.
+struct Step {
+    name: &'static str,
+    known: &'static [&'static str],
+    raw: &'static [&'static str],
+    work: &'static str,
+}
+
+/// The worlds a step is taken in, and whether each is lived by household or in full.
+const STEP_LIVES: [(u64, bool); 3] = [(5, true), (6, true), (7, false)];
+
+/// Days a founding of 60 is given to find a step on its own. A tuning value (NUDGE) by this sum.
+/// At the greatest pace a find takes 120 hours of trying on average for charcoal and 48 for
+/// forging, by their `e50_h` and the content's `find_scale`. Where whoever may try does every day,
+/// for curiosity alone, 60 people gave it 1,760 hours in 40 days
+/// (`curiosity_gives_a_rare_work_its_turn_as_often_as_an_everyday_one`, 25 December), 44 a day.
+/// A fifth of that leaves 520 hours in 60 days, of which charcoal is missed by exp(-520 / 120),
+/// 1.3 % of the time, and so by one of three foundings under 4 % of it, and forging hardly ever. A
+/// day lived in full was not measured, and is given the same.
+const STEP_DAYS: i64 = 60;
+
+/// `content` where nothing but technique `name` is tried at, so that all trying is at it: what a
+/// scene of one step asks is whether its door opens, not whose turn it is.
+fn alone(content: &ContentRegistry, name: &str) -> ContentRegistry {
+    let mut variant = content.clone();
+    let id = format!("core:technique/{name}");
+    let t = variant.catalog.technique_index(&id).expect(name);
+    for (i, d) in variant.catalog.techniques.iter_mut().enumerate() {
+        if i != t {
+            d.answers_spoilage = Vec::new();
+            d.answers = Answers::default();
+            d.tried_in = Vec::new();
+        }
+    }
+    variant
+}
+
+/// The days from the start of `step` until somebody finds it, if any does in [`STEP_DAYS`], in a
+/// world of `variant` where whoever may try does, near enough every day, and the hours given to it.
+fn take(
+    variant: &ContentRegistry,
+    (seed, by_home): (u64, bool),
+    step: &Step,
+) -> (Option<i64>, f64) {
+    let mut sim = world(variant, seed, 60);
+    sim.begin_at_pace(Pace::MOST);
+    // Sessions alone are counted, for curiosity's sake alone: going without a tool, a door to
+    // forging older than the works it is tried at, is not felt.
+    let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
+    (k.experiment_share, k.trying.curious_share) = (0.0, 1.0);
+    (k.trying.blind_share, k.trying.lack_share) = (0.0, 0.0);
+    (k.try_gap_days, k.trying.hard_gap_days) = (1.0, 1.0);
+    (k.w_try, k.trying.w_least) = (20.0, 20.0);
+    if by_home {
+        by_household(&mut sim);
+    } else {
+        sim.advance_to_midnight().expect("advances");
+    }
+    let homes: Vec<(PermanentId, PermanentId)> = sim
+        .people()
+        .households
+        .iter()
+        .filter_map(|(_, h)| Some((h.id, *h.members.first()?)))
+        .collect();
+    for &(home, who) in &homes {
+        know(&mut sim, home, who, step.known);
+        have_gathered(&mut sim, home, step.raw);
+    }
+    let (from, work) = (sim.now().day_index(), activity(variant, step.work));
+    for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
+        h.tallies.worked(from, work as u16, 2.0);
+    }
+    let t = technique(&sim, step.name);
+    let mut found = None;
+    for day in 1..=STEP_DAYS {
+        sim.advance_minutes(MINUTES_PER_DAY).expect("advances");
+        if sim.people().people.iter().any(|(_, p)| p.knows(t)) {
+            found = Some(day);
+            break;
+        }
+    }
+    let hours = toward(&sim, step.name);
+    let ease = sim.people().find_ease(&sim.rules().people.knowledge);
+    let mean = mean_find_h(sim.rules().catalog.techniques[t].e50_h, ease);
+    println!(
+        "seed {seed}, by household {by_home}, {} homes: {} found after {found:?} days and \
+         {hours:.0} hours, where a find takes {mean:.0} on average",
+        homes.len(),
+        step.name
+    );
+    (found, hours)
+}
+
+/// That `step` is found in each of [`STEP_LIVES`], and with only the works it was tried at before
+/// slice B30 is never even tried at.
+fn opens(step: &Step) {
+    let open = alone(content(), step.name);
+    let shut = as_before(&open, &[step.name]);
+    for life in STEP_LIVES {
+        let (found, hours) = take(&open, life, step);
+        assert!(found.is_some(), "{} not found in {hours} hours", step.name);
+        let without = take(&shut, life, step);
+        assert_eq!(without, (None, 0.0), "at the old works nobody does");
+    }
+}
+
+/// Firing leaves a home with somebody who knows it, the wood it was fired with and the pots they
+/// were at, and neither a kiln nor any work that wants one.
+#[test]
+fn who_finds_firing_at_their_pots_comes_on_charcoal_there_or_at_bringing_wood_home() {
+    opens(&Step {
+        name: "charcoal_burning",
+        known: &["firing"],
+        raw: &["firewood"],
+        work: "make_pots",
+    });
+}
+
+/// The bloomery leaves a home with somebody who knows it and what it stands on, and wood and ore to
+/// be had, but no bloom, since one is good for nothing yet. They have made a hoe of stone and wood
+/// lately, as farming homes do when theirs wears out: how many do in a year is not asked here.
+#[test]
+fn who_finds_the_bloomery_comes_on_forging_at_making_their_tools_with_no_bloom_at_home() {
+    opens(&Step {
+        name: "forging",
+        known: &["firing", "charcoal_burning", "bloomery"],
+        raw: &["firewood", "iron_ore"],
+        work: "make_hoe",
+    });
 }
 
 /// Years a founding is given to come from its pots to a forged tool. A tuning value of these

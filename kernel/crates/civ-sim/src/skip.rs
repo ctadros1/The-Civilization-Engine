@@ -70,11 +70,7 @@ impl Sim {
         };
         // Max is always a speed the clock takes.
         let _ = self.set_speed(SPEED_MAX);
-        // Whoever was followed still is, though their place is lived by household too: they keep
-        // their decision receipts through the skip (L14).
-        let mut policy = FocusPolicy::everything();
-        policy.follow = restore.focus.as_ref().and_then(|p| p.follow);
-        self.focus_policy = Some(policy);
+        self.focus_policy = Some(FocusPolicy::everything());
         restore
     }
 

@@ -1887,6 +1887,9 @@ bindUi(store, {
   closeIncidentPage,
   runAhead: async (minutes, skip, stopOn) => {
     const clock = store.state.snapshot?.clock;
+    // The host is told whom the observer follows only while resolutions go by the focus; a skip
+    // keeps that person's decisions, so it is told before one too.
+    if (clock && skip && !clock.resolutionByFocus) sendResolution(false);
     if (clock) await command(M.runUntil(clock.minute + minutes, skip, stopOn));
   },
   setPlacing,

@@ -426,6 +426,9 @@ pub struct Sim {
     /// Resolutions chosen at each midnight from the observer's focus (ADR-0032 §6), when the
     /// observer has turned it on. A setting, never saved.
     focus_policy: Option<FocusPolicy>,
+    /// The person the observer follows, whether or not resolutions go by the focus: they keep
+    /// their decision receipts (L14). A setting, never saved.
+    followed: Option<civ_core::PermanentId>,
     /// The approximations Accelerated mode makes (ADR-0011 §4): all it declares, unless a test
     /// has switched some off. Detailed mode makes none. A setting, never saved.
     approximations: Approximations,
@@ -1363,6 +1366,7 @@ impl Sim {
             resolution_next: None,
             reconcile_due: true,
             focus_policy: None,
+            followed: None,
             approximations: Approximations::ACCELERATED,
             carry_seconds: 0.0,
             content,
@@ -1559,9 +1563,11 @@ impl Sim {
         }
     }
 
-    /// The person the observer follows; under the focus policy, their settlement is Detailed
-    /// from the next midnight, wherever they live then.
+    /// The person the observer follows, who keeps their decision receipts however their place is
+    /// lived; under the focus policy, their settlement is Detailed from the next midnight,
+    /// wherever they live then.
     pub fn set_follow(&mut self, person: Option<civ_core::PermanentId>) {
+        self.followed = person;
         if let Some(p) = self.focus_policy.as_mut() {
             p.follow = person;
         }
@@ -2172,6 +2178,7 @@ impl Sim {
             mode_next,
             resolution_next,
             focus_policy,
+            followed,
             approximations,
             ..
         } = self;
@@ -2271,8 +2278,7 @@ impl Sim {
                         laps::lap("resume_unresolved");
                         // What people of a place no longer lived in detail chose while it was
                         // goes a few days after, but not of whom the observer follows (L14).
-                        let followed = focus_policy.as_ref().and_then(|p| p.follow);
-                        people.let_go_receipts(at, followed);
+                        people.let_go_receipts(at, *followed);
                         laps::lap("receipts let go");
                         people.live_household_days(&mut ctx);
                         // Holds whose plans the day ended (the ferry brief §7.5).

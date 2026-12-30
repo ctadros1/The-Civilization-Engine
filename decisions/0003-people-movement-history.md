@@ -79,7 +79,7 @@ Their main points:
 |---|---|---|
 | Person record | permanent id, name, sex, birth, death and cause, parents, origin | forever |
 | Chronicle event | sequence number, time, kind, place, participants by permanent id, facts, cause links | forever (an error past 100k) |
-| Decision receipt | needs at the time, chosen option and runner-up with each consideration's contribution, two more totals, exclusions, probability, draw, outcome | ring of 64 per person, and where a place is lived by household (ADR-0032) only the last two days; life and building decisions forever |
+| Decision receipt | needs at the time, chosen option and runner-up with each consideration's contribution, two more totals, exclusions, probability, draw, outcome | ring of 64 per person, and where a place is lived by household (ADR-0032) only the last two days, but for whoever the observer follows; life and building decisions forever |
 | Memory | up to 16 salient episodes per person (time, kind, valence, subject, chronicle link) | while the person lives |
 
 - Chronicle text is rendered by the kernel from content templates into **spans** (text or an

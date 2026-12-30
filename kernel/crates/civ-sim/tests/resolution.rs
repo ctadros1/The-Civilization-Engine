@@ -409,6 +409,8 @@ fn the_receipts_let_go_change_nobodys_life() {
     let (mut with, mut without) = (load(&start), load(&start));
     let s = second(&with);
     let day_ago = without.now().plus_minutes(-MINUTES_PER_DAY);
+    // Both begin with what is worked out forgotten, so that they differ in the receipts alone.
+    let _ = with.people_mut_for_tests();
     let ids = residents(&without, s);
     let mut dropped = 0;
     let pop = without.people_mut_for_tests();
@@ -436,17 +438,16 @@ fn the_receipts_let_go_change_nobodys_life() {
 #[test]
 fn a_person_followed_keeps_their_receipts_through_a_skip() {
     // L14: whoever the observer follows is looked at, so nothing of theirs is let go, though the
-    // skip lives their place by household like every other.
+    // skip lives their place by household like every other. Resolutions do not go by the focus
+    // here, as in every world until the observer turns that on.
     let mut sim = two_villages();
     let s = second(&sim);
     let who = residents(&sim, s)
         .into_iter()
         .find(|&id| receipts_of(&sim, id).len() > 1)
         .expect("somebody who has chosen");
-    sim.set_resolution_by_focus(true);
     sim.set_follow(Some(who));
     let restore = sim.begin_skip();
-    assert_eq!(sim.focus_policy().and_then(|p| p.follow), Some(who));
     sim.advance_minutes(MINUTES_PER_DAY).expect("advances");
     assert_eq!(sim.household_resolved().len(), 2, "both by household");
     let had = receipts_of(&sim, who);
@@ -462,8 +463,12 @@ fn a_person_followed_keeps_their_receipts_through_a_skip() {
             p.id.get()
         );
     }
+    // Followed no longer, theirs go at the next midnight as everyone's did.
+    sim.set_follow(None);
+    sim.advance_minutes(MINUTES_PER_DAY).expect("advances");
+    assert!(receipts_of(&sim, who).is_empty());
     sim.end_skip(restore);
-    assert_eq!(sim.focus_policy().and_then(|p| p.follow), Some(who));
+    assert!(sim.focus_policy().is_none());
 }
 
 /// Hours of work done on the fields of settlement `s`'s households, and how many they hold.

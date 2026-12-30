@@ -1,7 +1,7 @@
 //! Decision receipts where nobody decides any more (live-scale slice L14). A person keeps their
-//! last [`RECEIPT_RING`](crate::person::RECEIPT_RING), and a new one pushes the oldest out; but a place lived by
-//! household makes none, so what its people chose while it was last lived in detail stayed with
-//! them for good. Here it goes, a few days after.
+//! last [`RECEIPT_RING`](crate::person::RECEIPT_RING), and a new one pushes the oldest out; but a
+//! place lived by household makes none, so what its people chose while it was last lived in
+//! detail stayed with them for good. Here it goes, a few days after.
 //!
 //! No life reads what goes: the one rule that reads receipts, whom somebody stranded across the
 //! water has asked already (`giver_across` in `ferry.rs`), looks back a day, and

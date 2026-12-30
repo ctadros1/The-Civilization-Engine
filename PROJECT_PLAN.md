@@ -15122,6 +15122,31 @@ built or run;** what is said below is by reading. No new save, wire or content n
 - **The reading** by the rule of §9: `mill_worth` (an example). **Must be run first:** clippy, the lib tests of civ-land
   and civ-agents, the scenes, the digests.
 
+**Batch 1231b: four slices joined on 1231a (2026-12-30, on `claude/batch-1231b`, from `21786ce2`). It compiles; no
+test, scene or world of it has been run.** Saves are now **243** (242 and 243 are new; 223, 224, 233, 238 and 239 are
+refused), the wire **1.126**, the content API **257** (256 is other work's).
+- **Joined, in this order:** L02, a clock that says its pace (`538e1000`); L06.4, a household day that may be spread over the
+  clock (`5abcf0f7`, save 242; off, and nothing turns it on); B14a, ways that get better with a place's practice
+  (`90f6a47b`, save 243, content API 257); B29b, what a mill is worth (`a8c581a9`). Each has its own entry above or in §9.
+- **Checked:** `cargo check` of all targets after each join, then clippy with warnings denied, the format and the
+  generated schema code, all clean at the end. A script held each join against both its sides, so that no added line is
+  lost, and counted the lists of `memory.rs` anew. What follows is by reading.
+- **Found in joining, and mended:** a save made at a crash part way through a midnight would have named the household day that
+  had just ended, and been refused on loading; it now leaves that day out, with a scene of its own (not yet run). The
+  list of fields that hold nothing had joined without a word at the wrong length. The linter asked two small things.
+- **Read, and found to agree:** practice waits in the day's minutes and joins the level once, after the last household of
+  a spread day and before the new day is weighed, so a day spread and a day whole count the same. A mill is weighed
+  only in a midnight's day step, never in the middle of a spread day; its owner's hours are turned to flour by the one
+  function of pace that B14a set. *Coarse, and kept:* those hours are read at today's pace, not at that of the day they
+  were worked. No craft that gets better makes what a mill makes, so it is nothing yet.
+- **Owed first:** 1231a's mended scenes (`claude/mend-1231a`), which are not in here; the crates' tests; the scenes of the four
+  slices with `start::`, `culture::`, `deposits::`, `roundtrip::`, `old_saves::`, `resolution::` and `going_on_alike::`; the web's build
+  and tests. Then digests against `21786ce2` in worlds where nobody knows a water way or one of the six crafts: only `meta`, the
+  content and the new sections `dayqueue` and `levels` may differ.
+- **Owed after:** `mill_worth` over ten worlds, by its rule; fifty years of `civ-host arc` for practice, and its pair with one
+  place of 1,000 people or more; the ignored year of spread days; L01's full workloads and a pause timed from a real
+  viewer; for the batch the chain, Gate C and a paired dashboard. L06's long proof waits for a switch in the host.
+
 ---
 
 ## 8. Risks and open questions
@@ -21761,3 +21786,16 @@ One line each. Don't re-litigate without a reason written next to the entry.
   - **It does nothing** if no settlement of the ten worlds builds, while the survey's method finds sites there: then the first reason in the counts is looked into before anything is changed, and no value is moved to bring a mill sooner.
   - **It does harm** if the toll that came is under a fifth of what was counted on; if a household leaves its fields or goes hungry digging (more members hungry in households with a race under way than in the others of their settlement, over the same days, by more than a tenth of them); or if a review takes longer than two seconds. Between works and harm it is read as unproved, kept, and written so.
   - Later, and not in the first step: the arc at pace 1 and 10 on several seeds, for who found each step, who learned it, which sites were weighed and why refused. No mill in most settlements is right, not a fault.
+- **A household day that may be spread over the clock (2026-12-30; live-scale slice L06.4; §7 "Batch 1231b"; [ADR-0032](decisions/0032-resolution-per-settlement.md), amended the same day; compiled, not run):** Decided by Claude under standing owner authority (2026-12-30). It is off, and nothing turns it on.
+  1. **The queue stays, empty, from its last household to the next midnight.** *Reason:* a save made at 23:00 must still say that its places are lived by household.
+  2. **A day's approximations are kept with it.** *Reason:* a mode held for the first of a month comes after that day has begun, as in a midnight lived whole.
+  3. **The switch belongs to the run and is never saved; the day under way is.** *Reason:* that day is the world's own unfinished work.
+  4. **A loaded world that nobody sets lives the day out by household, and is Detailed from the next midnight.** *Reason:* brought back at once, people would live part of the day twice.
+  5. **The section is always written, empty when there is nothing.** *Reason:* two worlds then have the same list of sections; an older save has none, and its days were whole.
+  6. **Whoever was parked or born after the midnight is passed over that day.** *Reason:* they have lived those hours by the minute.
+  7. **The dead are let go of at their place's close, from its company and its crews.** *Reason:* a world saved and one never saved then agree.
+  8. **Yesterday's blocks are shown for those who wait, and never saved.** *Reason:* no decision reads them; on a place's first such day, and after a load, its people are shown at home.
+  9. **A save whose day under way is another day, or names a place with nobody left, is refused.** *Reason:* neither can come of a sound save. **A crash save made part way through a midnight leaves out the day that ended there** (added in joining). *Reason:* it is wholly lived, and would have had the save refused.
+  10. **ADR-0032 is amended; no new ADR is opened.** *Reason:* it is the same decision, with a table of what may come out differently.
+
+  *Later:* a note on a person's page that they are shown yesterday's day (a wire field); a switch in the host for the bench and the paired runs; scenes with gas, current, trains, a gate, a crossing and a flood against the ADR's table.

@@ -14701,7 +14701,7 @@ can stop, wired").
   village500 (67 sections, 90 days) and ten60 (115, 40 days) differ in `meta` alone, which holds the time a
   world was made. Cut days equal whole ones in every saved section (`modes::`): three days across a month's
   end stopped at random, in five ways of living, and a day stopped after every single piece of work, in two.
-  The thirty days of the brief are written as an ignored test and not run yet.
+  The thirty days of the brief hold too, in all five (an ignored test, run once: 153 s).
 - **The pause, read on the bench, not by a client:** a town of 9,999 people all lived by the minute, a young
   day at each of 1x, 3x and 10x, on a loaded machine. The longest stretch without an answer was 45 to 48 ms
   of processor time (70 to 72 ms on the wall) away from midnight and autosaves; 99 % of requests would wait
@@ -14711,11 +14711,15 @@ can stop, wired").
   day's end.
 - **Checks:** fmt; clippy `-D warnings` (workspace, all targets); the schema check; every test of civ-core
   (41), civ-schema (3), civ-ffi (10) and civ-host (167 lib, 2 main, 3 `arc`, 9 `ws`), civ-sim's lib tests
-  (41) and its scenes `modes::` (14); `civ-host smoke` (10 worlds). Web: build, 342 unit tests, and the
+  (41) and its scenes `modes::` (14, and the ignored one); `roundtrip::`,
+  `old_saves::` and `going_on_alike::` (126 passed, 3 ignored, **1 red**:
+  `a_save_from_before_the_rows_were_kept_loads_and_goes_its_own_way`, one of the fifteen named below);
+  `civ-host smoke` (10 worlds). Web: build, 342 unit tests, and the
   browser's `speeds`, `viewers`, `skip`, `observer` and `people`, run on the Chromium installed here (build
   1243), not the one the pinned Playwright asks for. **Left to the homelab chain:** every other scene
   module, the other browser tests and the dashboards. Fifteen scenes were red on the base this was built on;
-  they are mended on `claude/batch-1225a-next`, which is not merged here.
+  they are mended on `claude/batch-1225a-next`, which is not merged here, so the one red above was not run with
+  its mend.
 - **Not done:** nothing was read in a lived-in town, or with places lived by household beside one by the
   minute; L01's full workloads are still to run. A world that cannot keep its pace uses a whole core, where
   the host once rested a fifth of each tick. An endless loop within one minute still drops the event that

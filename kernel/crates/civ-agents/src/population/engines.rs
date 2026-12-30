@@ -13,10 +13,11 @@
 //! engine, which it makes or buys as it would any tool.
 
 use super::digging;
-use super::drive::DriveBy;
+use super::drive::{DriveBy, Saves};
 use super::*;
-use crate::params::PowerSource;
+use crate::params::{GoodPower, PowerSource};
 use civ_land::earth::EarthKind;
+use civ_land::pits::Bailed;
 use civ_land::power::{Engine, fuel_kg, lift_kwh};
 
 /// Purpose tag for the day of the year a household weighs an engine.
@@ -183,68 +184,16 @@ impl Population {
         else {
             return;
         };
-        let per_kwh = goods
-            .iter()
-            .enumerate()
-            .filter(|(_, d)| d.purpose == GoodUse::Fuel)
-            .filter_map(|(g, d)| {
-                let f = d.fuel?;
-                if f.technique
-                    .is_some_and(|t| !self.household_knows(&x.members, t))
-                {
-                    return None;
-                }
-                let h = costs.get(g).copied().flatten()?;
-                Some(h * fuel_kg(1.0, f.mj_per_kg, power.efficiency))
-            })
-            .filter(|h| h.is_finite() && *h >= 0.0)
-            .min_by(f64::total_cmp);
-        let rules = &ctx.params.digging;
-        let now = ctx.now;
+        let per_kwh = self.engine_fuel_h(ctx, x, &power, &costs);
         let mut best: Option<(PermanentId, f64)> = None;
         for b in &ctx.land.pit_bailing {
-            let days = now.day_index() - b.since.day_index();
-            let Some(pit) =
-                ctx.land.earthworks.iter().find(|e| {
-                    e.id == b.work && e.kind == EarthKind::Pit && e.household == household
-                })
-            else {
-                continue;
-            };
-            if days < MIN_BAILED_DAYS || ctx.land.engines.iter().any(|e| e.pit == b.work) {
+            if ctx.land.engines.iter().any(|e| e.pit == b.work) {
                 continue;
             }
-            // Its fuel: the cheapest of the household's by their heat, or what the pit itself
-            // yields where that is a fuel it burns, at the hours it takes to dig (an engine at a
-            // pit head burns its own fuel, 07-06 §2.4).
-            let at_pit = pit
-                .deposit
-                .and_then(|d| ctx.land.deposits.iter().find(|x| x.id == d))
-                .and_then(|d| {
-                    let g = usize::from(d.body.good);
-                    let def = goods.get(g)?;
-                    let f = def.fuel.filter(|_| def.purpose == GoodUse::Fuel)?;
-                    if f.technique
-                        .is_some_and(|t| !self.household_knows(&x.members, t))
-                    {
-                        return None;
-                    }
-                    let rates = digging::rates(ctx.land_params, d, rules.h_per_m3);
-                    let kg_h = digging::dig_kg_per_hour(&d.body, rates);
-                    (kg_h > 0.0).then(|| fuel_kg(1.0, f.mj_per_kg, power.efficiency) / kg_h)
-                });
-            let Some(fuel_h_per_kwh) = [per_kwh, at_pit].into_iter().flatten().reduce(f64::min)
-            else {
+            let Some(saves) = self.pit_saves(ctx, x, b, (&power, life_h), per_kwh) else {
                 continue;
             };
-            // A year's bailing, the work it lifted, and that work by the engine and its fuel.
-            let bail_h = b.hours * DAYS_PER_YEAR as f64 / days as f64;
-            let lifted_kwh = bail_h * rules.bail_w * rules.bail_efficiency / 1_000.0;
-            let kwh = lifted_kwh / PUMP_EFFICIENCY;
-            let gain_h = bail_h - kwh * fuel_h_per_kwh;
-            let run_h = kwh / power.rated_kw.max(1e-9);
-            let years = (life_h / run_h.max(1e-9)).min(MAX_ENGINE_YEARS);
-            let net_h = gain_h * years - engine_h;
+            let net_h = saves.whole() - engine_h;
             if net_h > 0.0 && best.is_none_or(|(_, n)| net_h > n) {
                 best = Some((b.work, net_h));
             }
@@ -260,6 +209,89 @@ impl Population {
             rated_kw: power.rated_kw,
             efficiency: power.efficiency,
         });
+    }
+
+    /// The hours a kilowatt-hour of the work of an engine of power `power` would cost household
+    /// `x`, whose goods cost it `costs`: of the fuels it can burn, the one that costs it fewest.
+    fn engine_fuel_h(
+        &self,
+        ctx: &Ctx,
+        x: &Household,
+        power: &GoodPower,
+        costs: &[Option<f64>],
+    ) -> Option<f64> {
+        ctx.catalog
+            .goods
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| d.purpose == GoodUse::Fuel)
+            .filter_map(|(g, d)| {
+                let f = d.fuel?;
+                if f.technique
+                    .is_some_and(|t| !self.household_knows(&x.members, t))
+                {
+                    return None;
+                }
+                let h = costs.get(g).copied().flatten()?;
+                Some(h * fuel_kg(1.0, f.mj_per_kg, power.efficiency))
+            })
+            .filter(|h| h.is_finite() && *h >= 0.0)
+            .min_by(f64::total_cmp)
+    }
+
+    /// What an engine of power `power`, lasting `life_h` hours at work, would save household `x`
+    /// at the pit of its own bailed as `b` counts: the hours a year it bails there less the
+    /// fuel's, `per_kwh` for a kilowatt-hour of its own fuels, over the engine's years. `None`
+    /// where the pit is not its own, or has not been bailed long enough to read a year of, or
+    /// nothing says what the fuel would cost.
+    fn pit_saves(
+        &self,
+        ctx: &Ctx,
+        x: &Household,
+        b: &Bailed,
+        (power, life_h): (&GoodPower, f64),
+        per_kwh: Option<f64>,
+    ) -> Option<Saves> {
+        let goods = &ctx.catalog.goods;
+        let rules = &ctx.params.digging;
+        let days = ctx.now.day_index() - b.since.day_index();
+        let pit = ctx
+            .land
+            .earthworks
+            .iter()
+            .find(|e| e.id == b.work && e.kind == EarthKind::Pit && e.household == x.id)?;
+        if days < MIN_BAILED_DAYS {
+            return None;
+        }
+        // Its fuel: the cheapest of the household's by their heat, or what the pit itself
+        // yields where that is a fuel it burns, at the hours it takes to dig (an engine at a
+        // pit head burns its own fuel, 07-06 §2.4).
+        let at_pit = pit
+            .deposit
+            .and_then(|d| ctx.land.deposits.iter().find(|x| x.id == d))
+            .and_then(|d| {
+                let g = usize::from(d.body.good);
+                let def = goods.get(g)?;
+                let f = def.fuel.filter(|_| def.purpose == GoodUse::Fuel)?;
+                if f.technique
+                    .is_some_and(|t| !self.household_knows(&x.members, t))
+                {
+                    return None;
+                }
+                let rates = digging::rates(ctx.land_params, d, rules.h_per_m3);
+                let kg_h = digging::dig_kg_per_hour(&d.body, rates);
+                (kg_h > 0.0).then(|| fuel_kg(1.0, f.mj_per_kg, power.efficiency) / kg_h)
+            });
+        let fuel_h_per_kwh = [per_kwh, at_pit].into_iter().flatten().reduce(f64::min)?;
+        // A year's bailing, the work it lifted, and that work by the engine and its fuel.
+        let bail_h = b.hours * DAYS_PER_YEAR as f64 / days as f64;
+        let lifted_kwh = bail_h * rules.bail_w * rules.bail_efficiency / 1_000.0;
+        let kwh = lifted_kwh / PUMP_EFFICIENCY;
+        let run_h = kwh / power.rated_kw.max(1e-9);
+        Some(Saves {
+            year_h: bail_h - kwh * fuel_h_per_kwh,
+            years: (life_h / run_h.max(1e-9)).min(MAX_ENGINE_YEARS),
+        })
     }
 
     /// Every engine pumps its pit for the day (M10a slice DS, third part).

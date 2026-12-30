@@ -191,7 +191,13 @@ impl Population {
         let Some(per_kcal) = hours_per_kcal(goods, &costs) else {
             return 0.0;
         };
-        let lamp_hour = goods
+        Self::light_hour_h(x, goods, &costs) - HOME_LIGHT_KW * meter_kcal_kwh(ctx) * per_kcal
+    }
+
+    /// What an hour of light is worth to household `x`, whose own costs are `costs`, in hours of its
+    /// own: an hour of its work, or of a lamp it holds whole, the least.
+    fn light_hour_h(x: &Household, goods: &[crate::params::GoodDef], costs: &[Option<f64>]) -> f64 {
+        goods
             .iter()
             .enumerate()
             .filter(|&(g, d)| {
@@ -199,9 +205,8 @@ impl Population {
                     && make::in_use(goods, g, x.stores.get(g).copied().unwrap_or(0.0))
                         >= crate::decide::MIN_TOOL
             })
-            .filter_map(|(g, _)| super::light_hour_cost(goods, &costs, g))
-            .fold(1.0f64, f64::min);
-        lamp_hour - HOME_LIGHT_KW * meter_kcal_kwh(ctx) * per_kcal
+            .filter_map(|(g, _)| super::light_hour_cost(goods, costs, g))
+            .fold(1.0f64, f64::min)
     }
 
     /// Where the settlement's people could string a line of current together (M11a, eighth part;

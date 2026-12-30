@@ -34,6 +34,21 @@ const WORKED_HOURS: f64 = 8.0;
 /// design prior).
 const MAX_DRIVE_YEARS: f64 = 20.0;
 
+/// What a machine would save its household: hours of its own work a year, and the years that is
+/// counted for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Saves {
+    pub year_h: f64,
+    pub years: f64,
+}
+
+impl Saves {
+    /// The hours of all the years, each counted whole.
+    pub(super) fn whole(self) -> f64 {
+        self.year_h * self.years
+    }
+}
+
 /// One drive: a wheel's installation or an engine at a pit, by its record's id, or the whole ones
 /// of a good that its holder has, by the good.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -983,42 +998,65 @@ impl Population {
         knows: &dyn Fn(usize) -> bool,
         costs: &[Option<f64>],
     ) -> bool {
-        let catalog = ctx.catalog;
-        let goods = &catalog.goods;
         let price = |x: usize| costs.get(x).copied().flatten();
-        let Some(drive_h) = price(g) else {
-            return false;
-        };
-        let life_h = make::life_of(goods, g);
-        // What a kilowatt-hour of its work costs, beside its own wear.
-        let kwh_h = match (p.source, p.fuel) {
+        price(g)
+            .zip(self.drive_kwh_h(ctx, hh, p, &price))
+            .is_some_and(|(drive_h, kwh_h)| {
+                self.drive_saves(ctx, hh, (g, p), kwh_h, knows, &price)
+                    .is_some_and(|s| s.whole() > drive_h)
+            })
+    }
+
+    /// The hours a kilowatt-hour of the work of a drive of power `p` would cost household `hh` at
+    /// `price`, beside its own wear: nothing of the sky's, an engine's fuel, or what is paid for a
+    /// motor's current. `None` where it can put no figure on it.
+    fn drive_kwh_h(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        p: &GoodPower,
+        price: &dyn Fn(usize) -> Option<f64>,
+    ) -> Option<f64> {
+        let goods = &ctx.catalog.goods;
+        match (p.source, p.fuel) {
             (PowerSource::Sky, _) => Some(0.0),
             (PowerSource::Fuel, Some(f)) => {
                 let mj = goods
                     .get(f)
                     .and_then(|d| d.fuel)
                     .map_or(0.0, |x| x.mj_per_kg);
-                fuel_h(goods, f, &price).map(|h| h * fuel_kg(1.0, mj, p.efficiency))
+                fuel_h(goods, f, price).map(|h| h * fuel_kg(1.0, mj, p.efficiency))
             }
             (PowerSource::Current, _) if line_to(ctx.land, hh.id).is_some() => {
-                food_h_per_kcal(goods, &price)
-                    .map(|h| h * wires::meter_kcal_kwh(ctx) / p.efficiency)
+                food_h_per_kcal(goods, price).map(|h| h * wires::meter_kcal_kwh(ctx) / p.efficiency)
             }
             _ => None,
-        };
-        let Some(kwh_h) = kwh_h else {
-            return false;
-        };
+        }
+    }
+
+    /// What drive good `g` of power `p`, a kilowatt-hour of its work costing `kwh_h`, would save
+    /// household `hh`: by the powered way it knows and has the other tools for that saves it most
+    /// over the years. `None` where it has no such way it can put a figure on.
+    fn drive_saves(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        (g, p): (usize, &GoodPower),
+        kwh_h: f64,
+        knows: &dyn Fn(usize) -> bool,
+        price: &dyn Fn(usize) -> Option<f64>,
+    ) -> Option<Saves> {
+        let catalog = ctx.catalog;
+        let goods = &catalog.goods;
+        let life_h = make::life_of(goods, g);
         let held = |t: usize| hh.stores.get(t).copied().unwrap_or(0.0);
         let shops: Vec<_> = self
             .firms
             .iter()
             .filter(|f| f.is_open() && f.owner == hh.id)
             .collect();
-        catalog.recipes.iter().any(|r| {
-            let Some(&(out, per)) = r.outputs.first() else {
-                return false;
-            };
+        let by = |r: &RecipeDef| {
+            let &(out, per) = r.outputs.first()?;
             let shop = shops
                 .iter()
                 .find(|f| f.lines.iter().any(|&l| usize::from(l) == out));
@@ -1032,24 +1070,28 @@ impl Population {
                 || (crew_of(goods, r) > 1 && shop.is_none())
                 || !r.tools.iter().all(|&t| tooled(t))
             {
-                return false;
+                return None;
             }
             let mut unit_h = r.unit_h * f64::from(crew_of(goods, r)) + r.kwh_per_unit * kwh_h;
             for &(x, a) in &r.inputs {
-                let Some(h) = price(x) else {
-                    return false;
-                };
-                unit_h += a * h;
+                unit_h += a * price(x)?;
             }
-            let Some(saves) = price(out).map(|now| now - unit_h / per.max(1e-9)) else {
-                return false;
-            };
+            let saves = price(out)? - unit_h / per.max(1e-9);
             let kwh_kg = r.kwh_per_unit / per.max(1e-9);
             let most = running_kw(p) * WORKED_HOURS * DAYS_PER_YEAR as f64;
             let kwh_year = (self.needs_a_year(ctx, hh, out, shop.is_some()) * kwh_kg).min(most);
             let years = (life_h / (kwh_year / p.rated_kw).max(1e-9)).min(MAX_DRIVE_YEARS);
-            saves * kwh_year / kwh_kg * years > drive_h
-        })
+            Some(Saves {
+                year_h: saves * kwh_year / kwh_kg,
+                years,
+            })
+        };
+        catalog
+            .recipes
+            .iter()
+            .filter_map(by)
+            .filter(|s| !s.whole().is_nan())
+            .max_by(|a, b| a.whole().total_cmp(&b.whole()))
     }
 
     /// The units of good `g` a year household `hh` has a use for: what its people would eat of it,

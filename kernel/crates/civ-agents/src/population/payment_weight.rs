@@ -21,6 +21,54 @@ pub struct Sold {
     /// Units of the payment good, and what they weighed, kilograms.
     pub paid: f64,
     pub paid_kg: f64,
+    /// Loads it was carried to the seller's door in.
+    pub loads: u64,
+}
+
+/// The most loads of a payment one trip is weighed for. A person's place among the steps of what
+/// they do is counted in a byte: so many walks there and back, each crossing a river, are
+/// `(2 × 40 + 2) × 3 = 246` steps.
+pub(super) const MOST_LOADS: u32 = 40;
+
+/// The trip a purchase is weighed with: the walk to a seller's door, and how much of a payment
+/// goes there.
+#[derive(Clone, Copy)]
+pub(crate) struct Trip<'a> {
+    /// Minutes one way to where a seller lives; none where no walk leads there.
+    pub walk_min: &'a dyn Fn((f32, f32)) -> Option<f64>,
+    /// The loads the payment may be carried in.
+    pub loads: u32,
+    /// Minutes of light for the walks of a payment of more than one load.
+    pub light_min: f64,
+}
+
+/// Every walk behind the buyer.
+fn walked(_: (f32, f32)) -> Option<f64> {
+    Some(0.0)
+}
+
+/// No walk but the one a seller's terms came with.
+fn as_reported(_: (f32, f32)) -> Option<f64> {
+    None
+}
+
+impl Trip<'static> {
+    /// To another settlement, by the walk each seller's terms came with: one load, as no second
+    /// goes there and back in a day.
+    pub(super) const ONE_LOAD: Self = Trip {
+        walk_min: &as_reported,
+        loads: 1,
+        light_min: 0.0,
+    };
+
+    /// None: at the seller's door, with `loads` carried there.
+    pub(super) fn at_the_door(loads: u32) -> Self {
+        Trip {
+            walk_min: &walked,
+            loads,
+            light_min: f64::INFINITY,
+        }
+    }
 }
 
 /// What reviews of offers posted, what they left out because of what a payment weighs, and what
@@ -35,6 +83,9 @@ pub struct TermsWeighed {
     /// Rows left out because the payment for the least lot is more than one person carries, by
     /// good and payment good. Only those that had a place among the seller's rows.
     pub refused: BTreeMap<(u16, u16), u64>,
+    /// Rows of more than one load that found no place left among the seller's few, by good and
+    /// payment good.
+    pub no_place: BTreeMap<(u16, u16), u64>,
     /// Goods put up for offer and left with no row at all, by good.
     pub no_row: BTreeMap<u16, u64>,
     /// Of those, the ones that had a row left out for its weight.
@@ -44,15 +95,25 @@ pub struct TermsWeighed {
 }
 
 impl TermsWeighed {
-    /// `good` was put up for offer: `rows` posted for it and the `heavy` of them, and the rows of
-    /// `refused` payment goods left out for their weight.
-    pub(super) fn note(&mut self, good: usize, (rows, heavy): (usize, usize), refused: &[usize]) {
+    /// `good` was put up for offer: `rows` posted for it and the `heavy` of them, the rows of
+    /// `refused` payment goods left out for their weight, and those of `no_place` that the others
+    /// left no room for.
+    pub(super) fn note(
+        &mut self,
+        good: usize,
+        (rows, heavy): (usize, usize),
+        refused: &[usize],
+        no_place: &[usize],
+    ) {
         let g = good as u16;
         self.offered += 1;
         self.rows += rows as u64;
         self.heavy += heavy as u64;
         for &p in refused {
             *self.refused.entry((g, p as u16)).or_default() += 1;
+        }
+        for &p in no_place {
+            *self.no_place.entry((g, p as u16)).or_default() += 1;
         }
         if rows == 0 {
             *self.no_row.entry(g).or_default() += 1;
@@ -67,8 +128,13 @@ impl TermsWeighed {
         self.offered += other.offered;
         self.rows += other.rows;
         self.heavy += other.heavy;
-        for (&k, &n) in &other.refused {
-            *self.refused.entry(k).or_default() += n;
+        for (into, from) in [
+            (&mut self.refused, &other.refused),
+            (&mut self.no_place, &other.no_place),
+        ] {
+            for (&k, &n) in from {
+                *into.entry(k).or_default() += n;
+            }
         }
         for (into, from) in [
             (&mut self.no_row, &other.no_row),
@@ -80,12 +146,13 @@ impl TermsWeighed {
         }
     }
 
-    /// `units` of `good` were sold for `paid` of `payment`, which weighed `paid_kg`.
+    /// `units` of `good` were sold for `paid` of `payment`, which weighed `paid_kg` and was
+    /// carried in `loads`.
     pub(super) fn note_sale(
         &mut self,
         (good, units): (usize, f64),
         (payment, paid): (usize, f64),
-        paid_kg: f64,
+        (paid_kg, loads): (f64, u32),
     ) {
         let key = (good as u16, payment as u16);
         let sold = self.sold.entry(key).or_default();
@@ -93,6 +160,7 @@ impl TermsWeighed {
         sold.units += units;
         sold.paid += paid;
         sold.paid_kg += paid_kg;
+        sold.loads += u64::from(loads);
     }
 
     /// What was sold of `good`, for whatever was paid.
@@ -107,6 +175,7 @@ impl TermsWeighed {
             all.units += s.units;
             all.paid += s.paid;
             all.paid_kg += s.paid_kg;
+            all.loads += s.loads;
         }
         all
     }
@@ -129,6 +198,9 @@ impl TermsWeighed {
         )];
         for (&(g, p), n) in &self.refused {
             out.push(format!("refused {n}: {} for {}", name(g), name(p)));
+        }
+        for (&(g, p), n) in &self.no_place {
+            out.push(format!("no place {n}: {} for {}", name(g), name(p)));
         }
         for (g, n) in &self.no_row {
             let heavy = self.no_row_by_weight.get(g).copied().unwrap_or(0);
@@ -393,9 +465,7 @@ impl Population {
                     continue;
                 };
                 let want = holding.want.get(p).copied().unwrap_or(0.0);
-                let loads = (paid * self.unit_kg(ctx, p, Some(hh.id)) / carry)
-                    .ceil()
-                    .max(1.0);
+                let loads = f64::from(loads_of(paid * self.unit_kg(ctx, p, Some(hh.id)), carry));
                 let spent = |walk: f64| paid * pay * want + 2.0 * loads * walk;
                 if walk_h.is_some_and(|w| worth * units > spent(w)) {
                     out.worth_it = 1;
@@ -404,6 +474,58 @@ impl Population {
             }
         }
         out
+    }
+
+    /// What household `household` takes in payment now, and what a unit of each is worth to it, the
+    /// one it would have first of all first ([`Self::what_it_takes`]): for tests.
+    #[doc(hidden)]
+    pub fn takes_for_tests(&self, ctx: &Ctx, household: PermanentId) -> Vec<(usize, f64)> {
+        let Some(hh) = self.household(household) else {
+            return Vec::new();
+        };
+        let Some(settlement) = hh.settlement else {
+            return Vec::new();
+        };
+        let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
+        let own = self.own_costs_of(ctx, hh);
+        let costs = self.pay_costs(ctx, hh, &stores, own);
+        let holding = self.holding_of(ctx, hh, &stores);
+        self.what_it_takes(ctx, settlement, &costs, &holding)
+    }
+
+    /// The purchase household `household` would make in its settlement were every seller
+    /// `walk_min` minutes off and `light_min` minutes of light left for the walks of more than one
+    /// load: the good, its seller and the loads of its payment. For tests.
+    #[doc(hidden)]
+    pub fn purchase_for_tests(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        walk_min: f64,
+        light_min: f64,
+    ) -> Option<(usize, PermanentId, u32)> {
+        let hh = self.household(household)?;
+        let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
+        let trip = Trip {
+            walk_min: &|_| Some(walk_min),
+            loads: MOST_LOADS,
+            light_min,
+        };
+        self.find_deal(ctx, hh, &stores, trip, None, None)
+            .map(|d| (d.good, d.seller, d.loads))
+    }
+
+    /// Person `who` of household `buyer` trades at the door of `seller` now, with as many loads as
+    /// the walks there among their steps ([`Self::settle_trade`]): for tests.
+    #[doc(hidden)]
+    pub fn settle_for_tests(
+        &mut self,
+        ctx: &mut Ctx,
+        buyer: PermanentId,
+        seller: PermanentId,
+        who: PermanentId,
+    ) {
+        self.settle_trade(ctx, buyer, seller, who);
     }
 
     /// Whether household `household` offers good `g` for payment good `p`: for tests.
@@ -520,9 +642,9 @@ mod tests {
     fn what_a_review_left_out_is_counted_by_good_and_payment_good() {
         let mut one = TermsWeighed::default();
         // Three rows, and one too heavy; then none but too heavy ones; then nothing it takes.
-        one.note(4, (3, 1), &[7]);
-        one.note(4, (0, 0), &[7, 9]);
-        one.note(5, (0, 0), &[]);
+        one.note(4, (3, 1), &[7], &[]);
+        one.note(4, (0, 0), &[7, 9], &[]);
+        one.note(5, (0, 0), &[], &[]);
         assert_eq!((one.offered, one.rows, one.refused_rows()), (3, 3, 3));
         assert_eq!(one.heavy, 1);
         assert_eq!(one.refused[&(4, 7)], 2);
@@ -537,14 +659,18 @@ mod tests {
         );
         // A line for the whole, two for the rows left out, two for the goods with none.
         assert_eq!(two.lines(&[]).len(), 1 + 2 + 2);
+        // One of more than a load that found the four places taken, a line of its own.
+        two.note(6, (4, 0), &[], &[7]);
+        assert_eq!(two.no_place, BTreeMap::from([((6, 7), 1)]));
+        assert_eq!(two.lines(&[]).len(), 1 + 2 + 1 + 2);
         // What was sold, a line for each payment good.
-        two.note_sale((4, 1.0), (7, 46.0), 46.0);
-        two.note_sale((4, 0.5), (7, 23.0), 23.0);
-        two.note_sale((4, 1.0), (9, 12.0), 0.1);
+        two.note_sale((4, 1.0), (7, 46.0), (46.0, 3));
+        two.note_sale((4, 0.5), (7, 23.0), (23.0, 2));
+        two.note_sale((4, 1.0), (9, 12.0), (0.1, 1));
         let all = two.sold_of(4);
-        assert_eq!((all.deals, all.units), (3, 2.5));
+        assert_eq!((all.deals, all.units, all.loads), (3, 2.5, 6));
         assert!((all.paid_kg - 69.1).abs() < 1e-9);
         assert_eq!(two.sold_of(5), Sold::default());
-        assert_eq!(two.lines(&[]).len(), 1 + 2 + 2 + 2);
+        assert_eq!(two.lines(&[]).len(), 1 + 2 + 1 + 2 + 2);
     }
 }

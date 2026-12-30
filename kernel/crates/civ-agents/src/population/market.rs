@@ -11,10 +11,12 @@ use civ_land::LandParams;
 use civ_world::nav::TravelField;
 
 use super::learning::Asking;
-use super::payment_weight::{TermsWeighed, in_their_places, loads_of, one_load, wanted_as_pay};
+use super::payment_weight::{
+    MOST_LOADS, TermsWeighed, Trip, in_their_places, loads_of, one_load, wanted_as_pay,
+};
 use super::{Ctx, Population, cell_of, fuel_per_day, stores_now, worth};
 use crate::condition;
-use crate::decide::{TradeOption, TradeWorth};
+use crate::decide::{self, TradeOption, TradeWorth};
 use crate::firm::{BookKind, Entry};
 use crate::ledger::{Channel, Leg, Trade};
 use crate::make;
@@ -225,6 +227,8 @@ pub(crate) struct Deal {
     pub units: f64,
     pub payment: usize,
     pub paid: f64,
+    /// Loads one person carries the payment in.
+    pub loads: u32,
     /// What the seller's terms say a unit is worth to it, hours.
     pub ask_h: f64,
     /// Hours of its own work the buyer saves, the walk included.
@@ -782,7 +786,7 @@ impl Population {
     ) -> Option<(usize, f64, f64)> {
         let hh = self.household(household)?;
         let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
-        self.find_deal(ctx, hh, &stores, &|_| Some(0.0), only, None)
+        self.find_deal(ctx, hh, &stores, Trip::at_the_door(MOST_LOADS), only, None)
             .map(|d| (d.good, d.units, d.saving_h))
     }
 
@@ -1451,8 +1455,10 @@ impl Population {
             };
             // Terms in the goods it takes. What the least lot costs is as much as one person could
             // carry; but a material is sold for one load of the payment whatever that buys of it,
-            // as its buyers have it, so its price only says which terms come first (research 08-06
-            // §1.3: carrying is deducted from what a payment is worth).
+            // as its buyers have it, and what does not divide (a tool, a garment) is paid for in as
+            // many loads as a trip is counted for, each walked for. Their price only says which
+            // terms come first (research 08-06 §1.3: carrying is deducted from what a payment is
+            // worth).
             let by_the_load =
                 goods[g].purpose == GoodUse::Material && goods[g].fuel.is_none() && !whole(g);
             let unit = if whole(g) { 1.0 } else { MIN_OFFER_KG };
@@ -1478,15 +1484,21 @@ impl Population {
                 let weight = price * unit * self.unit_kg(ctx, p, None);
                 if weight <= carry {
                     one_go.push(row);
-                } else if by_the_load {
+                } else if by_the_load || (whole(g) && loads_of(weight, carry) <= MOST_LOADS) {
                     heavy.push((loads_of(weight, carry), row));
                 } else {
                     too_heavy.push(p);
                 }
             }
             let light = one_go.len();
+            let mut no_place: Vec<usize> = heavy
+                .iter()
+                .map(|(_, row)| usize::from(row.payment))
+                .collect();
             let posted = in_their_places(one_go, heavy, MAX_PAYMENTS);
-            weighed.note(g, (posted.len(), posted.len() - light), &too_heavy);
+            no_place.retain(|&p| posted.iter().all(|row| usize::from(row.payment) != p));
+            let counted = (posted.len(), posted.len() - light);
+            weighed.note(g, counted, &too_heavy, &no_place);
             rows.extend(posted);
         }
         rows
@@ -1638,7 +1650,7 @@ impl Population {
 
     /// The best purchase household `hh` can make with its `stores` as they stand: the offer in
     /// its settlement that saves it the most hours of its own work over getting the good itself,
-    /// the walk there and back (`walk_min(seller)`, minutes one way) included, for a tool it
+    /// the walk there and back with every load of the payment (`trip`) included, for a tool it
     /// needs or food it is short of. `only` limits the search to one seller (a buyer at the
     /// seller's door), in whichever settlement it lives (M5b slice AP: a buyer from elsewhere
     /// who came by a report).
@@ -1647,7 +1659,7 @@ impl Population {
         ctx: &Ctx,
         hh: &Household,
         stores: &[f64],
-        walk_min: &dyn Fn((f32, f32)) -> Option<f64>,
+        trip: Trip<'_>,
         only: Option<PermanentId>,
         known: Option<Known<'_>>,
     ) -> Option<Deal> {
@@ -1683,7 +1695,7 @@ impl Population {
                 .filter(|x| x.id != hh.id && !x.offers.is_empty())
                 .map(household_seller)
                 .chain(firms);
-            return self.best_deal(ctx, hh, stores, sellers, walk_min, known);
+            return self.best_deal(ctx, hh, stores, sellers, trip, known);
         }
         // Else its neighbours' offers, not its own, in the order of the settlement's index: only
         // those of a neighbour offering a good it may want, from the index of offers (an exact
@@ -1740,7 +1752,7 @@ impl Population {
                 .map(household_seller)
                 .chain(firms)
         };
-        self.best_deal_among(ctx, hh, stores, sellers, walk_min, known)
+        self.best_deal_among(ctx, hh, stores, sellers, trip, known)
     }
 
     /// The best of `sellers`' offers for household `hh` with its `stores`, as
@@ -1752,12 +1764,12 @@ impl Population {
         hh: &Household,
         stores: &[f64],
         sellers: impl IntoIterator<Item = Seller<'s>>,
-        walk_min: &dyn Fn((f32, f32)) -> Option<f64>,
+        trip: Trip<'_>,
         known: Option<Known<'_>>,
     ) -> Option<Deal> {
         let mut sellers = sellers.into_iter().peekable();
         sellers.peek()?;
-        self.best_deal_among(ctx, hh, stores, |_| sellers, walk_min, known)
+        self.best_deal_among(ctx, hh, stores, |_| sellers, trip, known)
     }
 
     /// The best offer for household `hh` with its `stores` of the sellers `sellers` gives, as
@@ -1770,7 +1782,7 @@ impl Population {
         hh: &Household,
         stores: &[f64],
         sellers: impl FnOnce(&mut dyn FnMut(usize) -> bool) -> I,
-        walk_min: &dyn Fn((f32, f32)) -> Option<f64>,
+        trip: Trip<'_>,
         known: Option<Known<'_>>,
     ) -> Option<Deal> {
         let (params, goods) = (ctx.params, &ctx.catalog.goods);
@@ -2022,7 +2034,7 @@ impl Population {
                     continue;
                 };
                 debug_assert!(!closed, "an offer of good {g} passed a test closed to it");
-                // Food bought is limited to a payment one person can carry back.
+                // What is bought by the kilogram is limited to a payment one person can carry.
                 let units = if goods[p].tool.is_none() && d.tool.is_none() && o.price > 0.0 {
                     let kg = self.unit_kg(ctx, p, Some(hh.id));
                     units.min(one_load(params.household.carry_kg, f64::from(o.price), kg))
@@ -2038,18 +2050,34 @@ impl Population {
                 {
                     continue;
                 }
+                // What does not divide is paid for in as many loads as its payment weighs, each
+                // walked for, where so many are had in this trip.
+                let loads = if d.tool.is_some() {
+                    let kg = self.unit_kg(ctx, p, Some(hh.id));
+                    loads_of(paid * kg, params.household.carry_kg)
+                } else {
+                    1
+                };
+                if loads > trip.loads {
+                    continue;
+                }
                 let own_pay = costs().get(p).copied().flatten();
                 let Some(pay_cost) = self.pay_worth(ctx, hh, p, own_pay, held(p), costs()) else {
                     continue;
                 };
                 let pay_h = paid * pay_cost * holding.want.get(p).copied().unwrap_or(0.0);
-                let Some(walk) = *walk_once.get_or_init(|| s.walk_min.or_else(|| walk_min(at)))
+                let Some(walk) =
+                    *walk_once.get_or_init(|| s.walk_min.or_else(|| (trip.walk_min)(at)))
                 else {
                     break;
                 };
+                let walks = 2.0 * walk * f64::from(loads);
+                if loads > 1 && walks > trip.light_min {
+                    continue;
+                }
                 // What it saves is believed as far as the seller's terms are (ADR-0019 §1); the
                 // walk is certain.
-                let saving = s.weight * (own_h - pay_h) - 2.0 * walk / 60.0;
+                let saving = s.weight * (own_h - pay_h) - walks / 60.0;
                 if saving.is_nan() || saving <= 0.0 {
                     continue;
                 }
@@ -2062,7 +2090,7 @@ impl Population {
                     // leaves a share.
                     TradeWorth::Served { .. } => {
                         let whole = self.next_worth(ctx, hh, stores, &knows, g).unwrap_or(0.0);
-                        let spent = pay_h + 2.0 * walk / 60.0;
+                        let spent = pay_h + walks / 60.0;
                         TradeWorth::Served {
                             share: worth::left_of(whole * units, Some(spent)),
                         }
@@ -2095,6 +2123,7 @@ impl Population {
                         units,
                         payment: p,
                         paid,
+                        loads,
                         ask_h: f64::from(o.ask_h),
                         saving_h: saving,
                         worth,
@@ -2156,7 +2185,14 @@ impl Population {
                 weight: 1.0,
             });
         }
-        self.best_deal(ctx, hh, stores, sellers, &|_| Some(0.0), None)
+        self.best_deal(
+            ctx,
+            hh,
+            stores,
+            sellers,
+            Trip::at_the_door(MOST_LOADS),
+            None,
+        )
     }
 
     /// The ask of the deal household `household` would take at home now for good `good`
@@ -2174,7 +2210,8 @@ impl Population {
     }
 
     /// The purchase a person of household `hh` could go and make, for the decision: see
-    /// [`Population::find_deal`]. `reach` is the walking field from the household's home.
+    /// [`Population::find_deal`]. `reach` is the walking field from the household's home. One that
+    /// takes several loads of the payment is walked for within `light_min` minutes.
     pub(crate) fn best_purchase(
         &self,
         ctx: &Ctx,
@@ -2182,6 +2219,7 @@ impl Population {
         stores: &[f64],
         reach: Option<&TravelField>,
         known: Option<Known<'_>>,
+        light_min: f64,
     ) -> Option<TradeOption> {
         let reach = reach?;
         let walk = |at: (f32, f32)| {
@@ -2189,7 +2227,12 @@ impl Population {
                 .seconds_to(cell_of(ctx.map, at))
                 .map(|s| f64::from(s) / 60.0)
         };
-        let d = self.find_deal(ctx, hh, stores, &walk, None, known)?;
+        let trip = Trip {
+            walk_min: &walk,
+            loads: MOST_LOADS,
+            light_min,
+        };
+        let d = self.find_deal(ctx, hh, stores, trip, None, known)?;
         Some(TradeOption {
             seller: d.seller,
             firm: d.firm,
@@ -2197,6 +2240,7 @@ impl Population {
             at: d.at,
             good: d.good,
             worth: d.worth,
+            loads: d.loads,
             by_boat: None,
             by_cart: None,
             by_ride: None,
@@ -2244,7 +2288,16 @@ impl Population {
         };
         let away = market != settlement;
         let stores = stores_now(hh, now, params, goods);
-        let mut deal = self.find_deal(ctx, hh, &stores, &|_| Some(0.0), Some(seller), None);
+        // It pays with what `who` carried here: a load for each walk to the door on this trip, and
+        // the one in hand from another settlement.
+        let carried = if away {
+            1
+        } else {
+            self.person(who)
+                .map_or(1, |p| decide::loads_carried(&p.act.steps))
+        };
+        let door = Trip::at_the_door(carried);
+        let mut deal = self.find_deal(ctx, hh, &stores, door, Some(seller), None);
         // Nothing for its own need: one on an errand buys to sell at home (M5b slice AQ,
         // ADR-0019 §6), or says why it could not.
         let mut missed = None;
@@ -2398,7 +2451,7 @@ impl Population {
             return;
         }
         self.terms_weighed
-            .note_sale((d.good, d.units), (d.payment, d.paid), paid_kg);
+            .note_sale((d.good, d.units), (d.payment, d.paid), (paid_kg, d.loads));
         // A payment in a money was taken (M10d slice EF, first part).
         if goods.get(d.payment).is_some_and(|g| g.money.is_some()) {
             self.note_money(ctx, buyer, d.payment, 1.0, 0.0);
@@ -2565,10 +2618,13 @@ impl Population {
             let units = f64::from(r.units);
             let carry = params.household.carry_kg;
             let load = if tool { units } else { units.min(carry) };
-            // Where the least lot costs more than one load of the payment, a trip brings what one
-            // load buys.
+            // One load of the payment goes to another settlement. A tool that costs more is not
+            // had there; of what is sold by the kilogram a trip brings what one load buys.
             let p = usize::from(r.payment);
             let (price, kg) = (f64::from(r.price), self.unit_kg(ctx, p, Some(hh.id)));
+            if tool && loads_of(price * kg, carry) > 1 {
+                continue;
+            }
             let load = if !tool && price * MIN_OFFER_KG * kg > carry {
                 load.min(one_load(carry, price, kg))
             } else {
@@ -2841,7 +2897,7 @@ impl Population {
                 weight: r.weight(day, rp.half_life_days),
             });
         }
-        let d = self.best_deal(ctx, hh, stores, sellers, &|_| None, None)?;
+        let d = self.best_deal(ctx, hh, stores, sellers, Trip::ONE_LOAD, None)?;
         Some(TradeOption {
             seller: d.seller,
             firm: d.firm,
@@ -2849,6 +2905,7 @@ impl Population {
             at: d.at,
             good: d.good,
             worth: d.worth,
+            loads: d.loads,
             by_boat: None,
             by_cart: None,
             by_ride: None,
@@ -2928,7 +2985,7 @@ impl Population {
         if !across {
             return;
         }
-        let Some(d) = self.best_deal(ctx, hh, stores, sellers, &|_| None, None) else {
+        let Some(d) = self.best_deal(ctx, hh, stores, sellers, Trip::ONE_LOAD, None) else {
             return;
         };
         self.want_across(
@@ -3114,6 +3171,9 @@ impl Population {
                 let mut units = f64::from(r.units).min(depth).min(spare / price);
                 if !tool {
                     units = units.min(load);
+                } else if loads_of(price * self.unit_kg(ctx, p, Some(hh.id)), load) > 1 {
+                    // One is not cut to what a load of the payment buys.
+                    return None;
                 }
                 if pd.tool.is_none() {
                     units = units.min(one_load(load, price, self.unit_kg(ctx, p, Some(hh.id))));
@@ -3556,6 +3616,7 @@ impl Population {
             worth: TradeWorth::Sale {
                 share: f64::from(e.share),
             },
+            loads: 1,
             by_boat,
             by_cart,
             by_ride,
@@ -3630,6 +3691,8 @@ impl Population {
                 .min(spare / price);
             if !tool {
                 units = units.min(carry);
+            } else if loads_of(price * self.unit_kg(ctx, p, Some(hh.id)), carry) > 1 {
+                continue;
             }
             if pd.tool.is_none() {
                 units = units.min(one_load(carry, price, self.unit_kg(ctx, p, Some(hh.id))));
@@ -3659,6 +3722,7 @@ impl Population {
                     units,
                     payment: p,
                     paid: price * units,
+                    loads: 1,
                     ask_h: f64::from(o.ask_h),
                     saving_h: gain,
                     worth: TradeWorth::Sale {

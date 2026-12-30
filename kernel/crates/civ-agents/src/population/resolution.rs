@@ -389,6 +389,12 @@ fn option_minutes(ctx: &Ctx, c: &decide::Candidate, home: (f32, f32)) -> f64 {
     (f64::from(work_minutes(c)) + walk).max(1.0)
 }
 
+/// Whether option `c` is a purchase whose payment is carried to the seller in several loads: it is
+/// lived in a part of the day that holds all its walks, and begins at home, where the loads are.
+fn in_several_loads(ctx: &Ctx, c: &decide::Candidate) -> bool {
+    behavior_of(ctx, c) == Some(Behavior::Trade) && decide::loads_carried(&c.steps) > 1
+}
+
 /// Which of [`CLAIMS`] option `c` lays, if it lays one.
 fn lays_claim(c: &decide::Candidate) -> Option<usize> {
     match c.scored.target {
@@ -578,6 +584,8 @@ fn shares(
             behavior_of(ctx, &plan.cands[i]).is_some_and(|b| {
                 SHARED.contains(&b) && !NOT_TAKEN.contains(&b) && !(tried && b == Behavior::Try)
             }) && !moved(&plan.cands[i])
+                && !(in_several_loads(ctx, &plan.cands[i])
+                    && option_minutes(ctx, &plan.cands[i], home) > waking)
         })
         .collect();
     if idx.is_empty() || waking <= 0.0 {
@@ -1228,8 +1236,8 @@ impl Population {
                         }
                         // Work done at home is walked home to first from wherever the
                         // last repetition left them, as a Detailed day's next activity
-                        // is.
-                        if work_place(&doing, hh.home) == hh.home {
+                        // is; and so is a payment of several loads, for the first of them.
+                        if work_place(&doing, hh.home) == hh.home || in_several_loads(ctx, &doing) {
                             away += self.walk_home(ctx, h, doing.scored.def);
                         }
                         self.enact_span = Some((

@@ -7,10 +7,12 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::OnceLock;
 
+use civ_agents::decide::loads_carried;
 use civ_agents::history::Reason;
 use civ_agents::ledger::Trade;
-use civ_agents::params::Answers;
-use civ_agents::person::{Flow, Household};
+use civ_agents::market::Offer;
+use civ_agents::params::{Answers, Behavior};
+use civ_agents::person::{Flow, Household, Step, Target};
 use civ_agents::population::stores_now;
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
@@ -347,6 +349,293 @@ fn a_family_that_cannot_weave_buys_a_garment_for_no_more_than_it_is_worth_to_it(
         let most = worth * f64::from(trade.units);
         assert!(gave > 0.0 && gave <= 1.05 * most, "{gave} h for {most} h");
     }
+}
+
+/// The content at its full hours, but for nobody making a little of what they have never had to see
+/// what it is good for.
+fn full() -> &'static ContentRegistry {
+    static FULL: OnceLock<ContentRegistry> = OnceLock::new();
+    FULL.get_or_init(|| {
+        let mut c = content().clone();
+        c.people.params.knowledge.trying.curious_share = 0.0;
+        c
+    })
+}
+
+/// A weaver's garments at full hours, and a neighbour with grain for them.
+struct Shop {
+    sim: Sim,
+    /// The largest family, that cannot weave and has food for 800 days, and its grown members.
+    buyer: PermanentId,
+    grown: Vec<PermanentId>,
+    seller: PermanentId,
+    /// The seller's terms for a garment in grain.
+    row: Offer,
+    /// The loads those come to.
+    loads: u32,
+}
+
+fn a_garment_for_grain() -> Shop {
+    let (garment, grain) = (good(GARMENT), good("core:good/grain"));
+    let mut sim = world(full(), 3, 30);
+    let (buyer, grown) = a_household(&sim);
+    let seller = households(&sim)
+        .into_iter()
+        .find(|&x| x != buyer && sim.people().household(x).expect("them").members.len() > 1)
+        .expect("a neighbour");
+    let weavers = sim
+        .people()
+        .household(seller)
+        .expect("them")
+        .members
+        .clone();
+    teach(&mut sim, &weavers, &CRAFTS);
+    set(&mut sim, seller, &[(garment, GARMENTS)]);
+    feed(&mut sim, seller, 30.0);
+    feed(&mut sim, buyer, 800.0);
+    let rows =
+        sim.with_ctx_for_tests(|pop, ctx| pop.terms_for_tests(ctx, seller, &[(garment, 5.0)]));
+    let row = *rows
+        .iter()
+        .find(|o| usize::from(o.payment) == grain)
+        .unwrap_or_else(|| panic!("no terms for grain: {rows:?}"));
+    let carry = sim.rules().people.household.carry_kg;
+    let loads = loads_for(f64::from(row.price), carry);
+    assert!(loads > 1, "{} kg of grain for a garment", row.price);
+    let mut shop = Shop {
+        sim,
+        buyer,
+        grown,
+        seller,
+        row,
+        loads,
+    };
+    put_up(&mut shop.sim, seller, row);
+    shop
+}
+
+/// Loads of `carry` kilograms that `kg` goes in, prices being kept to a few places.
+fn loads_for(kg: f64, carry: f64) -> u32 {
+    (kg / carry - 1e-4).ceil().max(1.0) as u32
+}
+
+/// `row` is all that is offered, at the door of `seller`: what each reviews is not the matter.
+fn put_up(sim: &mut Sim, seller: PermanentId, row: Offer) {
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        x.offers.clear();
+        if x.id == seller {
+            x.offers.push(row);
+        }
+    }
+}
+
+/// A payment is carried, not refused (plan §9): at full hours a garment costs more grain than one
+/// person carries, and is bought for no more than it is worth, the grain walked over load by load,
+/// in either kind of day. Before, no terms for grain were posted.
+#[test]
+fn a_family_buys_a_garment_for_more_grain_than_one_person_carries() {
+    let (garment, grain) = (good(GARMENT), good("core:good/grain"));
+    for resolved in [false, true] {
+        let Shop {
+            mut sim,
+            buyer,
+            seller,
+            row,
+            loads,
+            ..
+        } = a_garment_for_grain();
+        let carry = sim.rules().people.household.carry_kg;
+        let hh = sim.people().household(buyer).expect("them");
+        let settlement = hh.settlement.expect("settled");
+        let worth = sim
+            .with_ctx_for_tests(|pop, ctx| pop.next_worth_for_tests(ctx, buyer, garment))
+            .expect("a good for a want");
+        let deal = sim
+            .with_ctx_for_tests(|pop, ctx| pop.neighbours_deal_for_tests(ctx, buyer, Some(seller)));
+        assert!(
+            deal.is_some_and(|(g, units, saves)| g == garment && units == 1.0 && saves > 0.0),
+            "{deal:?} at {row:?}, worth {worth} h"
+        );
+        // Lived by the minute, the loads of each trip of theirs to that door.
+        let mut walked = BTreeSet::new();
+        let bought = if resolved {
+            by_household(&mut sim);
+            live(&mut sim, 90, |sim| {
+                put_up(sim, seller, row);
+                held(sim, buyer, garment) > 0.0
+            })
+        } else {
+            let activities = &sim.rules().catalog.activities;
+            let trade = activities
+                .iter()
+                .position(|a| a.behavior == Behavior::Trade)
+                .expect("trading");
+            (0..90).any(|_| {
+                sim.advance_to_midnight().expect("advances");
+                put_up(&mut sim, seller, row);
+                (0..24 * 6 - 1).any(|_| {
+                    sim.advance_minutes(10).expect("advances");
+                    for (_, p) in sim.people().people.iter() {
+                        if p.household == buyer
+                            && usize::from(p.act.def) == trade
+                            && p.act.target == Target::Household(seller)
+                        {
+                            walked.insert(loads_carried(&p.act.steps));
+                        }
+                    }
+                    held(&sim, buyer, garment) > 0.0
+                })
+            })
+        };
+        assert!(bought, "nothing bought, by household: {resolved}");
+        assert_eq!(made(&sim, buyer, garment), 0.0);
+        let market = sim.people().market(settlement).expect("a market");
+        let sale = |t: &&Trade| t.buyer == buyer && usize::from(t.good) == garment;
+        let trade = *market.recent.iter().find(sale).expect("a sale");
+        assert_eq!(usize::from(trade.payment), grain);
+        let paid = f64::from(trade.paid);
+        assert_eq!(loads_for(paid, carry), loads, "{paid} kg");
+        if !resolved {
+            assert!(walked.contains(&loads), "{walked:?} loads, for {loads}");
+        }
+        let sold = sim.people().terms_weighed.sold_of(garment);
+        assert!(sold.loads >= 2 * sold.deals, "{sold:?}");
+        // What they gave, by the hours it costs them to come by it, asked at the day's end.
+        let costs = sim.with_ctx_for_tests(|pop, ctx| pop.own_costs_for_tests(ctx, buyer));
+        let gave = costs[grain].expect("a cost") * paid;
+        let most = worth * f64::from(trade.units);
+        assert!(gave > 0.0 && gave <= 1.05 * most, "{gave} h for {most} h");
+    }
+}
+
+/// Each load is a walk there and back: taken next door, refused where the walks cost more than the
+/// garment is worth beyond its price though one walk would not, and where they outlast the light.
+#[test]
+fn several_loads_are_taken_next_door_and_not_far_off_or_late() {
+    let garment = good(GARMENT);
+    let Shop {
+        mut sim,
+        buyer,
+        seller,
+        loads,
+        ..
+    } = a_garment_for_grain();
+    let deal = sim
+        .with_ctx_for_tests(|pop, ctx| pop.neighbours_deal_for_tests(ctx, buyer, Some(seller)))
+        .expect("a deal at the door");
+    let saves = deal.2;
+    assert!(saves.is_finite() && saves > 0.0, "{saves} h");
+    let mut would = |walk: f64, light: f64| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.purchase_for_tests(ctx, buyer, walk, light))
+    };
+    let taken = Some((garment, seller, loads));
+    // The walk at which every load's walks come to what it saves.
+    let far = saves * 60.0 / f64::from(2 * loads);
+    assert_eq!(would(0.99 * far, f64::INFINITY), taken);
+    assert_eq!(would(1.01 * far, f64::INFINITY), None);
+    // A walk of a sixteenth of that, with the light for it all and a minute less.
+    let near = far / 16.0;
+    let walks = 2.0 * near * f64::from(loads);
+    assert_eq!(would(near, walks), taken);
+    assert_eq!(would(near, walks - 1.0), None);
+}
+
+/// Goods change hands at the last load's coming: one who has walked for fewer than the payment
+/// weighs has moved nothing, and with them all buys.
+#[test]
+fn a_trip_short_of_a_load_moves_no_goods() {
+    let (garment, grain) = (good(GARMENT), good("core:good/grain"));
+    let Shop {
+        mut sim,
+        buyer,
+        grown,
+        seller,
+        loads,
+        ..
+    } = a_garment_for_grain();
+    let door = |sim: &Sim, h: PermanentId| sim.people().household(h).expect("them").home;
+    let there = Step::Walk {
+        to: door(&sim, seller),
+    };
+    let back = Step::Walk {
+        to: door(&sim, buyer),
+    };
+    let grain_before = held(&sim, buyer, grain);
+    for carried in 1..=loads {
+        for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+            if p.id == grown[0] {
+                let mut steps = [there, back].repeat(carried as usize - 1);
+                steps.extend([there, Step::Work { minutes: 30 }, back]);
+                p.act.steps = steps;
+            }
+        }
+        sim.with_ctx_for_tests(|pop, ctx| pop.settle_for_tests(ctx, buyer, seller, grown[0]));
+        let gave = grain_before - held(&sim, buyer, grain);
+        if carried < loads {
+            assert_eq!((held(&sim, buyer, garment), gave), (0.0, 0.0), "{carried}");
+        } else {
+            assert_eq!(held(&sim, buyer, garment), 1.0);
+            assert!(gave > 0.0);
+        }
+    }
+}
+
+/// A heavy payment takes the place of no light one: a seller short of firewood, clay, timber and
+/// food posts every term whose least lot goes in one load that it posted before, first and in the
+/// order it had them, and the heavier after, the fewest loads first.
+#[test]
+fn a_seller_short_of_much_posts_every_term_of_one_load_it_did_before() {
+    let mut sim = world(full(), 3, 30);
+    let (h, grown) = a_household(&sim);
+    teach(&mut sim, &grown, &CRAFTS);
+    let core = |x: &str| good(&format!("core:good/{x}"));
+    let short = ["firewood", "clay", "timber"].map(|x| (core(x), 0.0));
+    set(&mut sim, h, &short);
+    feed(&mut sim, h, 5.0);
+    let wares = [good(GARMENT), good(BLANKET), core("sickle"), core("axe")];
+    let offered = wares.map(|g| (g, 3.0));
+    let (takes, rows) = sim.with_ctx_for_tests(|pop, ctx| {
+        (
+            pop.takes_for_tests(ctx, h),
+            pop.terms_for_tests(ctx, h, &offered),
+        )
+    });
+    let carry = sim.rules().people.household.carry_kg;
+    let goods = &content().catalog.goods;
+    // No coin was ever struck here: a kilogram of all it takes weighs one, and a tool is no load.
+    let coin = core("coin");
+    assert!(takes.len() > 4 && takes.iter().all(|t| t.0 != coin));
+    let loads = |p: usize, price: f64| {
+        if goods[p].tool.is_some() {
+            1
+        } else {
+            loads_for(price, carry)
+        }
+    };
+    let mut heavier = 0;
+    for g in wares {
+        let of_it: Vec<&Offer> = rows.iter().filter(|o| usize::from(o.good) == g).collect();
+        let ask = f64::from(of_it.first().expect("terms").ask_h);
+        let fits = |(p, value): (usize, f64)| {
+            let price = ask / value;
+            p != g && loads(p, price) == 1 && (goods[p].tool.is_none() || price >= 0.5)
+        };
+        let before = takes.iter().copied().filter(|&t| fits(t));
+        let before: Vec<usize> = before.map(|t| t.0).take(4).collect();
+        let now: Vec<(usize, u32)> = of_it
+            .iter()
+            .map(|o| usize::from(o.payment))
+            .zip(of_it.iter().map(|o| f64::from(o.price)))
+            .map(|(p, price)| (p, loads(p, price)))
+            .collect();
+        assert!(now.len() <= 4);
+        let light: Vec<usize> = now.iter().filter(|x| x.1 == 1).map(|x| x.0).collect();
+        assert_eq!(light, before, "{}: {now:?}", goods[g].id);
+        assert!(now.is_sorted_by_key(|x| x.1), "{now:?}");
+        let could = takes.iter().filter(|t| t.0 != g);
+        heavier += could.filter(|t| loads(t.0, ask / t.1) > 1).count();
+    }
+    assert!(heavier > 0, "nothing it takes is heavier than a load");
 }
 
 /// The sections of two worlds that differ, but for the one that names the world.

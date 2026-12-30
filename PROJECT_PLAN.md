@@ -15283,6 +15283,32 @@ name, and was written before the code. Saves, wire and content API keep their nu
   replacing a material from elsewhere costs counts, for such terms, the one load a trip can pay for. *Left as it was:* an
   errand to sell at home still wants five kilograms, so it passes such terms by. The scene is
   `money::a_smith_short_of_metal_...`.
+- **3, several loads inside one settlement:** what does not divide (a tool, a garment, a blanket) has terms up to forty loads, as
+  many as a person's steps are counted for in a byte, by the places as above. A buyer weighs a walk there and back for each
+  load, and every walk must fit the light left with the trading. Lived, each load but the last is walked over and home
+  again before the trade (`decide::loads_carried` counts the walks there), so a trip broken off has moved nothing, and at the
+  door no deal needs more loads than were walked. In a day lived by household the same steps are taken in the part of the day
+  that holds them all, starting at home; a day spread over the clock lives them by the same function. From another
+  settlement one load, in buying, in what one is believed to cost there, in errands and in reselling: tools had no such
+  check, as the posting was the only one. *Coarse, and kept:* the loads set down at the door stand in no store until the
+  trade; one trip is one person's; a trip that fills a day goes without meals, as a trip to another settlement does.
+- **No field is saved,** so save 246 is not taken: the steps of what a person does are saved already, and the loads are read
+  from them. A save made in the middle of a trip goes on with it. No NUDGE: no number was guessed.
+- **What will meet:** `claude/make-what-is-short` edits `best_deal_among` (its material and food branches and a new one for a
+  machine's makings), `review_household_offers`, and the lists of `ward.rs` and `memory.rs`. Both sides' changes are wanted: its
+  branches come before the cut to one load, which then asks `unit_kg`; its makings of a machine are materials and are cut
+  as any; its calls of `post_terms` want the count as the last argument. By git's reckoning `market.rs` and `decide.rs` join
+  without a conflict and this entry adds one, in `firm.rs`; three more were there from the base. `claude/known-rows` edits `market.rs` too, where it
+  stops goods nobody makes from being taken in payment, which leaves more places to the others.
+- **Supposed, and to be read first:** the four places go to the fewest loads, so foods worth more a kilogram than grain
+  (dried meat, bread) may take them all, and a garment again have no terms for grain, though anyone could carry them. The count
+  now says so (`no place`), and the scene of the garment fails with the terms posted. If it is so, it is for the rule and the
+  owner of this entry to say what is moved, not for a number.
+- **Inferred, not shown:** that the two kinds of day agree (one list of steps, one trade at the door), and that a world with
+  nothing over a load and no coin has equal digests but for `meta`.
+- **Owed:** the build, clippy and the crates' tests; `money::`, `wants::`, `market::`, `metal::`, `telegraph::`, `fetch::`, `resolution::`,
+  `spread_day::`, `memory` and the roundtrip; digests of default worlds, each commit against the base; three seeds taught weaving
+  for three years with and without, by the rule of §9; then a paired dashboard.
 
 ---
 

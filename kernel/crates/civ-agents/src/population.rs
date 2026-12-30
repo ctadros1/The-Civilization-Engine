@@ -6763,11 +6763,37 @@ impl Population {
                 }
             })
         };
-        // A purchase that costs the household fewer hours than getting the good itself.
+        // A purchase that costs the household fewer hours than getting the good itself. The
+        // household's is weighed by the whole day's light; one whose payment goes in several loads
+        // is had by whoever has the light left for its walks, from home, and the trading. Whoever
+        // has not weighs what else the light they have allows.
         let trade = || {
-            *hh_view
+            let trading = catalog
+                .activities
+                .iter()
+                .find(|a| a.behavior == Behavior::Trade)
+                .map_or(0.0, |a| f64::from(a.min_minutes.max(1)));
+            let purchase =
+                |light: f64| self.best_purchase(ctx, &hh, &stores, reach, Some(known), light);
+            let best = (*hh_view
                 .trade
-                .get_or_init(|| self.best_purchase(ctx, &hh, &stores, reach, Some(known)))
+                .get_or_init(|| purchase((sun.1 - sun.0) as f64 - trading)))?;
+            if best.loads <= 1 {
+                return Some(best);
+            }
+            let home_min = if at_home {
+                0.0
+            } else {
+                reach
+                    .and_then(|r| r.seconds_to(cell_of(map, pos)))
+                    .map_or(f64::INFINITY, |s| f64::from(s) / 60.0)
+            };
+            let left = facts.daylight_left_min - home_min - trading;
+            if 2.0 * best.walk_min * f64::from(best.loads) <= left {
+                Some(best)
+            } else {
+                purchase(left)
+            }
         };
         // One in another settlement, by a report (M5b slice AP, ADR-0019 §2). One of a household
         // goes at a time: what another is on the way to buy is not home yet, and two would walk

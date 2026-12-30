@@ -247,6 +247,50 @@ fn plant_reports(sim: &mut Sim, household: PermanentId, seller: PermanentId, g: 
     }
 }
 
+/// One load of a payment goes to another settlement (plan §9, "A payment is carried, not
+/// refused"): a sickle there for a load and a half of grain is not fetched, nor bought at the door
+/// by one who has come, whatever they walked; for nine tenths of a load it is both.
+#[test]
+fn no_more_than_one_load_of_a_payment_goes_to_another_settlement() {
+    for (part, fetched) in [(1.5, false), (0.9, true)] {
+        let Scene {
+            mut sim,
+            seller,
+            buyer,
+            sickle,
+            ..
+        } = scene();
+        let grain = good(&sim, "core:good/grain");
+        let carry = sim.rules().people.household.carry_kg;
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == seller {
+                x.offers.retain(|o| usize::from(o.good) == sickle);
+                x.offers.truncate(1);
+                x.offers[0].payment = u16::try_from(grain).expect("a good");
+                x.offers[0].price = (part * carry) as f32;
+                x.offers[0].units = 2.0;
+            }
+        }
+        plant_reports(&mut sim, buyer, seller, sickle);
+        let trip = sim.with_ctx_for_tests(|pop, ctx| pop.best_fetch_for_tests(ctx, buyer));
+        let at = trip.map(|t| (t.0, t.1));
+        assert_eq!(at, fetched.then_some((sickle, seller)), "{part} of a load");
+        // At the door, with two walks there among their steps.
+        let homes = [seller, buyer].map(|h| sim.people().household(h).expect("them").home);
+        let [there, back] = homes.map(|to| civ_agents::person::Step::Walk { to });
+        let who = sim.people().household(buyer).expect("them").members[0];
+        for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+            if p.id == who {
+                let work = civ_agents::person::Step::Work { minutes: 30 };
+                p.act.steps = vec![there, back, there, work, back];
+            }
+        }
+        sim.with_ctx_for_tests(|pop, ctx| pop.settle_for_tests(ctx, buyer, seller, who));
+        let has = sim.people().household(buyer).expect("them").stores[sickle];
+        assert_eq!(has > 0.0, fetched, "{has} sickles for {part} of a load");
+    }
+}
+
 /// Trades settled in `market` by buyers of `from`.
 fn bought_by(sim: &Sim, market: PermanentId, from: PermanentId) -> Vec<Trade> {
     sim.people()

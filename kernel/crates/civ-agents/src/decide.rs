@@ -678,6 +678,8 @@ pub struct TradeOption {
     pub good: usize,
     /// What it brings the household.
     pub worth: TradeWorth,
+    /// Loads the payment is carried there in, one by one, each walked for.
+    pub loads: u32,
     /// The way by the household's boat, when it goes by water (M8b slice CO); `walk_min` is then
     /// half the travel there and back.
     pub by_boat: Option<BoatLegs>,
@@ -1133,6 +1135,23 @@ pub fn leisure_block(session: u32, longest: u32, until: f64, p: f64, u: f64) -> 
     } else {
         ((cut.floor().max(0.0) as u32).max(session), false)
     }
+}
+
+/// The loads carried to where the first work of `steps` is done: the walks there. One at least, by
+/// whatever way.
+pub fn loads_carried(steps: &[Step]) -> u32 {
+    let before = steps
+        .iter()
+        .position(|s| matches!(s, Step::Work { .. }))
+        .unwrap_or(steps.len());
+    let walks = || {
+        steps[..before].iter().filter_map(|s| match s {
+            Step::Walk { to } => Some(*to),
+            _ => None,
+        })
+    };
+    let there = walks().next_back();
+    (walks().filter(|&to| Some(to) == there).count() as u32).max(1)
 }
 
 fn walk_home_first(f: &Facts) -> Vec<Step> {
@@ -2095,7 +2114,7 @@ pub fn candidates(
                 term(
                     &mut terms,
                     Reason::Walking,
-                    -w.w_walk_hour * 2.0 * t.walk_min / 60.0,
+                    -w.w_walk_hour * 2.0 * t.walk_min * f64::from(t.loads) / 60.0,
                 );
                 let work = Step::Work {
                     minutes: def.min_minutes.max(1),
@@ -2149,8 +2168,20 @@ pub fn candidates(
                                 Step::Ride { to: r.back_to },
                                 Step::Walk { to: f.home },
                             ],
+                            // Every load but the last taken there and walked home from for the
+                            // next, then the trade, with all of them there.
                             None => {
-                                vec![Step::Walk { to: t.at }, work, Step::Walk { to: f.home }]
+                                let more = t.loads.saturating_sub(1) as usize;
+                                let mut steps = if more > 0 {
+                                    walk_home_first(f)
+                                } else {
+                                    Vec::new()
+                                };
+                                let (there, back) =
+                                    (Step::Walk { to: t.at }, Step::Walk { to: f.home });
+                                steps.extend([there, back].repeat(more));
+                                steps.extend([there, work, back]);
+                                steps
                             }
                         },
                     },
@@ -3507,6 +3538,77 @@ mod tests {
             &|| Err(Reason::WouldNotTake),
             &Vec::new,
         )
+    }
+
+    /// The purchase there is when `loads` of payment go to a seller ten minutes off.
+    fn purchase(loads: u32) -> TradeOption {
+        TradeOption {
+            seller: PermanentId::from_raw(9).expect("an id"),
+            firm: false,
+            walk_min: 10.0,
+            at: (700.0, 0.0),
+            good: 0,
+            worth: TradeWorth::Tool { need: 1.0 },
+            loads,
+            by_boat: None,
+            by_cart: None,
+            by_ride: None,
+        }
+    }
+
+    #[test]
+    fn a_payment_of_several_loads_is_walked_for_load_by_load_before_the_trade() {
+        // The way of one who buys for `loads` of payment, and the points against its walking.
+        let bought = |loads: u32, f: &Facts| -> (Vec<Step>, f32) {
+            let (cands, _) = candidates(
+                &[activity("trade", Behavior::Trade, Vec::new(), 1.0)],
+                &weights(),
+                f,
+                &limits(),
+                &|_| None,
+                &|_| Err(Reason::NoPlace),
+                None,
+                &|| None,
+                &|| Some(purchase(loads)),
+                &|| Err(Reason::NoReport),
+                &|| None,
+                Err(Reason::Built),
+                &Workshop {
+                    free_tools: &[],
+                    held_tools: &[],
+                    best_make: &|_, _| Err((Reason::NoPlace, None)),
+                    makes_tool: &|_| false,
+                    knows: &|_| true,
+                    work: &|_| 1.0,
+                },
+                &|| Err(Reason::NoProblem),
+                &|| Err(Reason::WouldNotTake),
+                &Vec::new,
+            );
+            let c = cands.into_iter().next().expect("the purchase");
+            let walking = c.scored.terms.iter().find(|t| t.reason == Reason::Walking);
+            (c.steps.clone(), walking.map_or(0.0, |t| t.points))
+        };
+        let home = facts();
+        let there = Step::Walk { to: (700.0, 0.0) };
+        let back = Step::Walk { to: home.home };
+        let trade = Step::Work { minutes: 30 };
+        let (one, once) = bought(1, &home);
+        assert_eq!(one, [there, trade, back]);
+        assert_eq!(loads_carried(&one), 1);
+        let (three, thrice) = bought(3, &home);
+        assert_eq!(three, [there, back, there, back, there, trade, back]);
+        assert_eq!(loads_carried(&three), 3);
+        assert!(once < 0.0 && (thrice - 3.0 * once).abs() < 1e-4);
+        // The loads are at home: from elsewhere they go there first, for one as they always did.
+        let out = Facts {
+            at_home: false,
+            ..facts()
+        };
+        assert_eq!(bought(1, &out).0, [there, trade, back]);
+        let (three, _) = bought(3, &out);
+        assert_eq!(three[..2], [back, there]);
+        assert_eq!(loads_carried(&three), 3);
     }
 
     #[test]

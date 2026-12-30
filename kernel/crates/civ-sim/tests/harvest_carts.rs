@@ -507,7 +507,7 @@ fn eased(farm: &Farm) -> Vec<PermanentId> {
 }
 
 /// A ramp no loaded handcart climbs nor holds back on, in a way that is gentle but for it: a family
-/// with two hectares beyond it lays it across the slope, for its hours are repaid; its cart passes
+/// with two hectares beyond it lays a way over it, for its hours are repaid; its cart passes
 /// only once that is done. One with a strip of ground beyond it does not, and nobody eases one too
 /// steep to go across.
 #[test]
@@ -563,7 +563,12 @@ fn a_steep_way_is_eased_only_where_it_pays_and_passed_only_once_it_is() {
     let cart = rate(&mut farm);
     eprintln!("laid in {done} h: {cart} h a kilogram, {foot} on foot");
     assert!(cart < foot, "the cart passes: {cart} against {foot}");
-    assert!(f64::from(done) <= work_h + 2.0, "{done} h against {work_h}");
+    // Worked an hour at a time, so at most an hour goes over on each way.
+    let over = ways.len() as f64;
+    assert!(
+        f64::from(done) >= work_h * 0.5 && f64::from(done) <= work_h + over,
+        "{done} h against {work_h} over {over} ways"
+    );
 
     // Ten metres square beyond the same ramp: the laying is never repaid.
     let mut strip = row(10, 0.17);

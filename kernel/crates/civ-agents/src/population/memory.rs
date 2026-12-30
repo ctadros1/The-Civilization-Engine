@@ -8,6 +8,7 @@ use std::collections::VecDeque;
 use civ_core::heap::{list, lists, map, ring, text, tree, tree_of_lists};
 use civ_world::nav::TravelField;
 
+use super::firm::DayHands;
 use super::{HomeField, Population};
 use crate::crime::Order;
 use crate::firm::Firm;
@@ -401,6 +402,7 @@ impl Population {
         let chronicle = self.chronicle.iter();
         let chronicle = chronicle.map(|e| list(&e.people) + text(&e.name));
         let blocks = map(&self.day_blocks) + self.day_blocks.values().map(list).sum::<usize>();
+        let hands = self.day_hands.values().map(DayHands::heap_bytes);
         let word = &self.word;
         // The walking times, and the room of the maps that keep them.
         let fields = self.travel_fields().1
@@ -437,7 +439,10 @@ impl Population {
             ("flow counters", flows.map(Flows::heap_bytes).sum()),
             (
                 "firms",
-                list(&self.firms) + self.firms.iter().map(firm).sum::<usize>(),
+                list(&self.firms)
+                    + self.firms.iter().map(firm).sum::<usize>()
+                    + map(&self.day_hands)
+                    + hands.sum::<usize>(),
             ),
             (
                 "polities, their laws and elections",
@@ -476,7 +481,7 @@ impl Population {
 
 #[cfg(test)]
 mod tests {
-    use civ_core::{PermanentId, SimTime};
+    use civ_core::{Handle, PermanentId, SimTime};
 
     use super::super::ward::POPULATION;
     use super::*;
@@ -489,7 +494,7 @@ mod tests {
     use crate::word::{Heard, Suspicion};
 
     /// The fields that hold heap and are in a row of the account.
-    const COUNTED: [&str; 31] = [
+    const COUNTED: [&str; 32] = [
         "people",
         "households",
         "records",
@@ -511,6 +516,7 @@ mod tests {
         "day_blocks",
         "flows_gone",
         "firms",
+        "day_hands",
         "ties",
         "polities",
         "order",
@@ -663,6 +669,12 @@ mod tests {
         // What its goods did is with the other counters.
         grows(&mut people, "flow counters", 100 * 16, |p| {
             moved(&mut p.firms[0].flows)
+        });
+        // Who worked at each on a household-resolved day, and the room of the map of them.
+        let hands = 300 * size_of::<Handle<Person>>() + size_of::<(PermanentId, DayHands)>();
+        grows(&mut people, "firms", hands, |p| {
+            let of = p.day_hands.entry(id(1)).or_default();
+            (0..300).for_each(|n| of.worked(Handle::from_raw_parts(n, 0), 1));
         });
 
         let polity = size_of::<Polity>() + 500 * size_of::<PermanentId>();

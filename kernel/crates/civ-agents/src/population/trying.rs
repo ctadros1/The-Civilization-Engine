@@ -443,7 +443,9 @@ const PURPOSE_TRY: u64 = 0x7472_7969_6e67; // "trying"
 const PURPOSE_LOT: u64 = 0x6669_7273_746c_6f74; // "firstlot"
 
 /// How much of a good is made to see what it is good for, kilograms: enough to work with, and no
-/// more than a few hours' work and a few armfuls of wood in the hardest of them (a tuning value).
+/// more than a few armfuls of wood in the hungriest of them (a tuning value). Of what takes many
+/// hours a kilogram, thread or cloth, one session makes what it can, and that is the lot: some is
+/// then held, and it was worked at this season.
 const LOT_KG: f64 = 1.0;
 
 /// Whether recipe `r` makes a material or a fuel a small lot of could be made to see what it is

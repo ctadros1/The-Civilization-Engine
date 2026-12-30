@@ -21337,6 +21337,12 @@ One line each. Don't re-litigate without a reason written next to the entry.
   | Gate C, both fixtures, with and without | no row leaves its tolerance that is inside without it | any row does |
   | One fifty-year dashboard pair, places lived by household | no grade falls | any green falls to red |
 
+  **Added before step 3 was sent (2026-12-30, Decided by Claude under standing owner authority); no line above moves.**
+  1. *Where step 3 says to live the seven again, both identities are pooled and judged by the same lines, once.* A figure of ground or food between its two columns is lived again too, and is "not shown" if it is still between. *Reason:* the rule did not say how the second reading is judged, and it must be said before the first is seen.
+  2. *Ground lapsed is pooled; ground lapsed and roofs are judged for the first years and for all four, and harm in either holds the mend.* *Reason:* the stricter of two readings the rule left open.
+  3. *The fifty-year pair is 1f97108d against 5f199c8c, batch 1230a's own code, with one scratch line that lets the dashboard live by household; that line goes on no shared branch.* *Reason:* the dashboard never lives by household, so without it the two sides are the same program and the pair could not say no.
+  4. *Step 3 is lived with the claims drawn by chance, as the rule was written; Gate C is read on the batch's own code as well.* *Reason:* the batch carries the mend without that draw, and what goes in must have been seen. Seven worlds on one identity can only say "not seen to be worse".
+
   **WHAT MAY BE SAID.** If step 2 holds: "the household day no longer throws away the time beyond a once-a-day option". "Hunger is mended" may be said only if hunger deaths fall by a third or more, and that is not expected.
 
   **ON "AUTUMN MATTERS LITTLE".** Now: ground held and broken is .023 ha a head behind the minute day at the end of June and .029 at the end of April of year 2. In step 3, read the same two dates.

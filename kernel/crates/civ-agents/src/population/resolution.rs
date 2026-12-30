@@ -83,7 +83,7 @@ pub(super) struct Planned {
 /// What every household lives one household-resolved day by: the day's midnight and light, and the
 /// content's activities for its night and meals.
 #[derive(Clone, Copy, Debug)]
-struct DayLived {
+pub(super) struct DayLived {
     /// The midnight that begins it, which all that is lived in it is dated from.
     midnight: SimTime,
     /// The minutes of the day the sun rises and sets.
@@ -102,7 +102,7 @@ struct DayLived {
 
 impl DayLived {
     /// The day that begins at `ctx.now`, a midnight.
-    fn begun(ctx: &Ctx) -> Self {
+    pub(super) fn begun(ctx: &Ctx) -> Self {
         let midnight = ctx.now;
         let doy = civ_land::day_of_year(midnight.day_index());
         let sun = needs::daylight(ctx.params.latitude_deg, doy);
@@ -137,13 +137,13 @@ impl DayLived {
 /// lived ([`Population::close_place`]). With [`Population::crew_held`] and
 /// [`Population::alongside`], all that such a place holds.
 #[derive(Debug, Default)]
-struct PlaceDay {
+pub(super) struct PlaceDay {
     /// Those who kept company at its hearth, in the order they lived: the minutes, and for how
     /// many sessions.
-    company: Vec<(PermanentId, u32, u32)>,
+    pub(super) company: Vec<(PermanentId, u32, u32)>,
     /// Each member's minutes from waking to the next midnight away from company and at the
     /// hearth, and that span: the company their relatedness eases toward until then.
-    relating: Vec<(PermanentId, f64, f64, f64)>,
+    pub(super) relating: Vec<(PermanentId, f64, f64, f64)>,
 }
 
 /// Where a household-resolved person's day puts them, block by block (ADR-0032 §6; M9b slice
@@ -536,6 +536,7 @@ impl Population {
     /// ([`Self::reconcile_resolutions`]).
     pub fn set_household_resolved(&mut self, settlements: BTreeSet<PermanentId>) {
         self.resolved = settlements;
+        self.resolutions_set();
     }
 
     /// The block person `id`'s household-resolved day puts them in at `at` (ADR-0032 §6), if
@@ -740,6 +741,7 @@ impl Population {
     pub fn reconcile_resolutions(&mut self, ctx: &mut Ctx) {
         self.park_resolved(ctx);
         self.resume_unresolved(ctx);
+        self.keep_resolutions_in_day(ctx);
     }
 
     /// Parks everyone of a household-resolved settlement not yet parked, in person-table order.
@@ -791,10 +793,13 @@ impl Population {
     /// It is lived in three parts, so that a day may be spread over the clock (L06): a place is
     /// begun ([`Self::begin_place`]), each of its households lives its day ([`Self::live_household`])
     /// and the place is closed ([`Self::close_place`]). Here they follow each other at once, places
-    /// in id order, so at most one is half lived at a time.
+    /// in id order, so at most one is half lived at a time. With days spread
+    /// ([`Self::set_days_spread`]) the places are queued instead, and their households live the
+    /// day through its minutes ([`Self::live_due_households`]).
     pub fn live_household_days(&mut self, ctx: &mut Ctx) {
         self.day_blocks.clear();
         self.day_blocks_day = ctx.now.day_index();
+        self.day_queue = None;
         if self.resolved.is_empty() {
             return;
         }
@@ -804,13 +809,17 @@ impl Population {
         // midnight never holds them, so the world it came from must not either (plan §8 36,
         // thirty-third).
         self.forget_views();
-        let day = DayLived::begun(ctx);
         let settlements: Vec<PermanentId> = self
             .resolved
             .iter()
             .copied()
             .filter(|s| !self.held.contains(s))
             .collect();
+        if self.days_spread {
+            self.queue_day(ctx, &settlements);
+            return;
+        }
+        let day = DayLived::begun(ctx);
         for s in settlements {
             let mut place = PlaceDay::default();
             for id in self.begin_place(ctx, s) {
@@ -836,7 +845,7 @@ impl Population {
     ///
     /// [`Self::resolving`] holds only while it lives: between two households nobody else's work is
     /// taken for a household-resolved day's.
-    fn live_household(
+    pub(super) fn live_household(
         &mut self,
         ctx: &mut Ctx,
         day: &DayLived,
@@ -1209,7 +1218,7 @@ impl Population {
     /// Closes a settlement's household-resolved day once its households have lived theirs, from
     /// what they left in `place`: its crews' machines run, those who worked beside a knower learn,
     /// and the company it kept is met.
-    fn close_place(&mut self, ctx: &mut Ctx, place: PlaceDay) {
+    pub(super) fn close_place(&mut self, ctx: &mut Ctx, place: PlaceDay) {
         let PlaceDay { company, relating } = place;
         self.resolving = true;
         // The works' machines whose crews came today run (M10a slice DT).

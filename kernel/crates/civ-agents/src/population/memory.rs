@@ -253,6 +253,7 @@ impl Population {
                 "planned",
                 "crew_held",
                 "alongside",
+                "day_queue",
                 "at_hearth",
                 "bought_today",
                 "met",
@@ -514,7 +515,7 @@ mod tests {
     ];
 
     /// The fields that hold nothing beyond their own few bytes.
-    const HOLD_NOTHING: [&str; 32] = [
+    const HOLD_NOTHING: [&str; 34] = [
         "next_trip",
         "settled_stale",
         "routes_rev",
@@ -525,6 +526,8 @@ mod tests {
         "enact_span",
         "resolving",
         "day_blocks_day",
+        "days_spread",
+        "living_at",
         "fields_indexed",
         "buildings_indexed",
         "buildings_last",

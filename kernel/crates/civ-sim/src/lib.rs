@@ -1354,6 +1354,12 @@ impl Sim {
         for cadence in CADENCES {
             scheduler.subscribe(cadence);
         }
+        // A world saved in the middle of a day spread over the clock goes on with it, its people as
+        // they stand: parked where the day has them so (slice L06.4).
+        let day_under_way = people.day_under_way();
+        if day_under_way {
+            scheduler.subscribe(Cadence::Minute);
+        }
         // The routing view and the trails are drawn from the worn ground, unless the save kept
         // the view people planned on (schema 23): then routes are planned as they were.
         if !land.wear.has_view() {
@@ -1383,7 +1389,7 @@ impl Sim {
             mode: Mode::Detailed,
             mode_next: None,
             resolution_next: None,
-            reconcile_due: true,
+            reconcile_due: !day_under_way,
             focus_policy: None,
             approximations: Approximations::ACCELERATED,
             carry_seconds: 0.0,
@@ -1539,7 +1545,9 @@ impl Sim {
     /// Makes `settlements` the household-resolved ones (ADR-0032 §1, §3), the rest Detailed: at
     /// the next midnight, after the day's work there, their people parked and their day lived
     /// then; or, if the clock stands at a midnight, before the next event, the day there already
-    /// lived. A setting, never saved: a world loaded is wholly Detailed until it is set again.
+    /// lived. A setting, never saved: a world loaded is wholly Detailed until it is set again, but
+    /// for the rest of a day spread over the clock ([`Self::set_household_days_spread`]), which
+    /// its places stay parked for.
     pub fn set_household_resolved(
         &mut self,
         settlements: impl IntoIterator<Item = civ_core::PermanentId>,
@@ -1552,6 +1560,22 @@ impl Sim {
         } else {
             self.resolution_next = Some(set);
         }
+    }
+
+    /// Has the days lived by household spread over the clock from the next midnight on, each
+    /// household living its own at a minute between 00:01 and 22:00, or lived all at their midnight,
+    /// as they are unless this is set (ADR-0032, amended 2026-12-30; slice L06.4). A setting, never
+    /// saved; the day under way is, and is finished as it was begun.
+    pub fn set_household_days_spread(&mut self, on: bool) {
+        self.people.set_days_spread(on);
+        if on {
+            self.scheduler.subscribe(Cadence::Minute);
+        }
+    }
+
+    /// Whether the days lived by household are spread over the clock from the next midnight on.
+    pub fn household_days_spread(&self) -> bool {
+        self.people.days_spread()
     }
 
     /// Has the settlements household-resolved chosen at each midnight from the observer's focus
@@ -2222,6 +2246,11 @@ impl Sim {
         scheduler
             .advance_before_events(target, |due, followups| match due {
                 Due::Cadence { cadence, at } => match cadence {
+                    // Delivered only once days have been spread over the clock, and before a
+                    // midnight's other work, so no day is left half lived behind it.
+                    Cadence::Minute => live_due_households(
+                        at, meta.seed, map, nav, land, rules, regime, ids, people, followups,
+                    ),
                     Cadence::Day => {
                         advance.days += 1;
                         // The day that just ended is complete.
@@ -2299,6 +2328,14 @@ impl Sim {
                                 people.household_resolved(),
                                 followed,
                             );
+                        }
+                        // Whoever loaded the world in the middle of a day lived by household
+                        // and set nothing since finds it wholly Detailed from here on.
+                        if resolution_next.is_none()
+                            && focus_policy.is_none()
+                            && people.day_only_loaded()
+                        {
+                            *resolution_next = Some(BTreeSet::new());
                         }
                         let switched = resolution_next.take().map(|next| {
                             let before = switch_check(people, ctx.land);
@@ -2497,6 +2534,50 @@ fn begin_day_after(
         *mode = next;
     }
     laps::lap("holds and the day's first events");
+}
+
+/// The households due at `at` of a day spread over the clock live it (slice L06.4). Then come the
+/// holds their plans ended and the events they set, which are due now if the day had them earlier.
+#[allow(clippy::too_many_arguments)]
+fn live_due_households(
+    at: SimTime,
+    seed: u64,
+    map: &WorldMap,
+    nav: &mut Arc<NavGrid>,
+    land: &mut Land,
+    rules: &Rules,
+    regime: &RegimeDef,
+    ids: &mut IdAllocator,
+    people: &mut Population,
+    followups: &mut Followups<SimEvent>,
+) {
+    if !people.households_due(at) {
+        return;
+    }
+    let mut pending = Vec::new();
+    let mut ctx = Ctx {
+        now: at,
+        seed,
+        map,
+        nav,
+        land,
+        land_params: &rules.land,
+        params: &rules.people,
+        catalog: &rules.catalog,
+        regime,
+        ids,
+        schedule: &mut pending,
+        // The day has its own, those of the midnight it was begun at.
+        approx: Approximations::NONE,
+    };
+    people.live_due_households(&mut ctx);
+    // Holds whose plans the day ended (the ferry brief §7.5).
+    people.keep_holds(&mut ctx);
+    for (t, e) in pending {
+        let _ = followups.schedule(t.max(at), PHASE_AGENT, SimEvent::Agent(e));
+    }
+    refresh_nav(nav, map, rules, land);
+    laps::lap("household days: holds and events after a minute's");
 }
 
 /// The walking grid of `map` with the open crossings' decks and flood depths laid over it (M6b slice BF).

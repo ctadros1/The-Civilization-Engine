@@ -3799,6 +3799,19 @@ impl MaterialWants<'_> {
         if depth == 0 {
             return;
         }
+        self.makings(catalog, held, (t, need, blocked), (g, short), depth);
+    }
+
+    /// What `short` of good `g` is made of, where the household makes it itself, toward `t`
+    /// ([`Self::toward`]), `depth` steps on.
+    pub(super) fn makings(
+        &mut self,
+        catalog: &crate::params::Catalog,
+        held: &dyn Fn(usize) -> f64,
+        (t, need, blocked): (usize, f64, bool),
+        (g, short): (usize, f64),
+        depth: u32,
+    ) {
         // A material it makes itself, and what that is made of.
         let Some((made, per_unit)) = (short > 0.0)
             .then(|| way_to_material(catalog, self.lookup, (g, short), self.weigh))

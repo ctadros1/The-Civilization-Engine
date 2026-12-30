@@ -67,14 +67,35 @@ impl Population {
     /// is safe. 0 for a tool that takes or gives no power, where it would not repay them, and where
     /// nothing says what it would save or cost.
     pub(super) fn times_over(&self, ctx: &Ctx, a: &Asking<'_, '_>, t: usize) -> f64 {
-        let Some(p) = ctx.catalog.goods.get(t).and_then(|d| d.power) else {
+        if ctx.catalog.goods.get(t).is_none_or(|d| d.power.is_none()) {
             return 0.0;
-        };
+        }
         let Some(own_h) = a.whole_h(t) else {
             return 0.0;
         };
-        // What it would save, and the hours of what must be made to stand beside it.
-        let saves: Vec<(Saves, f64)> = match (p.source, p.fuel) {
+        let times = self
+            .machine_saves(ctx, a, t)
+            .into_iter()
+            .map(|(s, beside_h)| {
+                let worth = ValuationParams::PRIORS.durable_years(s.years) * s.year_h;
+                worth / (own_h + beside_h).max(1e-9)
+            })
+            .filter(|x| x.is_finite())
+            .fold(0.0, f64::max);
+        if times > 1.0 {
+            times * self.food_security(ctx, a.hh, a.stores)
+        } else {
+            0.0
+        }
+    }
+
+    /// What machine `t` would save household `a.hh`, by each use it has for one, and the hours of
+    /// what must be made to stand beside it for that.
+    fn machine_saves(&self, ctx: &Ctx, a: &Asking<'_, '_>, t: usize) -> Vec<(Saves, f64)> {
+        let Some(p) = ctx.catalog.goods.get(t).and_then(|d| d.power) else {
+            return Vec::new();
+        };
+        match (p.source, p.fuel) {
             (PowerSource::Water, _) => self
                 .wheel_saves(ctx, a, (t, &p))
                 .map(|s| (s, 0.0))
@@ -93,19 +114,6 @@ impl Population {
             (PowerSource::Fuel | PowerSource::Sky | PowerSource::Current, _) => {
                 self.drive_saves_by_use(ctx, a, (t, &p))
             }
-        };
-        let times = saves
-            .into_iter()
-            .map(|(s, beside_h)| {
-                let worth = ValuationParams::PRIORS.durable_years(s.years) * s.year_h;
-                worth / (own_h + beside_h).max(1e-9)
-            })
-            .filter(|x| x.is_finite())
-            .fold(0.0, f64::max);
-        if times > 1.0 {
-            times * self.food_security(ctx, a.hh, a.stores)
-        } else {
-            0.0
         }
     }
 

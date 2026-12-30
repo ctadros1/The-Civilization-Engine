@@ -2410,6 +2410,60 @@ fn a_craft_of_putting_off_births_is_checked_and_nobody_brings_it() {
     }
 }
 
+/// Slice B14a: what gets better with a place's practice is said in hours, within the one ceiling,
+/// and only of a technique whose work is recipes.
+#[test]
+fn getting_better_with_practice_is_checked_and_is_of_recipes_only() {
+    let preset = real_preset();
+    let knapping = real("technique/knapping.toml");
+    let growing = real("technique/emmer_growing.toml");
+    let with = |body: &str, half_h: &str, least: &str| {
+        format!("{body}\n[better]\nhalf_h = {half_h}\nleast_hours = {least}\n")
+    };
+    let load = |path: &str, body: &str| {
+        load_fixture(&[("worldgen/river_valley.toml", &preset), (path, body)])
+    };
+    let least = civ_agents::better::LEAST_HOURS;
+    let good = with(&knapping, "1000.0", &format!("{least:?}"));
+    let reg = registry(load("technique/knapping.toml", &good));
+    let t = reg.catalog.technique_index("core:technique/knapping");
+    let def = &reg.catalog.techniques[t.expect("knapping")];
+    let want = civ_agents::params::Better {
+        half_h: 1000.0,
+        least_hours: least,
+    };
+    assert_eq!(def.better, Some(want));
+
+    for (path, body, needle) in [
+        (
+            "technique/knapping.toml",
+            with(&knapping, "0.0", "0.75"),
+            "`better.half_h` must be positive",
+        ),
+        (
+            "technique/knapping.toml",
+            with(&knapping, "1000.0", "0.59"),
+            "`better.least_hours` must be at least 0.6",
+        ),
+        (
+            "technique/knapping.toml",
+            with(&knapping, "1000.0", "1.0"),
+            "`better.least_hours` must be at least 0.6",
+        ),
+        // Growing emmer is field work: no recipe is worked by it.
+        (
+            "technique/emmer_growing.toml",
+            with(&growing, "1000.0", "0.75"),
+            "no recipe names `core:technique/emmer_growing`",
+        ),
+    ] {
+        let report = load(path, &body);
+        assert_eq!(codes(&report), ["E3001"], "{needle}");
+        let said = |d: &civ_content::Diagnostic| d.message.contains(needle);
+        assert!(report.diagnostics.iter().any(said), "{needle}");
+    }
+}
+
 #[test]
 fn pots_hold_goods_and_digging_needs_deposits_of_what_it_digs() {
     let preset = real_preset();

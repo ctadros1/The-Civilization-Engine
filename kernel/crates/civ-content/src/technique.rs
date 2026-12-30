@@ -3,6 +3,7 @@
 //! programs name the technique they need. Who knows what, and how it spreads, is decided by
 //! people at run time.
 
+use civ_agents::better::LEAST_HOURS;
 use civ_agents::params::{self, Hazard, TechniqueDef};
 use serde::Deserialize;
 
@@ -55,6 +56,20 @@ pub(crate) struct TechniqueFile {
     /// escape while wholly minded to wait; 0 by default.
     #[serde(default)]
     pub spares_births: f64,
+    /// Content API 257 (slice B14a): how its recipes' work gets better with a place's practice;
+    /// not at all by default.
+    #[serde(default)]
+    pub better: Option<Better>,
+}
+
+/// How a technique's work gets better with a place's practice (slice B14a).
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Better {
+    /// Hours of practice in one place that bring it half of the way to `least_hours`.
+    pub half_h: f64,
+    /// The share of the first hours that endless practice would leave.
+    pub least_hours: f64,
 }
 
 fn default_group() -> u16 {
@@ -181,6 +196,10 @@ impl TechniqueFile {
             group: self.group,
             codified: self.codified,
             spares_births: self.spares_births,
+            better: self.better.map(|b| params::Better {
+                half_h: b.half_h,
+                least_hours: b.least_hours,
+            }),
         })
     }
 
@@ -230,6 +249,20 @@ impl TechniqueFile {
                 "`spares_births` must be between 0 and 1 (got {})",
                 self.spares_births
             ));
+        }
+        if let Some(b) = &self.better {
+            if !(b.half_h.is_finite() && b.half_h > 0.0) {
+                p.push(format!(
+                    "`better.half_h` must be positive (got {})",
+                    b.half_h
+                ));
+            }
+            if !(LEAST_HOURS..1.0).contains(&b.least_hours) {
+                p.push(format!(
+                    "`better.least_hours` must be at least {LEAST_HOURS} and under 1 (got {})",
+                    b.least_hours
+                ));
+            }
         }
         if let Some(b) = &self.birth {
             for (name, v) in [

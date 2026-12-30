@@ -126,6 +126,9 @@ fn a_day_lived_by_household_holds_one_session_of_trying_at_most() {
     let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
     (k.try_gap_days, k.w_try) = (0.0, 20.0);
     (k.trying.hard_gap_days, k.trying.w_least) = (0.0, 20.0);
+    // By sessions alone: the share of everyday work that is experiment is told in the same hours,
+    // and no session is held for it.
+    k.experiment_share = 0.0;
     by_household(&mut sim);
     for (_, h) in sim.people_mut_for_tests().households.iter_mut() {
         h.stores[meat] += 500.0;

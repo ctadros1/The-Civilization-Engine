@@ -10,7 +10,9 @@ cd kernel && cargo test -p civ-content --profile simcheck --test later -- --noca
 so read it again after any change to content; the figures here are the day's. **Changed 2026-12-25:**
 the wagon, the locomotive and the road engine now weigh what they are made of (see the end of "What
 the test holds"). Their rows here, and the family counts marked † below, are worked out by hand from
-the printed table and wait for the next run; every other figure is as printed. Every machine a later
+the printed table and wait for the next run; every other figure is as printed. A garment and a
+blanket (slice B05) have rows too, as goods a household holds as tools; no hours say their worth, and
+their rows are not in the table below, which was printed before them. Every machine a later
 slice adds gets its row by itself, and the test fails until the slice says what the machine is for
 (`use_of`) and what it expects it to cost (`HELD`).
 

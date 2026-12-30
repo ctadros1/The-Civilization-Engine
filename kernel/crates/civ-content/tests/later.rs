@@ -131,6 +131,11 @@ const NOT_BY_HOURS: &[(&str, &str)] = &[
         "core:good/telegraph_instrument",
         "word sent, which no family's year of farming needs",
     ),
+    (
+        "later:good/blanket",
+        "warmth and dress, which people want and no work needs",
+    ),
+    ("later:good/garment", "as the blanket"),
 ];
 
 /// Goods nobody can come by from the ground up by making, digging, gathering or growing them, and
@@ -725,7 +730,9 @@ fn use_of(id: &str) -> Option<Use> {
         | "core:good/settling_tank"
         | "core:good/telegraph_instrument"
         | "core:good/lift"
-        | "core:good/atmospheric_engine" => Use::Untold,
+        | "core:good/atmospheric_engine"
+        | "later:good/blanket"
+        | "later:good/garment" => Use::Untold,
         _ => return None,
     })
 }
@@ -1455,6 +1462,8 @@ const HELD: &[(&str, [f64; 6])] = &[
     ("core:good/telegraph_instrument", [   60.0,     22.0,    300.0,     503.0, 30_000.0,     0.0]),
     ("core:good/tilt_hammer",          [  400.0,    960.0,  1_020.0,   2_540.0, 20_000.0,     0.0]),
     ("core:good/water_wheel",          [  300.0,  1_400.0,    373.0,     374.0, 40_000.0,     3.0]),
+    ("later:good/blanket",             [    4.0,      1.2,     99.1,      99.1,  1_000.0,     0.0]),
+    ("later:good/garment",             [    3.0,     0.71,     56.3,      56.3,  1_000.0,     0.0]),
     ("core:vehicle/dugout",            [  200.0,  1_300.0,    315.0,     322.0,     12.0,   400.0]),
     ("core:vehicle/handcart",          [   40.0,     60.0,     45.9,      46.8,      8.0,   150.0]),
     ("core:vehicle/locomotive",        [3_000.0,  5_200.0, 51_600.0, 183_000.0,     20.0,   500.0]),

@@ -1575,7 +1575,7 @@ A good may say what it does by a **verb** the kernel reads, from a closed list, 
 
 **`know` is read** (content API 250, slice B06), though nobody sets out to get a good for it yet, and no good
 has it. **`serve` is read** (content API 251, slice B05): people want, make, keep and trade the goods that
-meet their wants. No good has it yet either. The others are not, so a good that uses one is refused (E3012); the slice that first reads a verb adds it
+meet their wants, garments and blankets first. The others are not, so a good that uses one is refused (E3012); the slice that first reads a verb adds it
 to `LIVE` in `civ-agents/src/effects.rs`. A good with an effect is a tool with `per_worker = 0`: held as
 a tool, wanted for no work and worn by none, so it wears out by its `half_life_days` alone: give it one. `look` (one lowercase word) is what the observer may draw a good
 as. `field` (10 to 1,000 m, a tool only) is the longest side of a field it lets a household work. No rule
@@ -1583,10 +1583,18 @@ reads either yet.
 
 ### The later pack
 
-Skills nobody arrives with: textiles, machining, chemistry, electrical work, medicine and computing. One
-invention, **plaited sacks**: reeds and grass plaited in one recipe into a store that keeps 30 kg of
-grain as a raised floor would, for less work and fewer years than a pot. Found, slowly, by those who
-cut reeds.
+Skills nobody arrives with: textiles, machining, chemistry, electrical work, medicine and computing. And
+inventions, none of which anyone brings:
+
+- **Plaited sacks**: reeds and grass plaited in one recipe into a store that keeps 30 kg of grain as a
+  raised floor would, for less work and fewer years than a pot. Found, slowly, by those who cut reeds.
+- **Cordage**, **hand spinning** and **weaving** (slice B05): bast stripped from cut reeds, twisted into
+  cord, spun into yarn, woven into cloth, and that made into garments and blankets. Each is found at the
+  work of the one before, the first by those who cut reeds; and each answers the want below.
+
+One want, **warmth and dress**: 150 hours a year for each person, met by a garment each or a blanket
+between two. A practised hand takes some 56 hours over a garment from the cut stems and 100 over a
+blanket, a beginner nearly twice that. A comfort: it makes nobody healthier.
 
 ## Planned kinds
 

@@ -4920,6 +4920,11 @@ impl Population {
                         .chain(self.outgrown_plans(ctx, hh, labour_per_day, day))
                         .find_map(|(c, firm)| site(c, Some(hh.home), Some(firm), HOME_SHIFT_M))
                 })
+                .or_else(|| {
+                    // A house for its drives, no firm's (slice B21).
+                    self.power_house_plan(ctx, hh, labour_per_day, day)
+                        .and_then(|c| site(c, Some(hh.home), None, HOME_SHIFT_M))
+                })
                 .ok_or(Unbuilt::Nothing)
                 .or_else(|_| home_on_ground(home_choice(Some(current)), false)),
         }

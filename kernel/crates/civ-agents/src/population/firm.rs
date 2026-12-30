@@ -324,9 +324,10 @@ impl Population {
     }
 
     /// Whether building `b` is a standing workshop no open firm works in: one whose firm closed,
-    /// or that never had one.
+    /// or that never had one. A house for drives is none (slice B21).
     pub fn free_workshop(&self, catalog: &crate::params::Catalog, b: &civ_land::Building) -> bool {
         catalog.use_of(&b.spec.program) == Some(PlotUse::Work)
+            && !catalog.houses_drives(&b.spec.program)
             && b.standing()
             && b.firm
                 .is_none_or(|f| self.firm(f).is_none_or(|f| !f.is_open()))

@@ -1,9 +1,10 @@
 //! Buildings raised because of the ones already there (slice B21): a firm that has outgrown the
 //! building it works in plans a roomier one beside its owners' home, and moves into it when its
 //! roof is on. The old one is left spare in the same step, for the household's next firm
-//! ([`Population::hand_on_workshops`]). And a household whose spare floor would let weighs a block
-//! of rooms with the home it would build ([`Population::rooms_instead`]). Nothing here is kept: each plan is weighed from the
-//! buildings, the firms and their machines as they stand.
+//! ([`Population::hand_on_workshops`]). A household whose spare floor would let weighs a block of
+//! rooms with the home it would build ([`Population::rooms_instead`]), and one with more drives than
+//! a workshop has room for raises a house for them ([`Population::power_house_plan`]). Nothing here
+//! is kept: each plan is weighed from the buildings, the firms and their machines as they stand.
 
 use super::*;
 use crate::firm::Firm;
@@ -62,6 +63,49 @@ impl Population {
             .filter(|&(_, crew, _)| crew > 1)
             .map(|(_, crew, held)| u32::from(crew) * held.round() as u32)
             .sum()
+    }
+
+    /// The house household `hh` would raise beside its home on day `day` for its drives, its own and
+    /// its firms' together ([`build::power_house`]): `None` while one stands or is going up.
+    pub(super) fn power_house_plan(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        labour_per_day: f64,
+        day: i64,
+    ) -> Option<(usize, build::Shape)> {
+        let catalog = ctx.catalog;
+        let mut programs = self.programs_for(ctx, &hh.members, PlotUse::Work);
+        programs.retain(|&p| catalog.buildings[p].when.houses_drives());
+        let first = catalog.buildings.get(*programs.first()?)?;
+        // The firms' drives count with its own, as they turn each other's machines.
+        let (mut kw, mut drives) = drive::standing(&catalog.goods, &hh.stores);
+        for f in &self.firms {
+            if f.owner == hh.id && f.is_open() {
+                let (more, count) = drive::standing(&catalog.goods, &f.stores);
+                kw += more;
+                drives += count;
+            }
+        }
+        // The least any of them asks: most households stop here.
+        if programs
+            .iter()
+            .all(|&p| kw <= catalog.buildings[p].when.drive_kw)
+            || ctx.land.buildings.iter().any(|b| {
+                b.household == hh.id && b.standing() && catalog.houses_drives(&b.spec.program)
+            })
+        {
+            return None;
+        }
+        let (budget_h, time_h) = self.home_means(ctx, hh, first, labour_per_day, day);
+        build::power_house(
+            &catalog.buildings,
+            &programs,
+            (kw, drives),
+            ctx.params.household.carry_kg,
+            budget_h,
+            time_h,
+        )
     }
 
     /// The blocks of rooms household `hh` might build in place of `chosen`, the home it would build

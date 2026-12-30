@@ -1093,7 +1093,7 @@ fn buildings_check_their_numbers_and_materials() {
     }
     // People build programs that exist, among them at least one home the founders know how to
     // build; a horizon for storehouses is a number of days.
-    let programs = "programs = [\"core:building/hut\", \"core:building/longhouse\", \"core:building/granary\", \"core:building/workshop\", \"core:building/workshop_hall\", \"core:building/yard_rooms\"]";
+    let programs = "programs = [\"core:building/hut\", \"core:building/longhouse\", \"core:building/granary\", \"core:building/workshop\", \"core:building/workshop_hall\", \"core:building/yard_rooms\", \"core:building/workshop_power_house\"]";
     for (to, code, needle) in [
         (
             "programs = [\"core:building/hut\", \"core:building/palace\"]",
@@ -1150,7 +1150,8 @@ fn buildings_check_their_numbers_and_materials() {
             "core:building/granary",
             "core:building/workshop",
             "core:building/workshop_hall",
-            "core:building/yard_rooms"
+            "core:building/yard_rooms",
+            "core:building/workshop_power_house"
         ]
     );
     // Frame programs: a longhouse, a raised granary and a workshop, their rules from `[frame]`.
@@ -1321,6 +1322,33 @@ fn buildings_check_their_numbers_and_materials() {
         .map(|b| b.id.as_str())
         .collect();
     assert_eq!(to_let, ["core:building/yard_rooms"]);
+    // One house for drives, of a workshop's materials, after it in the catalog's order: asked for
+    // by more than the largest drive there is alone, and by less than that with the least engine.
+    let power = of("core:building/workshop_power_house");
+    assert!(power > of("core:building/workshop"));
+    let (shop, power) = (
+        &c.buildings[of("core:building/workshop")],
+        &c.buildings[power],
+    );
+    assert_eq!(power.use_, civ_land::PlotUse::Work);
+    assert_eq!(
+        (&power.materials, power.systems, power.technique),
+        (&shop.materials, shop.systems, shop.technique)
+    );
+    let housing: Vec<&str> = c
+        .buildings
+        .iter()
+        .filter(|b| b.when.houses_drives())
+        .map(|b| b.id.as_str())
+        .collect();
+    assert_eq!(housing, ["core:building/workshop_power_house"]);
+    let rated = |id: &str| {
+        let g = c.goods.iter().find(|g| g.id == id).expect(id);
+        g.power.expect("a drive").rated_kw
+    };
+    let dynamo = rated("core:good/dynamo");
+    assert!(dynamo < power.when.drive_kw);
+    assert!(dynamo + rated("core:good/gas_engine") > power.when.drive_kw);
     // Framing and the systems it opens are found by building huts (M8d slice CZ); none is known
     // to founders.
     let building_huts = c
@@ -1405,21 +1433,29 @@ fn buildings_check_their_numbers_and_materials() {
             report.diagnostics
         );
     }
-    // Only a dwelling is built to let, and who weighs a program is asked nothing else.
-    for (when, needle) in [
+    // Only a dwelling is built to let, and only a building for work for its drives; who weighs a
+    // program is asked nothing else.
+    for (path, when, needle) in [
         (
+            "building/workshop.toml",
             "to_let = true",
             "`when.to_let` is for a program whose `use` is `dwelling`",
         ),
-        ("to_sell = true", "to_sell"),
+        (
+            "building/longhouse.toml",
+            "drive_kw = 5.0",
+            "`when.drive_kw` is for a program whose `use` is `work`",
+        ),
+        (
+            "building/workshop.toml",
+            "drive_kw = -5.0",
+            "`when.drive_kw` must be zero or more",
+        ),
+        ("building/workshop.toml", "to_sell = true", "to_sell"),
     ] {
-        let body = real("building/workshop.toml")
-            .replace("\n[design] ", &format!("\n[when]\n{when}\n\n[design] "));
-        assert_ne!(body, real("building/workshop.toml"), "the edit applies");
-        let report = load_fixture(&[
-            ("worldgen/river_valley.toml", &preset),
-            ("building/workshop.toml", &body),
-        ]);
+        let body = real(path).replace("\n[design] ", &format!("\n[when]\n{when}\n\n[design] "));
+        assert_ne!(body, real(path), "the edit applies");
+        let report = load_fixture(&[("worldgen/river_valley.toml", &preset), (path, &body)]);
         let said = report
             .diagnostics
             .iter()

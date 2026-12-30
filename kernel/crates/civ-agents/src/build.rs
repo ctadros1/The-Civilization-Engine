@@ -1666,7 +1666,7 @@ pub fn storehouse(
 /// in all (`budget_h` hours, as for a new home) and that take no more than `time_h` hours. For more
 /// than any has places for, the largest will do; and where that is beyond its means, the largest of
 /// the program that comes next, so a firm too poor for a works hall still gets a workshop (slice
-/// B21). `None` when none is affordable.
+/// B21). A house for drives is no workshop. `None` when none is affordable.
 pub fn workshop(
     buildings: &[BuildingDef],
     programs: &[usize],
@@ -1679,7 +1679,7 @@ pub fn workshop(
         programs
             .iter()
             .filter_map(|&p| buildings.get(p).map(|d| (p, d)))
-            .filter(|(_, d)| d.use_ == civ_land::PlotUse::Work)
+            .filter(|(_, d)| d.use_ == civ_land::PlotUse::Work && !d.when.houses_drives())
     };
     // The most places each program offers, the roomiest first.
     let mut most: Vec<u32> = work()
@@ -1727,6 +1727,37 @@ pub fn roomier_workshop(
     )?;
     let offers = |c: &ShapeCost| c.shape == shape && c.work_places >= least;
     buildings[p].shapes.iter().any(offers).then_some((p, shape))
+}
+
+/// The house a household would build for its `drives` drives, rated at `kw` kilowatts together
+/// (slice B21): among the shapes of the programs `programs` for more than which that is too much
+/// ([`crate::params::BuildingWhen::drive_kw`]), with a place for each, the one taking the fewest
+/// hours in all (`carry_kg` a load), within `budget_h` and `time_h` hours. `None` when it is too
+/// much for none, or none is affordable.
+pub fn power_house(
+    buildings: &[BuildingDef],
+    programs: &[usize],
+    (kw, drives): (f64, u32),
+    carry_kg: f64,
+    budget_h: f64,
+    time_h: f64,
+) -> Option<(usize, Shape)> {
+    let mut best: Option<(usize, Shape, f64)> = None;
+    for &p in programs {
+        let Some(def) = buildings.get(p) else {
+            continue;
+        };
+        if !def.when.houses_drives() || kw <= def.when.drive_kw {
+            continue;
+        }
+        for c in def.shapes.iter().filter(|c| c.work_places >= drives) {
+            let h = c.hours(carry_kg);
+            if h <= budget_h && h <= time_h && best.is_none_or(|(_, _, b_h)| h < b_h) {
+                best = Some((p, c.shape, h));
+            }
+        }
+    }
+    best.map(|(p, shape, _)| (p, shape))
 }
 
 /// Work on a building: what each of its stages needs, the stage under way and the hours done on

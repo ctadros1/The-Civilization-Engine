@@ -918,6 +918,104 @@ fn a_firm_leaves_its_workshop_only_for_a_roomier_one_it_can_pay_for() {
     assert_eq!(choose(&both, most, most + 1, hours - 1.0, 1e9), None);
 }
 
+/// A house for drives is asked for by more kilowatts than its program names and not by as many,
+/// has a place for each, at the hours that takes and no other; and no firm is given one for a
+/// workshop (slice B21).
+#[test]
+fn a_power_house_is_for_more_drives_than_a_workshop_has_room_for() {
+    let (shop, power) = (
+        program("core:building/workshop"),
+        program("core:building/workshop_power_house"),
+    );
+    let buildings = &content().catalog.buildings;
+    let asked = buildings[power].when.drive_kw;
+    let choose = |kw: f64, drives: u32, budget: f64, time: f64| {
+        build::power_house(buildings, &[shop, power], (kw, drives), CARRY, budget, time)
+    };
+    assert_eq!(choose(0.0, 0, 1e9, 1e9), None);
+    assert_eq!(choose(asked, 2, 1e9, 1e9), None);
+    let (p, shape) = choose(asked + 0.1, 2, 1e9, 1e9).expect("a power house");
+    assert_eq!(p, power);
+    let least = hours(p, shape);
+    assert_eq!(choose(asked + 0.1, 2, least, least), Some((p, shape)));
+    assert_eq!(choose(asked + 0.1, 2, least - 1.0, 1e9), None);
+    assert_eq!(choose(asked + 0.1, 2, 1e9, least - 1.0), None);
+    let places = |shape: Shape| {
+        let c = buildings[power].shapes.iter().find(|c| c.shape == shape);
+        c.expect("its shape").work_places
+    };
+    let most = buildings[power].shapes.iter().map(|c| c.work_places).max();
+    let most = most.expect("shapes");
+    for drives in 1..=most {
+        let (_, shape) = choose(100.0, drives, 1e9, 1e9).expect("room for them");
+        assert!(places(shape) >= drives);
+    }
+    assert_eq!(choose(1_000.0, most + 1, 1e9, 1e9), None);
+    for at_once in [1, 8, 30] {
+        let alone = build::workshop(buildings, &[shop], at_once, CARRY, 1e9, 1e9);
+        assert_eq!(
+            build::workshop(buildings, &[shop, power], at_once, CARRY, 1e9, 1e9),
+            alone
+        );
+        assert_eq!(
+            build::workshop(buildings, &[power], at_once, CARRY, 1e9, 1e9),
+            None
+        );
+    }
+}
+
+/// A household with a dynamo and the engine that turns it, one its own and one its firm's, raises
+/// a house for them; with either alone, or any number of wheels, it does not. It has one, which no
+/// firm is given; and when that has fallen it builds another and the ruin goes.
+#[test]
+fn a_household_houses_its_drives_and_gives_the_house_to_no_firm() {
+    let catalog = &content().catalog;
+    let (mut sim, household, _) = housed_framers(3, "core:good/timber", MUCH_TIMBER_KG);
+    add(&mut sim, household, "core:good/thatch", 40_000.0);
+    let who = sim.people().household(household).expect("it").members[0];
+    let firm = busy_firm(&mut sim, household, 1);
+    add(&mut sim, household, "core:good/water_wheel", 6.0);
+    assert_eq!(begins(&mut sim, household), None, "six wheels");
+    add(&mut sim, household, "core:good/dynamo", 1.0);
+    assert_eq!(begins(&mut sim, household), None, "and a dynamo");
+    let engine = good("core:good/gas_engine");
+    for f in sim.people_mut_for_tests().firms.iter_mut() {
+        if f.id == firm {
+            f.stores[engine] = 1.0;
+        }
+    }
+    let house = begins(&mut sim, household).expect("a power house");
+    let b = building(&sim, house).expect("begun").clone();
+    assert_eq!(b.spec.program, "core:building/workshop_power_house");
+    assert_eq!(b.firm, None);
+    assert_eq!(begins(&mut sim, household), None, "one is going up");
+    roof(&mut sim, who, house);
+    assert_eq!(begins(&mut sim, household), None, "one stands");
+    // Its firm works at home still, now and on the days after, and once busy gets a workshop.
+    let stands = building(&sim, house).expect("it");
+    assert!(!sim.people().free_workshop(catalog, stands));
+    sim.with_ctx_for_tests(|pop, ctx| pop.hand_on_workshops(ctx.land, ctx.catalog));
+    assert_eq!(building(&sim, house).expect("it").firm, None);
+    assert_eq!(sim.people().firm_site(sim.land(), catalog, firm), None);
+    at_work(&mut sim, firm, 4);
+    let shop = begins(&mut sim, household).expect("a workshop");
+    let b = building(&sim, shop).expect("begun");
+    assert_eq!(b.spec.program, "core:building/workshop");
+    assert_eq!(b.firm, Some(firm));
+    // It falls: another is built, and the ruin cleared as its roof goes on.
+    for x in sim.land_mut_for_tests().buildings.iter_mut() {
+        if x.id == house {
+            x.stage = civ_grammar::Stage::ALL.len() as u8;
+            x.state = civ_land::BuildingState::Ruin;
+        }
+    }
+    let again = begins(&mut sim, household).expect("another power house");
+    let b = building(&sim, again).expect("begun");
+    assert_eq!(b.spec.program, "core:building/workshop_power_house");
+    roof(&mut sim, who, again);
+    assert!(building(&sim, house).is_none(), "the ruin is cleared");
+}
+
 /// Rooms to let are weighed with a home only when they give as much floor to sleep on, hold what
 /// it holds, are roomier than the home there is, and are within the means (slice B21).
 #[test]
@@ -1348,7 +1446,11 @@ fn least_margin(
 #[test]
 fn every_shape_of_the_later_buildings_stands() {
     use civ_agents::params::Taste;
-    for id in ["core:building/workshop_hall", "core:building/yard_rooms"] {
+    for id in [
+        "core:building/workshop_hall",
+        "core:building/yard_rooms",
+        "core:building/workshop_power_house",
+    ] {
         let p = program(id);
         let def = &content().catalog.buildings[p];
         let tastes = [f32::MIN, f32::MAX]

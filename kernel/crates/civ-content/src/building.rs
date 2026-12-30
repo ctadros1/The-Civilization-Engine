@@ -77,12 +77,16 @@ pub(crate) struct WhenFile {
     /// Spare floor that would let.
     #[serde(default)]
     pub to_let: bool,
+    /// Drives rated at more than this together, kilowatts; 0, the default, asks for none.
+    #[serde(default)]
+    pub drive_kw: f64,
 }
 
 impl WhenFile {
     fn when(&self) -> BuildingWhen {
         BuildingWhen {
             to_let: self.to_let,
+            drive_kw: self.drive_kw,
         }
     }
 }
@@ -533,8 +537,19 @@ impl BuildingFile {
                 ));
             }
         }
-        if self.when.as_ref().is_some_and(|w| w.to_let) && self.use_ != PlotUse::Dwelling.name() {
-            p.push("`when.to_let` is for a program whose `use` is `dwelling`".to_owned());
+        if let Some(w) = &self.when {
+            if w.to_let && self.use_ != PlotUse::Dwelling.name() {
+                p.push("`when.to_let` is for a program whose `use` is `dwelling`".to_owned());
+            }
+            if !(w.drive_kw.is_finite() && w.drive_kw >= 0.0) {
+                p.push(format!(
+                    "`when.drive_kw` must be zero or more (got {})",
+                    w.drive_kw
+                ));
+            }
+            if w.drive_kw > 0.0 && self.use_ != PlotUse::Work.name() {
+                p.push("`when.drive_kw` is for a program whose `use` is `work`".to_owned());
+            }
         }
         if self.roof_by_day >= 365 {
             p.push(format!(

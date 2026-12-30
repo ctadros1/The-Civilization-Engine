@@ -219,7 +219,7 @@ carry_load_min = 2.0
 # on posts beside it, when the goods its roofs have no room for would lose more in the open than
 # the granary costs to build; a workshop, when more work for its firm at once than its home has
 # room for; and a works hall, when it has outgrown a workshop (slice B21).
-programs = ["core:building/hut", "core:building/longhouse", "core:building/granary", "core:building/workshop", "core:building/workshop_hall", "core:building/yard_rooms"]
+programs = ["core:building/hut", "core:building/longhouse", "core:building/granary", "core:building/workshop", "core:building/workshop_hall", "core:building/yard_rooms", "core:building/workshop_power_house"]
 store_horizon_days = 1095        # three years: grass thatch wants major repair every 2-3 (11-08; tuning)
 home_work_places = 2             # two at a craft beside living (tuning; the research gives no figure)
 # Where to build a home is a choice among plots (M8c slice CS, ADR-0030 §1): each costs its

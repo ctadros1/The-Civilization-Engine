@@ -1923,12 +1923,26 @@ pub struct BandParams {
     pub site_flood_hand_m: f64,
 }
 
+/// A crop households grow beside their grain, on ground the grain has borne (slice B20c): a pulse,
+/// say.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SecondCrop {
+    /// The crop, by index in the catalog's crops.
+    pub crop: usize,
+    /// The share of the food a household plans to grow that it means to grow of this crop, in whole
+    /// fields and never more.
+    pub share: f64,
+}
+
 /// How households farm: the crop they know, how much of their food they plan to grow, and where
 /// their fields go (research 08-02 §10, 10-01 §2.3).
 #[derive(Clone, Debug, PartialEq)]
 pub struct FarmParams {
     /// The crop, by index in the catalog's crops.
     pub crop: usize,
+    /// The crops they grow beside it: none by the people profile, those of its start in a world
+    /// made with one that brings some (slice B20c).
+    pub second: Vec<SecondCrop>,
     /// Share of a year's food a household plans to grow.
     pub grain_share: f64,
     /// Share of the crop's yield a household counts on when planning (a cautious harvest).
@@ -1952,6 +1966,19 @@ pub struct FarmParams {
     /// Minutes to load a load of sheaves at the field and set it down at home, besides the walk
     /// there and back (content API 243; a design prior): what carrying costs beside the home.
     pub carry_load_min: f64,
+}
+
+impl FarmParams {
+    /// The crops these people grow, by index in the catalog's crops: the grain they live by, then
+    /// those they grow beside it.
+    pub fn grown(&self) -> impl Iterator<Item = usize> + '_ {
+        std::iter::once(self.crop).chain(self.second.iter().map(|s| s.crop))
+    }
+
+    /// Hectares of a new field.
+    pub fn field_ha(&self) -> f64 {
+        self.field_m * self.field_m / 10_000.0
+    }
 }
 
 /// Siler mortality hazard per year at age `x` years: `A·e^(−Bx) + C + D·e^(Ex)`

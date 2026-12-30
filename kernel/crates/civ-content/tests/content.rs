@@ -5104,6 +5104,110 @@ fn a_start_adds_techniques_and_the_validator_refuses_what_it_may_not_give() {
 }
 
 #[test]
+fn a_start_names_crops_grown_beside_the_grain_and_the_validator_refuses_what_cannot_be() {
+    // Content API 255 (slice B20c): the core start compiles, its crop by index; the people profile
+    // grows the grain alone, and so does a start that names no crop.
+    let preset = real_preset();
+    let start = real("start/pulses.toml");
+    let load = |body: &str| {
+        load_fixture(&[
+            ("worldgen/river_valley.toml", &preset),
+            ("start/pulses.toml", body),
+            (
+                "start/kilns_and_copper.toml",
+                &real("start/kilns_and_copper.toml"),
+            ),
+        ])
+    };
+    let content = registry(load(&start));
+    let crop = |id: &str| {
+        let at = content.catalog.crops.iter().position(|c| c.id == id);
+        at.expect(id)
+    };
+    let (emmer, lentil) = (crop("core:crop/emmer"), crop("core:crop/lentil"));
+    let farm = &content.people.params.farm;
+    assert_eq!(farm.crop, emmer);
+    assert!(farm.second.is_empty());
+    let def = content.start("core:start/pulses").expect("the core start");
+    assert!(def.founders.is_empty() && def.skills.is_empty());
+    let named: Vec<(usize, f64)> = def.crops.iter().map(|s| (s.crop, s.share)).collect();
+    assert_eq!(named, [(lentil, 0.09)]);
+    let kilns = content.start("core:start/kilns_and_copper");
+    assert!(kilns.expect("the other start").crops.is_empty());
+    // The pulse feeds people fewer to the hectare than the grain, seed taken off both, and fixes
+    // more than its harvest carries away, which the grain does not (research 08-02 §4.2, 03-04
+    // §2.4).
+    let of = |c: usize| {
+        let c = &content.catalog.crops[c];
+        let kcal = content.catalog.goods[c.good].kcal_per_kg;
+        (
+            (c.yield_kg_per_ha - c.seed_kg_per_ha) * kcal,
+            c.crop_n * c.fixed_n - c.grain_n,
+        )
+    };
+    assert!(of(lentil).0 > 0.0 && of(lentil).0 < of(emmer).0);
+    assert!(of(lentil).1 > 0.0 && of(emmer).1 < 0.0);
+    // 30 to 40 kg of nitrogen fixed for a tonne of shoot, two kilograms of it to one of seed.
+    let l = &content.catalog.crops[lentil];
+    let per_tonne = l.crop_n * l.fixed_n / 2.0 * 1000.0;
+    assert!((30.0..=40.0).contains(&per_tonne), "{per_tonne}");
+
+    let row = "{ crop = \"core:crop/lentil\", share = 0.09 },";
+    assert!(start.contains(row), "the row the cases change");
+    for (from, to, code, needle) in [
+        (
+            "core:crop/lentil",
+            "core:crop/mystery",
+            "E2006",
+            "`crops` refers to `core:crop/mystery`",
+        ),
+        (
+            "core:crop/lentil",
+            "core:crop/emmer",
+            "E3001",
+            "it is the grain the people profile's people live by",
+        ),
+        (
+            row,
+            "{ crop = \"core:crop/lentil\", share = 0.09 },\n  \
+             { crop = \"core:crop/lentil\", share = 0.01 },",
+            "E3001",
+            "it is named twice",
+        ),
+        ("share = 0.09", "share = 0.0", "E3001", "must be above 0"),
+        ("share = 0.09", "share = 0.6", "E3001", "at most 0.5"),
+        (row, "", "E3001", "or `crops` a crop"),
+    ] {
+        let body = start.replace(from, to);
+        assert_ne!(body, start, "the fixture for {needle} changes the start");
+        let report = load(&body);
+        assert!(report.registry.is_none(), "{needle} is refused");
+        let told: Vec<String> = report.diagnostics.iter().map(ToString::to_string).collect();
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == code && d.message.contains(needle)),
+            "{code} {needle}: {told:#?}"
+        );
+    }
+    // Nor one that would not bring back its seed in the harvest people plan by.
+    let poor =
+        real("crop/lentil.toml").replace("yield_kg_per_ha = 500.0", "yield_kg_per_ha = 90.0");
+    let report = load_fixture(&[
+        ("worldgen/river_valley.toml", &preset),
+        ("crop/lentil.toml", &poor),
+        ("start/pulses.toml", &start),
+    ]);
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "E3001" && d.message.contains("does not bring back its seed"))
+    );
+}
+
+#[test]
 fn a_culture_shifts_founders_priors_and_the_validator_keeps_groups_overlapping() {
     // Content API 245 (the owner's decisions of 2026-12-10, item 10; brief
     // `docs/briefs/culture-priors.md`): the core culture compiles, by catalog index.

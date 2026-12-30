@@ -3249,6 +3249,7 @@ fn crowded_village(
         kg_per_ha: seed_kg,
         limit: Limit::Soil,
         sown_share: 1.0,
+        crop: 0,
     }];
     let template = sim.land().fields[0].clone();
     for f in sim.land_mut_for_tests().fields.iter_mut() {

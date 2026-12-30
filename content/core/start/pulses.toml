@@ -1,0 +1,18 @@
+# Founders who grow lentils beside their emmer (slice B20c; content API 255). The default founders
+# grow the emmer alone, so this start is how a world with a second crop is made on purpose and set
+# beside the same world without one.
+# They bring the seed for it, as every founder brings seed for the crop they know, and nothing
+# more: no fields, no beasts, no ground already in good heart. No ground of theirs has borne a
+# crop in their first year, so lentils are first sown in the second spring at the soonest, and
+# only by a household that then crops most of the ground it needs.
+kind = "start"
+id = "core:start/pulses"
+name = "Emmer and lentils"
+description = "Founders grow lentils beside their emmer, on ground the emmer has borne, and bring seed for both. Lentils feed fewer people a hectare than emmer and take less from the soil."
+
+# NUDGE (2026-12-30): the share. A budget basket of old towns holds 20 kg of beans or peas a person
+# a year (research 08-15 §2.4), about nine hundredths of a year's food here (20 x 3,460 kcal of
+# 2,100 x 365). What a household of farmers planned in the fields nobody gives.
+crops = [
+  { crop = "core:crop/lentil", share = 0.09 },
+]

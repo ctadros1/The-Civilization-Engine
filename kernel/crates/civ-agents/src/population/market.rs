@@ -734,7 +734,7 @@ impl Population {
             })
         };
         let grown = value::grown_costs(
-            &catalog.crops,
+            params.farm.grown().filter_map(|ci| catalog.crops.get(ci)),
             n,
             params.farm.plan_yield_share,
             now.day_index(),

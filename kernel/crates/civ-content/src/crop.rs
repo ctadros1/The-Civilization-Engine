@@ -55,6 +55,10 @@ pub(crate) struct CropFile {
     pub grain_n_kg_per_kg: f64,
     pub straw_n_kg_per_kg: f64,
     pub crop_n_kg_per_kg: f64,
+    /// Content API 255 (slice B20c): the share of what it takes up that it fixes from the air, as
+    /// a pulse does; absent, none.
+    #[serde(default)]
+    pub fixed_n_share: f64,
 }
 
 impl CropFile {
@@ -93,6 +97,7 @@ impl CropFile {
             grain_n: self.grain_n_kg_per_kg,
             straw_n: self.straw_n_kg_per_kg,
             crop_n: self.crop_n_kg_per_kg,
+            fixed_n: self.fixed_n_share,
         })
     }
 
@@ -128,6 +133,7 @@ impl CropFile {
             ("standing_loss_per_day", self.standing_loss_per_day),
             ("untended_loss", self.untended_loss),
             ("left_share", self.left_share),
+            ("fixed_n_share", self.fixed_n_share),
         ] {
             share(name, v, &mut p);
         }

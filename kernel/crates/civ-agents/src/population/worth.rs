@@ -114,8 +114,8 @@ impl Population {
     /// Days of food household `hh` looks ahead to: to its next harvest, and the margin it likes.
     pub(super) fn food_outlook_days(&self, ctx: &Ctx, hh: &Household) -> f64 {
         let (params, catalog) = (ctx.params, ctx.catalog);
-        catalog.crops.get(params.farm.crop).map_or(0.0, |c| {
-            farm::days_to_harvest(c, self.fields_of(ctx.land, hh.id), ctx.now.day_index())
+        farm::Crops::of(catalog, params).map_or(0.0, |c| {
+            farm::days_to_harvest(&c, self.fields_of(ctx.land, hh.id), ctx.now.day_index())
                 + params.household.harvest_margin_days
         })
     }

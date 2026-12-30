@@ -284,6 +284,7 @@ people at run time.
 | `straw_good`, `straw_kg_per_kg` | Optional, both or neither: the good threshing leaves as straw (thatch, for the shipped crop), and kilograms of it per kilogram of grain. |
 | `kc`, `kc_days`, `ky` | Its water (ADR-0012 §2; content API 23): crop coefficients at the start, in mid-season and at ripeness (0.05 to 2; its need is the reference evapotranspiration times the coefficient, flat, rising, flat and falling by FAO-56's curve); the days of its initial, development, mid-season and late stages, summing to `grow_days`; and the share of its yield lost for each share of its need unmet (0 to 3, FAO's `Ky`). |
 | `grain_n_kg_per_kg`, `straw_n_kg_per_kg`, `crop_n_kg_per_kg` | Its nitrogen (ADR-0012 §3; content API 27), each 0 to 0.2: in a kilogram of its grain and of its straw, and what the whole crop takes up for each kilogram of grain it grows, which must cover the grain's and the straw carried home's. A harvest's grain and straw take their nitrogen from the field; the rest of what the crop took up returns to the soil's fast pool. |
+| `fixed_n_share` | Content API 255 (slice B20c), optional, 0 to 1, 0 when left out: the share of `crop_n_kg_per_kg` the crop fixes from the air, as a pulse does, rather than taking it from the soil (research 03-04 §2.4, 07-04 §1.4). The soil is asked for the rest alone, and what the crop took up and nobody carried off returns to the fast pool, the air's part with it. |
 
 What a harvest brings depends on the field's ground (the richness of its patches), the water its
 crop had through the season, when sowing finished, how much of its tending was done, and how long
@@ -292,8 +293,13 @@ day it ripens; its harvest scales by `1 − ky × (1 − water got ÷ water need
 figure's long-run mean for the landscape, so a season of average water gives `yield_kg_per_ha`.
 The soil can hold it back (content API 27): a harvest is the least of what the season allows and
 what the year's supply of mineral nitrogen lets the crop grow, `supply × uptake_share ÷
-crop_n_kg_per_kg` a hectare (research 03-04 §5.2), and each field remembers its last eight
+crop_n_kg_per_kg` a hectare (of a pulse, over the part it does not fix: research 03-04 §5.2 and
+§2.4), and each field remembers its last eight
 harvests and which of the two held each back.
+
+The core pack has two crops: `core:crop/emmer`, the grain its people profile lives by, and
+`core:crop/lentil`, a pulse (slice B20c), which no founder of the profile grows: a `start` names
+it. A crop nobody grows costs its world nothing: its goods have no price, and nobody weighs it.
 
 ### `building`
 
@@ -2523,21 +2529,27 @@ Content API 244 (the owner's decisions of 2026-12-10, item 10; `docs/briefs/star
 option (a), built as a candidate held until measured; ADR-0008 §1 as amended) adds the kind
 `start`: techniques a world's founders bring besides the people profile's, chosen when the world
 is created. None chosen is the world as it was. A start is knowledge people carry, never an era:
-it gives no goods, buildings, fields or institutions and gates nothing.
+it gives no buildings, fields or institutions, and no goods but the tools and the seed its work
+needs, and gates nothing. It names a technique in `founders`, a crop in `crops`, or both.
 
 | Field | Meaning |
 |---|---|
 | `name`, `description` | What the start is called, and what it adds. |
-| `founders` | `[{ technique, share }]`: as the people profile's `[knowledge] founders`, the share (above 0, at most 1) of founders old enough for each technique's work who know it. Each draw follows the profile's, so every founder knows what the same seed's world without a start gives them. A band brings at least one knower of each; households bring the movable tools the known work needs (no fixed ones: a kiln or furnace is built when worth it). The technique must gate work, and must not be one the profile already gives. |
+| `founders` | Optional since content API 255. `[{ technique, share }]`: as the people profile's `[knowledge] founders`, the share (above 0, at most 1) of founders old enough for each technique's work who know it. Each draw follows the profile's, so every founder knows what the same seed's world without a start gives them. A band brings at least one knower of each; households bring the movable tools the known work needs (no fixed ones: a kiln or furnace is built when worth it). The technique must gate work, and must not be one the profile already gives. |
 | `skills` | Optional `[{ skill, founder_level }]`: a founder who brings one of the start's techniques of that skill brings a level drawn between the two, as `founder_level` is drawn (from age 10). The skill must be one the profile's founders bring no level of (`founder_level = [0.0, 0.0]`), and the domain of one of the start's techniques. |
+| `crops` | Optional (content API 255, slice B20c). `[{ crop, share }]`: crops its people grow beside the grain the people profile lives by, each for a share of the food they plan to grow (above 0; at most 0.5 together). As the season opens a household turns whole fields to it, up to that share and never past it: of the fields it would crop with the grain, those that give least for their work, only where the grain was reaped last, and only with seed. So it takes no ground that would rest, no new ground and none that gave it at its last harvest, and it plans that much less grain. A household short of ground turns the same share of what it works. Founders, and those who come later, bring seed for their share. The work and its techniques are the field work's. |
 
 The validator refuses an unknown technique or skill (E2006), and a technique the profile gives,
 one that gates no work, a share or range out of bounds, a skill founders already bring, or a skill
-none of the start's techniques is the work of (E3001). A save records its world's start (schema
+none of the start's techniques is the work of (E3001). It refuses an unknown crop (E2006), and one
+that is the profile's own grain, is named twice, feeds nobody or would not bring back its seed
+(E3001). A save records its world's start (schema
 227), and one whose start the loaded content lacks is refused, never loaded with the profile's
-founders in its place. The core pack has one, `core:start/kilns_and_copper`: firing, charcoal
+founders in its place. The core pack has two. `core:start/kilns_and_copper`: firing, charcoal
 burning, copper smelting and jointed framing, one founder in ten each, and smithing `[0.2, 0.6]`
-for those who smelt (authoring priors).
+for those who smelt (authoring priors). `core:start/pulses`: lentils for nine hundredths of the
+food people plan to grow (research 08-15 §2.4's 20 kg of beans or peas a person a year; a tuning
+value).
 
 ### `culture`
 

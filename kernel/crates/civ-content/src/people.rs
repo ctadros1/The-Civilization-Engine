@@ -2793,6 +2793,7 @@ impl PeopleFile {
             },
             farm: FarmParams {
                 crop,
+                second: Vec::new(),
                 grain_share: self.farm.grain_share,
                 plan_yield_share: self.farm.plan_yield_share,
                 loss_share: self.farm.loss_share,

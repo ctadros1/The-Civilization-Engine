@@ -77,9 +77,11 @@ impl Population {
 
     /// Fills in what the foods household `hh` cannot get itself cost it, by the energy in them
     /// ([`value::food_by_energy`]), but of a food only that it holds, that founders carry in, that
-    /// the land or a field gives, or that is made by a way someone, somewhere, ever knew. Of any
-    /// other nobody has ever had any, so it has no price: one that had was taken in payment, and
-    /// put real goods off a seller's terms, before anyone could make it.
+    /// the land gives, that a crop these people grow gives ([`crate::params::FarmParams::grown`]:
+    /// of one nobody here grows nobody could tell what it takes, slice B20c), or that is made by a
+    /// way someone, somewhere, ever knew. Of any other nobody has ever had any, so it has no price:
+    /// one that had was taken in payment, and put real goods off a seller's terms, before anyone
+    /// could make it.
     pub(super) fn price_food_by_energy(
         &self,
         (catalog, params, land): (&Catalog, &PeopleParams, &LandParams),
@@ -108,9 +110,10 @@ impl Population {
             hh.stores.get(g).is_some_and(|&kg| kg > 0.0)
                 || g == params.band.provisions_good
                 || land.resources.iter().any(|r| r.good == g)
-                || catalog
-                    .crops
-                    .iter()
+                || params
+                    .farm
+                    .grown()
+                    .filter_map(|ci| catalog.crops.get(ci))
                     .any(|c| c.good == g || c.seed_good == g)
                 || ever_made(g)
         };

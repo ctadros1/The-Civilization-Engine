@@ -2233,15 +2233,9 @@ impl Population {
                     .sum()
             });
         let held = stock_kcal(&stores_now(x, now, params, goods), goods) + kept;
-        let harvest = ctx.catalog.crops.get(params.farm.crop).map_or(0.0, |crop| {
-            let fields = || self.fields_of(ctx.land, household);
-            let area: f64 = fields().map(Field::area_ha).sum();
-            if area <= 0.0 {
-                return 0.0;
-            }
-            let per_ha = farm::expected_yield_kg_ha(fields(), crop, now.day_index());
-            let kcal = goods.get(crop.good).map_or(0.0, |g| g.kcal_per_kg);
-            (per_ha - crop.seed_kg_per_ha).max(0.0) * area * kcal
+        let harvest = farm::Crops::of(ctx.catalog, params).map_or(0.0, |crops| {
+            let fields = self.fields_of(ctx.land, household);
+            farm::expected_harvest_kcal(&crops, fields, now.day_index())
         });
         Some(Outlook {
             held,
@@ -2288,8 +2282,8 @@ impl Population {
         };
         let need = x.members.len() as f64 * params.household.daily_kcal_per_person;
         let days = stock_kcal(&stores_now(x, now, params, goods), goods) / need.max(1.0);
-        let to_harvest = ctx.catalog.crops.get(params.farm.crop).map_or(0.0, |crop| {
-            farm::days_to_harvest(crop, self.fields_of(ctx.land, household), now.day_index())
+        let to_harvest = farm::Crops::of(ctx.catalog, params).map_or(0.0, |crops| {
+            farm::days_to_harvest(&crops, self.fields_of(ctx.land, household), now.day_index())
         });
         days < to_harvest || days < params.household.short_food_days
     }

@@ -36,7 +36,11 @@ test("the default dialog creates a world as before: no start, no culture", async
     // None is chosen first, with the kernel's starts and cultures offered after it.
     const start = page.getByLabel("Known techniques");
     await expect(start).toHaveValue("");
-    await expect(start.locator("option")).toHaveText(["None (the people profile's alone)", "Kilns and copper"]);
+    await expect(start.locator("option")).toHaveText([
+      "None (the people profile's alone)",
+      "Kilns and copper",
+      "Emmer and lentils",
+    ]);
     await expect(page.locator("#nw-start-description")).toContainText("what the people profile gives");
     await expect(page.locator("#nw-start-adds li")).toHaveCount(0);
     // One culture select, for the first band, none chosen.

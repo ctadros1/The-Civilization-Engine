@@ -265,10 +265,12 @@ impl Population {
     }
 
     /// The area household `household` of `members` needs to crop, hectares, as households plan
-    /// it themselves ([`farm::need_area_ha`]), at the yield its fields have given; 0 without a
-    /// crop.
+    /// it themselves ([`farm::need_area_ha`]), at the yield its fields of the grain have given,
+    /// and the ground it has under crops grown beside it, which stand in for some of the grain
+    /// (slice B20c); 0 without a crop.
     pub(super) fn need_ha(&self, ctx: &Ctx, household: PermanentId, members: usize) -> f64 {
-        let Some(crop) = ctx.catalog.crops.get(ctx.params.farm.crop) else {
+        let ci = ctx.params.farm.crop;
+        let Some(crop) = ctx.catalog.crops.get(ci) else {
             return 0.0;
         };
         let kcal = ctx
@@ -277,8 +279,10 @@ impl Population {
             .get(crop.good)
             .map_or(0.0, |g| g.kcal_per_kg);
         let fields = self.fields_of(ctx.land, household);
-        let expected = farm::expected_yield_kg_ha(fields, crop, ctx.now.day_index());
-        farm::need_area_ha(members, ctx.params, crop, kcal, expected)
+        let expected = farm::expected_yield_kg_ha(fields, crop, ci, ctx.now.day_index());
+        let instead = self.instead_kg(ctx, household);
+        farm::need_area_beside_ha(members, ctx.params, crop, kcal, expected, instead)
+            + self.second_ground_ha(ctx, household)
     }
 
     /// Whether a field is vacant under the regime: nobody may work it until it changes hands.
@@ -314,9 +318,14 @@ impl Population {
     ///   its own, and is worked until near ground replaces it (the owner's decision of
     ///   2026-12-17).
     ///
-    /// Only fields between crops change hands. Returns how many did.
+    /// Only fields between crops change hands. The need is for food, so a field under a crop
+    /// nobody eats neither counts toward it nor changes hands to meet it (slice B20a). Returns how
+    /// many did.
     pub(super) fn review_land(&mut self, ctx: &mut Ctx, settlement: PermanentId) -> usize {
         let (regime_use, lease_rules, now) = (ctx.regime.land_use, ctx.regime.lease, ctx.now);
+        let crops = farm::Crops::of(ctx.catalog, ctx.params);
+        let feeds = move |f: &Field| crops.is_none_or(|c| c.feeding(f).is_some());
+        let food_ha = move |f: &Field| if feeds(f) { f.rect.area_ha() } else { 0.0 };
         // A tenant that is no more leaves its field to its holder.
         for f in &mut ctx.land.fields {
             if let Party::Household(holder) = f.holder
@@ -343,7 +352,7 @@ impl Population {
         households.sort_by_key(|x| x.0);
         for f in &ctx.land.fields {
             if let Some(x) = households.iter_mut().find(|x| x.0 == f.household) {
-                x.3 += f.rect.area_ha();
+                x.3 += food_ha(f);
             }
         }
         let worked = |hh: &[(PermanentId, (f32, f32), f64, f64)], id: PermanentId| {
@@ -364,7 +373,7 @@ impl Population {
             else {
                 continue;
             };
-            let area = f.rect.area_ha();
+            let area = food_ha(f);
             let tenant_short = worked(&households, tenant).is_some_and(|(need, w)| w - area < need);
             let f = &mut ctx.land.fields[i];
             match lease_rules {
@@ -397,7 +406,7 @@ impl Population {
             .fields
             .iter()
             .enumerate()
-            .filter(|(_, f)| between_crops(f))
+            .filter(|(_, f)| between_crops(f) && feeds(f))
             .filter(|(_, f)| match regime_use {
                 LandUse::Need => f.holder == Party::Settlement(settlement),
                 LandUse::Holder => {

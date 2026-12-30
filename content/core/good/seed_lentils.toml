@@ -1,0 +1,19 @@
+# Lentils kept for sowing: the same as `lentils`, kept apart, boiled only in hunger, and never the
+# seed for the ground its people mean to sow (research 08-01 §1.5, 08-02 §10).
+kind = "good"
+id = "core:good/seed_lentils"
+name = "Seed lentils"
+purpose = "food"
+kcal_per_kg = 3460.0
+half_life_days = 1560.0
+sheltered_half_life_days = 4932.0 # as `grain`
+eaten = "cooked"
+cook_wood_kg = 1.8 # as `lentils`
+shared = false
+reserve_for = "core:good/lentils"
+
+# How it burns (ADR-0022 §5; content API 81).
+# As grain: half lost under a fully involved roof (a design prior).
+[fire]
+catch_kw_m2 = 0.0
+burns = 0.5

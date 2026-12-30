@@ -888,6 +888,7 @@ fn a_field(
                 kg_per_ha: 300.0,
                 limit,
                 sown_share: 1.0,
+                crop: 0,
             }],
         },
         last_flood_depth_cm: 0,
@@ -1122,6 +1123,7 @@ fn the_fields_household_takes_the_flow_only_after_its_soil_held_a_harvest_back()
         kg_per_ha: 300.0,
         limit: Limit::Soil,
         sown_share: 1.0,
+        crop: 0,
     };
     // Held back by the soil, but three years since: the field is not farmed now.
     set_record(&mut sim, vec![soil_held(year - 3)]);
@@ -1147,6 +1149,7 @@ fn the_fields_household_takes_the_flow_only_after_its_soil_held_a_harvest_back()
                 kg_per_ha: 900.0,
                 limit: Limit::Season,
                 sown_share: 1.0,
+                crop: 0,
             },
         ],
     );

@@ -712,6 +712,26 @@ fn add_family(
     {
         *seed += members * params.band.seed_kg_per_person;
     }
+    // And seed for what their people grow beside it (slice B20c): for its whole fields, sown first
+    // on ground that has borne the grain, so with what a further year in store takes of it.
+    for second in &params.farm.second {
+        let Some(crop) = ctx.catalog.crops.get(second.crop) else {
+            continue;
+        };
+        let good = |g: usize| ctx.catalog.goods.get(g);
+        let kcal = good(crop.good).map_or(0.0, |g| g.kcal_per_kg);
+        let half_life = good(crop.seed_good).map_or(0.0, |g| g.half_life_days);
+        let share = farm::second_share_ha(family.len(), params, crop, kcal, second.share);
+        let fields = farm::whole_fields_ha(share, params);
+        let year = if half_life > 0.0 {
+            (365.0 / half_life).exp2()
+        } else {
+            1.0
+        };
+        if let Some(seed) = stores.get_mut(crop.seed_good) {
+            *seed += farm::seed_to_keep(fields, crop, half_life, now.day_index()) * year;
+        }
+    }
     // And the tools their work needs (ADR-0006 §1), but for those that stay where they are made
     // (an oven), which they build where they settle.
     let ages: Vec<f64> = family.iter().map(|m| m.age).collect();
@@ -1906,6 +1926,7 @@ pub(crate) mod tests {
             climbing: crate::climb::ClimbParams::default(),
             farm: FarmParams {
                 crop: 0,
+                second: Vec::new(),
                 grain_share: 0.75,
                 plan_yield_share: 0.8,
                 loss_share: 0.0,

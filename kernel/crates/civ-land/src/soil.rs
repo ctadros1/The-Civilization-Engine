@@ -64,12 +64,14 @@ impl SoilParams {
         (self.fast_n_kg_ha * g, self.slow_n_kg_ha * g)
     }
 
-    /// The grain a year's supply of `supply_kg_ha` lets a crop give, kg/ha.
+    /// The grain a year's supply of `supply_kg_ha` lets a crop give, kg/ha: what a crop fixes from
+    /// the air it does not ask of the soil ([`CropParams::soil_n`]).
     pub fn allows_kg_ha(&self, supply_kg_ha: f64, crop: &CropParams) -> f64 {
-        if crop.crop_n <= 0.0 {
+        let per_kg = crop.soil_n();
+        if per_kg <= 0.0 {
             return f64::INFINITY;
         }
-        supply_kg_ha.max(0.0) * self.uptake_share / crop.crop_n
+        supply_kg_ha.max(0.0) * self.uptake_share / per_kg
     }
 }
 
@@ -99,10 +101,14 @@ pub struct HarvestRecord {
     /// The share of the field sown for it: 1 for a whole field, less for a share kept at the
     /// sowing window's close (`docs/briefs/partial-sowing.md` §3.6).
     pub sown_share: f32,
+    /// The crop it was of, by index in the content's crops: a field may change crop
+    /// ([`crate::Field::turn_to`]), and what it gave under one says nothing of another (slice
+    /// B20b).
+    pub crop: u16,
 }
 
 impl HarvestRecord {
-    /// The grain it gave from a field of `area_ha` hectares, kilograms: its yield a hectare
+    /// What it gave from a field of `area_ha` hectares, kilograms: its yield a hectare
     /// sown over the share sown.
     pub fn kg(&self, area_ha: f64) -> f64 {
         f64::from(self.kg_per_ha) * area_ha * f64::from(self.sown_share)
@@ -188,7 +194,9 @@ impl FieldSoil {
     /// season and soil allowed, before what it lost standing ripe) and `taken_kg_ha` was carried
     /// home, held back by `limit`. Its grain and the straw carried home take their nitrogen from
     /// the field; the rest of what it took up, its roots and stubble and what it shed, returns to
-    /// the fast pool. Returns the nitrogen carried off, kg/ha.
+    /// the fast pool, with what a pulse fixed from the air ([`CropParams::fixed_n`]) in it.
+    /// Returns the nitrogen carried off, kg/ha. The harvest is recorded as one of
+    /// the content's first crop: where a world has more, [`FieldSoil::harvested_sown`].
     pub fn harvested(
         &mut self,
         crop: &CropParams,
@@ -197,16 +205,19 @@ impl FieldSoil {
         limit: Limit,
         year: i32,
     ) -> f64 {
-        self.harvested_sown(crop, grown_kg_ha, taken_kg_ha, limit, year, 1.0)
+        self.harvested_sown(crop, 0, grown_kg_ha, taken_kg_ha, limit, year, 1.0)
     }
 
-    /// [`FieldSoil::harvested`] for a crop grown on a share `sown_share` of the field: the
+    /// [`FieldSoil::harvested`] for crop `ci` of the content's (`crop` its parameters), grown on
+    /// a share `sown_share` of the field: the
     /// nitrogen per hectare of the field as there (the unsown share took up none), and the
     /// harvest recorded per hectare sown, with its share beside it, so that what people expect
     /// of the ground is not lowered by a year part-sown.
+    #[allow(clippy::too_many_arguments)]
     pub fn harvested_sown(
         &mut self,
         crop: &CropParams,
+        ci: u16,
         grown_kg_ha: f64,
         taken_kg_ha: f64,
         limit: Limit,
@@ -227,6 +238,7 @@ impl FieldSoil {
             kg_per_ha: (if share > 0.0 { taken / share } else { taken }) as f32,
             limit,
             sown_share,
+            crop: ci,
         });
         off
     }
@@ -326,6 +338,86 @@ pub(crate) mod tests {
             assert!((pools - released - total(&s)).abs() < 1e-2);
             assert!(s.fast_n >= 0.0 && s.slow_n >= 0.0 && s.supply_n >= 0.0);
         }
+    }
+
+    /// A pulse of about the yield and nitrogen the content gives its own: a crop that fixes four
+    /// fifths of what it takes up.
+    fn pulse() -> CropParams {
+        CropParams {
+            id: "core:crop/lentil".into(),
+            yield_kg_per_ha: 500.0,
+            grain_n: 0.0387,
+            crop_n: 0.08,
+            fixed_n: 0.8,
+            ..crop()
+        }
+    }
+
+    /// What a pulse takes up is the soil's and the air's, and nothing else (research 03-04 §2.4):
+    /// the soil gives its supply's share, the air what is fixed, and what is not carried off is
+    /// back in the soil.
+    #[test]
+    fn a_pulse_adds_what_it_fixes_and_nothing_more() {
+        let (p, c) = (params(), pulse());
+        let mut s = FieldSoil::native(&p, 1.0);
+        for year in 0..30 {
+            let before = total(&s) + f64::from(s.supply_n);
+            let grown = s.allows_kg_ha(&p, &c).min(c.yield_kg_per_ha);
+            let off = s.harvested(&c, grown, grown, Limit::Season, year);
+            let (from_soil, fixed) = (grown * c.soil_n(), grown * c.crop_n * c.fixed_n);
+            assert!(from_soil <= f64::from(s.supply_n) * p.uptake_share + 1e-6);
+            assert!(fixed > off, "a pulse fixes more than its grain carries off");
+            let lost = f64::from(s.supply_n) - from_soil;
+            assert!(
+                (before + fixed - off - lost - total(&s)).abs() < 1e-2,
+                "year {year}"
+            );
+            s.turn(&p, 1.0, year + 1);
+        }
+        // Without its share from the air the same crop asks five times as much of the soil.
+        let grass = CropParams {
+            fixed_n: 0.0,
+            ..pulse()
+        };
+        let s = FieldSoil::native(&p, 1.0);
+        let ratio = s.allows_kg_ha(&p, &c) / s.allows_kg_ha(&p, &grass);
+        assert!((ratio - 5.0).abs() < 1e-9, "{ratio}");
+    }
+
+    /// Three equal worn fields, one rested, one under a pulse, one under the grain, each cropped
+    /// with the grain the year after: rest brings the most back, the pulse less, the grain none.
+    #[test]
+    fn after_worn_ground_rest_does_most_and_a_pulse_more_than_grain() {
+        let (p, grain, pulse) = (params(), crop(), pulse());
+        let mut worn = FieldSoil::native(&p, 1.0);
+        for year in 0..40 {
+            let grown = worn.allows_kg_ha(&p, &grain).min(grain.yield_kg_per_ha);
+            worn.harvested(&grain, grown, grown, Limit::Season, year);
+            worn.turn(&p, 1.0, year + 1);
+        }
+        let now = worn.allows_kg_ha(&p, &grain);
+        assert!(now < grain.yield_kg_per_ha, "the ground is worn: {now}");
+        let after = |crop: Option<(&CropParams, u16)>| {
+            let mut s = worn.clone();
+            if let Some((c, ci)) = crop {
+                let grown = s.allows_kg_ha(&p, c).min(c.yield_kg_per_ha);
+                s.harvested_sown(c, ci, grown, grown, Limit::Soil, 40, 1.0);
+            }
+            s.turn(&p, 1.0, 41);
+            s.allows_kg_ha(&p, &grain)
+        };
+        let (rested, pulsed, cropped) = (
+            after(None),
+            after(Some((&pulse, 1))),
+            after(Some((&grain, 0))),
+        );
+        assert!(
+            rested > pulsed && pulsed > cropped,
+            "rested {rested}, pulse {pulsed}, grain {cropped}"
+        );
+        // The pulse does a part of what rest does, not nearly all of it.
+        let part = (pulsed - cropped) / (rested - cropped);
+        assert!((0.2..0.75).contains(&part), "{part}");
     }
 
     #[test]

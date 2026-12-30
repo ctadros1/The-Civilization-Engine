@@ -48,7 +48,8 @@ fn upper_first(text: &str) -> String {
 }
 
 /// What `start` adds to what founders bring, one sentence each: each technique with the share
-/// who also know it, then each skill level it gives those who bring its work.
+/// who also know it, then each skill level it gives those who bring its work, then each crop
+/// households grow beside their grain.
 pub fn start_adds(content: &ContentRegistry, start: &StartDef) -> Vec<String> {
     let catalog = &content.catalog;
     let mut out = Vec::new();
@@ -69,6 +70,17 @@ pub fn start_adds(content: &ContentRegistry, start: &StartDef) -> Vec<String> {
         let name = lower_first(&skill.name);
         out.push(format!(
             "Those who know its {name} work bring {name} at {from:.2} to {to:.2}"
+        ));
+    }
+    for second in &start.crops {
+        let Some(crop) = catalog.crops.get(second.crop) else {
+            continue;
+        };
+        out.push(format!(
+            "Households also grow {}, for up to {:.0}% of the food they plan to grow, and bring \
+             seed for it",
+            lower_first(&crop.name),
+            second.share * 100.0
         ));
     }
     out

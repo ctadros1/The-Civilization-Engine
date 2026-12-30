@@ -1,0 +1,23 @@
+# Dry lentils, 3,460 kcal/kg (research 05-02 §2.5): boiled as they are, with no quern. They keep
+# as grain does in the same store (08-02 §7.1 gives one range for poorly kept crops; a design
+# prior for pulses).
+kind = "good"
+id = "core:good/lentils"
+name = "Lentils"
+purpose = "food"
+kcal_per_kg = 3460.0
+half_life_days = 1560.0
+sheltered_half_life_days = 4932.0 # as `grain`
+eaten = "cooked"
+# Firewood a kilogram takes cooked on an open fire (research 08-24 §6; content API 237): pulses take
+# 0.6 kg of wood a kilogram cooked.
+# NUDGE (2026-12-30): three parts cooked to one dry, as 08-24 §7 has whole grain boiled.
+cook_wood_kg = 1.8
+shared = false
+reserve_for = ""
+
+# How it burns (ADR-0022 §5; content API 81).
+# As grain: half lost under a fully involved roof (a design prior).
+[fire]
+catch_kw_m2 = 0.0
+burns = 0.5

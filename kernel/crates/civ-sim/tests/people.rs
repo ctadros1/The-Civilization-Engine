@@ -4000,6 +4000,90 @@ fn a_hand_out_for_hire_carries_the_sheaves_home_and_is_paid_for_the_hours_they_t
     );
 }
 
+/// A second crop threshed keeps back seed for its own ground, and no more (slice B20a): a quarter
+/// or so of a hectare under a made-up pulse is not taken for the household's whole food, which
+/// would have kept its harvest back whole as seed.
+#[test]
+fn a_second_crop_threshed_keeps_back_the_seed_its_own_ground_asks() {
+    let (mut sim, employer, fields) = sheaves_in_the_window();
+    let field = fields[0];
+    let (food, seed, pulse) = {
+        let rules = sim
+            .rules_mut_for_tests()
+            .expect("the world's rules are its own");
+        let good = |id: &str| {
+            let at = rules.catalog.goods.iter().position(|g| g.id == id);
+            at.expect("a core good")
+        };
+        // Its food is as wild plant food, and its seed keeps: a good that loses nothing in store.
+        let (food, seed) = (
+            good("core:good/wild_plant_food"),
+            good("core:good/toolstone"),
+        );
+        let mut crop = rules.catalog.crops[rules.people.farm.crop].clone();
+        crop.id = "test:crop/pulse".into();
+        crop.good = food;
+        crop.seed_good = seed;
+        crop.seed_kg_per_ha = 40.0;
+        crop.thresh_h_per_kg = 0.01;
+        crop.straw = None;
+        rules.catalog.crops.push(crop);
+        (food, seed, rules.catalog.crops.len() - 1)
+    };
+    let now = sim.now();
+    let mut area = 0.0;
+    for f in sim.land_mut_for_tests().fields.iter_mut() {
+        if f.id == field {
+            area = f.area_ha();
+            f.crop = pulse as u16;
+            f.stage = civ_land::FieldStage::Reaped;
+            f.stage_since = now;
+            f.work_h = 0.0;
+            f.lease = None;
+            f.reserved = None;
+            (f.sheaves_kg, f.home_kg) = (0.0, 60.0);
+        }
+    }
+    let wanted = area * 40.0;
+    assert!(
+        wanted > 0.0 && wanted < 30.0,
+        "{area} ha asks {wanted} kg of its 60 kg"
+    );
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == employer {
+            (x.stores[food], x.stores[seed]) = (0.0, 0.0);
+        }
+    }
+    sim.people_mut_for_tests().forget_views();
+    let hand = sim
+        .people()
+        .people
+        .iter()
+        .filter(|(_, p)| p.household != employer)
+        .filter(|(_, p)| (20.0..=50.0).contains(&p.age_years(sim.now())))
+        .map(|(_, p)| p.id)
+        .min()
+        .expect("a grown neighbour");
+    sim.with_ctx_for_tests(|pop, ctx| pop.hired_field_work_for_tests(ctx, hand, field, 240));
+    let left = sim
+        .land()
+        .fields
+        .iter()
+        .find(|f| f.id == field)
+        .map(|f| f.home_kg);
+    assert_eq!(left, Some(0.0), "all threshed");
+    let x = sim.people().household(employer).expect("the household");
+    let (kept, eaten) = (x.stores[seed], x.stores[food]);
+    assert!(
+        (kept - wanted).abs() < 1e-6,
+        "kept {kept} kg of seed for ground that asks {wanted}"
+    );
+    assert!(
+        eaten > 0.0 && eaten <= 60.0 - kept + 1e-6,
+        "the rest is food, less the thresher's pay: {eaten}"
+    );
+}
+
 /// Coverage (the twenty-third pass): the sowing wage counts the harvest's carrying home as the
 /// reaping wage does (2026-12-01): the custom's share of the grain the field to sow is expected to
 /// give over the hours still needed to bring it in, its loads' walks from the employer's home

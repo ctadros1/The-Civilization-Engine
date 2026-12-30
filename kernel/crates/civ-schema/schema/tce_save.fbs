@@ -865,6 +865,10 @@ table Field {
   // harvests were all whole.
   sown_share: float = 1.0 (id: 36);
   record_sown: [float] (id: 37);
+  // Schema 240 (slice B20b): the crop each entry of `record` was of, by index in `Fields.crops`.
+  // Written only when one was of another crop than the field's now; absent in older saves, whose
+  // fields never changed crop, so every harvest was of the field's own.
+  record_crops: [ushort] (id: 38);
 }
 
 table Fields {

@@ -398,9 +398,10 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
     // calculation's two slots of an impression), 230 (the two slots, before ferry stage 2's
     // holds), 231 (the holds, before a sewer's leaked mass), 232 (the leaked mass, before the rows
     // people and households stand in), 234 (the rows, before the deposit rules laid were counted)
-    // 235 (the count, before a day's work of the drives was kept) and 236 (that work, before
-    // households' tallies) of this world made without one: each loads, with no start, and is saved
-    // again at the current schema.
+    // 235 (the count, before a day's work of the drives was kept), 236 (that work, before
+    // households' tallies), 237 (the tallies, before the crop of each harvest) and 240 (that crop,
+    // before laws and elections long over kept counts) of this world made without one: each loads,
+    // with no start, and is saved again at the current schema.
     for version in [
         persist::SCHEMA_V225,
         persist::SCHEMA_V226,
@@ -414,6 +415,7 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
         persist::SCHEMA_V235,
         persist::SCHEMA_V236,
         persist::SCHEMA_V237,
+        persist::SCHEMA_V240,
     ] {
         info.schema_version = version;
         let old = tempfile::tempdir().expect("tempdir");
@@ -441,8 +443,9 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
     // Nothing past this build's schema, nor a number claimed by work not in it, is guessed at: each
     // is refused. (230, the number this start held before it was taken as 227, is now the
     // crowding calculation's, and loads above; 231 is ferry stage 2's holds, 232 a sewer's leaked
-    // mass, 234 the rows people and households stand in, 235 the deposit rules laid and 236 a day's
-    // work of the drives, and all load above.)
+    // mass, 234 the rows people and households stand in, 235 the deposit rules laid, 236 a day's
+    // work of the drives, 237 households' tallies and 240 the crop of each harvest, and all load
+    // above.)
     for version in persist::SCHEMA_CLAIMED_ELSEWHERE
         .into_iter()
         .chain([SAVE_SCHEMA_VERSION + 1, SAVE_SCHEMA_VERSION + 2])

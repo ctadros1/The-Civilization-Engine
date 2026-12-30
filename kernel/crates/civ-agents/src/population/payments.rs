@@ -458,22 +458,16 @@ impl Population {
         };
         let paid = goods.iter().map(|&(g, kg)| kg * kcal(g)).sum();
         let settlement = self.polities.iter().find(|p| p.id == payer)?.settlement;
-        let crop = catalog.crops.get(params.farm.crop);
+        let crops = farm::Crops::of(catalog, params);
         let (mut output, mut need) = (0.0, 0.0);
         for x in self.households_in(settlement) {
             if x.members.is_empty() {
                 continue;
             }
             need += x.members.len() as f64 * params.household.daily_kcal_per_person * 365.0;
-            let Some(crop) = crop else {
-                continue;
-            };
-            let fields = || self.fields_of(land, x.id);
-            let area: f64 = fields().map(Field::area_ha).sum();
-            if area > 0.0 {
-                let per_ha = farm::expected_yield_kg_ha(fields(), crop, now.day_index());
-                let k = catalog.goods.get(crop.good).map_or(0.0, |g| g.kcal_per_kg);
-                output += (per_ha - crop.seed_kg_per_ha).max(0.0) * area * k;
+            if let Some(crops) = crops {
+                let fields = self.fields_of(land, x.id);
+                output += farm::expected_harvest_kcal(&crops, fields, now.day_index());
             }
         }
         Some(Burden {

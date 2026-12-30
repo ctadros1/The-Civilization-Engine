@@ -747,11 +747,11 @@ impl Population {
                 make::give(recipe, &mut after, goods, u, q);
             }
             if !running {
-                started = make::start(recipe, &mut after, goods, units, false, None);
+                started = make::start(recipe, &mut after, goods, units, false, &[]);
             }
             turned = started;
         } else {
-            turned = make::apply(recipe, &mut after, goods, units, quality, false, None);
+            turned = make::apply(recipe, &mut after, goods, units, quality, false, &[]);
         }
         for (kg, a) in after.iter_mut().zip(&aside) {
             *kg += a;

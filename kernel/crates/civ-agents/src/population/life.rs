@@ -767,7 +767,7 @@ impl Population {
         self.moves_at_midnight(ctx, day);
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let h = &params.household;
-        let crop = ctx.catalog.crops.get(params.farm.crop);
+        let crops = farm::Crops::of(ctx.catalog, params);
         let mut ids: Vec<PermanentId> = self.households.iter().map(|(_, x)| x.id).collect();
         ids.sort_unstable();
         // Per settlement, what its households could spare and how many are out of food, worked
@@ -820,13 +820,15 @@ impl Population {
                 continue;
             }
             let fields = || self.fields_of(ctx.land, household);
-            let coming = crop.is_some_and(|c| {
-                fields().any(|f| match f.stage {
-                    FieldStage::Sown => {
-                        (f.ripe_day(c) - day) as f64 <= h.leave_unless_ripe_within_days
-                    }
-                    FieldStage::Reaped => true,
-                    _ => false,
+            let coming = crops.is_some_and(|c| {
+                fields().any(|f| {
+                    c.feeding(f).is_some_and(|own| match f.stage {
+                        FieldStage::Sown => {
+                            (f.ripe_day(own) - day) as f64 <= h.leave_unless_ripe_within_days
+                        }
+                        FieldStage::Reaped => true,
+                        _ => false,
+                    })
                 })
             });
             if coming {
@@ -867,7 +869,7 @@ impl Population {
                         0.0
                     }
                 });
-            let wait = crop.map_or(365.0, |c| farm::days_to_harvest(c, fields(), day));
+            let wait = crops.map_or(365.0, |c| farm::days_to_harvest(&c, fields(), day));
             let reach = (food + (spare + relief) / short) / need.max(1.0);
             let covers = reach / wait.max(1.0);
             // Its outlook is short: what it holds and may be spared covers less than
@@ -1557,11 +1559,9 @@ impl Population {
         let held = stock_kcal(&stores_now(x, now, params, &catalog.goods), &catalog.goods);
         let food_days = held / eaten.max(1.0);
         // Where nothing is grown, food is wanted for the year round.
-        let wait_days = catalog
-            .crops
-            .get(params.farm.crop)
+        let wait_days = farm::Crops::of(catalog, params)
             .map_or(DAYS_PER_YEAR as f64, |c| {
-                farm::days_to_harvest(c, self.fields_of(land, x.id), now.day_index())
+                farm::days_to_harvest(&c, self.fields_of(land, x.id), now.day_index())
             })
             .max(1.0);
         let (living, age) = (self.children_living(w.id, man.id), w.age_years(now));

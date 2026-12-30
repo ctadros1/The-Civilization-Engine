@@ -55,7 +55,9 @@ describe("calendar", () => {
       keepingUpText({ words, achievedSpeed, owedSeconds }, 96);
     // Nothing told: paused, an Accelerated speed, Max or an older host.
     expect(keepingUpText(null, 96)).toBe("");
-    expect(pace("keeping pace", 96, 0.4)).toBe("keeping pace");
+    // The achieved speed and what is owed are told in every state, keeping pace too.
+    expect(pace("keeping pace", 96, 0.4)).toBe("keeping pace · 1.0× · 0 s owed");
+    expect(pace("keeping pace", 120, 1.8)).toBe("keeping pace · 1.3× · 2 s owed");
     expect(pace("behind", 38.4, 12.4)).toBe("behind · 0.4× · 12 s owed");
     expect(pace("behind", 4.8, 30)).toBe("behind · 0.05× · 30 s owed");
     expect(pace("catching up", 120, 3)).toBe("catching up · 1.3× · 3 s owed");

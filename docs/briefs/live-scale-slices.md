@@ -69,7 +69,7 @@ On `claude/clock-says-its-pace` (written 2026-12-25, built and run 2026-12-30).
 
 - **The Sim and the engine.** An advance may stop between any two pieces of work. The host lives for 40 ms, answers every waiting message, and goes on. Saves and changes by the observer's hand first finish the minute begun, or in Accelerated mode wait for the midnight. Running ahead lives in the same slices.
 - **Viewers.** A connection says when it comes and goes; the C interface counts as one while it is linked. While nobody watches, a Detailed world makes no snapshots. **An Accelerated one still makes its midnights',** at most ten a second: part way through a day there is nothing that may be shown, and a newcomer must be shown something at once. A newcomer is sent the welcome, the viewers and the recent events first, then a snapshot made after they came, or the last midnight's.
-- **The wire and the web.** `Snapshot.pace` carries the achieved speed, the seconds owed and the word. It is absent while paused, while running ahead, at 60x, 600x and Max, and from older hosts. The web shows it beside the clock and moves people at the achieved speed.
+- **The wire and the web.** `Snapshot.pace` carries the achieved speed, the seconds owed and the word. It is absent while paused, while running ahead, at 60x, 600x and Max, and from older hosts. The web shows all three beside the clock, keeping pace or not, and moves people at the achieved speed.
 
 **The proof, item by item.**
 

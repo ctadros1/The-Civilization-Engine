@@ -14680,8 +14680,10 @@ L02's first part").** Wire 1.125 → 1.126, additive. No save, content or life c
 can stop, wired").
 
 - **What a viewer sees:** the host answers between two pieces of work, also in a town's waking minutes. At
-  1x to 10x the bar says beside the clock "keeping pace", or "catching up" or "behind" with the speed the
-  world is really lived at and the real time it is owed, and people on the map walk at that speed.
+  1x to 10x the bar says beside the clock "keeping pace", "catching up" or "behind", always with the speed
+  the world is really lived at and the real time it is owed ("keeping pace · 1.0× · 0 s owed"), and people
+  on the map walk at that speed. Until the review of 2026-12-30 "keeping pace" stood alone, against the
+  brief's target that the achieved speed is always shown.
 - **The Sim** (`civ-sim/src/lib.rs`): `advance_minutes_or_stop`, `advance_by_day_or_stop`,
   `advance_paid_or_stop` and `settle_or_stop` ask a check after each piece of work. `part_way`,
   `rests_at_midnight`, `minutes_to_rest` and `minutes_to_midnight` tell the two ways of standing part way
@@ -14716,7 +14718,8 @@ can stop, wired").
   `a_save_from_before_the_rows_were_kept_loads_and_goes_its_own_way`, one of the fifteen named below);
   `civ-host smoke` (10 worlds). Web: build, 342 unit tests, and the
   browser's `speeds`, `viewers`, `skip`, `observer` and `people`, run on the Chromium installed here (build
-  1243), not the one the pinned Playwright asks for. **Left to the homelab chain:** every other scene
+  1243), not the one the pinned Playwright asks for; after the review's change to the pace line, which
+  touched only the web, the build, the unit tests, `speeds` and `viewers` again. **Left to the homelab chain:** every other scene
   module, the other browser tests and the dashboards. Fifteen scenes were red on the base this was built on;
   they are mended on `claude/batch-1225a-next`, which is not merged here, so the one red above was not run with
   its mend.

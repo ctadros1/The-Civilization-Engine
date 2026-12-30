@@ -59,13 +59,12 @@ export function formatSpeed(speed: number, speed1x: number): string {
 }
 
 /**
- * How the world keeps up with the speed chosen (wire 1.126): "keeping pace", or with what it is
- * really lived at and the real time it is owed, "behind · 0.4× · 12 s owed". Nothing where the host
- * tells nothing.
+ * How the world keeps up with the speed chosen (wire 1.126), always with the speed it is really lived
+ * at, once known, and the real time it is owed: "keeping pace · 1.0× · 0 s owed", "behind · 0.4× ·
+ * 12 s owed". Nothing where the host tells nothing.
  */
 export function keepingUpText(pace: WorldPace | null, speed1x: number): string {
   if (!pace) return "";
-  if (pace.words === "keeping pace") return pace.words;
   const parts = [pace.words];
   if (pace.achievedSpeed !== null) {
     const multiple = pace.achievedSpeed / speed1x;

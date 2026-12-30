@@ -51,7 +51,10 @@ test("Max lives a day at a time and 10x goes back to the minute", async ({ page 
       undefined,
       { timeout: 60_000 },
     );
-    await expect(page.locator("#pace")).toHaveText(/^(keeping pace|(catching up|behind) · .+ s owed)$/);
+    // In every state, keeping pace too, with the speed really lived at and what is owed.
+    await expect(page.locator("#pace")).toHaveText(
+      /^(keeping pace|catching up|behind) · [\d.]+× · \d+ s owed$/,
+    );
     const pace = (await page.evaluate(() => window.__TCE__.state().pace))!;
     expect(pace.achievedSpeed ?? 1).toBeGreaterThan(0);
     expect(pace.owedSeconds).toBeLessThanOrEqual(30);

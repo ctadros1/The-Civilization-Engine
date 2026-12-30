@@ -195,7 +195,7 @@ pub fn evidence(
         levies_kept += l.compliance.evaded;
     }
     let mut offices: Vec<OfficeEvidence> = Vec::new();
-    for l in polity.laws.iter().filter(|l| {
+    for l in polity.all_laws().filter(|l| {
         l.holder.is_some() && matches!(l.status, LawStatus::InForce | LawStatus::Lapsed)
     }) {
         let title = policies

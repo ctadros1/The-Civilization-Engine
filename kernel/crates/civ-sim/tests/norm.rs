@@ -108,6 +108,7 @@ fn a_store_in_force(sim: &mut Sim) {
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
         body: None,
     });
 }

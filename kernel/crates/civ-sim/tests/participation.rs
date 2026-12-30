@@ -150,6 +150,7 @@ fn case_waiting(sim: &mut Sim, accuser: &Household, accused: &Household) {
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     };
     // Known since well before the review looks back: learning it brings nobody to the review.
     for &a in &everyone {

@@ -405,6 +405,7 @@ fn a_law(sim: &mut Sim, kind: civ_agents::polity::PolicyKind) -> (PermanentId, P
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     };
     for &a in &adults {
         law.learn(a, now.day_index());

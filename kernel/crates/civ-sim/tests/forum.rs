@@ -139,6 +139,7 @@ fn law(sim: &mut Sim, template: &str, holder: Option<PermanentId>) -> PermanentI
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     };
     for &a in &everyone {
         law.learn(a, now.day_index());

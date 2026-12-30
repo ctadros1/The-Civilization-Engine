@@ -188,20 +188,20 @@ pub fn case_text_for_tests(sim: &Sim, case: u32) -> Option<String> {
 pub(crate) fn challenge_text(sim: &Sim, c: &civ_agents::crime::Case) -> String {
     let pop = &sim.people;
     let policies = &sim.rules.catalog.policies;
-    let laws = || pop.polities.iter().flat_map(|p| &p.laws);
+    let law_of = |id: civ_core::PermanentId| pop.polities.iter().find_map(|p| p.law(id));
     let words_of = |id: civ_core::PermanentId| {
-        laws().find(|l| l.id == id).map_or_else(
+        law_of(id).map_or_else(
             || "a law".to_owned(),
             |l| civ_agents::polity::law_words(l, policies, &|p| pop.name_of(p)),
         )
     };
     let limit = c
         .challenge
-        .and_then(|lid| laws().find(|l| l.id == lid))
+        .and_then(law_of)
         .and_then(|l| policies.get(usize::from(l.policy))?.limit)
         .map_or_else(|| "a limit".to_owned(), |l| l.words());
     let forum = c.forum.and_then(|f| {
-        let law = laws().find(|l| l.id == f)?;
+        let law = law_of(f)?;
         let def = policies.get(usize::from(law.policy))?.forum.as_ref()?;
         let holder = law.holder.map(|h| pop.name_of(h));
         let w = civ_agents::forum::hearers_words(def, holder.as_deref());
@@ -245,11 +245,7 @@ pub(crate) fn case_text(sim: &Sim, c: &civ_agents::crime::Case) -> String {
     };
     // Who was to hear it: the gathering, or a forum (M7b slice BR).
     let forum = c.forum.and_then(|f| {
-        let law = pop
-            .polities
-            .iter()
-            .flat_map(|p| &p.laws)
-            .find(|l| l.id == f)?;
+        let law = pop.polities.iter().find_map(|p| p.law(f))?;
         let def = sim
             .rules
             .catalog
@@ -293,8 +289,7 @@ pub(crate) fn case_text(sim: &Sim, c: &civ_agents::crime::Case) -> String {
     let stubble = pop
         .polities
         .iter()
-        .flat_map(|p| &p.laws)
-        .find(|l| l.id == c.law)
+        .find_map(|p| p.law(c.law))
         .is_some_and(|l| l.kind == civ_agents::polity::PolicyKind::KeepStubble);
     let did = if c.building.is_some() {
         format!("{accused}'s household built on ground the plan reserves")

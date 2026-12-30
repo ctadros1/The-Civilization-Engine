@@ -106,13 +106,13 @@ impl Population {
     /// (M6c slice BM), with the polity still deciding that holds it, if any: one `pi` does not
     /// hold already. The first such band in the order called.
     pub(super) fn held_by(&self, pi: usize) -> Option<(PermanentId, Option<usize>)> {
-        let laws = &self.polities[pi].laws;
+        let polity = &self.polities[pi];
         self.order.bands.iter().find_map(|b| {
             if b.stage != crate::war::BandStage::Holding || b.held.is_none() {
                 return None;
             }
             let law = b.law?;
-            laws.iter().find(|l| l.id == law)?;
+            polity.law(law)?;
             let at = self.household(b.target)?.settlement?;
             if self.polities[pi].holds(Some(at)) {
                 return None;

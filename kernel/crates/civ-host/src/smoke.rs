@@ -673,7 +673,7 @@ fn polity_problems(sim: &Sim) -> Vec<String> {
         }
     }
     for p in &pop.polities {
-        for l in &p.laws {
+        for l in p.all_laws() {
             let (present, support, oppose) = l.counts();
             // The custom as it stood when the law was decided: the last version begun before then
             // (an amendment is decided by the custom it replaces).
@@ -737,7 +737,7 @@ fn polity(sim: &Sim) -> Option<String> {
     let pop = sim.people();
     let policies = &sim.rules().catalog.policies;
     let kind = |l: &Law| policies.get(usize::from(l.policy)).map(|d| d.kind);
-    let laws: Vec<_> = pop.polities.iter().flat_map(|p| &p.laws).collect();
+    let laws: Vec<_> = pop.polities.iter().flat_map(|p| p.all_laws()).collect();
     if laws.is_empty() {
         return None;
     }
@@ -756,7 +756,7 @@ fn polity(sim: &Sim) -> Option<String> {
     } else {
         let share = sat
             .iter()
-            .map(|l| l.stances.len() as f64 / f64::from(l.eligible))
+            .map(|l| f64::from(l.counts().0) / f64::from(l.eligible))
             .sum::<f64>()
             / sat.len() as f64;
         let short = sat
@@ -797,8 +797,7 @@ fn polity(sim: &Sim) -> Option<String> {
             ));
         }
         let named: Vec<_> = p
-            .laws
-            .iter()
+            .all_laws()
             .filter(|l| kind(l) == Some(PolicyKind::KeepStore))
             .filter(|l| {
                 matches!(
@@ -821,8 +820,7 @@ fn polity(sim: &Sim) -> Option<String> {
         // The watch (M4b slice AC): what anyone could see of it, and what it did with takings it
         // saw (the truth).
         let watches: Vec<_> = p
-            .laws
-            .iter()
+            .all_laws()
             .filter(|l| kind(l) == Some(PolicyKind::KeepWatch))
             .filter(|l| matches!(l.status, LawStatus::InForce | LawStatus::Lapsed))
             .collect();
@@ -854,8 +852,7 @@ fn polity(sim: &Sim) -> Option<String> {
         }
         // Laws against taking (M4b slice AB): how many were put, and the one in force.
         let against: Vec<_> = p
-            .laws
-            .iter()
+            .all_laws()
             .filter(|l| kind(l) == Some(PolicyKind::AgainstTaking))
             .collect();
         if !against.is_empty() {
@@ -875,8 +872,7 @@ fn polity(sim: &Sim) -> Option<String> {
         // Amendments of the custom (M4c slice AF): how many were put and passed, and the custom
         // now when it changed.
         let amendments: Vec<_> = p
-            .laws
-            .iter()
+            .all_laws()
             .filter(|l| kind(l) == Some(PolicyKind::AmendBody))
             .collect();
         if !amendments.is_empty() {
@@ -897,8 +893,7 @@ fn polity(sim: &Sim) -> Option<String> {
         }
         // Curfews (M4b slice AD): how many were put, the one in force, and how it was kept.
         let curfews: Vec<_> = p
-            .laws
-            .iter()
+            .all_laws()
             .filter(|l| kind(l) == Some(PolicyKind::Curfew))
             .collect();
         if !curfews.is_empty() {
@@ -971,7 +966,7 @@ fn polity(sim: &Sim) -> Option<String> {
         let (weighed, stances) = pop
             .polities
             .iter()
-            .flat_map(|p| &p.laws)
+            .flat_map(|p| p.all_laws())
             .flat_map(|l| &l.stances)
             .fold((0usize, 0usize), |(w, n), r| {
                 (w + usize::from(r.values.abs() > margin), n + 1)
@@ -1001,7 +996,7 @@ fn polity(sim: &Sim) -> Option<String> {
                 let laws: Vec<_> = pop
                     .polities
                     .iter()
-                    .flat_map(|p| &p.laws)
+                    .flat_map(|p| p.all_laws())
                     .filter(|l| ideas.creed_of(l.id) == Some(k as u16))
                     .collect();
                 let passed = laws
@@ -1070,7 +1065,7 @@ fn polity(sim: &Sim) -> Option<String> {
     // the gathering made of those put to it.
     if !fs.petitions.is_empty() {
         let laws: Vec<&civ_agents::polity::Law> =
-            pop.polities.iter().flat_map(|p| &p.laws).collect();
+            pop.polities.iter().flat_map(|p| p.all_laws()).collect();
         let outcome = |p: &civ_agents::faction::Petition| {
             p.law
                 .and_then(|id| laws.iter().find(|l| l.id == id))
@@ -1155,7 +1150,7 @@ fn polity(sim: &Sim) -> Option<String> {
     let put: Vec<&civ_agents::polity::Law> = pop
         .polities
         .iter()
-        .flat_map(|p| &p.laws)
+        .flat_map(|p| p.all_laws())
         .filter(|l| l.issue == civ_agents::polity::IssueKind::Founding)
         .collect();
     if !put.is_empty() {

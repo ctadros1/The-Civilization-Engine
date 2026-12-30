@@ -7,8 +7,8 @@
 use super::*;
 use crate::decide::GatheringFacts;
 use crate::polity::{
-    Belief, Body, CustomVersion, Gathering, IssueKind, Law, LawStatus, Membership, MoveOption,
-    Outcome, Outlook, PolicyKind, Polity, RuleDeliberator, Stance, StanceRecord,
+    Belief, Body, CustomVersion, Gathering, IssueKind, Law, LawStatus, LetGo, Membership,
+    MoveOption, Outcome, Outlook, PolicyKind, Polity, RuleDeliberator, Stance, StanceRecord,
 };
 use crate::word::Blamed;
 
@@ -1805,8 +1805,7 @@ impl Population {
             return None;
         }
         let p = &self.polities[pi];
-        p.laws
-            .iter()
+        p.all_laws()
             .rev()
             .filter(|l| l.policy == policy)
             .find_map(|l| {
@@ -1838,8 +1837,7 @@ impl Population {
             // served out (§8 21, tenth; research 09-02 §8.6: removal before the term): ended by a
             // recall, or put out by another holder's law. Barred from this lot only.
             let removed = self.polities[pi]
-                .laws
-                .iter()
+                .all_laws()
                 .rev()
                 .filter(|l| l.policy == law.policy && l.id != law_id)
                 .find(|l| {
@@ -2480,14 +2478,18 @@ impl Population {
     /// yet weighed (M4c slice AI, step two): in force, decided before then, and neither an
     /// amendment nor a store that levies nothing already; none put to the new body to end it.
     fn inherited(&self, pi: usize, since: SimTime) -> Vec<&Law> {
-        let laws = &self.polities[pi].laws;
-        laws.iter()
+        let polity = &self.polities[pi];
+        polity
+            .laws
+            .iter()
             .filter(|l| l.status == LawStatus::InForce && l.decided.is_none_or(|t| t < since))
             .filter(|l| !matches!(l.kind, PolicyKind::AmendBody | PolicyKind::Repeal))
             .filter(|l| l.kind != PolicyKind::CommonStore || l.levy_share > 0.0)
             .filter(|l| {
-                !laws
+                !polity
+                    .laws
                     .iter()
+                    .chain(&polity.old_laws)
                     .any(|x| x.ends == Some(l.id) && x.issue == IssueKind::Founding)
             })
             .collect()
@@ -2943,9 +2945,7 @@ impl Population {
                 by: c.forum,
                 alone: c.forum.is_some_and(|f| {
                     polity
-                        .laws
-                        .iter()
-                        .find(|l| l.id == f)
+                        .law(f)
                         .and_then(|l| ctx.catalog.policies.get(usize::from(l.policy)))
                         .and_then(|d| d.forum.as_ref())
                         .is_some_and(|d| d.seat == crate::forum::ForumSeat::Holder)
@@ -2959,7 +2959,7 @@ impl Population {
                     .iter()
                     .map(|r| (r.person, r.household, r.stance))
                     .collect(),
-                kind: polity.laws.iter().find(|l| l.id == c.law).map(|l| l.kind),
+                kind: polity.law(c.law).map(|l| l.kind),
                 night: c.opened + 1,
                 // Heard at the midnight after the evening it sat.
                 heard_night: c.heard.map_or(c.opened, |t| t.day_index() - 1),
@@ -3059,10 +3059,7 @@ impl Population {
         // An end to a closing names its source too (backlog D): "an end to the closing of Wren's
         // household's well: people may draw there again".
         if law.kind == PolicyKind::Repeal {
-            let ended = self.polities[pi]
-                .laws
-                .iter()
-                .find(|l| Some(l.id) == law.ends)?;
+            let ended = law.ends.and_then(|e| self.polities[pi].law(e))?;
             if ended.kind != PolicyKind::CloseSource {
                 return None;
             }
@@ -3788,7 +3785,7 @@ impl Population {
                 .iter()
                 .filter(|c| !c.stances.is_empty())
                 .filter(|c| c.heard.is_some_and(|t| t >= custom_since))
-                .filter(|c| polity.laws.iter().any(|l| l.id == c.law))
+                .filter(|c| polity.law(c.law).is_some())
                 .filter_map(|c| {
                     let kept = if recent(c.heard) {
                         None
@@ -5905,6 +5902,7 @@ impl Population {
             ends,
             agreement: None,
             target: m.target,
+            let_go: LetGo::default(),
         };
         // A crossing names its site, as the settlement's people would build it now (M5c slice
         // AW, step three).
@@ -5996,9 +5994,8 @@ impl Population {
                     .iter()
                     .filter(|(law, _)| {
                         polity
-                            .laws
-                            .iter()
-                            .any(|l| l.id == *law && l.outcome == Some(Outcome::Passed))
+                            .law(*law)
+                            .is_some_and(|l| l.outcome == Some(Outcome::Passed))
                     })
                     .count();
                 polity.plans.push((
@@ -6274,7 +6271,7 @@ impl Population {
         // weighs, as its stake is already what it would bring over that law (M4c slice AH).
         let in_its_own_place = law
             .ends
-            .and_then(|e| self.polities[pi].laws.iter().find(|l| l.id == e))
+            .and_then(|e| self.polities[pi].law(e))
             .is_some_and(|l| {
                 l.status == LawStatus::InForce
                     && l.kind == kind
@@ -6289,13 +6286,13 @@ impl Population {
                 kind == PolicyKind::Repeal
                     || (kind == PolicyKind::CommonStore && law.levy_share <= 0.0)
             })
-            .and_then(|e| self.polities[pi].laws.iter().find(|l| l.id == e))
+            .and_then(|e| self.polities[pi].law(e))
             .map_or((policy, 1.0), |l| (l.policy, -1.0));
         // A law put in place of one in force of its kind and another template weighs what it does
         // to what they hold dear over what that one does.
         let replaces = law
             .ends
-            .and_then(|e| self.polities[pi].laws.iter().find(|l| l.id == e))
+            .and_then(|e| self.polities[pi].law(e))
             .filter(|l| l.status == LawStatus::InForce && l.kind == kind && l.policy != policy)
             .map(|l| l.policy);
         let w_position = params.opinion.w_position;
@@ -6307,7 +6304,7 @@ impl Population {
         // against its hearer as one against an office does against its holder (backlog D).
         let replaced = law
             .ends
-            .and_then(|e| self.polities[pi].laws.iter().find(|l| l.id == e))
+            .and_then(|e| self.polities[pi].law(e))
             .filter(|l| l.status == LawStatus::InForce)
             .and_then(|l| {
                 let blamed = if l.kind == PolicyKind::HearCases {
@@ -6402,7 +6399,7 @@ impl Population {
             .iter()
             .find(|l| l.id == law_id)
             .and_then(|l| l.ends)
-            .and_then(|e| polity.laws.iter().find(|l| l.id == e))
+            .and_then(|e| polity.law(e))
             .and_then(|l| ctx.catalog.policies.get(usize::from(l.policy))?.limit)
             .map(|lim| lim.change);
         let body = Body {
@@ -6806,12 +6803,9 @@ impl Population {
         // What the law means to their household, and their regard for its sponsor; and for each
         // case, their regard for whichever party they regard more (their own household's case
         // counts as full regard).
-        let law_stake = g
-            .law
-            .and_then(|id| polity.laws.iter().find(|l| l.id == id))
-            .map_or(0.0, |l| {
-                g.stake(hh.id).abs() + pp.w_regard * regard_for(l.sponsor)
-            });
+        let law_stake = g.law.and_then(|id| polity.law(id)).map_or(0.0, |l| {
+            g.stake(hh.id).abs() + pp.w_regard * regard_for(l.sponsor)
+        });
         let case_stake = g
             .cases
             .iter()

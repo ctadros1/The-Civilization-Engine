@@ -121,6 +121,7 @@ fn law(sim: &Sim, id: u64, policy: u16, sponsor: PermanentId) -> Law {
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     }
 }
 

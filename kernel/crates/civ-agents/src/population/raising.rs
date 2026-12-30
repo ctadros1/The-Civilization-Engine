@@ -559,12 +559,7 @@ impl Population {
         let Some(site) = self.polities[pi].raise_site_of(law) else {
             return;
         };
-        let Some(sponsor) = self.polities[pi]
-            .laws
-            .iter()
-            .find(|l| l.id == law)
-            .map(|l| l.sponsor)
-        else {
+        let Some(sponsor) = self.polities[pi].law(law).map(|l| l.sponsor) else {
             return;
         };
         let users = self.members_of_polity(pi, ctx.now, ctx.params);

@@ -501,7 +501,7 @@ fn report_relations(
             })
             .collect();
         let mut decided: BTreeMap<&str, (u32, u32)> = BTreeMap::new();
-        for l in &p.laws {
+        for l in p.all_laws() {
             if !l.decided.is_some_and(|t| from <= t && t < to) {
                 continue;
             }

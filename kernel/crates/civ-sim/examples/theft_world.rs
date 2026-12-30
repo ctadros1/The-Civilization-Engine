@@ -111,7 +111,7 @@ fn make(saves: &Path, seed: u64) -> Result<String, String> {
         sim.people()
             .polities
             .iter()
-            .flat_map(|p| &p.laws)
+            .flat_map(|p| p.all_laws())
             .filter(|l| {
                 l.kind == civ_agents::polity::PolicyKind::AgainstTaking
                     && l.outcome == Some(civ_agents::polity::Outcome::Passed)

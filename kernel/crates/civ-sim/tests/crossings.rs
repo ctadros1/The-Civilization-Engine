@@ -529,6 +529,7 @@ fn a_crossing_the_gathering_asks_for_is_built_by_the_households_shares_of_its_wo
             ends: None,
             agreement: None,
             target: None,
+            let_go: Default::default(),
         });
         p.sites.push((id, site));
     }

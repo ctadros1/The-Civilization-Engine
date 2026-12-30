@@ -393,7 +393,7 @@ pub fn agreements_between(sim: &crate::Sim, from: &Polity, to: &Polity) -> Vec<A
         let history = |s: u8| {
             let i = usize::from(s);
             let polity = pop.polities.iter().find(|p| p.id == a.polities[i]);
-            let law = a.laws[i].and_then(|l| polity?.laws.iter().find(|x| x.id == l));
+            let law = a.laws[i].and_then(|l| polity?.law(l));
             let Some(l) = law else {
                 return if a.open() {
                     format!(

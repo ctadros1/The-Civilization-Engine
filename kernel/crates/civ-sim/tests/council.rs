@@ -1384,6 +1384,7 @@ fn abstained(sim: &Sim, n: u64, came: &[(PermanentId, PermanentId)], when: SimTi
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     }
 }
 
@@ -1922,6 +1923,7 @@ fn a_council_amends_its_custom_with_a_case(
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     };
     let mut amend = blank(1, amend_policy, three[0].0);
     amend.body = Some(gathering);

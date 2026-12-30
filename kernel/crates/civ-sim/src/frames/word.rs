@@ -28,23 +28,17 @@ pub fn blamed_words(sim: &Sim, blamed: Blamed) -> String {
     let name_of = |id: PermanentId| pop.name_of(id);
     match blamed {
         Blamed::Body(_) => "the gathering".to_owned(),
-        Blamed::Office(law) => pop
-            .polities
-            .iter()
-            .flat_map(|p| &p.laws)
-            .find(|l| l.id == law)
-            .map_or_else(
-                || "an office".to_owned(),
-                |l| law_words(l, &sim.rules.catalog.policies, &name_of),
-            ),
+        Blamed::Office(law) => pop.polities.iter().find_map(|p| p.law(law)).map_or_else(
+            || "an office".to_owned(),
+            |l| law_words(l, &sim.rules.catalog.policies, &name_of),
+        ),
         Blamed::Household(h) => super::people::household_name(sim, h),
         Blamed::Person(p) => pop.name_of(p),
         // A forum (M7b slice BU): who sits in it.
         Blamed::Forum(law) => pop
             .polities
             .iter()
-            .flat_map(|p| &p.laws)
-            .find(|l| l.id == law)
+            .find_map(|p| p.law(law))
             .and_then(|l| {
                 let def = sim
                     .rules
@@ -86,7 +80,7 @@ pub fn law_text(
     }
     // An end to a closing names its source too (backlog D).
     if law.kind == civ_agents::polity::PolicyKind::Repeal
-        && let Some(ended) = polity.laws.iter().find(|l| Some(l.id) == law.ends)
+        && let Some(ended) = law.ends.and_then(|e| polity.law(e))
         && ended.kind == civ_agents::polity::PolicyKind::CloseSource
         && let Some(source) = polity.closure_of(ended.id)
     {
@@ -251,11 +245,9 @@ pub fn claim_words(sim: &Sim, c: &Claim) -> String {
         }
         ClaimKind::Gathering => {
             let day = day_words(SimTime::from_minutes(c.day * DAY));
-            let law = c.subject.and_then(|id| {
-                pop.polities
-                    .iter()
-                    .find_map(|p| Some((p, p.laws.iter().find(|l| l.id == id)?)))
-            });
+            let law = c
+                .subject
+                .and_then(|id| pop.polities.iter().find_map(|p| Some((p, p.law(id)?))));
             match law {
                 Some((p, l)) => format!(
                     "a gathering meets on {day} to decide on {}",
@@ -825,14 +817,10 @@ pub fn is_party(sim: &Sim, f: &civ_agents::faction::Faction) -> bool {
 /// tenth of each harvest".
 pub fn refusal_law_words(sim: &Sim, r: &civ_agents::faction::Refusal) -> String {
     let pop = &sim.people;
-    pop.polities
-        .iter()
-        .flat_map(|p| &p.laws)
-        .find(|l| l.id == r.law)
-        .map_or_else(
-            || "the common store".to_owned(),
-            |l| law_words(l, &sim.rules.catalog.policies, &|id| pop.name_of(id)),
-        )
+    pop.polities.iter().find_map(|p| p.law(r.law)).map_or_else(
+        || "the common store".to_owned(),
+        |l| law_words(l, &sim.rules.catalog.policies, &|id| pop.name_of(id)),
+    )
 }
 
 /// What petition `p` asks for, in words (M4c slice AH): "an end to the common store's levy (the
@@ -855,8 +843,7 @@ pub fn petition_demand_words(sim: &Sim, p: &civ_agents::faction::Petition) -> St
     let held = pop
         .polities
         .iter()
-        .flat_map(|q| &q.laws)
-        .find(|l| l.id == p.ends)
+        .find_map(|q| q.law(p.ends))
         .and_then(|l| l.holder)
         .map_or_else(|| "the one holding it".to_owned(), |h| pop.name_of(h));
     let office = match def.map(|d| d.kind) {
@@ -1112,11 +1099,7 @@ fn whisper_words(sim: &Sim, i: &Influence, p: PermanentId) -> String {
                 }
             }),
         ClaimKind::Gathering => c.subject.and_then(|law| {
-            let l = pop
-                .polities
-                .iter()
-                .flat_map(|q| &q.laws)
-                .find(|l| l.id == law)?;
+            let l = pop.polities.iter().find_map(|q| q.law(law))?;
             l.decided?;
             Some(if l.stances.iter().any(|s| s.person == p) {
                 "came to the gathering".to_owned()

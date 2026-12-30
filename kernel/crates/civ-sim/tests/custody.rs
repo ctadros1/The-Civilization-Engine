@@ -962,6 +962,7 @@ fn against_counterfeiting(sim: &mut Sim, h: PermanentId, bundle: usize) -> (usiz
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     };
     for &a in &adults {
         law.learn(a, now.day_index());

@@ -421,7 +421,7 @@ fn evening_begun(sim: &Sim) -> bool {
 pub fn petition_words(sim: &Sim, settlement: civ_core::PermanentId) -> Vec<String> {
     let pop = &sim.people;
     let today = sim.now().day_index();
-    let laws: Vec<&Law> = pop.polities.iter().flat_map(|p| &p.laws).collect();
+    let laws: Vec<&Law> = pop.polities.iter().flat_map(|p| p.all_laws()).collect();
     let mut here: Vec<&civ_agents::faction::Petition> = pop
         .factions
         .petitions
@@ -1065,8 +1065,7 @@ pub fn government_response(sim: &Sim) -> Vec<u8> {
             })
             .count() as u32;
         let laws: Vec<_> = polity
-            .laws
-            .iter()
+            .all_laws()
             .rev()
             .map(|l| law_line(&mut fbb, sim, polity, l))
             .collect();
@@ -1399,7 +1398,7 @@ pub fn project_words(sim: &Sim, polity: &Polity) -> Vec<String> {
     let catalog = &sim.rules.catalog;
     let mut out = Vec::new();
     for (law_id, site) in polity.raises.iter().rev() {
-        let Some(law) = polity.laws.iter().find(|l| l.id == *law_id) else {
+        let Some(law) = polity.law(*law_id) else {
             continue;
         };
         let what = catalog
@@ -1505,8 +1504,7 @@ pub fn capture_words(sim: &Sim, polity: &Polity) -> Vec<String> {
         let mut said = Vec::new();
         // Laws passed since it was founded, and who carried those its members proposed.
         let passed: Vec<&Law> = polity
-            .laws
-            .iter()
+            .all_laws()
             .filter(|l| {
                 l.outcome == Some(Outcome::Passed) && l.decided.is_some_and(|d| d >= f.founded)
             })

@@ -1638,7 +1638,7 @@ pub(super) fn decode<R: Read + Seek>(
             problems.push(format!("settlement {} has two polities", p.settlement));
         }
         for (law, _) in &p.terms {
-            if !p.laws.iter().any(|l| l.id == *law) {
+            if p.law(*law).is_none() {
                 problems.push(format!(
                     "polity {} has a term of law {law}, not its own",
                     p.id
@@ -3096,6 +3096,7 @@ fn decode_polities(
                 ends: PermanentId::from_raw(l.ends()),
                 agreement: PermanentId::from_raw(l.agreement()),
                 target: PermanentId::from_raw(l.target()),
+                let_go: civ_agents::polity::LetGo::default(),
                 sponsor: required(l.sponsor(), "a law's sponsor")?,
                 proposed: time(l.proposed()),
                 issue,

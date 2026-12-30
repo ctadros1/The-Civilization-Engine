@@ -158,6 +158,7 @@ fn neighbours(claims: &[usize], workers: [&[usize]; 2]) -> Neighbours {
             ends: None,
             agreement: None,
             target: None,
+            let_go: Default::default(),
         });
         polity.claimed.push((laws[s], places[s]));
         for &h in &homes[1 - s] {
@@ -709,6 +710,7 @@ fn keep_store(sim: &mut Sim, polity: PermanentId, keeper: Option<PermanentId>, k
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     };
     let p = pop
         .polities
@@ -782,6 +784,7 @@ fn in_force(
             ends: None,
             agreement: Some(id),
             target: None,
+            let_go: Default::default(),
         });
     }
     pop.agreements.list.push(civ_agents::agreements::Agreement {

@@ -2710,6 +2710,7 @@ fn a_refused_petition_has_its_organizer_weigh_leaving_together_with_its_faction(
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     });
     pop.factions.petitions.push(Petition {
         id: asked,

@@ -320,6 +320,7 @@ classed! {
         stores_at: own!(Place),
         flows: own!(Place),
         laws: own!(Place),
+        old_laws: own!(Place),
         gathering: own!(Place),
         reviewed: own!(Place),
         versions: own!(Place),
@@ -388,5 +389,6 @@ classed! {
         ends: own!(Place),
         agreement: own!(Place, "names one held with another polity"),
         target: own!(Place, "names another place"),
+        let_go: own!(Place, "how many names, not whose"),
     }
 }

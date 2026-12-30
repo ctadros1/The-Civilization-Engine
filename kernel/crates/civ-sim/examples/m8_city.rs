@@ -286,7 +286,7 @@ fn laws_words(sim: &Sim, since: Option<i64>, names: &BTreeMap<PermanentId, Strin
                 .get(&p.settlement)
                 .map_or("a settlement", String::as_str)
         ));
-        for l in p.laws.iter().filter(|l| {
+        for l in p.all_laws().filter(|l| {
             matches!(
                 l.kind,
                 PolicyKind::BuildingRule

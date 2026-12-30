@@ -595,6 +595,7 @@ fn law(
         ends: None,
         agreement: None,
         target,
+        let_go: Default::default(),
     };
     for &m in &members {
         law.learn(m, now.day_index());

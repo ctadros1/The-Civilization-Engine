@@ -216,6 +216,7 @@ fn what_a_law_does_to_what_they_hold_dear_weighs_in_their_stance() {
             ends: None,
             agreement: None,
             target: None,
+            let_go: Default::default(),
             body: None,
         });
         p.gathering = Some(Gathering {
@@ -355,6 +356,7 @@ fn a_petition_for_another_holder_weighs_nothing_of_its_template_s_values() {
         ends,
         agreement: None,
         target: None,
+        let_go: Default::default(),
         body: None,
     };
     p.laws.push(law(forum, sitting, LawStatus::InForce, None));

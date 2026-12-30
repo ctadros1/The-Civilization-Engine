@@ -301,7 +301,7 @@ fn holders(sim: &Sim) -> Vec<String> {
     let pop = sim.people();
     pop.polities
         .iter()
-        .flat_map(|p| &p.laws)
+        .flat_map(|p| p.all_laws())
         .filter(|l| l.outcome == Some(Outcome::Passed))
         .filter_map(|l| {
             let h = l.holder?;
@@ -327,7 +327,12 @@ fn holders(sim: &Sim) -> Vec<String> {
 
 /// A world's polity aggregates at the end of its run, in [`AGGREGATES`] order.
 fn aggregates(sim: &Sim) -> Vec<f64> {
-    let laws: Vec<&Law> = sim.people().polities.iter().flat_map(|p| &p.laws).collect();
+    let laws: Vec<&Law> = sim
+        .people()
+        .polities
+        .iter()
+        .flat_map(|p| p.all_laws())
+        .collect();
     let passed: Vec<&&Law> = laws
         .iter()
         .filter(|l| l.outcome == Some(Outcome::Passed))

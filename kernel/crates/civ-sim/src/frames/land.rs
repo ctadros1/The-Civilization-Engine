@@ -22,7 +22,7 @@ pub fn paid_kcal(sim: &Sim, p: &Plot) -> f64 {
     sim.people
         .polities
         .iter()
-        .find_map(|polity| polity.laws.iter().find(|l| l.id == given.law))
+        .find_map(|polity| polity.law(given.law))
         .and_then(|l| catalog.policies.get(usize::from(l.policy)))
         .and_then(|d| d.plan.as_ref())
         .and_then(|d| d.fee)

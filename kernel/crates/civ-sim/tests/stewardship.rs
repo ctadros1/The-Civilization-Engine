@@ -100,6 +100,7 @@ fn village(kg: f64) -> (Sim, PermanentId, PermanentId, PermanentId, usize) {
             ends: None,
             agreement: None,
             target: None,
+            let_go: Default::default(),
         };
         for &m in &everyone {
             l.learn(m, now.day_index());

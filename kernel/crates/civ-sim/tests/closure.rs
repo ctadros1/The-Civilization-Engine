@@ -223,6 +223,7 @@ fn law(
         ends: None,
         agreement: None,
         target: org,
+        let_go: Default::default(),
     };
     for &m in &members {
         law.learn(m, now.day_index());

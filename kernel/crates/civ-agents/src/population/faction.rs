@@ -171,7 +171,7 @@ impl Population {
         let p = &self.polities[pi];
         match party {
             Blamed::Body(id) => id == p.id,
-            Blamed::Office(law) | Blamed::Forum(law) => p.laws.iter().any(|l| l.id == law),
+            Blamed::Office(law) | Blamed::Forum(law) => p.law(law).is_some(),
             Blamed::Household(_) | Blamed::Person(_) | Blamed::Organization(_) => false,
         }
     }
@@ -2070,12 +2070,7 @@ impl Population {
                     }
                 }
                 Some(law) => {
-                    let Some(outcome) = self.polities[pi]
-                        .laws
-                        .iter()
-                        .find(|l| l.id == law)
-                        .and_then(|l| l.outcome)
-                    else {
+                    let Some(outcome) = self.polities[pi].law(law).and_then(|l| l.outcome) else {
                         continue;
                     };
                     self.factions.petitions[i].answered = true;

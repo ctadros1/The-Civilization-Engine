@@ -1265,7 +1265,7 @@ fn report_polity(sim: &Sim, from: i64, out: &mut dyn Write) -> anyhow::Result<()
                 "  law {}: {} know it; paid {} times ({:.0} kg), could not {}, kept back {}, \
                  unaware {} ({:.0} kg withheld); relief {} times ({:.0} kg), {} unanswered",
                 l.id,
-                l.known.len(),
+                l.knowers(),
                 c.complied,
                 c.levied_kg,
                 c.could_not,

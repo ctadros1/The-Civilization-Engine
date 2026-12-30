@@ -129,7 +129,7 @@ fn main() -> ExitCode {
 fn reached(sim: &Sim) -> [bool; 6] {
     let pop = sim.people();
     let policies = &sim.rules().catalog.policies;
-    let laws = || pop.polities.iter().flat_map(|p| &p.laws);
+    let laws = || pop.polities.iter().flat_map(|p| p.all_laws());
     let in_force = |kind: PolicyKind| {
         laws().any(|l| {
             l.kind == kind && matches!(l.status, LawStatus::InForce | LawStatus::StruckDown)
@@ -195,7 +195,7 @@ fn laws_words(sim: &Sim) -> Vec<String> {
     let policies = &sim.rules().catalog.policies;
     let mut out = Vec::new();
     for p in &pop.polities {
-        for l in &p.laws {
+        for l in p.all_laws() {
             let (present, support, oppose) = l.counts();
             let hours = if l.kind == PolicyKind::Curfew {
                 format!(", {:02}:00 to {:02}:00", l.hours.0, l.hours.1)

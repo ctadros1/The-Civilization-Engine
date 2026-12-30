@@ -40,6 +40,17 @@ const MACHINES: &[Machine] = &[
         knowing: &["frame_loom"],
         work: "weave_on_a_frame",
     },
+    Machine {
+        tool: "printing_press",
+        knowing: &[
+            "papermaking",
+            "bookmaking",
+            "printing",
+            "core:technique/reading",
+            "core:technique/writing",
+        ],
+        work: "print_book",
+    },
 ];
 
 fn content() -> &'static ContentRegistry {
@@ -158,14 +169,15 @@ fn feed(sim: &mut Sim, h: PermanentId, days: f64) {
     set(sim, h, &held);
 }
 
-/// Each of `who` comes to know every later technique named.
+/// Each of `who` comes to know every technique named: a later one, unless its whole id is given.
 fn teach(sim: &mut Sim, who: &[PermanentId], names: &[&str]) {
     let now = sim.now();
     for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
         if who.contains(&p.id) {
-            for t in names {
-                let id = format!("later:technique/{t}");
-                let t = content().catalog.technique_index(&id).expect("known of");
+            for &t in names {
+                let later = format!("later:technique/{t}");
+                let id = if t.contains(':') { t } else { later.as_str() };
+                let t = content().catalog.technique_index(id).expect("known of");
                 p.learn(t, 1_000.0, p.id, 1.0, now);
             }
         }
@@ -209,7 +221,8 @@ fn wanted(tool: &str, knowing: &[&str], hours: f64, days: f64) -> bool {
     }
     let mut sim = world(&c);
     let (h, grown) = a_household(&sim);
-    teach(&mut sim, &grown, &[tool]);
+    let m = MACHINES.iter().find(|m| m.tool == tool);
+    teach(&mut sim, &grown, m.expect("a machine").knowing);
     teach(&mut sim, &grown, knowing);
     feed(&mut sim, h, days);
     let costs = sim.with_ctx_for_tests(|pop, ctx| pop.own_costs_for_tests(ctx, h));
@@ -233,6 +246,9 @@ fn a_machine_is_wanted_for_what_a_year_of_what_it_makes_would_save() {
     assert!(!wanted("spinning_jenny", weave, 20_000.0, 800.0));
     assert!(wanted("frame_loom", weave, 40.0, 800.0));
     assert!(!wanted("frame_loom", weave, 20_000.0, 800.0));
+    // One home reads four books in fifteen years: it wants no press at what a press takes.
+    assert!(wanted("printing_press", &[], 40.0, 800.0));
+    assert!(!wanted("printing_press", &[], 7_500.0, 800.0));
 }
 
 #[test]
@@ -313,15 +329,27 @@ struct Comfort {
     from: &'static [(&'static str, f64)],
 }
 
-const COMFORTS: &[Comfort] = &[Comfort {
-    good: "spectacles",
-    knowing: &["glassmaking", "spectacles"],
-    from: &[
-        ("core:good/toolstone", 10.0),
-        ("core:good/ash", 10.0),
-        ("core:good/timber", 10.0),
-    ],
-}];
+const COMFORTS: &[Comfort] = &[
+    Comfort {
+        good: "spectacles",
+        knowing: &["glassmaking", "spectacles"],
+        from: &[
+            ("core:good/toolstone", 10.0),
+            ("core:good/ash", 10.0),
+            ("core:good/timber", 10.0),
+        ],
+    },
+    Comfort {
+        good: "book",
+        knowing: &[
+            "papermaking",
+            "bookmaking",
+            "core:technique/reading",
+            "core:technique/writing",
+        ],
+        from: &[("later:good/bast", 10.0), ("later:good/cordage", 1.0)],
+    },
+];
 
 #[test]
 fn a_family_that_knows_how_makes_itself_each_comfort_and_none_when_short_of_food() {

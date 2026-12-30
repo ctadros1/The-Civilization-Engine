@@ -13,7 +13,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use civ_agents::effects::years_of_use;
+use civ_agents::effects::{Verb, years_of_use};
 use civ_agents::params::{
     Catalog, GoodDef, GoodUse, PowerSource, RecipeDef, VehicleMode, interpolate,
 };
@@ -93,6 +93,10 @@ const NEVER: &[(&str, &str)] = &[
         "ten families take some 4 kg of new bar a year; it wants a smithy that sells bar",
     ),
     (
+        "later:good/printing_press",
+        "ten reading homes take two books a year; it wants a shop that sells to hundreds",
+    ),
+    (
         "core:vehicle/locomotive",
         "wagons pushed by hand carry nearly as cheaply: loading them is most of the work",
     ),
@@ -139,6 +143,7 @@ const NOT_BY_HOURS: &[(&str, &str)] = &[
         "later:good/blanket",
         "warmth and dress, which people want and no work needs",
     ),
+    ("later:good/book", "something to read, as the blanket"),
     ("later:good/garment", "as the blanket"),
     ("later:good/sewn_clothes", "as the blanket"),
     ("later:good/soap", "cleanliness, as the blanket"),
@@ -532,6 +537,8 @@ struct Year {
     /// Kilograms of cloth it wears out, a garment on each of them and a blanket over every two: as
     /// much thread goes into it.
     cloth_kg: f64,
+    /// Books it wears out, if it can read: as many as leave it wanting no more.
+    books: f64,
 }
 
 impl Year {
@@ -577,6 +584,12 @@ impl Year {
             iron_kg: bar("hoe", hoe_h) + bar("sickle", reap_h) + bar("axe", axe_h),
             haul_kg: wood + TIMBER_KG + grain_kg * 2.0,
             light_h: lamp_h.min(EVENING_H * DAYS),
+            books: {
+                let g = good("later:good/book");
+                let mut of = c.effects.of(g).filter(|e| e.verb == Verb::Serve);
+                let home = 1.0 / of.next().expect("it is read").amount;
+                home / years_of_use(c.goods[g].half_life_days)
+            },
             cloth_kg: FAMILY * (cloth("later:good/garment") + cloth("later:good/blanket") / 2.0),
         }
     }
@@ -761,6 +774,11 @@ fn use_of(id: &str) -> Option<Use> {
             before: &["later:good/frame_loom"],
             a_year: |y| y.cloth_kg,
         },
+        "later:good/printing_press" => Use::Makes {
+            of: "later:good/book",
+            before: &["later:good/printing_press"],
+            a_year: |y| y.books,
+        },
         "core:vehicle/handcart" => Use::Haul { before: &[] },
         "core:vehicle/dugout" | "core:vehicle/wagon" => Use::Haul {
             before: &["core:vehicle/handcart"],
@@ -778,6 +796,7 @@ fn use_of(id: &str) -> Option<Use> {
         | "core:good/lift"
         | "core:good/atmospheric_engine"
         | "later:good/blanket"
+        | "later:good/book"
         | "later:good/garment"
         | "later:good/sewn_clothes"
         | "later:good/soap"
@@ -1528,8 +1547,10 @@ const HELD: &[(&str, [f64; 6])] = &[
     ("core:good/tilt_hammer",          [  400.0,    960.0,  1_020.0,   2_540.0, 20_000.0,     0.0]),
     ("core:good/water_wheel",          [  300.0,  1_400.0,    373.0,     374.0, 40_000.0,     3.0]),
     ("later:good/blanket",             [    4.0,      1.2,     33.9,      34.0,  1_000.0,     0.0]),
+    ("later:good/book",                [    5.0,     0.43,     15.1,      15.2,  1_000.0,     0.0]),
     ("later:good/frame_loom",          [  100.0,     80.0,    107.0,     107.0, 10_000.0,     0.0]),
     ("later:good/garment",             [    3.0,     0.71,     20.4,      20.5,  1_000.0,     0.0]),
+    ("later:good/printing_press",      [7_500.0,    340.0,  7_900.0,   8_910.0, 40_000.0,     0.0]),
     ("later:good/sewn_clothes",        [   10.0,     0.82,     30.3,      30.3,  1_000.0,     0.0]),
     ("later:good/soap",                [    1.0,     1.45,     6.32,      6.32,  1_000.0,     0.0]),
     ("later:good/spectacles",          [   12.0,     0.11,     12.4,      12.4,  1_000.0,     0.0]),

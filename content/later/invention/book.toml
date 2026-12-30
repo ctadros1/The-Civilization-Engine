@@ -1,0 +1,68 @@
+# Written sheets sewn into a book, copied out by hand (research 07-09 §3.3: hand copying makes unique
+# copies, each a job of its own, and stays worth doing for a few of them after printing).
+#
+# The research gives no speed for copying (07-09 §2.2 says so). NUDGE (slice B07): a small book of 25,000
+# words at some 350 an hour and a few hours to sew it, 75 hours in all, on 400 g of paper; four of them
+# are as much as a home has time to read; and half are lost, lent or worn out in fifteen years.
+#
+# What a book holds helps those who try at something (07-09 §1.10: a book can tell of a method, keep a
+# drawing or give proportions, and the reader must still work at it). NUDGE: a tenth more to an hour of
+# trying, of whatever kind, as the kernel does not say what a book is about. It teaches no craft by
+# itself: that is what records are for.
+#
+# Found by those who write and make paper. Nobody arrives with it.
+kind = "invention"
+id = "later:invention/book"
+
+[technique]
+id = "later:technique/bookmaking"
+name = "Bookmaking"
+can = "copy out a book and sew its sheets together"
+domain = ""
+requires = [["later:technique/papermaking", "core:technique/writing"]]
+tried_in = ["later:activity/make_paper", "core:activity/write_a_record"]
+needs = ["later:good/paper"]
+e50_h = 20000.0                  # near, for one who writes and has paper
+learn_h = 40.0
+upbringing = false
+
+[technique.answers]
+spoilage = []
+wants = ["later:want/something_to_read"]
+
+[[good]]
+id = "later:good/book"
+name = "Book"
+purpose = "tool"
+half_life_days = 5475.0
+look = "book"
+
+# Held as a tool that no work wants, so it wears by the days alone: these hours are never read.
+[good.tool]
+life_h = 1000.0
+per_worker = 0.0
+fixed = false
+
+[[good.effect]]
+verb = "serve"
+target = "later:want/something_to_read"
+amount = 0.25
+
+[[good.effect]]
+verb = "know"
+amount = 0.1
+
+[[recipe]]
+id = "later:recipe/copy_book"
+name = "Copy a book"
+doing = "copying a book"
+skill = ""                       # whoever can write can copy
+unit_h = 75.0
+inputs = [
+  { good = "later:good/paper", amount = 0.4 },
+  { good = "later:good/cordage", amount = 0.03 },
+]
+outputs = [{ good = "later:good/book", amount = 1.0 }]
+
+[recipe.work]
+par = 1.5                        # as writing a record is

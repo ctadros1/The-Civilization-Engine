@@ -1,0 +1,12 @@
+# To have something to read, in a home where somebody can. One who cannot read has no use for a book,
+# so the want is a reading home's alone.
+#
+# What it is worth is an authoring prior (NUDGE, slice B07), as the research puts no price or hours on
+# reading for its own sake: 40 hours a year to a home, less than an hour a week. A comfort: what a
+# book teaches is the book's own doing.
+kind = "want"
+id = "later:want/something_to_read"
+name = "Something to read"
+hours_per_year = 40.0
+per = "household"
+needs = ["core:technique/reading"]

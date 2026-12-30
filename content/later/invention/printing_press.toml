@@ -1,0 +1,86 @@
+# A press that pushes a sheet onto inked letters set in a frame, and does it again (research 07-09
+# §3.2: I19, pressure, ink, blocks or set letters, and sheets that take them; I17, letters of wood or
+# baked clay before any of metal). The letters here are cut in wood, so it asks no metal but the screw
+# and the fittings.
+#
+# What a printer's equipment cost in the middle of the sixteenth century is put at 4 to 10 years of a
+# craftsman's earnings (07-09 §2.1). The least of that, at two thousand hours a year, is 8,000 hours: 7,500
+# of work and the rest in the iron. NUDGE (slice B07): 300 kg of timber and 40 of iron, and 40,000
+# hours of printing before press and letters are worn out.
+#
+# One old press shop turned out 1,250 sheets printed on both sides in a day of fourteen hours, 89 an
+# hour, setting the letters and binding left out (07-09 §2.1). A book of 20 such sheets is a quarter of
+# an hour at the press, for the three or so who worked it. NUDGE: with setting shared among a hundred
+# copies, inking, drying and sewing, five hours a book in all, where copying one takes 75. The ink, soot
+# in a little oil, is not counted.
+#
+# So printing pays where many read and not before (07-09 §1.7): ten homes that read four books each
+# would never win back a press, and nobody who prints for one home will want one.
+#
+# Found by those who copy books, frame timber and forge iron. Nobody arrives with it. It tells no news:
+# word travels here by people.
+kind = "invention"
+id = "later:invention/printing_press"
+
+[technique]
+id = "later:technique/printing"
+name = "Printing"
+can = "cut letters, set them, and print books on a press"
+domain = ""
+requires = [[
+  "later:technique/bookmaking",
+  "core:technique/jointed_frame",
+  "core:technique/forging",
+]]
+tried_in = ["later:activity/copy_book"]
+needs = ["core:good/timber", "core:good/iron", "later:good/paper"]
+e50_h = 200000.0                 # an authoring prior
+learn_h = 300.0
+upbringing = false
+
+[technique.answers]
+spoilage = []
+activities = ["later:activity/copy_book"]
+wants = ["later:want/something_to_read"]
+
+[[good]]
+id = "later:good/printing_press"
+name = "Printing press"
+purpose = "tool"
+half_life_days = 0.0
+
+[good.tool]
+life_h = 40000.0
+per_worker = 0.1
+fixed = true
+
+[[recipe]]
+id = "later:recipe/build_printing_press"
+name = "Build a printing press"
+doing = "building a printing press"
+skill = "core:skill/woodworking"
+unit_h = 7500.0
+inputs = [
+  { good = "core:good/timber", amount = 300.0 },
+  { good = "core:good/iron", amount = 40.0 },
+]
+outputs = [{ good = "later:good/printing_press", amount = 1.0 }]
+
+[recipe.work]
+par = 2.5
+
+[[recipe]]
+id = "later:recipe/print_book"
+name = "Print a book"
+doing = "printing books"
+skill = ""
+unit_h = 5.0
+tools = ["later:good/printing_press"]
+inputs = [
+  { good = "later:good/paper", amount = 0.4 },
+  { good = "later:good/cordage", amount = 0.03 },
+]
+outputs = [{ good = "later:good/book", amount = 1.0 }]
+
+[recipe.work]
+par = 2.6

@@ -5986,6 +5986,9 @@ fn the_reach_report_adds_up_a_route_and_says_what_nobody_would_want() {
         "spinning_jenny",
         "glassmaking",
         "spectacles",
+        "papermaking",
+        "bookmaking",
+        "printing",
     ] {
         let t = of(&format!("later:technique/{id}"));
         assert!(!t.founders && t.route.is_some(), "{id}");

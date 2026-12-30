@@ -1,0 +1,48 @@
+# Fibre beaten in water, lifted out on a sieve in a thin sheet and dried (research 07-09 §3.2, I12:
+# suitable fibre, water, beating, and tools to form and dry a sheet; §3.3: powered beating betters it
+# and is no part of it). A few reeds sewn into a sieve and a wooden mallet are made in passing and are
+# not counted.
+#
+# The research says outright that it has no universal hours for making paper (07-09 §2.2). NUDGE (slice
+# B07): eight hours a kilogram, some fifty sheets, beaten by hand; and 1.3 kg of clean
+# fibre, the short of it washed away.
+#
+# Books are made of it. Those who write a record or a letter use none: the kernel asks no writing
+# stuff of them, whatever they write on.
+#
+# Found by those who strip and twist fibre, whether or not anyone can write. Nobody arrives with it.
+kind = "invention"
+id = "later:invention/paper"
+
+[technique]
+id = "later:technique/papermaking"
+name = "Papermaking"
+can = "beat fibre in water and form it into sheets"
+domain = "later:skill/textiles"
+requires = [["later:technique/cordage"]]
+tried_in = ["later:activity/strip_bast", "later:activity/twist_cord"]
+needs = ["later:good/bast"]
+e50_h = 60000.0                  # an authoring prior
+learn_h = 80.0
+upbringing = true
+
+[technique.answers]
+spoilage = []
+
+[[good]]
+id = "later:good/paper"
+name = "Paper"
+purpose = "material"
+half_life_days = 730.0           # damp and mice, as for the fibre it is made of
+sheltered_half_life_days = 3650.0
+
+[[recipe]]
+id = "later:recipe/make_paper"
+name = "Make paper"
+doing = "making paper"
+unit_h = 8.0
+inputs = [{ good = "later:good/bast", amount = 1.3 }]
+outputs = [{ good = "later:good/paper", amount = 1.0 }]
+
+[recipe.work]
+par = 3.0

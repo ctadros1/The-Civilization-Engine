@@ -1,5 +1,5 @@
-//! What a household short of a machine's makings asks others for (slice B08; ADR-0048 §8): the good,
-//! how much of it, and the most it would give.
+//! What a household short of a machine's makings asks others for, and what others bring, dig and
+//! make to meet it (slice B08; ADR-0048 §8): the good, how much of it, and the most it would give.
 //! Worked out when a review, a purchase or a decision asks; nothing is kept but the demand its
 //! market remembers, as it does a tool's.
 
@@ -23,6 +23,18 @@ pub(super) struct Ask {
     /// The most it would give for a kilogram, hours of its own work: what a kilogram brings it
     /// over the machine's life.
     pub most_h: f64,
+}
+
+/// A good others of its settlement ask for, or what that is made of, that a household would get to
+/// sell.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Order {
+    pub good: usize,
+    pub kg: f64,
+    /// The share of what they would give that it keeps over its own hours.
+    pub share: f64,
+    /// The good it would sell: `good` itself, or what that goes into.
+    pub sells: usize,
 }
 
 /// `asks` cut alike so that together they come to no more than `means` hours: nothing is asked for
@@ -52,6 +64,17 @@ fn add_ask(asks: &mut Vec<Ask>, good: usize, kg: f64, most_h: f64) {
             a.kg += kg;
         }
         None => asks.push(Ask { good, kg, most_h }),
+    }
+}
+
+/// Adds `order` to `orders`: more of one there already is one of, at the better share.
+fn add_order(orders: &mut Vec<Order>, order: Order) {
+    match orders.iter_mut().find(|o| o.good == order.good) {
+        Some(o) => {
+            o.kg += order.kg;
+            o.share = o.share.max(order.share);
+        }
+        None => orders.push(order),
     }
 }
 
@@ -227,6 +250,147 @@ impl Population {
         homes + shops
     }
 
+    /// What household `hh`, holding `stores`, would gather, dig or make to sell of what others of
+    /// its settlement ask for toward a machine ([`Self::asks`]) and nobody offers enough of, with
+    /// what that is made of: worth it where they would give more than its own hours and margin.
+    /// Nothing it is short of or asks for itself, nothing while it is not housed (what it builds with
+    /// stays until then), and nothing while its food is not safe: its hours go for food first.
+    pub(super) fn orders_to_fill(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &[f64],
+        known: market::Known<'_>,
+    ) -> Vec<Order> {
+        let mut orders = Vec::new();
+        let Some(settlement) = hh.settlement else {
+            return orders;
+        };
+        let Some(at) = self.market(settlement) else {
+            return orders;
+        };
+        // Demand for such goods is recorded by nobody but one who wants a machine.
+        let asked: Vec<(usize, f64, f64)> = at
+            .unmet
+            .iter()
+            .enumerate()
+            .filter(|&(g, &kg)| kg >= MIN_OFFER_KG && self.may_ask(ctx, g))
+            .filter_map(|(g, &kg)| Some((g, kg, at.unmet_worth(g)?)))
+            .collect();
+        if asked.is_empty() || !self.housed(ctx, hh) || self.food_security(ctx, hh, stores) <= 0.0 {
+            return orders;
+        }
+        let (params, catalog) = (ctx.params, ctx.catalog);
+        let goods = &catalog.goods;
+        let held = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
+        let own = known.costs.get_or_init(|| self.own_costs_of(ctx, hh));
+        let holding = self.holding_known(ctx, hh, stores, known);
+        let its_own = self.asks(ctx, hh, stores, own, holding, Some(known));
+        let costs = || own.clone();
+        let weigh = Ways::new(self, ctx, hh, stores, &costs);
+        for (g, kg, worth_h) in asked {
+            let spare = held(g) - holding.keep.get(g).copied().unwrap_or(0.0);
+            if spare < 0.0 || its_own.iter().any(|a| a.good == g) {
+                continue;
+            }
+            let kg = kg - self.on_offer(settlement, g, hh.id) - spare - self.workshop_stock(hh, g);
+            if kg < MIN_OFFER_KG {
+                continue;
+            }
+            let Some(cost) = weigh.price(g, MATERIAL_DEPTH) else {
+                continue;
+            };
+            let share = 1.0 - cost * (1.0 + params.market.margin) / worth_h.max(1e-9);
+            if share > 0.0 {
+                orders.push(Order {
+                    good: g,
+                    kg,
+                    share,
+                    sells: g,
+                });
+            }
+        }
+        if orders.is_empty() {
+            return orders;
+        }
+        // What those it makes are made of, walked back as a tool's materials are.
+        let knows = |t: usize| self.household_knows(&hh.members, t);
+        let fuel_day = fuel_per_day(params, hh.members.len().max(1), ctx.now.day_index());
+        let beyond_hearth =
+            |g: usize| (held(g) - market::hearth_keep(params, goods, g, fuel_day, &knows)).max(0.0);
+        for o in orders.clone() {
+            let mut short = ShortList::default();
+            let mut wanting = MaterialWants {
+                short: &mut short,
+                counts: o.share,
+                times: 0.0,
+                beyond_hearth: &beyond_hearth,
+                lookup: known.lookup,
+                weigh: &weigh,
+            };
+            wanting.makings(
+                catalog,
+                &held,
+                (o.good, o.share, false),
+                (o.good, o.kg),
+                MATERIAL_DEPTH,
+            );
+            for s in short.rows() {
+                let fuel = goods
+                    .get(s.good)
+                    .is_some_and(|d| d.purpose == GoodUse::Fuel);
+                let kg = if fuel { s.fuel_kg } else { s.kg };
+                if kg > 0.0 {
+                    add_order(
+                        &mut orders,
+                        Order {
+                            good: s.good,
+                            kg,
+                            share: s.share,
+                            sells: o.good,
+                        },
+                    );
+                }
+            }
+        }
+        orders
+    }
+
+    /// `costs` with what household `hh`, holding `stores`, reckons a unit of each good of `selling`
+    /// that others ask for toward a machine costs it where its own costs leave that out (a dug ore,
+    /// a metal of one): a seller has to know what it asks for.
+    pub(super) fn costs_to_sell(
+        &self,
+        ctx: &Ctx,
+        hh: &Household,
+        stores: &[f64],
+        mut costs: Vec<Option<f64>>,
+        selling: &[(usize, f64)],
+    ) -> Vec<Option<f64>> {
+        let Some(at) = hh.settlement.and_then(|s| self.market(s)) else {
+            return costs;
+        };
+        let unpriced: Vec<usize> = selling
+            .iter()
+            .map(|&(g, _)| g)
+            .filter(|&g| {
+                costs.get(g).is_some_and(Option::is_none)
+                    && at.unmet_worth(g).is_some()
+                    && self.may_ask(ctx, g)
+            })
+            .collect();
+        if unpriced.is_empty() {
+            return costs;
+        }
+        let own = costs.clone();
+        let all = || own.clone();
+        let weigh = Ways::new(self, ctx, hh, stores, &all);
+        for g in unpriced {
+            costs[g] = weigh.price(g, MATERIAL_DEPTH);
+        }
+        costs
+    }
+
     /// What household `household` asks for toward its machines now ([`Self::asks`]), as (good,
     /// kilograms, the most it would give for one, hours): for tests.
     #[doc(hidden)]
@@ -240,6 +404,40 @@ impl Population {
         self.asks(ctx, hh, &stores, &own, &holding, None)
             .into_iter()
             .map(|a| (a.good, a.kg, a.most_h))
+            .collect()
+    }
+
+    /// What household `household` would gather, dig or make to sell now ([`Self::orders_to_fill`]),
+    /// as (good, kilograms, share it keeps, the good it would sell): for tests and readings.
+    #[doc(hidden)]
+    pub fn orders_for_tests(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+    ) -> Vec<(usize, f64, f64, usize)> {
+        let Some(hh) = self.household(household) else {
+            return Vec::new();
+        };
+        let stores = super::stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
+        let costs = std::cell::OnceCell::new();
+        let holding = std::cell::OnceCell::new();
+        let knows = |t: usize| self.household_knows(&hh.members, t);
+        let own = || costs.get_or_init(|| self.own_costs_of(ctx, hh)).clone();
+        let wants = self.household_wants(ctx, hh, &stores, &knows, &own);
+        let ways: Vec<std::cell::OnceCell<Option<usize>>> = (0..ctx.catalog.goods.len())
+            .map(|_| Default::default())
+            .collect();
+        let lookup = make::Lookup::of(ctx.catalog);
+        let known = market::Known {
+            costs: &costs,
+            wants: &wants,
+            holding: &holding,
+            ways: &ways,
+            lookup: &lookup,
+        };
+        self.orders_to_fill(ctx, hh, &stores, known)
+            .into_iter()
+            .map(|o| (o.good, o.kg, o.share, o.sells))
             .collect()
     }
 }
@@ -278,5 +476,19 @@ mod tests {
         add_ask(&mut asks, 5, 1.0, 0.0);
         add_ask(&mut asks, 5, 1.0, f64::INFINITY);
         assert_eq!(asks.len(), 1);
+    }
+
+    #[test]
+    fn two_orders_that_take_one_thing_bring_it_for_both() {
+        let order = |kg, share, sells| Order {
+            good: 3,
+            kg,
+            share,
+            sells,
+        };
+        let mut orders = Vec::new();
+        add_order(&mut orders, order(10.0, 0.2, 7));
+        add_order(&mut orders, order(5.0, 0.4, 8));
+        assert_eq!(orders, [order(15.0, 0.4, 7)]);
     }
 }

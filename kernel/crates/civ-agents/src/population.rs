@@ -6156,6 +6156,15 @@ impl Population {
         // Tools others want and nobody offers, which the household makes for fewer hours than
         // they would give: worth making to sell (slice I).
         let for_sale = self.for_sale(ctx, &hh, &stores, &tool_need, known);
+        // And what others ask for toward a machine and nobody offers enough of, which it would
+        // bring or make to sell, with what that is made of (slice B08).
+        let orders = self.orders_to_fill(ctx, &hh, &stores, known);
+        let sale_of = |g: usize| {
+            orders
+                .iter()
+                .find(|o| o.good == g)
+                .map_or((0.0, 0.0), |o| (o.kg, o.share))
+        };
         let shortfall::Shortfall {
             short: short_list,
             ways,
@@ -6278,7 +6287,11 @@ impl Population {
                 let (tool_need_kg, fuel_tool_kg) = (short.kg, short.fuel_kg);
                 // A fuel is dug for the hearth, so where it would be dug is wanted too (M10a slice
                 // DS).
-                let needed = need_kg > 0.0 || tool_need_kg > 0.0 || good.purpose == GoodUse::Fuel;
+                let (sale_kg, sale_share) = sale_of(g);
+                let needed = need_kg > 0.0
+                    || tool_need_kg > 0.0
+                    || sale_kg > 0.0
+                    || good.purpose == GoodUse::Fuel;
                 let hours = f64::from(a.max_minutes) / 60.0;
                 let mut best: Option<(f64, PatchOption)> = None;
                 for d in ctx.land.deposits.iter().filter(|d| {
@@ -6355,8 +6368,8 @@ impl Population {
                                 by_ride: None,
                                 prospect: None,
                                 picks: false,
-                                sale_kg: 0.0,
-                                sale_share: 0.0,
+                                sale_kg,
+                                sale_share,
                                 over_life: short.trip_over_life(),
                             },
                         ));
@@ -6564,6 +6577,7 @@ impl Population {
             };
             let short = short_list.of(res.good);
             let (tool_need_kg, fuel_tool_kg) = (short.kg, short.fuel_kg);
+            let (sale_kg, sale_share) = sale_of(res.good);
             let kind = place_kinds.get(def).copied().flatten()?;
             let mut best: Option<(f64, PatchOption)> = None;
             for &(block, secs) in home.places.get(kind)? {
@@ -6619,8 +6633,8 @@ impl Population {
                             by_ride: None,
                             prospect: None,
                             picks: false,
-                            sale_kg: 0.0,
-                            sale_share: 0.0,
+                            sale_kg,
+                            sale_share,
                             over_life: short.trip_over_life(),
                         },
                     ));
@@ -6997,6 +7011,29 @@ impl Population {
                     },
                     short / per_unit,
                 )
+            } else if let Some(o) = orders
+                .iter()
+                .find(|o| o.good == out && short_list.of(out).kg <= 0.0)
+            {
+                // A material others ask for toward a machine, or what goes into one, of which it is
+                // not short itself: as much as is asked for.
+                let per_unit = r
+                    .outputs
+                    .iter()
+                    .find(|&&(g, _)| g == out)
+                    .map_or(0.0, |&(_, amount)| amount);
+                if per_unit <= 0.0 {
+                    return Err((Reason::NotNeeded, None));
+                }
+                let worth = if o.sells == out {
+                    MakeWorth::Asked { share: o.share }
+                } else {
+                    MakeWorth::Tool {
+                        tool: o.sells,
+                        need: o.share,
+                    }
+                };
+                (worth, o.kg / per_unit)
             } else if let Some((tool, need)) = short_list.of(out).made_for {
                 // A material it makes for a tool it needs (copper for a copper axe): as much as
                 // that way is short of.
@@ -7065,7 +7102,7 @@ impl Population {
             // Made for sale, its workshop's goods in progress (what another of its lines made) go
             // in before the household's, and its stations do the work they can (M10a slice DQ).
             let shop = match worth {
-                MakeWorth::Sale { .. } => self.workshop_of(hh_id, out),
+                MakeWorth::Sale { .. } | MakeWorth::Asked { .. } => self.workshop_of(hh_id, out),
                 _ => None,
             };
             if let Some(f) = shop
@@ -7118,7 +7155,8 @@ impl Population {
             // activity's shortest session, as one tries toward a technique, unless its recipe asks
             // a setup each session (M11d, fourth part: holding bloom and charcoal for a whole day
             // at the hearth, a household never forged its bar).
-            let material = out_good.tool.is_none() && matches!(worth, MakeWorth::Tool { .. });
+            let material = out_good.tool.is_none()
+                && matches!(worth, MakeWorth::Tool { .. } | MakeWorth::Asked { .. });
             let setup = r.session_h > 0.0 || !r.session_inputs.is_empty();
             // One toward a machine worth more over its life than it costs brings that nearer by
             // each hour, so it lasts until it counts for as much as it can (slice B08; ADR-0048).
@@ -7151,6 +7189,9 @@ impl Population {
                 MakeWorth::Tool { tool, need } if material && setup => MakeWorth::Tool {
                     tool,
                     need: need * (units / wanted.min(by_time)).min(1.0),
+                },
+                MakeWorth::Asked { share } if material && setup => MakeWorth::Asked {
+                    share: share * (units / wanted.min(by_time)).min(1.0),
                 },
                 // A building's material too: a firing kept small by the clay at hand is worth that
                 // share of a full one.
@@ -7223,7 +7264,7 @@ impl Population {
                 }
             }
             let firm = match worth {
-                MakeWorth::Sale { .. } => self.workshop_of(hh_id, out),
+                MakeWorth::Sale { .. } | MakeWorth::Asked { .. } => self.workshop_of(hh_id, out),
                 _ => None,
             };
             // Its workshop works in its own building once that has its roof on.

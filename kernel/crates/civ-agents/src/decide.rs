@@ -517,9 +517,10 @@ pub struct PatchOption {
     /// For picking: `at` is a heap or a tip sorted over, not a patch (ADR-0044 §2); a session
     /// sorts only as long as what the household wants of the good calls for.
     pub picks: bool,
-    /// For picking: kilograms of the good others of its settlement want that it would pick to
-    /// sell, beyond what it wants itself, and the share of what they would give that it keeps
-    /// over its hours (salvage picked to sell, ADR-0044 §2 as amended 2026-12-17); 0 for none.
+    /// Kilograms of the good others of its settlement want that it would bring to sell, or to make
+    /// what it would sell of, beyond what it wants itself, and the share of what they would give
+    /// that it keeps over its hours (salvage picked to sell, ADR-0044 §2 as amended 2026-12-17;
+    /// what a neighbour's machine is to be built of, ADR-0048 §8); 0 for none.
     pub sale_kg: f64,
     pub sale_share: f64,
     /// For a material or fuel wanted for a machine worth more over its life than it costs: what
@@ -847,6 +848,12 @@ pub enum MakeWorth {
         /// 0–1.
         share: f64,
     },
+    /// A material others ask for toward a machine and nobody offers enough of, made to sell (slice
+    /// B08; ADR-0048 §8): the share of what they would give that the household keeps, 0–1.
+    Asked {
+        /// 0–1.
+        share: f64,
+    },
     /// Food kept that would otherwise spoil before it is eaten (dried, smoked): its energy, kcal.
     Preserve {
         /// Kcal.
@@ -1054,6 +1061,24 @@ fn term(terms: &mut Vec<Term>, reason: Reason, points: f64) {
             reason,
             points: points as f32,
         });
+    }
+}
+
+/// What a load brought to sell is worth, as a tool made to sell is: the share of what others would
+/// give that the household keeps, as far as the load brings what they want (`brings`, 0–1). Salvage
+/// is picked because others want it, and anything else because it is short in the market.
+fn market_term(terms: &mut Vec<Term>, w: &DecisionParams, patch: &PatchOption, brings: f64) {
+    if patch.sale_kg > 0.0 && patch.sale_share > 0.0 {
+        let why = if patch.picks {
+            Reason::ForSale
+        } else {
+            Reason::MarketShort
+        };
+        term(
+            terms,
+            why,
+            w.w_tools * patch.sale_share.clamp(0.0, 1.0) * brings,
+        );
     }
 }
 
@@ -1621,6 +1646,7 @@ pub fn candidates(
                             // Food that needs cooking, and nothing to cook it on.
                             term(&mut terms, Reason::Hunger, w.w_hunger * f.hunger * worth);
                         }
+                        market_term(&mut terms, w, &patch, toward(patch.sale_kg));
                         // And toward what a tool's materials are made of beyond the hearth's
                         // (wood for its charcoal), as a material is (M11d, sixth part).
                         let tools = toward(patch.fuel_tool_kg);
@@ -1631,23 +1657,14 @@ pub fn candidates(
                         }
                     }
                     GoodUse::Material | GoodUse::Tool | GoodUse::Store => {
-                        let selling = patch.picks && patch.sale_kg > 0.0 && patch.sale_share > 0.0;
+                        let selling = patch.sale_kg > 0.0 && patch.sale_share > 0.0;
                         if patch.need_kg <= 0.0 && patch.tool_need_kg <= 0.0 && !selling {
                             excluded.push((id, Reason::NotNeeded));
                             continue;
                         }
-                        // Salvage others want, picked to sell as a tool is made to sell: the share
-                        // of what they would give it keeps, as far as the load brings what they
-                        // want (ADR-0044 §2 as amended 2026-12-17). Its hours there, the walk and
-                        // the effort are weighed below as any gathering's are.
-                        if selling {
-                            let sale = toward(patch.sale_kg);
-                            term(
-                                &mut terms,
-                                Reason::ForSale,
-                                w.w_tools * patch.sale_share.clamp(0.0, 1.0) * sale,
-                            );
-                        }
+                        // What others want, brought to sell. Its hours there, the walk and the
+                        // effort are weighed below as any gathering's are.
+                        market_term(&mut terms, w, &patch, toward(patch.sale_kg));
                         let (build, tools) = (toward(patch.need_kg), toward(patch.tool_need_kg));
                         term(&mut terms, Reason::Shelter, w.w_shelter * build);
                         term(
@@ -3002,6 +3019,13 @@ pub fn candidates(
                             w.w_tools * share.clamp(0.0, 1.0),
                         );
                     }
+                    MakeWorth::Asked { share } => {
+                        term(
+                            &mut terms,
+                            Reason::MarketShort,
+                            w.w_tools * share.clamp(0.0, 1.0),
+                        );
+                    }
                     MakeWorth::Served { share } => {
                         term(
                             &mut terms,
@@ -3051,7 +3075,9 @@ pub fn candidates(
                 // What is made to sell is made in the household's workshop, set up for it if it
                 // has none yet (slice J).
                 let target = match option.worth {
-                    MakeWorth::Sale { .. } => option.firm.map_or(Target::NewFirm, Target::Firm),
+                    MakeWorth::Sale { .. } | MakeWorth::Asked { .. } => {
+                        option.firm.map_or(Target::NewFirm, Target::Firm)
+                    }
                     _ => Target::Home,
                 };
                 out.push(finish(id, target, terms, steps));
@@ -4172,6 +4198,113 @@ mod tests {
         // And never above what an empty store of food is.
         let best = points_for(&ore(2_000.0, 100.0), 0, Reason::OverItsLife);
         assert_eq!(best, w.w_food as f32);
+    }
+
+    /// The one choice of someone who would bring `kg` of a good to sell for `share` of what others
+    /// would give, wanting none of it at home, or why it is left out.
+    fn to_sell(purpose: GoodUse, kg: f64, share: f64) -> (Vec<Candidate>, Vec<(u16, Reason)>) {
+        let defs = vec![ActivityDef {
+            resource: Some(0),
+            ..activity("gather_ore", Behavior::Gather, Vec::new(), 1.0)
+        }];
+        let patch = |_: usize| {
+            Some(PatchOption {
+                patch: 0,
+                walk_min: 30.0,
+                kg_per_hour: 20.0,
+                purpose,
+                kcal_per_kg: 0.0,
+                fuel_ratio: 1.0,
+                stored_days: 0.0,
+                need_kg: 0.0,
+                urgency: 1.0,
+                tool_need_kg: 0.0,
+                fuel_tool_kg: 0.0,
+                tool_blocked: false,
+                served: None,
+                at: (50.0, 0.0),
+                deposit: None,
+                by_ride: None,
+                prospect: None,
+                picks: false,
+                sale_kg: kg,
+                sale_share: share,
+                over_life: None,
+            })
+        };
+        let make = |_: usize, _: &[usize]| Err((Reason::NotNeeded, None));
+        let shop = Workshop {
+            free_tools: &[],
+            held_tools: &[],
+            best_make: &make,
+            makes_tool: &|_| false,
+            knows: &|_| true,
+            work: &|_| 1.0,
+        };
+        candidates(
+            &defs,
+            &weights(),
+            &facts(),
+            &limits(),
+            &patch,
+            &|_| Ok(field()),
+            None,
+            &|| None,
+            &|| None,
+            &|| Err(Reason::NoReport),
+            &|| None,
+            Err(Reason::Built),
+            &shop,
+            &|| Err(Reason::NoProblem),
+            &|| Err(Reason::WouldNotTake),
+            &Vec::new,
+        )
+    }
+
+    #[test]
+    fn what_a_neighbour_is_short_of_is_brought_for_the_share_it_leaves() {
+        // Slice B08: ore, or fuel, that someone else's machine is to be built of.
+        let most = weights().w_tools;
+        for purpose in [GoodUse::Material, GoodUse::Fuel] {
+            for share in [0.25, 1.0] {
+                // A full load toward tonnes of it, as one toward a tool is: two thirds.
+                let (cands, _) = to_sell(purpose, 2_000.0, share);
+                let points = f64::from(points_for(&cands, 0, Reason::MarketShort));
+                assert!((points - most * share / 1.5).abs() < 1e-5, "{points}");
+                assert_eq!(points_for(&cands, 0, Reason::ForSale), 0.0);
+            }
+        }
+        // Asked for by nobody, or at less than it takes, it is not needed.
+        for (kg, share) in [(0.0, 1.0), (2_000.0, 0.0)] {
+            let (cands, excluded) = to_sell(GoodUse::Material, kg, share);
+            assert!(cands.is_empty());
+            assert_eq!(excluded, [(0, Reason::NotNeeded)]);
+        }
+    }
+
+    #[test]
+    fn what_a_neighbour_is_short_of_is_made_in_a_workshop() {
+        let defs = vec![activity("smelt", Behavior::Make, Vec::new(), 1.0)];
+        let asked = |firm: Option<PermanentId>| {
+            move |_: usize, _: &[usize]| {
+                Ok(MakeOption {
+                    units: 1.0,
+                    minutes: 180.0,
+                    worth: MakeWorth::Asked { share: 0.5 },
+                    firm,
+                    site: None,
+                    over_life_h: 0.0,
+                })
+            }
+        };
+        let none = |_: usize| false;
+        let (cands, _) = score(&defs, &[], &asked(None), &none);
+        assert_eq!(cands[0].scored.target, Target::NewFirm);
+        let half = (weights().w_tools * 0.5) as f32;
+        assert_eq!(points_for(&cands, 0, Reason::MarketShort), half);
+        let firm = PermanentId::from_raw(7).expect("nonzero");
+        let (cands, _) = score(&defs, &[], &asked(Some(firm)), &none);
+        assert_eq!(cands[0].scored.target, Target::Firm(firm));
     }
 
     #[test]

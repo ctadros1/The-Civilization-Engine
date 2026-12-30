@@ -1123,6 +1123,7 @@ impl Population {
                 offered.push((g, spare));
             }
         }
+        let costs = self.costs_to_sell(ctx, hh, &stores, costs, &offered);
         let old = hh.offers.clone();
         // Asks may anchor on what replacing a good from another settlement would cost
         // (M5b slice AQ, ADR-0019 §5).

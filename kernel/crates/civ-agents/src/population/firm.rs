@@ -893,6 +893,7 @@ impl Population {
             })
             .collect();
         let old = f.offers.clone();
+        let costs = self.costs_to_sell(ctx, &hh, &owner_stores, costs, &stock);
         let rows = match settlement {
             Some(s) => self.post_terms(ctx, s, &costs, &costs, &holding, &stock, &old),
             None => Vec::new(),

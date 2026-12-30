@@ -427,3 +427,39 @@ leaves its settlement.
   flour or the wheel's day is spent it yields nothing. The minutes go to the part's next block, else
   to rest.
 - **Unchanged:** worlds with no mill at a neighbour's, saves, Gate C and its tolerances.
+
+## Amendment (2026-12-30, live-scale slices L06.2 and L06.3): the household day in three parts, last at its midnight
+
+Decided by Claude under standing owner authority (2026-12-23), built by Claude (briefs
+`live-scale-slices.md` and `wave-e-prep.md`, L06). It makes ready for a day whose households live it
+spread over the clock (L06.4), which is not decided here: every household-resolved day is still
+lived whole at its midnight. §2's first point, "at the midnight that begins the day, after
+`on_day`", becomes:
+
+> At the midnight that begins the day, behind all of that midnight's work: after the day's, and
+> after the month's and the year's where they begin.
+
+- **Why last.** A place lived by household planned the first of a month on last month's ways, while
+  its neighbours lived by the minute had the ways just surveyed, and the survey and the year's
+  reckoning already held its new day. Now they read the old month's and year's world, whichever way
+  a place is lived. The holds its plans end, the events it sets and a mode changed at that midnight
+  follow the household days, wherever they stand. On other midnights nothing is moved.
+- **Three parts:** a place is begun, each of its households lives its day, the place is closed (its
+  machines run by the hands that came, what was learned beside a knower credited, its company met).
+  Settlements in id order and households in theirs, as before: at most one place is half lived at a
+  time, and none when the clock rests.
+- **What weighing keeps** (ADR-0011 §4) is set aside once before the first household lives, and each
+  household's own as its day ends, so a save at that midnight still lives on as if never made.
+- **Common work is paid for as each household's day ends**, where a law has it paid. It waited for
+  the next event or midnight, and a save made before then lost it.
+- **Whoever lives by household schedules nothing.** A walk of theirs ends as it is begun, so its end
+  and the bridges and gates on it are no events. The queue holds only what someone will act on, and
+  the draws that settle a minute's order are taken only for those.
+- **No light by gas or the wire is counted in such a day**, in weighing or in doing: at its midnight
+  its evening is neither lit nor dark yet. Its people burn their own lamps. Street lamps, lit from
+  dusk to sunrise, count as they stand at midnight.
+- **What changes in lives.** From the first of a month on, where such places walk; once, the order
+  of events at one minute for those living by the minute in the same world; the day pay for common
+  work arrives, where there is such pay.
+- **Unchanged:** worlds lived wholly by the minute; saves, as nothing half lived is saved and the
+  resolutions are still a setting, never saved; effects dated midnight; Gate C and its tolerances.

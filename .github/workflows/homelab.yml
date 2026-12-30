@@ -138,8 +138,8 @@ jobs:
           new="$PWD"
           for side in before after; do
             if [ "$side" = before ]; then cd "$O/kernel"; else cd "$new"; fi
-            CARGO_TARGET_DIR="$P/target" cargo build --locked --release -p civ-sim --example bench_village
-            cp "$P/target/release/examples/bench_village" "$P/$side"
+            CARGO_TARGET_DIR="$P/target-$side" cargo build --locked --release -p civ-sim --example bench_village
+            ls -d "$P/target-$side/release/deps/"libciv_agents-*.rlib; cp "$P/target-$side/release/examples/bench_village" "$P/$side"
           done
           sha256sum "$P/before" "$P/after"
           one() { local n=$1 first=$2 second=$3; shift 3; for side in "$first" "$second"; do

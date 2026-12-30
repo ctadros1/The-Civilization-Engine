@@ -246,17 +246,14 @@ impl Population {
                 .as_ref()
                 .map(|g| g.cases.clone())
                 .unwrap_or_default();
-            let laws = &self.polities[pi].laws;
+            let polity = &self.polities[pi];
             for c in self.order.cases.iter_mut().filter(|c| {
                 c.settlement == settlement
                     && c.stage == CaseStage::Open
                     && c.forum.is_none()
                     && !on.contains(&c.id)
             }) {
-                let heard = laws
-                    .iter()
-                    .find(|l| l.id == c.law)
-                    .is_some_and(|l| def.hears(l.kind));
+                let heard = polity.law(c.law).is_some_and(|l| def.hears(l.kind));
                 let party = holder.is_some_and(|(h, hh)| {
                     h == c.by
                         || h == c.accused
@@ -429,9 +426,7 @@ impl Population {
                 continue;
             }
             let sanction = self.polities[pi]
-                .laws
-                .iter()
-                .find(|l| l.id == c.law)
+                .law(c.law)
                 .map(|l| l.sanction)
                 .unwrap_or_default();
             let accuser_need = self
@@ -484,9 +479,7 @@ impl Population {
         use crate::crime::CaseTags as T;
         let mut t = 0;
         if self.polities[pi]
-            .laws
-            .iter()
-            .find(|l| l.id == c.law)
+            .law(c.law)
             .is_some_and(|l| l.kind == PolicyKind::AgainstRaiding)
         {
             t |= T::RAIDING;
@@ -812,7 +805,7 @@ impl Population {
 
     /// Law `law_id` of polity `pi`, in words; a privilege names its organization (M7c slice BX).
     pub(super) fn law_words_of(&self, ctx: &Ctx, pi: usize, law_id: PermanentId) -> String {
-        let law = self.polities[pi].laws.iter().find(|l| l.id == law_id);
+        let law = self.polities[pi].law(law_id);
         if let Some((org, def)) = law.and_then(|l| {
             let def = ctx.catalog.policies.get(usize::from(l.policy))?.privilege?;
             Some((self.factions.get(l.target?)?, def))
@@ -824,9 +817,7 @@ impl Population {
             );
         }
         self.polities[pi]
-            .laws
-            .iter()
-            .find(|l| l.id == law_id)
+            .law(law_id)
             .map(|l| self.polities[pi].words_of(l, &ctx.catalog.policies, &|p| self.name_of(p)))
             .unwrap_or_else(|| "a law".to_owned())
     }
@@ -1310,9 +1301,7 @@ impl Population {
         // What a finding would move: what is still owed of what was taken, and the bundle, in
         // days of the accused's household's food.
         let sanction = self.polities[pi]
-            .laws
-            .iter()
-            .find(|l| l.id == c.law)
+            .law(c.law)
             .map(|l| l.sanction)
             .unwrap_or_default();
         // A breach of a privilege (M7c slice BX): an offer at a door, which everyone saw; or a
@@ -1320,24 +1309,18 @@ impl Population {
         // false notes passed under a law against counterfeiting (M10d slice EK, third part),
         // which their finder holds. Nothing was taken to give back.
         let counterfeit = self.polities[pi]
-            .laws
-            .iter()
-            .find(|l| l.id == c.law)
+            .law(c.law)
             .is_some_and(|l| l.kind == PolicyKind::AgainstCounterfeiting);
         // Or the stubble gleaned against a law keeping it (§8 19, seventh, slice 2), which those
         // there saw.
         let stubble = self.polities[pi]
-            .laws
-            .iter()
-            .find(|l| l.id == c.law)
+            .law(c.law)
             .is_some_and(|l| l.kind == PolicyKind::KeepStubble);
         let breach = c.building.is_some()
             || counterfeit
             || stubble
             || self.polities[pi]
-                .laws
-                .iter()
-                .find(|l| l.id == c.law)
+                .law(c.law)
                 .is_some_and(|l| l.kind == PolicyKind::Privilege);
         let breach_words = if c.building.is_some() {
             "the plan by building on ground it reserves".to_owned()
@@ -1357,9 +1340,7 @@ impl Population {
             .and_then(|l| self.order.credit.claim(l).cloned())
             .zip(
                 self.polities[pi]
-                    .laws
-                    .iter()
-                    .find(|l| l.id == c.law)
+                    .law(c.law)
                     .and_then(|l| ctx.catalog.policies.get(usize::from(l.policy)))
                     .and_then(|d| d.debts),
             );

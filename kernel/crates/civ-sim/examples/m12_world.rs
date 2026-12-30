@@ -186,7 +186,7 @@ fn live(
                 sim.people()
                     .polities
                     .iter()
-                    .map(|p| p.laws.len())
+                    .map(|p| p.all_laws().len())
                     .sum::<usize>()
             ));
         }

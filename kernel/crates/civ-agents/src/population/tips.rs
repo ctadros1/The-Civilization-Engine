@@ -60,9 +60,7 @@ pub fn tip_fill(
 ) -> Option<TipFill> {
     let ground = land.tips.list.iter().find(|g| g.id == tip.id)?.rect;
     let def = polity
-        .laws
-        .iter()
-        .find(|l| l.id == tip.law)
+        .law(tip.law)
         .and_then(|l| catalog.policies.get(usize::from(l.policy)))
         .and_then(|d| d.tip)
         .or_else(|| catalog.policies.iter().find_map(|d| d.tip))?;

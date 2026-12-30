@@ -1588,7 +1588,7 @@ impl MarginsSeen {
                 seen.fuel_bartered_kg += people.transfers.get(Channel::Barter, g);
             }
         }
-        for law in people.polities.iter().flat_map(|p| p.laws.iter()) {
+        for law in people.polities.iter().flat_map(|p| p.all_laws()) {
             if law.kind != PolicyKind::KeepStubble {
                 continue;
             }
@@ -4753,6 +4753,7 @@ mod tests {
             ends: None,
             agreement: None,
             target: None,
+            let_go: Default::default(),
         };
         let polity = pop.polities.first_mut().expect("a polity");
         polity

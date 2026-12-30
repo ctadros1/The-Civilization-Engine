@@ -30,7 +30,10 @@
 //! prints each save section's bytes a person. `--turnout` prints, for each household-resolved
 //! settlement, how many of its body had heard of each gathering and how many came, then every
 //! polity's laws by how they ended, the polity and word sections' bytes and each weekly review's time
-//! (LAWS1, `docs/briefs/wave-g-prep.md`). `--mill KW` gives the first household of each settlement a
+//! (LAWS1, `docs/briefs/wave-g-prep.md`). `--parts` prints what the polity section of a save is made
+//! of: who stood where, who knows each law (and how many of those rows are of people no more), the
+//! laws themselves, and elections by part, each for what is new and what is over two years old (L10,
+//! `docs/briefs/wave-f-prep.md`); with `--load FILE --days 0` it reads one save. `--mill KW` gives the first household of each settlement a
 //! ready water wheel of that power at its home, turning whatever the river (slice B29); `--digest`
 //! prints the trips its neighbours made to it. Measure speed with `--release`: the simcheck
 //! profile's debug checks scan whole tables.
@@ -70,6 +73,7 @@ struct Args {
     every_adult: bool,
     participation: u32,
     turnout: bool,
+    parts: bool,
     mill: f64,
 }
 
@@ -97,6 +101,7 @@ fn args() -> Args {
         every_adult: false,
         participation: civ_agents::DEFAULT_PARTICIPATION_EVERY,
         turnout: false,
+        parts: false,
         mill: 0.0,
     };
     let mut it = std::env::args().skip(1);
@@ -107,6 +112,10 @@ fn args() -> Args {
         }
         if flag == "--turnout" {
             a.turnout = true;
+            continue;
+        }
+        if flag == "--parts" {
+            a.parts = true;
             continue;
         }
         if flag == "--max" {
@@ -332,6 +341,145 @@ fn print_turnout(sim: &Sim, sat: &[Sat], from: civ_core::time::SimTime) {
         ms.last().copied().unwrap_or(0.0),
         each.join(" ")
     );
+}
+
+/// Days after which `--parts` calls a decision old: past every window a rule looks back over.
+const OLD_DAYS: i64 = 732;
+
+/// The bytes of a vector of a save, its length with it; none for an absent one.
+fn vector_bytes<T>(v: Option<civ_schema::flatbuffers::Vector<'_, T>>) -> usize {
+    v.map_or(0, |v| 4 + v.bytes().len())
+}
+
+/// What the polity section of a save made now is made of (L10): rows and bytes of each part, for
+/// laws and elections by whether they still run or were decided lately, and of the old ones. The
+/// bytes of tables are their own and the offset that names them; what is left over (the lists the
+/// laws' works keep, stores, the padding) is printed as the rest.
+fn print_polity_parts(sim: &Sim) {
+    use civ_schema::{flatbuffers, save};
+    let sections = persist::encode_sections(sim);
+    let Some(polity) = sections.iter().find(|x| x.tag.to_string() == "polity") else {
+        return;
+    };
+    let opts = flatbuffers::VerifierOptions {
+        max_tables: (polity.bytes.len() / 4).max(1_000_000),
+        ..flatbuffers::VerifierOptions::default()
+    };
+    let root = flatbuffers::root_with_opts::<save::Polities>(&opts, &polity.bytes)
+        .expect("the polity section decodes");
+    let today = sim.now().day_index();
+    let mut parts: BTreeMap<(&str, &str), (usize, usize)> = BTreeMap::new();
+    let mut add = |age: &'static str, part: &'static str, rows: usize, bytes: usize| {
+        let x = parts.entry((part, age)).or_default();
+        x.0 += rows;
+        x.1 += bytes;
+    };
+    let gone =
+        |raw: u64| PermanentId::from_raw(raw).is_none_or(|p| sim.people().person(p).is_none());
+    let mut known_of_gone = 0;
+    for p in root.polities().iter().flatten() {
+        let old = p.old_laws().into_iter().flatten();
+        for l in p.laws().into_iter().flatten().chain(old) {
+            let decided = civ_core::time::SimTime::from_minutes(l.decided_at()).day_index();
+            // Proposed (0) and in force (1) are not over, whenever they were decided.
+            let age = if l.status() <= 1 {
+                "standing"
+            } else if today - decided <= OLD_DAYS {
+                "ended, decided lately"
+            } else {
+                "ended, old"
+            };
+            let table = l._tab.vtable().object_inline_num_bytes() + 4;
+            add(age, "laws", 1, table);
+            let stances = vector_bytes(l.stances())
+                + vector_bytes(l.stance_opinions())
+                + vector_bytes(l.stance_values())
+                + vector_bytes(l.stance_views())
+                + vector_bytes(l.stance_owed());
+            add(
+                age,
+                "laws: who stood where",
+                l.stances().map_or(0, |v| v.len()),
+                stances,
+            );
+            let known = l.known().map_or(0, |v| v.len());
+            add(age, "laws: who knows them", known, vector_bytes(l.known()));
+            known_of_gone += l
+                .known()
+                .iter()
+                .flatten()
+                .filter(|k| gone(k.person()))
+                .count();
+        }
+        for e in p.elections().iter().flatten() {
+            let age = if e.ended() < 0 {
+                "standing"
+            } else if today - e.ended() <= OLD_DAYS {
+                "ended, decided lately"
+            } else {
+                "ended, old"
+            };
+            let table = e._tab.vtable().object_inline_num_bytes() + 4;
+            add(age, "elections", 1, table);
+            let considered = e.considered().map_or(0, |v| v.len());
+            add(
+                age,
+                "elections: who thought of standing",
+                considered,
+                vector_bytes(e.considered()),
+            );
+            let ballots = e
+                .ballots()
+                .iter()
+                .flatten()
+                .map(|b| b._tab.vtable().object_inline_num_bytes() + 4 + vector_bytes(b.named()))
+                .sum::<usize>();
+            add(
+                age,
+                "elections: ballots",
+                e.ballots().map_or(0, |v| v.len()),
+                ballots,
+            );
+            let slates = e
+                .endorsements()
+                .iter()
+                .flatten()
+                .map(|b| b._tab.vtable().object_inline_num_bytes() + 4 + vector_bytes(b.named()))
+                .sum::<usize>();
+            add(
+                age,
+                "elections: positions, slates and alliances",
+                e.positions().map_or(0, |v| v.len()) + e.endorsements().map_or(0, |v| v.len()),
+                vector_bytes(e.positions()) + slates + vector_bytes(e.alliances()),
+            );
+            add(
+                age,
+                "elections: who stood, the count and the seated",
+                e.candidates().map_or(0, |v| v.len()),
+                vector_bytes(e.candidates())
+                    + vector_bytes(e.candidate_districts())
+                    + vector_bytes(e.totals())
+                    + vector_bytes(e.winners())
+                    + vector_bytes(e.districts()),
+            );
+        }
+    }
+    let all = polity.bytes.len();
+    let share = |b: usize| 100.0 * b as f64 / all.max(1) as f64;
+    println!(
+        "the polity section by part, day {today}, {} people: {all} bytes, uncompressed",
+        sim.people().living()
+    );
+    let told: usize = parts.values().map(|x| x.1).sum();
+    for ((part, age), (rows, bytes)) in &parts {
+        println!(
+            "  {part}, {age}: {rows} rows, {bytes} bytes ({:.1} %)",
+            share(*bytes)
+        );
+    }
+    let rest = all.saturating_sub(told);
+    println!("  the rest: {rest} bytes ({:.1} %)", share(rest));
+    println!("  rows of people no more among those who know a law: {known_of_gone}");
 }
 
 /// Word of mouth as it stands: how many hearings of how many claims, by kind.
@@ -592,6 +740,9 @@ fn main() {
     let total = lived.elapsed().as_secs_f64();
     if a.turnout {
         print_turnout(&sim, &sat, turnout_from);
+    }
+    if a.parts {
+        print_polity_parts(&sim);
     }
     if a.digest {
         use std::hash::{DefaultHasher, Hash, Hasher};

@@ -93,11 +93,16 @@ fn election(e: &Election) -> usize {
         + named(&e.endorsements)
         + list(&e.districts)
         + list(&e.alliances)
+        + list(&e.let_go.backers)
 }
 
 /// A polity's lists, its laws and elections with theirs, but for its flow counters.
 fn polity(p: &Polity) -> usize {
-    let laws = p.laws.iter().map(|l| list(&l.stances) + list(&l.known));
+    let laws = p
+        .laws
+        .iter()
+        .chain(&p.old_laws)
+        .map(|l| list(&l.stances) + list(&l.known));
     let gathering = p.gathering.as_ref();
     let sitting = p.sitting.as_ref();
     let plans = p.plans.iter().map(|(_, laid)| {
@@ -141,6 +146,7 @@ fn polity(p: &Polity) -> usize {
         + list(&p.measured);
     list(&p.stores)
         + list(&p.laws)
+        + list(&p.old_laws)
         + laws.sum::<usize>()
         + gathering.map_or(0, |g| list(&g.stakes) + list(&g.present) + list(&g.cases))
         + sitting.map_or(0, |s| named(&s.cases) + list(&s.present))
@@ -518,7 +524,7 @@ mod tests {
     ];
 
     /// The fields that hold nothing beyond their own few bytes.
-    const HOLD_NOTHING: [&str; 33] = [
+    const HOLD_NOTHING: [&str; 34] = [
         "next_trip",
         "settled_stale",
         "routes_rev",
@@ -544,6 +550,7 @@ mod tests {
         "hearths_lit",
         "every_adult_deliberates",
         "participation_every",
+        "keep_every_name",
         "giving_up_tally",
         "unwalked",
         "stop_trade_between",

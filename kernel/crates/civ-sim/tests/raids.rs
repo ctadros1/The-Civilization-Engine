@@ -832,6 +832,7 @@ fn a_raid_law(
         ends: None,
         agreement: None,
         target,
+        let_go: Default::default(),
     };
     for &a in &adults {
         law.learn(a, now.day_index());

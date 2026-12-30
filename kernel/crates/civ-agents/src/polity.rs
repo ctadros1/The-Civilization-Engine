@@ -2136,7 +2136,30 @@ pub struct WatchRecord {
     pub next: u32,
 }
 
-/// A law and its whole history (ADR-0013 §3): kept for ever, never pruned.
+/// How far back a reader of a polity's doings looks at least, days: the two years its label is
+/// worked out from (09-15 §4B: 24 months). No name leaves its records sooner (L10), whatever the
+/// memories content gives its rules.
+pub const LOOKED_BACK_DAYS: i64 = 730;
+
+/// How many names a law or a vote was let go of, once no rule asks for them any more (L10; the
+/// yearly sweep of `population/letting_go.rs`). The counts stay as true as the names were; whose
+/// they were was not kept.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LetGo {
+    /// Those who came to its deciding whose stances are no longer kept one by one.
+    pub present: u32,
+    /// Those of them who stood for it.
+    pub support: u32,
+    /// Those of them who stood against it.
+    pub oppose: u32,
+    /// Those who knew it and are no longer named: the dead and those gone from the world, and
+    /// everyone once the law is among [`Polity::old_laws`].
+    pub known: u32,
+}
+
+/// A law and its whole history (ADR-0013 §3): kept for ever. The names of those who stood for or
+/// against it and of those who knew it are kept while a rule may ask for them, then only counted
+/// (L10).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Law {
     /// Permanent id.
@@ -2188,6 +2211,8 @@ pub struct Law {
     pub agreement: Option<PermanentId>,
     /// For a band sent by law: the settlement it goes against (M6c slice BJ).
     pub target: Option<PermanentId>,
+    /// The names it was let go of, counted (L10).
+    pub let_go: LetGo,
 }
 
 impl Law {
@@ -2207,13 +2232,44 @@ impl Law {
         }
     }
 
-    /// Those present, those for and those against.
+    /// Those who knew it and are not `here` any more leave its list, counted (L10).
+    pub fn let_go_of_gone(&mut self, here: impl Fn(PermanentId) -> bool) {
+        let named = self.known.len();
+        self.known.retain(|k| here(k.0));
+        self.let_go.known += (named - self.known.len()) as u32;
+    }
+
+    /// It gives up who stood where on it and who knew it, counted (L10): for a law no rule asks
+    /// for the names of any more.
+    pub fn let_names_go(&mut self) {
+        let (present, support, oppose) = self.counts();
+        self.let_go = LetGo {
+            present,
+            support,
+            oppose,
+            known: self.knowers(),
+        };
+        self.stances = Vec::new();
+        self.known = Vec::new();
+    }
+
+    /// How many have learnt it, named or only counted.
+    pub fn knowers(&self) -> u32 {
+        self.known.len() as u32 + self.let_go.known
+    }
+
+    /// Whether people came to its deciding whose names were not kept.
+    pub fn names_let_go(&self) -> bool {
+        self.let_go.present > 0
+    }
+
+    /// Those present, those for and those against, named or only counted.
     pub fn counts(&self) -> (u32, u32, u32) {
         let n = |s: Stance| self.stances.iter().filter(|r| r.stance == s).count() as u32;
         (
-            self.stances.len() as u32,
-            n(Stance::Support),
-            n(Stance::Oppose),
+            self.stances.len() as u32 + self.let_go.present,
+            n(Stance::Support) + self.let_go.support,
+            n(Stance::Oppose) + self.let_go.oppose,
         )
     }
 
@@ -2763,7 +2819,7 @@ pub fn custom_history_words(
                     v.body.clause()
                 );
             }
-            match v.law.and_then(|id| polity.laws.iter().find(|l| l.id == id)) {
+            match v.law.and_then(|id| polity.law(id)) {
                 Some(l) => format!(
                     "Since {since}, by the amendment {} proposed: {}.",
                     name_of(l.sponsor),
@@ -2801,7 +2857,7 @@ pub fn office_words(
             continue;
         }
         // The last one named, still holding it or since gone.
-        let last = polity.laws.iter().rfind(|l| {
+        let last = polity.all_laws().rfind(|l| {
             usize::from(l.policy) == k
                 && l.holder.is_some()
                 && matches!(l.status, LawStatus::InForce | LawStatus::Lapsed)
@@ -2923,8 +2979,14 @@ pub struct Polity {
     pub stores_at: SimTime,
     /// What came into and went out of the store, and what it lost.
     pub flows: Flows,
-    /// Every law proposed here, oldest first.
+    /// The laws proposed here that may still be weighed, oldest first: those proposed or in
+    /// force, those decided lately, and those something still going on names. What asks about
+    /// laws in force looks here alone.
     pub laws: Vec<Law>,
+    /// The laws over for so long that no rule weighs who stood where on them (L10), oldest first:
+    /// all of each but the names, of which [`Law::let_go`] keeps the counts. Every law is here or
+    /// in `laws`: [`Polity::law`] and [`Polity::all_laws`] look in both.
+    pub old_laws: Vec<Law>,
     /// The gathering called, if any.
     pub gathering: Option<Gathering>,
     /// The day of its last routine review.
@@ -3496,6 +3558,7 @@ impl Polity {
             stores_at: now,
             flows: Flows::default(),
             laws: Vec::new(),
+            old_laws: Vec::new(),
             gathering: None,
             reviewed: now.day_index(),
             versions: vec![CustomVersion {
@@ -4107,11 +4170,7 @@ impl Polity {
                 site.length_m()
             );
         }
-        match law
-            .ends
-            .filter(|_| repeal)
-            .and_then(|e| self.laws.iter().find(|l| l.id == e))
-        {
+        match law.ends.filter(|_| repeal).and_then(|e| self.law(e)) {
             // An end to a forum is its recall, told as one (§8 20, third): who is recalled from
             // hearing cases, and that the gathering hears them again (ADR-0025 §1).
             Some(ended)
@@ -4135,9 +4194,31 @@ impl Polity {
         }
     }
 
-    /// The law with id `id`.
+    /// The law with id `id`, let go of ([`Polity::old_laws`]) or not.
+    pub fn law(&self, id: PermanentId) -> Option<&Law> {
+        self.laws.iter().find(|l| l.id == id).or_else(|| {
+            let i = self.old_laws.binary_search_by_key(&id, |l| l.id).ok()?;
+            self.old_laws.get(i)
+        })
+    }
+
+    /// The law with id `id`, let go of or not.
     pub fn law_mut(&mut self, id: PermanentId) -> Option<&mut Law> {
-        self.laws.iter_mut().find(|l| l.id == id)
+        if let Some(i) = self.laws.iter().position(|l| l.id == id) {
+            return self.laws.get_mut(i);
+        }
+        let i = self.old_laws.binary_search_by_key(&id, |l| l.id).ok()?;
+        self.old_laws.get_mut(i)
+    }
+
+    /// Every law ever proposed here, oldest first, those let go of among them.
+    pub fn all_laws(&self) -> std::vec::IntoIter<&Law> {
+        let mut all: Vec<&Law> = self.old_laws.iter().chain(&self.laws).collect();
+        if !self.old_laws.is_empty() {
+            // Both lists run oldest first, and ids are given in that order.
+            all.sort_by_key(|l| l.id);
+        }
+        all.into_iter()
     }
 
     /// Spoils the store up to `t` as anyone's store spoils, under a roof when `sheltered`.
@@ -4664,6 +4745,7 @@ pub(crate) mod tests {
             ends: None,
             agreement: None,
             target: None,
+            let_go: LetGo::default(),
         };
         let stance = |person: u64, stance: Stance| StanceRecord {
             person: pid(person),
@@ -4717,6 +4799,7 @@ pub(crate) mod tests {
             ends: None,
             agreement: None,
             target: None,
+            let_go: LetGo::default(),
         };
         assert!(law.learn(pid(9), 3));
         assert!(law.learn(pid(4), 5));
@@ -4795,6 +4878,7 @@ pub(crate) mod tests {
             ends: None,
             agreement: None,
             target: None,
+            let_go: LetGo::default(),
         };
         let name_of = |_: PermanentId| "Ada".to_owned();
         assert_eq!(
@@ -4938,6 +5022,7 @@ pub(crate) mod tests {
             ends: None,
             agreement: None,
             target: None,
+            let_go: LetGo::default(),
         });
         assert_eq!(polity.watcher().map(|w| w.0), Some(pid(9)));
         assert!(polity.keeper().is_none(), "a watch keeps no store");
@@ -5107,6 +5192,7 @@ pub(crate) mod tests {
             ends: None,
             agreement: None,
             target: None,
+            let_go: LetGo::default(),
         };
         let policies = [PolicyDef {
             id: "core:policy/amend_custom".to_owned(),

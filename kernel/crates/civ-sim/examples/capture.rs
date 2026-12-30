@@ -133,7 +133,7 @@ fn main() -> ExitCode {
 /// Which of `STEPS` the world has reached.
 fn reached(sim: &Sim) -> [bool; 7] {
     let pop = sim.people();
-    let laws = || pop.polities.iter().flat_map(|p| &p.laws);
+    let laws = || pop.polities.iter().flat_map(|p| p.all_laws());
     let in_force =
         |kind: PolicyKind| laws().any(|l| l.kind == kind && l.status == LawStatus::InForce);
     [
@@ -160,7 +160,7 @@ fn laws_words(sim: &Sim) -> Vec<String> {
     let policies = &sim.rules().catalog.policies;
     let mut out = Vec::new();
     for p in &pop.polities {
-        for l in p.laws.iter().filter(|l| {
+        for l in p.all_laws().filter(|l| {
             matches!(
                 l.kind,
                 PolicyKind::Duty

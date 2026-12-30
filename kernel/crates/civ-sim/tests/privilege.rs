@@ -222,6 +222,7 @@ fn licence(
         ends: None,
         agreement: None,
         target: Some(org),
+        let_go: Default::default(),
     };
     if known {
         for &m in &members {

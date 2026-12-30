@@ -12,7 +12,7 @@ use civ_agents::polity::{Law, LawStatus, Outcome, PolicyDef, PolicyKind, Polity}
 use civ_core::{PermanentId, SimTime};
 
 /// The window of behaviour a label weighs, days (09-15 §4B: 24 months; test 12–36).
-pub const WINDOW_DAYS: i64 = 730;
+pub const WINDOW_DAYS: i64 = civ_agents::polity::LOOKED_BACK_DAYS;
 /// The share of the governed adults a body must admit to be called broad (09-15 §4B: 90 %, a UI
 /// convention; test 80–95 %).
 pub const BROAD: f64 = 0.9;
@@ -195,7 +195,7 @@ pub fn evidence(
         levies_kept += l.compliance.evaded;
     }
     let mut offices: Vec<OfficeEvidence> = Vec::new();
-    for l in polity.laws.iter().filter(|l| {
+    for l in polity.all_laws().filter(|l| {
         l.holder.is_some() && matches!(l.status, LawStatus::InForce | LawStatus::Lapsed)
     }) {
         let title = policies

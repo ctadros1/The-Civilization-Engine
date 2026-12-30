@@ -310,6 +310,7 @@ fn a_common_store_in_force_takes_its_levy_at_threshing_and_answers_asks() {
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     });
     let held_before = sim.people().goods_held();
     let flows_before = sim.people().flows();
@@ -396,6 +397,7 @@ fn a_keeper_keeps_the_store_under_a_roof_until_they_are_gone() {
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     };
     let p = &mut pop.polities[0];
     // The world's own store and keeper laws, if its gathering passed any in these 250 days (a
@@ -512,6 +514,7 @@ fn a_keeper_drawn_by_lot_keeps_for_a_term_and_cannot_be_drawn_again_at_once() {
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     };
     // Three stood for it, one against: the lot draws among the three.
     let mut stances = stood(&adults[..3], Stance::Support);
@@ -875,6 +878,7 @@ fn a_watch_kept_by_turns_is_drawn_by_lot_for_a_season() {
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     };
     // The first adult keeps the plain watch already; three stood for the watch by turns, they
     // among them: whatever the key, the lot draws one of the other two.
@@ -1038,6 +1042,7 @@ impl Offices {
             ends: None,
             agreement: None,
             target: None,
+            let_go: Default::default(),
         };
         self.sim.people_mut_for_tests().polities[0].laws.push(law);
         id
@@ -2137,6 +2142,7 @@ fn the_stubble_bar_binds_only_where_the_polity_holds_the_larger_share_of_the_blo
             ends: None,
             agreement: None,
             target: None,
+            let_go: Default::default(),
         });
     }
     let points = sim.with_ctx_for_tests(|pop, ctx| pop.stubble_points_for_tests(ctx, gleaner));
@@ -2297,6 +2303,7 @@ fn a_breach_of_the_stubble_law_seen_is_brought_heard_and_fined_to_the_store() {
             ends: None,
             agreement: None,
             target: None,
+            let_go: Default::default(),
         });
     }
     // The gleaner's household's field: its stubble is the polity's own.

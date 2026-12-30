@@ -151,6 +151,7 @@ classed! {
         polities: own!(Place),
         every_adult_deliberates: own!(ReadByAll),
         participation_every: own!(ReadByAll),
+        keep_every_name: own!(ReadByAll),
         deliberation: own!(Person, "mixed: the mode is a setting, read by all"),
         order: own!(Person, "mixed: beliefs, debts and loans, cases, bands; some between places"),
         word: own!(Person, "mixed: the claims are one numbered list for the world"),
@@ -324,6 +325,7 @@ classed! {
         stores_at: own!(Place),
         flows: own!(Place),
         laws: own!(Place),
+        old_laws: own!(Place),
         gathering: own!(Place),
         reviewed: own!(Place),
         versions: own!(Place),
@@ -392,5 +394,6 @@ classed! {
         ends: own!(Place),
         agreement: own!(Place, "names one held with another polity"),
         target: own!(Place, "names another place"),
+        let_go: own!(Place, "how many names, not whose"),
     }
 }

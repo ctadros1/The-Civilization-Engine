@@ -94,7 +94,7 @@ fn run(seed: u64, years: i64) -> Result<(), String> {
                 );
             }
         }
-        let laws: Vec<_> = pop.polities.iter().flat_map(|p| &p.laws).collect();
+        let laws: Vec<_> = pop.polities.iter().flat_map(|p| p.all_laws()).collect();
         for l in laws.iter().skip(seen_laws) {
             if matches!(
                 l.kind,
@@ -129,7 +129,7 @@ fn run(seed: u64, years: i64) -> Result<(), String> {
     let pop = sim.people();
     for p in &pop.polities {
         println!("{}:", name(p.settlement));
-        for l in &p.laws {
+        for l in p.all_laws() {
             let (present, support, oppose) = l.counts();
             println!(
                 "  {:?} proposed on day {}: {:?} ({support} for, {oppose} against, {present} came)",

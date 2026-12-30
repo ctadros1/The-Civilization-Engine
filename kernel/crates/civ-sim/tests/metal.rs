@@ -519,6 +519,7 @@ fn law_in_force(
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     });
     pop.polities[pi].id
 }

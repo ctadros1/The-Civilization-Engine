@@ -143,6 +143,7 @@ fn put_with(sc: &mut Scene, mine: f32, others: f32, special: &[(PermanentId, f32
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     });
     p.gathering = Some(Gathering {
         law: Some(id),

@@ -128,7 +128,7 @@ fn laws_words(sim: &Sim) -> Vec<String> {
     let catalog = &sim.rules().catalog;
     let mut out = Vec::new();
     for p in &pop.polities {
-        for l in &p.laws {
+        for l in p.all_laws() {
             if !matches!(
                 l.kind,
                 PolicyKind::SendBand

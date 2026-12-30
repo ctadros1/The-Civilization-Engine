@@ -288,6 +288,7 @@ fn how_far_talk_moved_someone_weighs_in_their_stance_and_the_record_says_so() {
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     });
     p.gathering = Some(Gathering {
         law: Some(id),
@@ -397,6 +398,7 @@ fn a_question_of_a_forum_with_another_in_force_is_anchored_against_it() {
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
         body: None,
     });
     sim.with_ctx_for_tests(|pop, ctx| pop.opinion_month_for_tests(ctx));

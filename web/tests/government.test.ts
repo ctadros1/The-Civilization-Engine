@@ -5,6 +5,7 @@ import {
   brokenText,
   candidateOrder,
   candidateText,
+  knownByText,
   labelText,
   lawDayText,
   levyText,
@@ -51,6 +52,17 @@ describe("a polity's laws in words", () => {
     );
     expect(membersText({ members: 24, bodyMembers: 24 })).toBe("24 adults");
     expect(membersText({ members: 24, bodyMembers: 9 })).toBe("24 adults, 9 of whom may decide");
+  });
+
+  it("say how many know a law, or that names were not kept, never that nobody does", () => {
+    const decided = "agreed: 20 for, 3 against; 23 of 24 adults came, 6 needed";
+    expect(knownByText({ known: 12, decision: decided })).toBe("12 living");
+    expect(
+      knownByText({
+        known: 0,
+        decision: `${decided}; the names of those who came and of those who knew it were not kept`,
+      }),
+    ).toBe("names not kept");
   });
 
   it("join a stance and its reason", () => {

@@ -2688,6 +2688,7 @@ fn those_who_hear_a_case_come_to_the_forum_in_a_household_resolved_day() {
             ends: None,
             agreement: None,
             target: None,
+            let_go: Default::default(),
         };
         for &a in &grown {
             law.learn(a, day);

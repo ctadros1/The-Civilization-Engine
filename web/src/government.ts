@@ -57,6 +57,12 @@ export function stanceText(s: Pick<StanceLine, "stance" | "why">): string {
   return `${s.stance}: ${s.why}`;
 }
 
+/** "12 living"; for a law that ended long ago, whose names the kernel let go of (it says so after
+ * how the law was decided), that they were not kept: never that nobody knows it. */
+export function knownByText(l: Pick<LawLine, "known" | "decision">): string {
+  return l.decision.endsWith("were not kept") ? "names not kept" : `${l.known} living`;
+}
+
 /** Times, with the noun agreeing: "1 time", "3 times". */
 function times(n: number): string {
   return `${n} time${n === 1 ? "" : "s"}`;

@@ -218,8 +218,7 @@ impl<'a> Facts<'a> {
         let mut closures = Vec::new();
         for polity in &pop.polities {
             for law in polity
-                .laws
-                .iter()
+                .all_laws()
                 .filter(|l| l.kind == PolicyKind::CloseSource)
             {
                 if let Some(place) = polity.closure_of(law.id) {
@@ -772,7 +771,7 @@ pub fn incidents_rev(sim: &Sim) -> u64 {
     )
         .hash(&mut h);
     for p in &pop.polities {
-        for l in p.laws.iter().filter(|l| l.kind == PolicyKind::CloseSource) {
+        for l in p.all_laws().filter(|l| l.kind == PolicyKind::CloseSource) {
             (l.id, l.status as u8).hash(&mut h);
         }
     }

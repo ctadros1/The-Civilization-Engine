@@ -127,6 +127,7 @@ fn a_store(sim: &mut Sim, known: &[PermanentId]) -> PermanentId {
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     });
     assert!(p.stores.iter().all(|kg| *kg == 0.0), "its store is empty");
     id

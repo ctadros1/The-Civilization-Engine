@@ -160,6 +160,7 @@ fn aggrieved_at(
             ends: None,
             agreement: None,
             target: None,
+            let_go: Default::default(),
         };
         let laws = &mut pop.polities[0].laws;
         if !laws
@@ -414,6 +415,7 @@ fn a_faction_petitions_the_gathering_and_those_who_heard_choose_whether_to_come(
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     });
     for (_, x) in pop.households.iter_mut() {
         x.stores.resize(grain + 1, 0.0);
@@ -658,6 +660,7 @@ fn where_no_petition_can_be_called_a_faction_keeps_back_the_levy_together() {
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     });
     // Nobody here holds that what the gathering decides binds, nor believes others abide by it.
     for s in &mut pop.norms.states {
@@ -860,6 +863,7 @@ fn revolt_called(seed: u64) -> (Sim, civ_agents::faction::Revolt, Body) {
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     });
     assert!(
         !pop.polities[0]
@@ -1069,6 +1073,7 @@ fn a_body_that_took_the_deciding_weighs_ending_the_laws_the_old_custom_made() {
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     };
     let (levy, home) = (
         PermanentId::from_raw(next).expect("non-zero"),
@@ -1191,6 +1196,7 @@ fn where_the_watch_is_several_one_of_them_may_take_the_deciding_for_it() {
             ends: None,
             agreement: None,
             target: None,
+            let_go: Default::default(),
         });
     }
     for s in &mut pop.norms.states {

@@ -530,7 +530,7 @@ impl Population {
             let compensation =
                 f64::from(sanction.compensation_days) * self.day_need(passer, params);
             let v = cp.w_demand_loss * compensation / self.day_need(finder, params);
-            let law = self.polities[pi].laws.iter().find(|l| l.id == law_id);
+            let law = self.polities[pi].law(law_id);
             let members: Vec<PermanentId> = self
                 .household(finder)
                 .map(|x| x.members.clone())

@@ -567,9 +567,7 @@ impl Population {
         };
         let polity = &mut self.polities[pi];
         let hours = polity
-            .laws
-            .iter()
-            .find(|l| l.id == law)
+            .law(law)
             .and_then(|l| ctx.catalog.policies.get(usize::from(l.policy)))
             .and_then(|d| d.plan.as_ref())
             .map_or(0.0, |p| p.stake_h);
@@ -775,12 +773,11 @@ impl Population {
             if day <= since || (day - since) % year != 0 {
                 continue;
             }
-            let Some((polity, law)) = self.polities.iter().find_map(|p| {
-                p.laws
-                    .iter()
-                    .find(|l| l.id == given.law)
-                    .map(|l| (p.id, l.policy))
-            }) else {
+            let Some((polity, law)) = self
+                .polities
+                .iter()
+                .find_map(|p| p.law(given.law).map(|l| (p.id, l.policy)))
+            else {
                 continue;
             };
             let Some((good, amount)) = ctx

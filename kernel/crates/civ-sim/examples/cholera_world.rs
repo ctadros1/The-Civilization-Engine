@@ -218,7 +218,7 @@ fn one(content: &civ_content::ContentRegistry, seed: u64) -> Result<(Sim, String
     let closures = pop
         .polities
         .iter()
-        .flat_map(|p| p.laws.iter().map(move |l| (p, l)))
+        .flat_map(|p| p.all_laws().map(move |l| (p, l)))
         .filter(|(p, l)| {
             l.kind == PolicyKind::CloseSource
                 && w.is_some_and(|w| p.closure_of(l.id) == Some(Place::Source(w.cell)))

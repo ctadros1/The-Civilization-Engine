@@ -413,6 +413,7 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
         persist::SCHEMA_V234,
         persist::SCHEMA_V235,
         persist::SCHEMA_V236,
+        persist::SCHEMA_V237,
     ] {
         info.schema_version = version;
         let old = tempfile::tempdir().expect("tempdir");

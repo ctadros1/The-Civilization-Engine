@@ -864,6 +864,7 @@ fn the_incidents_list_every_case_and_an_outbreak_s_page_traces_the_well_its_wate
             ends: None,
             agreement: None,
             target: None,
+            let_go: Default::default(),
         });
         p.closed.push((id, Place::Source(elsewhere)));
     }
@@ -2078,6 +2079,7 @@ fn bread_a_carrier_baked_reaches_the_relieved_through_the_common_store() {
             ends: None,
             agreement: None,
             target: None,
+            let_go: Default::default(),
         });
         p.stores = vec![0.0; rules.catalog.goods.len()];
         p.stores_at = now;

@@ -139,7 +139,7 @@ fn followed(sim: &Sim, fire_day: i64) -> String {
     let catalog = &sim.rules().catalog;
     let mut rules = Vec::new();
     for p in &pop.polities {
-        for l in p.laws.iter().filter(|l| l.kind == PolicyKind::BuildingRule) {
+        for l in p.all_laws().filter(|l| l.kind == PolicyKind::BuildingRule) {
             let def = catalog.policies.get(usize::from(l.policy));
             let (_, support, oppose) = l.counts();
             let c = l.compliance;

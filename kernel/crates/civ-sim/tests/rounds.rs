@@ -128,6 +128,7 @@ fn a_law_of(sim: &mut Sim, policy: usize) -> PermanentId {
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     };
     for &a in &adults {
         law.learn(a, now.day_index());

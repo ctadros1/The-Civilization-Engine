@@ -344,8 +344,27 @@ pub struct Candidate {
     pub district: Option<PermanentId>,
 }
 
+/// What an election long over was let go of, once no rule asks for it any more (L10; the yearly
+/// sweep of `population/letting_go.rs`): how many, not whose names. Those who stood, the count and
+/// those seated are kept.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct VoteLetGo {
+    /// Those who weighed standing.
+    pub considered: u32,
+    /// Those who came to poll.
+    pub polled: u32,
+    /// The positions those who stood told.
+    pub positions: u32,
+    /// The alliances agreed for it.
+    pub alliances: u32,
+    /// The factions that had backed a slate, in faction order: these are kept, so that a faction
+    /// that backed slates is known for it.
+    pub backers: Vec<PermanentId>,
+}
+
 /// An election (ADR-0024 §3): called, told, open for names, polled or drawn, counted, seated.
-/// Ballots are open, as stances at the gathering are: who named whom is kept.
+/// Ballots are open, as stances at the gathering are: who named whom is kept while a rule may ask
+/// for it, then only how many polled ([`VoteLetGo`]).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Election {
     /// Its number within its polity, from 1.
@@ -387,9 +406,43 @@ pub struct Election {
     pub districts: Vec<(PermanentId, u8)>,
     /// Alliances agreed for it (M7a slice BQ), in the order made; each faction in one at most.
     pub alliances: Vec<Alliance>,
+    /// What it was let go of, long after it was over (L10).
+    pub let_go: VoteLetGo,
 }
 
 impl Election {
+    /// How many came to poll, named or only counted.
+    pub fn turnout(&self) -> u32 {
+        self.ballots.len() as u32 + self.let_go.polled
+    }
+
+    /// Whether it was let go of names or positions it held.
+    pub fn names_let_go(&self) -> bool {
+        self.let_go != VoteLetGo::default()
+    }
+
+    /// It gives up who weighed standing, who polled and for whom, the positions told, the slates
+    /// and the alliances, counted (L10): for an election no rule asks for these of any more. Which
+    /// factions had backed a slate is kept.
+    pub fn let_names_go(&mut self) {
+        let gone = &mut self.let_go;
+        gone.considered += std::mem::take(&mut self.considered).len() as u32;
+        gone.polled += std::mem::take(&mut self.ballots).len() as u32;
+        gone.alliances += std::mem::take(&mut self.alliances).len() as u32;
+        for c in &mut self.candidates {
+            gone.positions += std::mem::take(&mut c.positions).len() as u32;
+        }
+        let slates = std::mem::take(&mut self.endorsements);
+        gone.backers.extend(slates.into_iter().map(|s| s.0));
+        gone.backers.sort_unstable();
+        gone.backers.dedup();
+    }
+
+    /// Whether faction `faction` backed a slate in it.
+    pub fn backed_by(&self, faction: PermanentId) -> bool {
+        self.endorsements.iter().any(|x| x.0 == faction) || self.let_go.backers.contains(&faction)
+    }
+
     /// The seats of district `d` (`None` for the whole polity): all of them for the whole polity.
     pub fn seats_in(&self, d: Option<PermanentId>) -> u8 {
         match d {
@@ -591,7 +644,7 @@ pub fn council_words(
                     .totals
                     .iter()
                     .map(|&(c, v)| match e.seats.method {
-                        SeatMethod::Election if !e.ballots.is_empty() => {
+                        SeatMethod::Election if e.turnout() > 0 => {
                             format!("{} {v}", name_of(c))
                         }
                         _ => name_of(c),
@@ -600,10 +653,10 @@ pub fn council_words(
                 format!(
                     "{}, {stood} standing{}: {}",
                     e.stage.words(),
-                    if e.ballots.is_empty() {
+                    if e.turnout() == 0 {
                         String::new()
                     } else {
-                        format!(", {} came to poll", e.ballots.len())
+                        format!(", {} came to poll", e.turnout())
                     },
                     counted.join(", ")
                 )
@@ -642,6 +695,19 @@ pub fn council_words(
         for (f, slate) in &e.endorsements {
             let named: Vec<String> = slate.iter().map(|&p| name_of(p)).collect();
             out.push(format!("{} backs {}", faction_of(*f), named.join(", ")));
+        }
+        // Long after one that failed (L10): which factions backed a slate, not whose names.
+        for &f in &e.let_go.backers {
+            out.push(format!(
+                "{} backed a slate; whose names was not kept",
+                faction_of(f)
+            ));
+        }
+        if e.let_go.alliances > 0 {
+            out.push(format!(
+                "Alliances agreed for it: {}; whose was not kept",
+                e.let_go.alliances
+            ));
         }
     }
     out

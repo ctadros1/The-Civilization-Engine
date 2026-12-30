@@ -113,6 +113,7 @@ fn law(sim: &mut Sim, template: &str, hours: (u8, u8)) -> PermanentId {
         ends: None,
         agreement: None,
         target: None,
+        let_go: Default::default(),
     };
     for &a in &everyone {
         law.learn(a, now.day_index());

@@ -988,9 +988,8 @@ impl Population {
             }
             if let Some(cell) = cleared_again
                 && self.polities[pi]
-                    .laws
-                    .iter()
-                    .any(|l| l.id == law && l.kind == PolicyKind::BuildWay)
+                    .law(law)
+                    .is_some_and(|l| l.kind == PolicyKind::BuildWay)
             {
                 self.tell_passing_place_cleared_again(ctx, pi, household, cell);
             }

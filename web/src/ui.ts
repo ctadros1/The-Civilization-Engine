@@ -82,6 +82,7 @@ import {
   brokenText,
   candidateOrder,
   candidateText,
+  knownByText,
   labelText,
   lawDayText,
   levyText,
@@ -3665,7 +3666,7 @@ export function bindUi(store: Store, actions: Actions): void {
           );
         }
         if (l.status === "in force" || l.status === "lapsed") {
-          facts.append(el("dt", { text: "Known by" }), el("dd", { text: `${l.known} living` }));
+          facts.append(el("dt", { text: "Known by" }), el("dd", { text: knownByText(l) }));
           const levy = levyText(l);
           if (levy) facts.append(el("dt", { text: "Levy" }), el("dd", { text: levy }));
           const relief = reliefText(l);

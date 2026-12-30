@@ -10,7 +10,7 @@
 //! the builders' choice, weighed as a curfew's keeping is, with no sanction.
 
 use super::*;
-use crate::polity::{Law, PolicyKind, RuleTemplate};
+use crate::polity::{Law, LetGo, PolicyKind, RuleTemplate};
 
 /// What each rule for building would bring each household: by template index, then (household,
 /// food a year it believes averted, food a year its next building would cost more), kcal.
@@ -1217,6 +1217,7 @@ impl Population {
             ends: None,
             agreement: None,
             target: None,
+            let_go: LetGo::default(),
         });
         id
     }

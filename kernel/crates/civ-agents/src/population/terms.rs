@@ -883,7 +883,7 @@ impl Population {
             let law_of = |s: usize| {
                 let pi = index(self, s)?;
                 let law = a.laws[s]?;
-                self.polities[pi].laws.iter().find(|l| l.id == law)
+                self.polities[pi].law(law)
             };
             // A law of either side that another law ended ends the agreement (or the offer).
             let superseded =

@@ -65,7 +65,7 @@ fn amendments_words(sim: &Sim) -> Vec<String> {
     let pop = sim.people();
     let mut out = Vec::new();
     for p in &pop.polities {
-        for l in p.laws.iter().filter(|l| l.kind == PolicyKind::AmendBody) {
+        for l in p.all_laws().filter(|l| l.kind == PolicyKind::AmendBody) {
             let (present, support, oppose) = l.counts();
             out.push(format!(
                 "{} proposed on day {} by {}: {} — {:?} ({support} for, {oppose} against, \
@@ -227,7 +227,7 @@ fn make(saves: &Path, seed: u64, name: &str) -> Result<(String, u8, PathBuf), St
             let amendments = pop
                 .polities
                 .iter()
-                .flat_map(|p| &p.laws)
+                .flat_map(|p| p.all_laws())
                 .filter(|l| l.kind == PolicyKind::AmendBody)
                 .count();
             let rules = sim

@@ -216,7 +216,7 @@ fn in_use(sim: &Sim, s: PermanentId, known: &[usize]) -> (String, bool) {
         .polities
         .iter()
         .filter(|p| p.settlement == s)
-        .flat_map(|p| p.laws.iter())
+        .flat_map(|p| p.all_laws())
         .filter(|l| l.status == LawStatus::InForce && LAWS.contains(&l.kind))
         .map(|l| l.kind.name())
         .collect();
@@ -596,7 +596,7 @@ fn make(saves: &Path, groups: u32, people: u32, years: i64, size: u32) -> Result
     say("the M11 laws proposed:".to_owned());
     let mut proposed = 0usize;
     for p in &sim.people().polities {
-        for l in p.laws.iter().filter(|l| LAWS.contains(&l.kind)) {
+        for l in p.all_laws().filter(|l| LAWS.contains(&l.kind)) {
             say(format!(
                 "  day {} at {}: {} proposed by {}: {:?}",
                 l.proposed.day_index(),
@@ -785,7 +785,7 @@ fn reach(sim: &Sim, leaks: &Leaks) {
     }
     let on_full = polities
         .iter()
-        .flat_map(|p| p.laws.iter())
+        .flat_map(|p| p.all_laws())
         .filter(|l| l.issue == civ_agents::polity::IssueKind::TipFull)
         .count();
     say(format!("  laws proposed on a full tip: {on_full}"));

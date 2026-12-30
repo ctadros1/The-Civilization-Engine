@@ -1224,11 +1224,17 @@ fn a_buyer_whose_neighbours_want_payment_it_lacks_buys_elsewhere_with_no_deal_op
     assert!(sim.people().problems(u64::MAX, usize::MAX).is_empty());
 }
 
-/// And the other way: a buyer on its way to the other settlement's seller, whose neighbour at
-/// home has meanwhile come to offer a sickle for grain it holds to spare, at a tenth of the ask
-/// it pays there. The purchase is kept with the deal open to it at home, and it is dearer than
-/// that deal beyond the band carrying a sickle there leaves: what the row grades red. Saved and
-/// loaded, the purchase is kept as it was.
+/// And the other way: a buyer come to the other settlement's seller, whose neighbour at home has
+/// meanwhile come to offer a sickle for grain it holds to spare, at a tenth of the ask it pays
+/// there. The purchase is kept with the deal open to it at home, and it is dearer than that deal
+/// beyond the band carrying a sickle there leaves: what the row grades red. Saved and loaded, the
+/// purchase is kept as it was. (The neighbour offered its one sickle from the buyer's setting out,
+/// until 2026-12-30, and whoever of the camp bought first was taken for the buyer: nobody at home
+/// holds a sickle, so one of them could buy the neighbour's in the half hour the purchase was
+/// made in, and leave no deal open; or, told of the seller, buy there first with no grain to
+/// spare for the neighbour. So the neighbour offers it while the buyer's own stand at the
+/// seller's door, a visit shorter than a walk to the neighbour and a trade there, and the
+/// purchase judged is the buyer's.)
 #[test]
 fn a_buyer_who_could_have_bought_cheaper_at_home_is_kept_with_the_deal_it_had_open() {
     let Scene {
@@ -1256,12 +1262,27 @@ fn a_buyer_who_could_have_bought_cheaper_at_home_is_kept_with_the_deal_it_had_op
         .fold(f32::INFINITY, f32::min);
     assert!(asked.is_finite() && asked > 0.0);
     let home_ask = asked / 10.0;
-    let (mut set_off, mut bought) = (false, Vec::new());
-    for _ in 0..10 * 48 {
-        if set_off {
+    // Someone of the buyer's household at the seller's door, looking the goods over.
+    let at_the_door = |sim: &Sim| {
+        let pop = sim.people();
+        members_of(sim, buyer).iter().any(|&m| {
+            pop.person(m).is_some_and(|p| {
+                let step = p.act.steps.get(usize::from(p.act.step));
+                p.act.def == fetch
+                    && p.act.target == civ_agents::Target::Household(seller)
+                    && matches!(step, Some(civ_agents::Step::Work { .. }))
+            })
+        })
+    };
+    let since = sim.now();
+    let (mut set_off, mut trade) = (false, None);
+    while trade.is_none() && sim.now().minutes() < since.minutes() + 10 * DAY {
+        if at_the_door(&sim) {
             offer_sickle_at_home(&mut sim, neighbour, sickle, grain, 1.0, home_ask);
         }
-        sim.advance_minutes(30).expect("advances");
+        // By the minute from when they set out: the walk is about an hour, the visit a quarter.
+        sim.advance_minutes(if set_off { 1 } else { 30 })
+            .expect("advances");
         let pop = sim.people();
         set_off |= pop
             .household(buyer)
@@ -1269,17 +1290,19 @@ fn a_buyer_who_could_have_bought_cheaper_at_home_is_kept_with_the_deal_it_had_op
             .members
             .iter()
             .any(|&m| pop.person(m).is_some_and(|p| p.act.def == fetch));
-        bought = purchases(&sim, a, b);
-        if !bought.is_empty() {
-            break;
-        }
+        trade = bought_by(&sim, b, a)
+            .into_iter()
+            .find(|t| t.buyer == buyer && t.at > since);
     }
     assert!(set_off, "someone set out");
-    let (b0, walk_h, units) = *bought
-        .first()
-        .expect("the buyer fetched a sickle from the other settlement");
+    let trade = trade.expect("the buyer fetched a sickle from the other settlement");
+    // On the record it is the last, made within the minute.
+    let (b0, walk_h, units) = *purchases(&sim, a, b).last().expect("kept on record");
+    assert_eq!((b0.good, b0.units), (trade.good, trade.units));
     assert_eq!(usize::from(b0.good), sickle);
-    let home = b0.home_h.expect("a deal open at home");
+    let home = b0
+        .home_h
+        .unwrap_or_else(|| panic!("a deal open at home: {b0:?}, {trade:?}"));
     assert!((home - home_ask).abs() < 1e-6, "{b0:?}");
     let dearer = b0.dearer_than_home().expect("judged");
     // The row's band (civ_host::trade), reckoned from this month's carrying alone: 100 × ln(1 +
@@ -4360,7 +4383,10 @@ fn while_one_member_is_out_in_the_household_boat_no_other_sets_off_in_it() {
 /// by (the ferry brief §7, found item 2): the other stays where it lies, and the load in transit
 /// is aboard the boat that carries it. The other is the elder, listed first (boats are kept in
 /// the order they were begun): one begun by a household that is no more, passed on half made and
-/// finished after the errand was planned by the household's made one.
+/// finished after the errand was planned by the household's made one. (Nobody takes a boat across
+/// the river here. Since the ferry's second stage a member may cross in a boat of the household's
+/// to gather on the far bank, and with the errand's boat out that is the elder: in the run of 2026-12-30 the elder lay three rows and three columns from its bank, a
+/// diagonal over the water, and nowhere near the seller's, a mile and a half off.)
 #[test]
 fn an_errand_goes_in_the_boat_it_names_where_two_are_drawn_up_at_one_bank() {
     let (sc, stone, other) = boat_scene();
@@ -4373,6 +4399,13 @@ fn an_errand_goes_in_the_boat_it_names_where_two_are_drawn_up_at_one_bank() {
         ..
     } = sc;
     let bank = sim.land().boats.list[0].at;
+    // Nobody is of an age to take a boat across; an errand by boat asks only the errand's own age.
+    let rules = sim.rules_mut_for_tests().expect("rules of its own");
+    for x in rules.catalog.activities.iter_mut() {
+        if x.behavior == civ_agents::Behavior::Boat {
+            x.min_age_years = 200.0;
+        }
+    }
     // The elder is half made when the errand is planned; the younger, made, beside it.
     let boat = sim.allocate_id_for_tests();
     let elder = sim.land().boats.list[0].clone();

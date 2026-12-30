@@ -637,8 +637,8 @@ impl Troubles<'_> {
     }
 }
 
-/// The techniques that might ease a trouble household `x`, holding `stores`, feels on `day`, the
-/// hardest pressing trouble's first (ties: the lower index): what moves it to ask to be taught one
+/// The techniques that might ease a trouble household `x`, holding `stores`, feels on `day`, each
+/// with how hard the hardest of those troubles presses: what moves it to ask to be taught one
 /// (slice B19), by the one measure that moves its people to try for one.
 pub(super) fn might_ease(
     params: &PeopleParams,
@@ -646,22 +646,20 @@ pub(super) fn might_ease(
     x: &Household,
     stores: &[f64],
     day: i64,
-) -> Vec<usize> {
+) -> Vec<(f64, usize)> {
     let troubles = Troubles {
         hh: x,
         stores,
         kcal_day: x.members.len() as f64 * params.household.daily_kcal_per_person,
         day,
     };
-    let mut eased: Vec<(f64, usize)> = (0..catalog.techniques.len())
+    (0..catalog.techniques.len())
         .filter_map(|t| {
             let presses = troubles.eased_by(params, catalog, t);
             let most = presses.into_iter().map(|e| e.1).reduce(f64::max)?;
             Some((most, t))
         })
-        .collect();
-    eased.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
-    eased.into_iter().map(|(_, t)| t).collect()
+        .collect()
 }
 
 /// Hours of work a household must have behind it before a work's share of them is what it seems:

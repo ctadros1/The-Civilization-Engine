@@ -12,8 +12,9 @@ use civ_agents::firm::Firm;
 use civ_agents::history::{Span, render};
 use civ_agents::knowledge::Enrolment;
 use civ_agents::ledger::{Channel, Trade};
-use civ_agents::params::{Answers, Hazard};
+use civ_agents::params::{Answers, Behavior, Hazard};
 use civ_agents::person::KnowSource;
+use civ_agents::polity::{self, IssueKind, Law, LawStatus, PolicyKind};
 use civ_agents::tallies::Look;
 use civ_agents::ties::Act;
 use civ_content::ContentRegistry;
@@ -70,13 +71,18 @@ const YEAR_MIN: i64 = 365 * 24 * 60;
 /// The scene, two days in, with the last `children` of the learning household twelve years old,
 /// eleven and so on, and the rest thirty; lived household by household where `resolved`.
 fn scene(children: usize, resolved: bool) -> Scene {
+    scene_of(children, resolved, 0)
+}
+
+/// [`scene`] with a band of `band` people, or of the preset's size for 0.
+fn scene_of(children: usize, resolved: bool, band: u32) -> Scene {
     let mut sim = Sim::create_for_tests(
         &NewWorld {
             name: "Learning".to_owned(),
             seed: 3,
             preset_id: "core:worldgen/river_valley".to_owned(),
             size_cells: 512,
-            band_size: 0,
+            band_size: band,
             neighbours: Vec::new(),
             neighbours_known: false,
             start_id: String::new(),
@@ -221,17 +227,52 @@ impl Scene {
 
     /// The learning household holds `days` of food in grain and nothing else.
     fn feed(&mut self, days: f64) {
-        let grain = good(&self.sim, "core:good/grain");
+        self.feed_home(self.home, days);
+    }
+
+    /// Household `home` holds `days` of food in grain and nothing else.
+    fn feed_home(&mut self, home: PermanentId, days: f64) {
+        let grain = usize::from(good(&self.sim, "core:good/grain"));
         let rules = self.sim.rules();
-        let day = rules.people.household.daily_kcal_per_person * self.members.len() as f64;
-        let kg = days * day / rules.catalog.goods[usize::from(grain)].kcal_per_kg;
-        let home = self.home;
+        let each = rules.people.household.daily_kcal_per_person;
+        let kg = days * each / rules.catalog.goods[grain].kcal_per_kg;
         for (_, x) in self.sim.people_mut_for_tests().households.iter_mut() {
             if x.id == home {
                 x.stores.fill(0.0);
-                x.stores[usize::from(grain)] = kg;
+                x.stores[grain] = kg * x.members.len() as f64;
             }
         }
+    }
+
+    /// The food paid in fees so far, kcal.
+    fn fees_paid(&self) -> f64 {
+        let goods = &self.sim.rules().catalog.goods;
+        (0..goods.len())
+            .map(|g| self.sim.people().transfers.get(Channel::Fee, g) * goods[g].kcal_per_kg)
+            .sum()
+    }
+
+    /// The learning household's youngest is enrolled with the potter since today, for a fee of
+    /// `fee_kcal` a lesson; returns them.
+    fn enrolled(&mut self, fee_kcal: f64) -> PermanentId {
+        let child = *self.members.last().expect("a child");
+        let e = Enrolment {
+            teacher: self.potter,
+            learner: child,
+            technique: self.pottery as u16,
+            fee_kcal: fee_kcal as f32,
+            payer: self.home,
+            since: self.sim.now().day_index(),
+            paid: -1,
+        };
+        self.sim.people_mut_for_tests().enrolments.push(e);
+        child
+    }
+
+    /// Hours `who` has toward pottery.
+    fn hours_of(&self, who: PermanentId) -> f64 {
+        let p = self.sim.people().person(who).expect("alive");
+        p.know(self.pottery).map_or(0.0, |k| f64::from(k.hours))
     }
 
     /// Lives on until `who` knows pottery, ten days at most, and says how they came to.
@@ -305,10 +346,7 @@ fn a_neighbours_child_learns_a_craft_of_a_friend_of_the_household() {
             assert!(taught.value.ends_with(&format!(" to {name}")), "{taught:?}");
         }
         assert!(s.enrolments().is_empty(), "the lessons are over");
-        let goods = &s.sim.rules().catalog.goods;
-        let paid: f64 = (0..goods.len())
-            .map(|g| s.sim.people().transfers.get(Channel::Fee, g) * goods[g].kcal_per_kg)
-            .sum();
+        let paid = s.fees_paid();
         assert!(paid >= fee - 1.0, "resolved {resolved}: {paid} of {fee}");
     }
 }
@@ -635,11 +673,189 @@ fn curiosity_sends_someone_after_a_craft_they_have_heard_of() {
     }
 }
 
-/// A second child is sent for a second craft where there is food for both, and not where there is
-/// food for one.
+/// Whoever thinks ill of a household does not teach it, though they sold it what the craft makes.
 #[test]
-fn a_household_sends_a_second_learner_only_with_the_food_for_it() {
-    for (days, sent) in [(20.0, 1), (5_000.0, 2)] {
+fn one_who_thinks_ill_of_a_household_does_not_teach_it() {
+    let mut s = scene(1, false);
+    let (makers, home, pot) = (s.makers, s.home, s.pot);
+    s.sold(makers, home, pot, 2);
+    let (potter, other) = (s.potter, s.members[0]);
+    s.sim.with_ctx_for_tests(|pop, ctx| {
+        pop.note_tie_for_tests(ctx, potter, other, Act::RefusedRestitution, 1.0);
+    });
+    s.review();
+    let child = *s.members.last().expect("a child");
+    s.refused(child, "thinks ill of them");
+}
+
+/// A friend who lives farther off than anyone walks to a lesson is not asked.
+#[test]
+fn a_lesson_is_asked_for_only_within_its_walk() {
+    let mut s = scene(1, false);
+    s.befriend();
+    let rules = s.sim.rules_mut_for_tests().expect("rules of its own");
+    let study = rules.catalog.activities.iter_mut();
+    let study = study.filter(|a| a.behavior == Behavior::Study);
+    let walks: Vec<u32> = study
+        .map(|a| std::mem::replace(&mut a.max_walk_minutes, 0))
+        .collect();
+    assert!(walks.iter().all(|&w| w > 0) && walks.len() == 1);
+    s.review();
+    assert!(s.enrolments().is_empty(), "{:?}", s.enrolments());
+}
+
+/// Twelve homes besides kin are asked at most, the best regarded first: a friend who would teach is
+/// found behind eleven who live by the craft and refuse, and not behind twelve.
+#[test]
+fn a_household_asks_twelve_homes_at_most() {
+    for (before, sent) in [(11, 1), (12, 0)] {
+        let mut s = scene_of(1, false, 100);
+        s.nothing_asks();
+        // The learning household bought pots of one who does not make them.
+        let (home, pedlar, pot, pottery) = (s.home, s.pedlar, s.pot, s.pottery);
+        s.sold(pedlar, home, pot, 2);
+        // Nobody is anybody's kin.
+        let pop = s.sim.people_mut_for_tests();
+        for r in pop.records.values_mut() {
+            (r.mother, r.father) = (None, None);
+        }
+        pop.forget_kin();
+        // In each of the other homes someone knows the craft; all but the last live by it.
+        let (now, settlement) = (s.sim.now(), s.settlement);
+        let potters: Vec<(PermanentId, PermanentId)> = s
+            .sim
+            .people()
+            .households
+            .iter()
+            .filter(|(_, x)| x.settlement == Some(settlement) && ![home, pedlar].contains(&x.id))
+            .filter_map(|(_, x)| Some((x.id, *x.members.first()?)))
+            .take(before + 1)
+            .collect();
+        assert_eq!(potters.len(), before + 1, "homes enough");
+        for (_, p) in s.sim.people_mut_for_tests().people.iter_mut() {
+            p.knows.retain(|k| usize::from(k.technique) != pottery);
+            if potters.iter().any(|&(_, q)| q == p.id) {
+                p.born = now.plus_minutes(-30 * YEAR_MIN);
+                p.come_to_know(pottery, KnowSource::Founder, now);
+            }
+        }
+        for &(o, _) in &potters[..before] {
+            s.sold(o, pedlar, pot, 100);
+        }
+        // The later in the row, the less they and the household think of each other.
+        let member = s.members[0];
+        s.sim.with_ctx_for_tests(|pop, ctx| {
+            for (i, &(_, q)) in potters.iter().enumerate() {
+                for _ in 0..(20 - i) {
+                    pop.note_tie_for_tests(ctx, member, q, Act::Traded, 1.0);
+                    pop.note_tie_for_tests(ctx, q, member, Act::Traded, 1.0);
+                }
+            }
+        });
+        s.review();
+        let taught_by: Vec<PermanentId> = s.enrolments().iter().map(|e| e.teacher).collect();
+        assert_eq!(taught_by.len(), sent, "behind {before}: {taught_by:?}");
+        assert!(taught_by.iter().all(|&t| t == potters[before].1));
+    }
+}
+
+/// Of several answers to one trouble that a friend could teach, each is the first for some
+/// households, whatever content lists first, and one answer the fewer changes nothing for those who
+/// chose another (slice B19).
+#[test]
+fn households_with_one_trouble_choose_among_its_answers() {
+    let mut s = scene(1, false);
+    s.nothing_asks();
+    let answers = ["clean_hands", "settling", "vaccination"].map(|t| {
+        let id = format!("core:technique/{t}");
+        s.sim.rules().catalog.technique_index(&id).expect("it")
+    });
+    let rules = s.sim.rules_mut_for_tests().expect("rules of its own");
+    rules.people.knowledge.trying.least_share = 0.05;
+    let (settlement, makers, potter) = (s.settlement, s.makers, s.potter);
+    let homes: Vec<(PermanentId, PermanentId)> = s
+        .sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(settlement) && x.id != makers)
+        .filter_map(|(_, x)| Some((x.id, *x.members.first()?)))
+        .collect();
+    s.sim.with_ctx_for_tests(|pop, ctx| {
+        for &(_, m) in &homes {
+            for _ in 0..4 {
+                pop.note_tie_for_tests(ctx, potter, m, Act::Traded, 1.0);
+                pop.note_tie_for_tests(ctx, m, potter, Act::Traded, 1.0);
+            }
+        }
+    });
+    // Food for one learner, and not for two.
+    for &(h, _) in &homes {
+        s.feed_home(h, 20.0);
+    }
+    let (now, day) = (s.sim.now(), s.sim.now().day_index());
+    let ill = Look {
+        ill: 1.0,
+        ..Look::default()
+    };
+    for (_, x) in s.sim.people_mut_for_tests().households.iter_mut() {
+        x.tallies = Default::default();
+        x.tallies.looked(day, &ill);
+    }
+    let mut chosen = |known: &[usize]| -> Vec<Option<usize>> {
+        for (_, p) in s.sim.people_mut_for_tests().people.iter_mut() {
+            p.knows
+                .retain(|k| !answers.contains(&usize::from(k.technique)));
+            if p.id == potter {
+                for &t in known {
+                    p.come_to_know(t, KnowSource::Founder, now);
+                }
+            }
+        }
+        homes
+            .iter()
+            .map(|&(h, _)| {
+                s.sim.people_mut_for_tests().enrolments.clear();
+                s.sim
+                    .with_ctx_for_tests(|pop, ctx| pop.review_enrolment_for_tests(ctx, h));
+                let sent = &s.sim.people().enrolments;
+                assert!(sent.len() <= 1, "{sent:?}");
+                sent.first().map(|e| usize::from(e.technique))
+            })
+            .collect()
+    };
+    let of_three = chosen(&answers);
+    let times = |t: usize| of_three.iter().filter(|&&c| c == Some(t)).count();
+    let each = answers.map(times);
+    assert!(
+        each.iter().sum::<usize>() >= 6,
+        "homes enough: {of_three:?}"
+    );
+    assert!(
+        each.iter().filter(|&&n| n > 0).count() >= 2,
+        "one answer is everyone's first: {each:?}"
+    );
+    // The friend knows one the fewer, the first that content lists.
+    let of_two = chosen(&answers[1..]);
+    for (three, two) in of_three.iter().zip(&of_two) {
+        if *three == Some(answers[0]) {
+            assert!(two.is_some_and(|t| answers[1..].contains(&t)));
+        } else {
+            assert_eq!(three, two);
+        }
+    }
+}
+
+/// A second child is sent for a second craft where there is food for both, and not where there is
+/// food for one, nor where its people have no hands to spare, nor with its harvest at hand.
+#[test]
+fn a_household_sends_a_second_learner_only_with_the_food_and_hands_for_it() {
+    for (days, busy, ripe, sent) in [
+        (20.0, false, false, 1),
+        (5_000.0, false, false, 2),
+        (5_000.0, true, false, 1),
+        (5_000.0, false, true, 1),
+    ] {
         let mut s = scene(2, false);
         s.befriend();
         let knapping = s
@@ -668,18 +884,200 @@ fn a_household_sends_a_second_learner_only_with_the_food_for_it() {
         let (pedlar, home) = (s.pedlar, s.home);
         s.sold(pedlar, home, sickle, 1);
         s.feed(days);
+        if busy {
+            let day = now.day_index();
+            for (_, x) in s.sim.people_mut_for_tests().households.iter_mut() {
+                if x.id == home {
+                    x.tallies.looked(day, &Look::default());
+                    x.tallies.worked(day, 0, 1_000.0);
+                }
+            }
+        }
+        if ripe {
+            // Whatever is sown today comes in within the fortnight.
+            let rules = s.sim.rules_mut_for_tests().expect("rules of its own");
+            let crop = rules.people.farm.crop;
+            let crop = &mut rules.catalog.crops[crop];
+            (crop.sow_from_day, crop.sow_until_day, crop.grow_days) = (0, 365, 7);
+        }
         s.review();
         let crafts: Vec<usize> = s
             .enrolments()
             .iter()
             .map(|e| usize::from(e.technique))
             .collect();
-        assert_eq!(crafts.len(), sent, "with {days} days of food: {crafts:?}");
+        assert_eq!(
+            crafts.len(),
+            sent,
+            "with {days} days of food, busy {busy}, ripe {ripe}: {crafts:?}"
+        );
         let mut learners: Vec<PermanentId> = s.enrolments().iter().map(|e| e.learner).collect();
         learners.sort_unstable();
         learners.dedup();
         assert_eq!(learners.len(), sent, "each a learner of their own");
     }
+}
+
+/// Where an office is paid that asks letters, a child still free is sent for them beside the one
+/// sent for a craft, where the household has the food for both; where it has not, the craft comes
+/// first (slice B19).
+#[test]
+fn letters_are_learnt_beside_a_craft_where_there_is_food_for_both() {
+    for (days, both) in [(5_000.0, true), (20.0, false)] {
+        let mut s = scene(2, false);
+        s.befriend();
+        let index = |id: &str| s.sim.rules().catalog.technique_index(id).expect(id);
+        let letters = [
+            "core:technique/reckoning",
+            "core:technique/reading",
+            "core:technique/writing",
+        ]
+        .map(index);
+        // The potter writes down the sick, and work done in common is paid.
+        let now = s.sim.now();
+        for (_, p) in s.sim.people_mut_for_tests().people.iter_mut() {
+            p.knows
+                .retain(|k| !letters.contains(&usize::from(k.technique)));
+            if p.id == s.potter {
+                for t in letters {
+                    p.come_to_know(t, KnowSource::Observer, now);
+                }
+            }
+        }
+        let register = s
+            .sim
+            .rules()
+            .catalog
+            .policies
+            .iter()
+            .position(|d| d.holder_needs == Some(letters[2]))
+            .expect("an office asking for writing");
+        let pay = s
+            .sim
+            .rules()
+            .catalog
+            .policies
+            .iter()
+            .position(|d| d.kind == PolicyKind::PayWork)
+            .expect("a law of pay");
+        s.in_force(register, Some(s.potter));
+        s.in_force(pay, None);
+        s.feed(days);
+        s.review();
+        let sent: Vec<usize> = s
+            .enrolments()
+            .iter()
+            .map(|e| usize::from(e.technique))
+            .collect();
+        let expected = if both {
+            vec![s.pottery, letters[0]]
+        } else {
+            vec![s.pottery]
+        };
+        assert_eq!(sent, expected, "with {days} days of food");
+        if let [a, b] = s.enrolments() {
+            assert_ne!(a.learner, b.learner, "each a learner of their own");
+        }
+    }
+}
+
+impl Scene {
+    /// The law of the `policy`th template stands in force in the settlement's polity, held by
+    /// `holder`.
+    fn in_force(&mut self, policy: usize, holder: Option<PermanentId>) {
+        let def = &self.sim.rules().catalog.policies[policy];
+        let (kind, issue) = (def.kind, def.answers.first().copied());
+        let id = self.sim.allocate_id_for_tests();
+        let (now, settlement, sponsor) = (self.sim.now(), self.settlement, self.potter);
+        let polities = &mut self.sim.people_mut_for_tests().polities;
+        let polity = polities.iter_mut().find(|p| p.settlement == settlement);
+        polity.expect("a polity").laws.push(Law {
+            id,
+            policy: policy as u16,
+            kind,
+            levy_share: 0.0,
+            holder,
+            relief_days: 0.0,
+            sanction: Default::default(),
+            hours: (0, 0),
+            status: LawStatus::InForce,
+            sponsor,
+            proposed: now,
+            issue: issue.unwrap_or(IssueKind::FoodShort),
+            meets_day: now.day_index(),
+            decided: Some(now),
+            outcome: Some(polity::Outcome::Passed),
+            eligible: 1,
+            stances: Vec::new(),
+            known: Vec::new(),
+            compliance: Default::default(),
+            watch: Default::default(),
+            body: None,
+            ends: None,
+            agreement: None,
+            target: None,
+        });
+    }
+}
+
+/// A learner who comes to a teacher who holds no lesson is taught nothing and owes nothing, and one
+/// who has a lesson owes the fee for it (slice B19).
+#[test]
+fn a_fee_is_owed_only_for_a_lesson_had() {
+    for held in [true, false] {
+        let mut s = scene(1, false);
+        let rules = s.sim.rules_mut_for_tests().expect("rules of its own");
+        if !held {
+            for a in &mut rules.catalog.activities {
+                if a.behavior == Behavior::Teach {
+                    a.min_age_years = 200.0;
+                }
+            }
+        }
+        s.feed(100.0);
+        let child = s.enrolled(1_000.0);
+        // To an hour before midnight, when the day's sessions are still noted.
+        s.sim.advance_minutes(23 * 60).expect("advances");
+        let studied = &s.sim.people().studied;
+        assert!(studied.iter().any(|x| x.person == child), "the child came");
+        s.sim.advance_minutes(60).expect("advances");
+        assert_eq!(s.hours_of(child) > 0.0, held);
+        let paid = s.fees_paid();
+        let owed = if held { 1_000.0 } else { 0.0 };
+        assert!((paid - owed).abs() < 1.0, "held {held}: paid {paid}");
+        let course = s.enrolments().first().expect("the course goes on");
+        assert_eq!(course.paid >= 0, held);
+    }
+}
+
+/// The fee of a lesson had is paid whole, though the day's meals have eaten into what the household
+/// could spare when it asked for it; the next lesson waits.
+#[test]
+fn the_fee_of_a_lesson_had_is_paid_whole() {
+    let mut s = scene(1, false);
+    let household = &s.sim.rules().people.household;
+    let fee = 0.5 * household.daily_kcal_per_person * s.members.len() as f64;
+    let kept = household.food_target_days;
+    // The fee beyond what it keeps, and besides it enough that the lesson is had before the day's
+    // meals have come to it.
+    s.feed(kept + 1.7);
+    let child = s.enrolled(fee);
+    s.sim.advance_minutes(24 * 60).expect("advances");
+    let hours = s.hours_of(child);
+    assert!(hours > 0.0, "a lesson was had");
+    let paid = s.fees_paid();
+    assert!((paid - fee).abs() < 1.0, "paid {paid} of {fee}");
+    let (goods, x) = (
+        &s.sim.rules().catalog.goods,
+        s.sim.people().household(s.home).expect("it"),
+    );
+    let left: f64 = x
+        .stores
+        .iter()
+        .zip(goods)
+        .map(|(kg, g)| kg * g.kcal_per_kg)
+        .sum();
+    assert!(left < kept * 2.0 * fee, "the meals had eaten into it");
 }
 
 /// A course waits while its fee cannot be spared, with nothing taught and nothing paid; one that

@@ -69,9 +69,11 @@ M10. A school is a building where a teacher meets many learners; a polity may ke
 Amended by slice B19 (crafts pass between families):
 
 - **Fees.** A fee is paid at midnight for a day on which hours were credited, and for no other: a
-  learner who came to a teacher who held no lesson pays nothing. It is never paid out of the days
-  of food the household tries to keep. A course whose fee cannot be spared waits, with nothing
-  taught and nothing owed, and goes on when it can be; it is not ended, as it was before.
+  learner who came to a teacher who held no lesson pays nothing. A lesson is asked for only while
+  the household holds its fee beyond the days of food it tries to keep; the fee of a lesson had is
+  then owed whole, though the day's meals may have brought the household into those days since. A
+  course whose fee cannot be spared waits, with nothing taught and nothing owed, and goes on when
+  it can be; it is not ended, as it was before.
 - **Lapse.** An enrolment that has had no lesson for ninety days (a tuning value) ends. The hours
   learnt stay with the learner, who is the first to be sent when that craft is next wanted.
 - **What a household asks to learn.** Once a year it asks for the craft behind a good it bought and
@@ -79,7 +81,9 @@ Amended by slice B19 (crafts pass between families):
   its owners'), a tool it holds and could not make again, a good it has gone without for as large a
   share of the last seasons as makes a trouble worth trying at, a way of making that would take
   it clearly fewer hours than its own, or what might ease a trouble it feels, by the one measure
-  that sets its people to trying (slice B06), the hardest pressing first. Last, in the share of
+  that sets its people to trying (slice B06), the hardest pressing first. Crafts wanted alike are
+  asked for in the order of a draw for each, by household, day and the craft's content id, never in
+  content's own order. Last, in the share of
   reviews that a session of trying is for curiosity's sake, any one craft someone of it has heard
   of. All of these are things it sees in its own life. What a craft may lead to is never read, and
   no world is given one.
@@ -98,7 +102,9 @@ Amended by slice B19 (crafts pass between families):
   household is the least fee it would have been asked.
 - **Who learns.** Whoever has begun, or else the oldest child, or else a grown member where there are
   hands to spare. More than one may be sent in a review, for different crafts, where the household
-  has the hands and food for it and its harvest is not at hand.
+  has the hands and food for it and its harvest is not at hand. Letters for a paid office are
+  weighed after the crafts, on the same terms: beside a craft where the household can send a second
+  learner, and else only where no craft was to be had.
 - **News of a craft** goes about without teaching it: buying at another household's door, at home as
   elsewhere, a good only one craft makes shows that the craft exists, and those who keep company at
   the hearth tell each other, by the chance of routine talk, of the craft lately come to them. Both

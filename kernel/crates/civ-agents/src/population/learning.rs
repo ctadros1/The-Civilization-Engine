@@ -29,6 +29,10 @@ const PURPOSE_ENROL: u64 = 0x656e_726f_6c6d_656e; // "enrolmen"
 /// that no other draw moves.
 const PURPOSE_WONDER: u64 = 0x776f_6e64_6572; // "wonder"
 
+/// Keyed-randomness purpose of which of several crafts wanted alike a household asks for first: its
+/// own, so that no other draw moves.
+const PURPOSE_FIRST: u64 = 0x6372_6166_7431_7374; // "craft1st"
+
 /// Keyed-randomness purpose of telling a companion of a craft: its own, so that no other draw of the
 /// hearth moves.
 const PURPOSE_CRAFT_NEWS: u64 = 0x6372_6166_746e_6577; // "craftnew"
@@ -176,11 +180,48 @@ impl<'a> Asking<'a> {
     }
 }
 
-/// A craft a household would have someone learn, and those it buys what the craft makes from.
+/// What makes a household want a craft, in the order it asks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Cause {
+    /// It bought what the craft makes.
+    Bought,
+    /// It holds a tool the craft makes.
+    Holds,
+    /// It goes without what the craft makes.
+    Lacks,
+    /// The craft would take it fewer hours.
+    Quicker,
+    /// The craft might ease a trouble it feels.
+    Eases,
+    /// One of it has heard of the craft.
+    Wonders,
+}
+
+/// A craft a household would have someone learn, what for, how much before others of the same cause
+/// (the greater the sooner), and those it buys what the craft makes from.
 #[derive(Clone, Debug, PartialEq)]
 struct Want {
     technique: usize,
+    cause: Cause,
+    urgency: f64,
     sellers: Vec<PermanentId>,
+}
+
+impl Want {
+    fn new(technique: usize, cause: Cause, urgency: f64) -> Want {
+        Want {
+            technique,
+            cause,
+            urgency,
+            sellers: Vec::new(),
+        }
+    }
+
+    /// Whether this one is asked for before `other`: by the cause, then the more urgent.
+    fn before(&self, other: &Want) -> std::cmp::Ordering {
+        let cause = self.cause.cmp(&other.cause);
+        cause.then(other.urgency.total_cmp(&self.urgency))
+    }
 }
 
 /// A bargain the market remembers, a workshop's under the household that owns it.
@@ -340,8 +381,8 @@ impl Population {
     /// §5; brief §3.2: a household sends someone for what it can see learning brings): each craft
     /// it wants ([`Population::crafts_wanted`], and what it is curious about,
     /// [`Population::wondered_at`]) in turn, one learner for the first that is to be had, and
-    /// another only where it has the hands and the food for it. Failing them all, letters, where
-    /// they visibly bring something.
+    /// another only where it has the hands and the food for it. After them, on the same terms,
+    /// letters, where they visibly bring something.
     fn review_enrolment(&mut self, ctx: &mut Ctx, h: PermanentId) {
         self.refresh_kin();
         let Some((settlement, home)) = self
@@ -354,11 +395,9 @@ impl Population {
         if let Some(technique) = self.wondered_at(ctx, h)
             && wants.iter().all(|w| w.technique != technique)
         {
-            wants.push(Want {
-                technique,
-                sellers: Vec::new(),
-            });
+            wants.push(Want::new(technique, Cause::Wonders, 0.0));
         }
+        self.in_turn(ctx, h, &mut wants);
         let mut sent = 0;
         if !wants.is_empty() {
             let (field, _) = self.walking_field_of(ctx, (h, Some(settlement), home));
@@ -378,21 +417,38 @@ impl Population {
                 }
             }
         }
-        if sent == 0 {
+        if sent == 0 || self.could_send_another(ctx, h) {
             self.send_for_letters(ctx, h);
         }
     }
 
-    /// The crafts household `h` would have someone learn, in the order it would ask for them (slice
-    /// B19), none that one of it knows or is learning:
+    /// Puts the crafts household `h` wants in the order it asks for them: by their cause, then the
+    /// most urgent, and those wanted alike by a draw of its own for each, keyed by the craft's
+    /// content id: which of several answers to one trouble gets about is never a matter of where
+    /// content lists it, and a technique added moves no other draw.
+    fn in_turn(&self, ctx: &Ctx, h: PermanentId, wants: &mut [Want]) {
+        let day = ctx.now.day_index() as u64;
+        let draw = |w: &Want| {
+            let id = &ctx.catalog.techniques[w.technique].id;
+            let id = crate::found::content_key(id);
+            Rng64::from_key(&[ctx.seed, PURPOSE_FIRST, h.get(), day, id]).next_u64()
+        };
+        wants.sort_by_cached_key(draw);
+        wants.sort_by(Want::before);
+    }
+
+    /// The crafts household `h` would have someone learn (slice B19), none that one of it knows or
+    /// is learning, each under the first cause that holds, in the order it would ask for them
+    /// (within a cause, [`Population::in_turn`]):
     ///
     /// - what makes a good it bought in its market, among the trades the market remembers, and
     ///   cannot make: a tool bought once, anything else twice from one household;
     /// - what makes a tool it holds and could not make again;
     /// - what makes a good it has gone without for as much of the last seasons as makes a trouble
     ///   worth trying at;
-    /// - another way of making what it spends hours on, clearly quicker, with tools it has or could
-    ///   make, whose saving comes to the hours of learning it within [`LEARNT_BACK_YEARS`];
+    /// - another way of making what it spends hours on, clearly quicker, the quickest first, with
+    ///   tools it has or could make, whose saving comes to the hours of learning it within
+    ///   [`LEARNT_BACK_YEARS`];
     /// - what might ease a trouble it feels, the hardest pressing first: the troubles, and the
     ///   measure of them, that set its people to trying
     ///   ([`super::trying::might_ease`]). Being taught a way out is asked after before it is
@@ -409,17 +465,14 @@ impl Population {
         let learning = self.being_learnt(x);
         let known = |t: usize| self.household_knows(&x.members, t);
         let mut wants: Vec<Want> = Vec::new();
-        let mut want = |t: usize, seller: Option<PermanentId>| {
+        let mut want = |t: usize, cause: Cause, urgency: f64, seller: Option<PermanentId>| {
             if known(t) || learning.contains(&t) {
                 return;
             }
             let at = match wants.iter().position(|w| w.technique == t) {
                 Some(i) => i,
                 None => {
-                    wants.push(Want {
-                        technique: t,
-                        sellers: Vec::new(),
-                    });
+                    wants.push(Want::new(t, cause, urgency));
                     wants.len() - 1
                 }
             };
@@ -450,7 +503,7 @@ impl Population {
             let least = if lasts { 1 } else { 2 };
             if n >= least {
                 for t in unmade(g) {
-                    want(t, Some(seller));
+                    want(t, Cause::Bought, 0.0, Some(seller));
                 }
             }
         }
@@ -459,7 +512,7 @@ impl Population {
         for (g, d) in goods.iter().enumerate() {
             if d.tool.is_some() && held(g) {
                 for t in unmade(g) {
-                    want(t, None);
+                    want(t, Cause::Holds, 0.0, None);
                 }
             }
         }
@@ -476,17 +529,18 @@ impl Population {
             for (o, od) in goods.iter().enumerate() {
                 if o == g || serves(od) {
                     for t in unmade(o) {
-                        want(t, None);
+                        want(t, Cause::Lacks, 0.0, None);
                     }
                 }
             }
         }
-        for t in self.quicker_ways(a, x, &held, &known) {
-            want(t, None);
+        for (share, t) in self.quicker_ways(a, x, &held, &known) {
+            want(t, Cause::Quicker, -share, None);
         }
-        for t in super::trying::might_ease(a.params, catalog, x, &stores, day) {
-            want(t, None);
+        for (presses, t) in super::trying::might_ease(a.params, catalog, x, &stores, day) {
+            want(t, Cause::Eases, presses, None);
         }
+        wants.sort_by(Want::before);
         wants
     }
 
@@ -529,16 +583,16 @@ impl Population {
     }
 
     /// The techniques none of household `x` knows by which something it spends hours making would
-    /// take it clearly fewer, quickest first: judged by the hours a unit takes in each recipe, at
-    /// one skill, and only where the tools the way asks are held (`held`), or could be made by it
-    /// or by what the household knows (`known`).
+    /// take it clearly fewer, each with the share of them it would: judged by the hours a unit takes
+    /// in each recipe, at one skill, and only where the tools the way asks are held (`held`), or
+    /// could be made by it or by what the household knows (`known`).
     fn quicker_ways(
         &self,
         a: &Asking,
         x: &Household,
         held: &dyn Fn(usize) -> bool,
         known: &dyn Fn(usize) -> bool,
-    ) -> Vec<usize> {
+    ) -> Vec<(f64, usize)> {
         let (catalog, day) = (a.catalog, a.now.day_index());
         let days = x.tallies.days(day);
         if days <= 0.0 {
@@ -591,8 +645,7 @@ impl Population {
                 }
             }
         }
-        found.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        found.into_iter().map(|(_, t)| t).collect()
+        found
     }
 
     /// The trades the market of `settlement` remembers, oldest first, a workshop's sales as its
@@ -1273,12 +1326,19 @@ impl Population {
                 self.household(q.household)
                     .is_some_and(|x| self.household_knows(&x.members, t))
             };
+            // Those come to them at one time, by a draw for each and not by where content lists it.
+            let of_these = |t: usize| {
+                let id = ctx.catalog.techniques.get(t).map_or("", |d| d.id.as_str());
+                let mut key = key.to_vec();
+                key.push(crate::found::content_key(id));
+                Rng64::from_key(&key).next_u64()
+            };
             let news = p
                 .knows
                 .iter()
                 .filter(|k| q.know(usize::from(k.technique)).is_none())
                 .filter(|k| !at_home(usize::from(k.technique)))
-                .max_by_key(|k| (k.since, std::cmp::Reverse(k.technique)))
+                .max_by_key(|k| (k.since, of_these(usize::from(k.technique))))
                 .map(|k| usize::from(k.technique));
             if let Some(t) = news
                 && let Some(q) = self.person_mut_by_id(listener)
@@ -1378,9 +1438,9 @@ impl Population {
         found
     }
 
-    /// Whether a lesson of enrolment `e` is held today: its fee, if it has one, is paid only out of
-    /// food beyond the days the paying household tries to keep. A course it cannot spare the fee
-    /// for waits till it can (slice B19).
+    /// Whether a lesson of enrolment `e` is held today: one with a fee is asked for only while the
+    /// paying household holds it beyond the days of food it tries to keep. A course it cannot spare
+    /// the fee for waits till it can (slice B19).
     fn lesson_held(&self, a: &Asking, e: &Enrolment) -> bool {
         e.fee_kcal <= 0.0
             || self
@@ -1480,17 +1540,14 @@ impl Population {
         })
     }
 
-    /// The household paying for enrolment `e` gives the teacher's the fee of a lesson had, out of
-    /// what it holds beyond the days of food it tries to keep.
+    /// The household paying for enrolment `e` gives the teacher's the fee of a lesson had, as far as
+    /// it holds the food. The fee could be spared when the lesson was asked for
+    /// ([`Population::lesson_held`]) and is owed since, whatever the day's meals have left.
     fn pay_for_lesson(&mut self, ctx: &Ctx, e: &Enrolment) {
         let Some(to) = self.person(e.teacher).map(|q| q.household) else {
             return;
         };
-        let Some(x) = self.household(e.payer) else {
-            return;
-        };
-        let a = Asking::of(ctx);
-        let fee = f64::from(e.fee_kcal).min(a.food(x) - a.kept_kcal(x));
+        let fee = f64::from(e.fee_kcal);
         if fee > 0.0 && to != e.payer {
             self.pay_food(ctx, e.payer, to, fee);
         }

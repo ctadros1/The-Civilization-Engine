@@ -14383,7 +14383,7 @@ none of it. No life, save, wire or content change (§9, "A clock that can stop")
   was overloaded, so whoever joins this to the batch builds it first. **Not run:** workspace clippy,
   `civ-host`'s and `civ-sim`'s tests, the scenes and both bench digests; web checks do not apply.
   The homelab chain has not run on it.
-- **Not done, the rest of L02:** the Sim's stopping advance, one "at rest at a midnight" test in place of
+- **Not done, the rest of L02, built 2026-12-30 (below):** the Sim's stopping advance, one "at rest at a midnight" test in place of
   the bare `minute_of_day() == 0`, and the guard that refuses a save part way; the engine's 40 ms of
   work and answers between; running ahead and skipping with the same check; viewers counted; the pace
   on the wire and the page; `bench_live` on the new path. The new loop with a check that never stops
@@ -14673,6 +14673,54 @@ an election in which more than 50 stand.
   **Left to the homelab chain:** every other scene module, `polity::`, `faction::` and `forum::` among
   them, civ-host's tests, Gate C, the dashboards and the browser's (web and saves untouched). **Not
   merged with the batch**, which has moved since (B17).
+
+**Live scale, slice L02, a clock that can stop between events and says its pace (2026-12-30;
+[live-scale-slices.md](docs/briefs/live-scale-slices.md), L02, "As built"; its first part is above, "slice
+L02's first part").** Wire 1.125 → 1.126, additive. No save, content or life change (§9, "A clock that
+can stop, wired").
+
+- **What a viewer sees:** the host answers between two pieces of work, also in a town's waking minutes. At
+  1x to 10x the bar says beside the clock "keeping pace", or "catching up" or "behind" with the speed the
+  world is really lived at and the real time it is owed, and people on the map walk at that speed.
+- **The Sim** (`civ-sim/src/lib.rs`): `advance_minutes_or_stop`, `advance_by_day_or_stop`,
+  `advance_paid_or_stop` and `settle_or_stop` ask a check after each piece of work. `part_way`,
+  `rests_at_midnight`, `minutes_to_rest` and `minutes_to_midnight` tell the two ways of standing part way
+  apart: between two cadences of a midnight (settled there, no minute lived) and among a minute's events
+  (that minute is finished). A save is refused part way, but for a crash save and a world whose minute has
+  no end.
+- **The engine** (`civ-host/src/engine.rs`): slices of 40 ms, one after another while there is living to do;
+  every waiting message is answered between them. The 17 commands that change the world, and a save by hand,
+  first finish the minute begun (by the day, a save finishes the day, uncut, as before); autosaves, the end
+  of a run ahead or a skip, and a clock chosen during one wait for the next rest (by the day, the midnight).
+  `pace.rs` keeps the account, and time spent living now earns up to 2 s worth of minutes, paid one at a
+  time, so a world whose every second or tenth minute is slow keeps pace if it can on average (the limit
+  written down with the first part).
+- **Viewers** (`server.rs`, `civ-ffi`): with nobody connected a Detailed world makes no snapshots. A
+  newcomer is shown the present, or part way through an Accelerated day its last midnight.
+- **Lives did not change:** `bench_village --digest` against the base (`6d87e337`), section by section:
+  village500 (67 sections, 90 days) and ten60 (115, 40 days) differ in `meta` alone, which holds the time a
+  world was made. Cut days equal whole ones in every saved section (`modes::`): three days across a month's
+  end stopped at random, in five ways of living, and a day stopped after every single piece of work, in two.
+  The thirty days of the brief are written as an ignored test and not run yet.
+- **The pause, read on the bench, not by a client:** a town of 9,999 people all lived by the minute, a young
+  day at each of 1x, 3x and 10x, on a loaded machine. The longest stretch without an answer was 45 to 48 ms
+  of processor time (70 to 72 ms on the wall) away from midnight and autosaves; 99 % of requests would wait
+  40 ms or less. **Longer, and not cured here:** the midnight's day step, 0.13 to 0.23 s in this young town,
+  and autosaves of 0.56 to 1.08 s; one midnight with its autosave held 1.3 s (2.3 on the wall). They are
+  L06's and L07's. The town kept pace at all three speeds, with nothing lost and 1.3 s or less owed at each
+  day's end.
+- **Checks:** fmt; clippy `-D warnings` (workspace, all targets); the schema check; every test of civ-core
+  (41), civ-schema (3), civ-ffi (10) and civ-host (167 lib, 2 main, 3 `arc`, 9 `ws`), civ-sim's lib tests
+  (41) and its scenes `modes::` (14); `civ-host smoke` (10 worlds). Web: build, 342 unit tests, and the
+  browser's `speeds`, `viewers`, `skip`, `observer` and `people`, run on the Chromium installed here (build
+  1243), not the one the pinned Playwright asks for. **Left to the homelab chain:** every other scene
+  module, the other browser tests and the dashboards. Fifteen scenes were red on the base this was built on;
+  they are mended on `claude/batch-1225a-next`, which is not merged here.
+- **Not done:** nothing was read in a lived-in town, or with places lived by household beside one by the
+  minute; L01's full workloads are still to run. A world that cannot keep its pace uses a whole core, where
+  the host once rested a fifth of each tick. An endless loop within one minute still drops the event that
+  passed the limit: the world is paused and can be saved, but neither the message nor the save says one
+  event is missing.
 
 ---
 
@@ -21107,3 +21155,13 @@ One line each. Don't re-litigate without a reason written next to the entry.
   14. **Tests changed openly.** The discovery and progress scenes, about food spoiling, make it the one trouble there; the scene that an invention nobody knows moves nobody has nobody trying, since one more thing to come on changes what is drawn; and a session kept by a save now holds that everyone is as they were, not that nobody else had tried; the telegraph scene of a household making its own iron has nobody trying, as the hours fell on its days of smelting; the reach test of what waits on a good nobody wants names forging and no longer copper smelting, whose ore can be fetched. *Reason:* each recorded that spoilage alone was tried at, or that a try needed the goods at home.
   15. **Hunger is counted as the rest of the kernel counts it, by the body's reserve drawn, and not by a meal owed; a want of fuel is of every fuel the household can burn; a tool is missed only where work it knows needs it; between troubles that press alike the draw chooses.** *Reason:* a review found fed households trying for a hunger they had not in days lived by household only, a want of wood no one could feel, and content's order choosing between troubles (2026-12-25; §7).
   16. **What the way to metal still needs is a slice of its own, B30 "Doors to metal", and is not built here.** *Reason:* the reading of an ordinary village (§7) shows the quern and the frame tried at and nothing past pots; this slice had grown past its size, and the first batch waits for B05 in any case.
+- **A clock that can stop, wired (2026-12-30; live-scale slice L02, commits 3 to 8; §7 "slice L02"):** Decided by Claude under standing owner authority (2026-12-23). Built on `claude/clock-says-its-pace`; wire 1.125 → 1.126, no save number. **Decisions, each with its reason:**
+  1. **Two ways of standing part way, two ways out:** between two cadences of a midnight the clock settles there; among a minute's events it finishes that minute. *Reason:* one rule for both would live a whole day too many at the first of a month.
+  2. **What the observer changes by hand, and what they save, first finishes the minute begun.** *Reason:* a change always fell between two minutes, and the boundaries still due part way are not saved. **What it costs:** such a command waits for the rest of that minute, uncut.
+  3. **A run ahead or a skip ends, and its clock is changed, only at a rest;** at an Accelerated speed that is a midnight, so a run to a time within a day ends at that day's midnight, where it once stopped mid-day. *Reason:* ADR-0011 lets an Accelerated world stop, save and switch only there.
+  4. **Time spent living earns up to 2 s worth of minutes, paid one at a time.** *Reason:* it replaces decision 4's limit in the first part: slow minutes that come often are made up for, and a long hold is still not followed by a leap; 2 s is the debt a world may have and still be said to keep pace.
+  5. **A world whose minute never ends is paused and may be saved as it stands,** and the save's words say so. *Reason:* refused, nothing since the last autosave could be kept.
+  6. **With nobody watching, a Detailed world makes no snapshots and an Accelerated one still makes its midnights'.** *Reason:* part way through a day nothing may be shown, and a newcomer must be shown something at once. This departs from the brief's "nothing is published while nobody is connected".
+  7. **The pace is absent, not zero, wherever it has no meaning:** paused, running ahead, at 60x, 600x and Max. *Reason:* a day lived whole at its time is neither behind nor ahead.
+  8. **The host no longer rests a fifth of each tick while it is behind.** *Reason:* the messages are answered between slices all the same, and resting made a slow world slower.
+  9. **The 250 ms for a pause is held to away from a midnight and an autosave.** *Reason:* a day's step is one piece until L06, and a save one hold until L07; the figures of §7 say how long both are.

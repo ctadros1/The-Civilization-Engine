@@ -1413,7 +1413,7 @@ Check first that no machine lands before the rule tying it to its product: look 
 
 ## L02. A clock that can stop between events, and says its pace
 
-**Commits 1 and 2 are built (2026-12-24, L02a; plan §9, "A clock that can stop"). Steps 3 to 8 are written, not yet run (2026-12-25; [live-scale-slices.md](live-scale-slices.md), L02).** The scheduler's
+**Commits 1 and 2 are built (2026-12-24, L02a; plan §9, "A clock that can stop"). Steps 3 to 8 are built (2026-12-30; [live-scale-slices.md](live-scale-slices.md), L02, "As built").** The scheduler's
   names are `advance_to_or_stop`, `advance_before_events_or_stop`, `cadences_left_now`, `events_begun_now` and
   `settle_cadences`; the endless-loop count starts again after its error, so the "no way out" below is met there.
   `pace.rs` covers Detailed speeds only. **Step 4 must also settle uneven minutes:** a slow

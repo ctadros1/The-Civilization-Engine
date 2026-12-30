@@ -11,6 +11,7 @@ use civ_land::LandParams;
 use civ_world::nav::TravelField;
 
 use super::learning::Asking;
+use super::payment_weight::{TermsWeighed, wanted_as_pay};
 use super::{Ctx, Population, cell_of, fuel_per_day, stores_now, worth};
 use crate::condition;
 use crate::decide::{TradeOption, TradeWorth};
@@ -1145,6 +1146,7 @@ impl Population {
                 })
                 .collect()
         });
+        let mut weighed = TermsWeighed::default();
         let rows = self.post_terms(
             ctx,
             settlement,
@@ -1153,6 +1155,7 @@ impl Population {
             &holding,
             &offered,
             &old,
+            &mut weighed,
         );
         // The tools it needs and nobody in its settlement offers: demand on record, as much
         // as it needs, weighted so that a want recorded at every review adds up, as the
@@ -1262,6 +1265,7 @@ impl Population {
             self.household(id)
                 .and_then(|x| self.telegraph_ask(ctx, x, &e, &stores, &costs))
         });
+        self.terms_weighed.add(&weighed);
         if let Some(x) = self.household_mut_by_id(id) {
             x.offers = rows;
         }
@@ -1392,7 +1396,8 @@ impl Population {
     /// `costs` and margin moved toward what the market shows (its asks in `old`), in the goods
     /// it wants (`holding`) or its settlement's money: those it is shortest of first, then what
     /// its neighbours already pay in, what keeps longest and what is worth most for its weight
-    /// (research 08-06 §1.3: acceptance follows familiarity, durability and portability).
+    /// (research 08-06 §1.3: acceptance follows familiarity, durability and portability). What it
+    /// left out for its weight is counted in `weighed`, a reading.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn post_terms(
         &self,
@@ -1403,59 +1408,11 @@ impl Population {
         holding: &Holding,
         offered: &[(usize, f64)],
         old: &[Offer],
+        weighed: &mut TermsWeighed,
     ) -> Vec<Offer> {
         let (params, goods) = (ctx.params, &ctx.catalog.goods);
         let mp = &params.market;
-        let money = self.money_of(Some(settlement), mp);
-        // What it takes in payment: what it wants, or its settlement's money, each valued at
-        // its own cost.
-        let mut accepts: Vec<(usize, f64)> = goods
-            .iter()
-            .enumerate()
-            .filter(|(_, d)| !d.kept_back() && !d.tool.as_ref().is_some_and(|t| t.fixed))
-            .filter_map(|(p, _)| {
-                let want = if money == Some(p) {
-                    1.0
-                } else {
-                    holding.want.get(p).copied().unwrap_or(0.0)
-                };
-                let cost = costs.get(p).copied().flatten()?;
-                (want >= mp.accept_want && cost > 0.0).then_some((p, cost * want))
-            })
-            .collect();
-        let want_of = |p: usize| {
-            if money == Some(p) {
-                1.0
-            } else {
-                holding.want.get(p).copied().unwrap_or(0.0)
-            }
-        };
-        let accepted: Vec<f64> = self
-            .market(settlement)
-            .map(|m| m.acceptance())
-            .unwrap_or_default();
-        let keeps = |p: usize| match goods[p].half_life_days {
-            h if h > 0.0 => h,
-            _ => f64::INFINITY,
-        };
-        // A money wanted comes before other goods wanted as much: one who must pay in it, or
-        // spends in it, seeks it (M10d slice EF, second part; ADR-0035 §8).
-        let money_good = |p: usize| goods[p].money.is_some();
-        accepts.sort_by(|a, b| {
-            want_of(b.0)
-                .total_cmp(&want_of(a.0))
-                .then(money_good(b.0).cmp(&money_good(a.0)))
-                .then(
-                    accepted
-                        .get(b.0)
-                        .copied()
-                        .unwrap_or(0.0)
-                        .total_cmp(&accepted.get(a.0).copied().unwrap_or(0.0)),
-                )
-                .then(keeps(b.0).total_cmp(&keeps(a.0)))
-                .then(b.1.total_cmp(&a.1))
-                .then(a.0.cmp(&b.0))
-        });
+        let accepts = self.what_it_takes(ctx, settlement, costs, holding);
         let (unmet, sold): (Vec<f64>, Vec<f64>) = match self.market(settlement) {
             Some(m) => (m.unmet.clone(), m.sold.clone()),
             None => (Vec::new(), Vec::new()),
@@ -1493,6 +1450,7 @@ impl Population {
             // Terms in the goods it takes, as far as one person could carry what a unit costs
             // (research 08-06 §1.3: a payment must be portable).
             let mut posted = 0;
+            let mut too_heavy = Vec::new();
             for &(p, value_h) in &accepts {
                 if p == g || posted == MAX_PAYMENTS {
                     continue;
@@ -1504,6 +1462,7 @@ impl Population {
                     MIN_OFFER_KG
                 };
                 if goods[p].tool.is_none() && price * unit > params.household.carry_kg {
+                    too_heavy.push(p);
                     continue;
                 }
                 // A tool is paid whole or worn, not in splinters: at least half a tool.
@@ -1519,8 +1478,63 @@ impl Population {
                 });
                 posted += 1;
             }
+            weighed.note(g, posted, &too_heavy);
         }
         rows
+    }
+
+    /// What a seller of `settlement` takes in payment, and what a unit of each is worth to it, in
+    /// hours, the one it would have first of all first ([`Self::post_terms`]).
+    pub(super) fn what_it_takes(
+        &self,
+        ctx: &Ctx,
+        settlement: PermanentId,
+        costs: &[Option<f64>],
+        holding: &Holding,
+    ) -> Vec<(usize, f64)> {
+        let goods = &ctx.catalog.goods;
+        let mp = &ctx.params.market;
+        let money = self.money_of(Some(settlement), mp);
+        let want_of = |p: usize| wanted_as_pay(holding, money, p);
+        // What it takes in payment: what it wants, or its settlement's money, each valued at
+        // its own cost.
+        let mut accepts: Vec<(usize, f64)> = goods
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| !d.kept_back() && !d.tool.as_ref().is_some_and(|t| t.fixed))
+            .filter_map(|(p, _)| {
+                let want = want_of(p);
+                let cost = costs.get(p).copied().flatten()?;
+                (want >= mp.accept_want && cost > 0.0).then_some((p, cost * want))
+            })
+            .collect();
+        let accepted: Vec<f64> = self
+            .market(settlement)
+            .map(|m| m.acceptance())
+            .unwrap_or_default();
+        let keeps = |p: usize| match goods[p].half_life_days {
+            h if h > 0.0 => h,
+            _ => f64::INFINITY,
+        };
+        // A money wanted comes before other goods wanted as much: one who must pay in it, or
+        // spends in it, seeks it (M10d slice EF, second part; ADR-0035 §8).
+        let money_good = |p: usize| goods[p].money.is_some();
+        accepts.sort_by(|a, b| {
+            want_of(b.0)
+                .total_cmp(&want_of(a.0))
+                .then(money_good(b.0).cmp(&money_good(a.0)))
+                .then(
+                    accepted
+                        .get(b.0)
+                        .copied()
+                        .unwrap_or(0.0)
+                        .total_cmp(&accepted.get(a.0).copied().unwrap_or(0.0)),
+                )
+                .then(keeps(b.0).total_cmp(&keeps(a.0)))
+                .then(b.1.total_cmp(&a.1))
+                .then(a.0.cmp(&b.0))
+        });
+        accepts
     }
 
     /// Marks household `h`'s offers changed, or the household come or gone: it is listed again
@@ -2330,6 +2344,8 @@ impl Population {
         } else {
             Channel::Barter
         };
+        // What the payment weighs, from the purse it is still in: a reading.
+        let paid_kg = d.paid * self.unit_kg(ctx, d.payment, Some(buyer));
         if !self.transfer(now, params, goods, &legs, channel) {
             if consigned.is_some() {
                 self.consignments.pop();
@@ -2371,6 +2387,8 @@ impl Population {
             }
             return;
         }
+        self.terms_weighed
+            .note_sale((d.good, d.units), (d.payment, d.paid), paid_kg);
         // A payment in a money was taken (M10d slice EF, first part).
         if goods.get(d.payment).is_some_and(|g| g.money.is_some()) {
             self.note_money(ctx, buyer, d.payment, 1.0, 0.0);

@@ -388,7 +388,17 @@ impl Population {
         let own = self.own_costs_of(ctx, hh);
         let costs = self.pay_costs(ctx, hh, &stores, own);
         let holding = self.holding_of(ctx, hh, &stores);
-        self.post_terms(ctx, settlement, &costs, &costs, &holding, offered, &[])
+        let mut count = super::payment_weight::TermsWeighed::default();
+        self.post_terms(
+            ctx,
+            settlement,
+            &costs,
+            &costs,
+            &holding,
+            offered,
+            &[],
+            &mut count,
+        )
     }
 
     /// The monies a household with `stores` holds beyond what it keeps (`holding`), and, if any,

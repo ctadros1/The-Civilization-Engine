@@ -1,0 +1,459 @@
+//! What a payment weighs, and readings of what the posting of terms left out for its weight.
+//! The readings stand apart from the world: counters and questions, never saved, that no life
+//! asks.
+
+use std::collections::BTreeMap;
+
+use civ_core::PermanentId;
+
+use super::market::{Holding, MIN_OFFER_KG, MIN_OFFER_TOOL};
+use super::{Ctx, Population, cell_of, stores_now};
+use crate::make;
+use crate::market::Offer;
+use crate::params::GoodDef;
+use crate::person::Household;
+
+/// What was sold of a good for one payment good.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Sold {
+    pub deals: u64,
+    pub units: f64,
+    /// Units of the payment good, and what they weighed, kilograms.
+    pub paid: f64,
+    pub paid_kg: f64,
+}
+
+/// What reviews of offers posted, what they left out because of what a payment weighs, and what
+/// was sold, since the program began: a counter, never saved.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TermsWeighed {
+    /// Goods put up for offer: one for each good at each review, a workshop's too.
+    pub offered: u64,
+    /// Rows posted.
+    pub rows: u64,
+    /// Rows left out because the payment for the least lot is more than one person carries, by
+    /// good and payment good. Only those that had a place among the seller's rows.
+    pub refused: BTreeMap<(u16, u16), u64>,
+    /// Goods put up for offer and left with no row at all, by good.
+    pub no_row: BTreeMap<u16, u64>,
+    /// Of those, the ones that had a row left out for its weight.
+    pub no_row_by_weight: BTreeMap<u16, u64>,
+    /// Purchases settled at a seller's door, by good and payment good.
+    pub sold: BTreeMap<(u16, u16), Sold>,
+}
+
+impl TermsWeighed {
+    /// `good` was put up for offer: `rows` posted for it, and the rows of `refused` payment goods
+    /// left out for their weight.
+    pub(super) fn note(&mut self, good: usize, rows: usize, refused: &[usize]) {
+        let g = good as u16;
+        self.offered += 1;
+        self.rows += rows as u64;
+        for &p in refused {
+            *self.refused.entry((g, p as u16)).or_default() += 1;
+        }
+        if rows == 0 {
+            *self.no_row.entry(g).or_default() += 1;
+            if !refused.is_empty() {
+                *self.no_row_by_weight.entry(g).or_default() += 1;
+            }
+        }
+    }
+
+    /// Adds what `other` counted.
+    pub(super) fn add(&mut self, other: &TermsWeighed) {
+        self.offered += other.offered;
+        self.rows += other.rows;
+        for (&k, &n) in &other.refused {
+            *self.refused.entry(k).or_default() += n;
+        }
+        for (into, from) in [
+            (&mut self.no_row, &other.no_row),
+            (&mut self.no_row_by_weight, &other.no_row_by_weight),
+        ] {
+            for (&k, &n) in from {
+                *into.entry(k).or_default() += n;
+            }
+        }
+    }
+
+    /// `units` of `good` were sold for `paid` of `payment`, which weighed `paid_kg`.
+    pub(super) fn note_sale(
+        &mut self,
+        (good, units): (usize, f64),
+        (payment, paid): (usize, f64),
+        paid_kg: f64,
+    ) {
+        let key = (good as u16, payment as u16);
+        let sold = self.sold.entry(key).or_default();
+        sold.deals += 1;
+        sold.units += units;
+        sold.paid += paid;
+        sold.paid_kg += paid_kg;
+    }
+
+    /// What was sold of `good`, for whatever was paid.
+    pub fn sold_of(&self, good: usize) -> Sold {
+        let mut all = Sold::default();
+        for (_, s) in self
+            .sold
+            .iter()
+            .filter(|((g, _), _)| usize::from(*g) == good)
+        {
+            all.deals += s.deals;
+            all.units += s.units;
+            all.paid += s.paid;
+            all.paid_kg += s.paid_kg;
+        }
+        all
+    }
+
+    /// Every row left out for its weight.
+    pub fn refused_rows(&self) -> u64 {
+        self.refused.values().sum()
+    }
+
+    /// The count in words, a line each: the whole, the rows left out by good and payment good, the
+    /// goods left with no row, and what was sold.
+    pub fn lines(&self, goods: &[GoodDef]) -> Vec<String> {
+        let name = |g: u16| goods.get(usize::from(g)).map_or("?", |d| d.id.as_str());
+        let mut out = vec![format!(
+            "goods put up {}, rows posted {}, rows refused for weight {}",
+            self.offered,
+            self.rows,
+            self.refused_rows()
+        )];
+        for (&(g, p), n) in &self.refused {
+            out.push(format!("refused {n}: {} for {}", name(g), name(p)));
+        }
+        for (g, n) in &self.no_row {
+            let heavy = self.no_row_by_weight.get(g).copied().unwrap_or(0);
+            out.push(format!(
+                "no row {n}: {}, {heavy} of them with a row refused for weight",
+                name(*g)
+            ));
+        }
+        for (&(g, p), s) in &self.sold {
+            out.push(format!(
+                "sold {}: {:.2} of {} for {:.2} of {}, {:.1} kg",
+                s.deals,
+                s.units,
+                name(g),
+                s.paid,
+                name(p),
+                s.paid_kg
+            ));
+        }
+        out
+    }
+}
+
+/// What a family could pay with, and what it would take: a reading.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FamilyMeans {
+    pub household: PermanentId,
+    /// What it holds of the payment good beyond what it keeps, its own unit.
+    pub spare: f64,
+    /// How much more of it the family wants, 0 to 1; a seller takes a good it wants by
+    /// `market.accept_want` or more.
+    pub want: f64,
+    /// Somebody in it knows the technique asked about.
+    pub knows: bool,
+}
+
+/// The families of a settlement, by how far each comes toward buying a good from a neighbour: each
+/// count is of those of the count before. A reading, worked out alike whether or not any terms are
+/// posted, from what each holds, keeps and wants.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Chances {
+    /// Lacks one, and it is worth something to them.
+    pub wanting: u32,
+    /// A neighbour, or a neighbour's workshop, has one beyond its keep.
+    pub offered: u32,
+    /// They have enough to spare of something that seller takes, at what one costs it and its
+    /// margin.
+    pub payable: u32,
+    /// It is worth more to them than the payment and every walk its weight asks: a chance.
+    pub worth_it: u32,
+}
+
+impl Chances {
+    /// Adds what `other` counted.
+    pub fn add(&mut self, other: Chances) {
+        self.wanting += other.wanting;
+        self.offered += other.offered;
+        self.payable += other.payable;
+        self.worth_it += other.worth_it;
+    }
+}
+
+/// One who could sell: its id, whose home it is at, how much it has to sell and what it takes, by
+/// payment good and hours a unit.
+struct CouldSell {
+    owner: PermanentId,
+    at: (f32, f32),
+    units: f64,
+    ask_h: f64,
+    takes: Vec<(usize, f64)>,
+}
+
+impl Population {
+    /// Kilograms a unit of good `p` weighs as a payment from the hands of `payer`, or from anybody's
+    /// where none is named. A good is counted in kilograms; a tool in standard tools, which no
+    /// payment was ever weighed by (0); a note is a slip of paper (0); and a coin in pieces, by what
+    /// its mint struck: the heaviest `payer` holds, else the newest issue's, else what a law to
+    /// strike it says.
+    pub(super) fn unit_kg(&self, ctx: &Ctx, p: usize, payer: Option<PermanentId>) -> f64 {
+        let Some(d) = ctx.catalog.goods.get(p) else {
+            return 1.0;
+        };
+        if d.tool.is_some() {
+            return 0.0;
+        }
+        match &d.money {
+            Some(m) if m.note => 0.0,
+            Some(m) if m.coin => self.piece_kg(ctx, p, payer),
+            _ => 1.0,
+        }
+    }
+
+    /// Kilograms a piece of coin `p` weighs ([`Self::unit_kg`]).
+    fn piece_kg(&self, ctx: &Ctx, p: usize, payer: Option<PermanentId>) -> f64 {
+        let coinage = &self.order.coinage;
+        let held = payer.and_then(|h| coinage.purse(h)).and_then(|purse| {
+            purse
+                .counts
+                .iter()
+                .filter_map(|&(i, _)| coinage.cohort(i))
+                .map(|c| f64::from(c.mass_g))
+                .reduce(f64::max)
+        });
+        let struck = || coinage.cohorts.last().map(|c| f64::from(c.mass_g));
+        let by_law = || {
+            let catalog = ctx.catalog;
+            catalog
+                .policies
+                .iter()
+                .filter_map(|x| x.mint.as_ref())
+                .filter(|m| {
+                    let recipe = catalog.recipes.get(m.recipe);
+                    recipe.is_some_and(|r| r.outputs.iter().any(|&(g, _)| g == p))
+                })
+                .map(|m| f64::from(m.mass_g))
+                .reduce(f64::max)
+        };
+        // Coin nobody struck and no law speaks of is taken as any good is, by the kilogram.
+        held.or_else(struck)
+            .or_else(by_law)
+            .map_or(1.0, |g| g / 1000.0)
+    }
+
+    /// What each household of the world has of good `p` beyond its keep and how much more of it it
+    /// wants, and whether anybody in it knows technique `technique`: a reading.
+    pub fn means_of_families(
+        &self,
+        ctx: &Ctx,
+        p: usize,
+        technique: Option<usize>,
+    ) -> Vec<FamilyMeans> {
+        let of = |hh: &Household| {
+            let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
+            let holding = self.holding_of(ctx, hh, &stores);
+            let at = |of: &[f64]| of.get(p).copied().unwrap_or(0.0);
+            FamilyMeans {
+                household: hh.id,
+                spare: (at(&stores) - at(&holding.keep)).max(0.0),
+                want: at(&holding.want),
+                knows: technique.is_some_and(|t| self.household_knows(&hh.members, t)),
+            }
+        };
+        self.households
+            .iter()
+            .map(|(_, hh)| hh)
+            .filter(|hh| hh.settlement.is_some() && !hh.members.is_empty())
+            .map(of)
+            .collect()
+    }
+
+    /// How far the families of every settlement come toward buying good `g`, a tool or a good that
+    /// meets a want, from a neighbour today ([`Chances`]): a reading, asked at a day's end. Asks of
+    /// goods on offer are their sellers' own costs and margin, and not the terms posted, so a world
+    /// that posts none is read as one that does.
+    pub fn chances_of(&self, ctx: &Ctx, g: usize) -> Chances {
+        let mut homes: BTreeMap<PermanentId, Vec<&Household>> = BTreeMap::new();
+        for (_, hh) in self.households.iter() {
+            if let Some(s) = hh.settlement.filter(|_| !hh.members.is_empty()) {
+                homes.entry(s).or_default().push(hh);
+            }
+        }
+        let mut sum = Chances::default();
+        for (s, homes) in homes {
+            let sellers = self.could_sell(ctx, s, &homes, g);
+            for hh in homes {
+                sum.add(self.chance_for(ctx, hh, &sellers, g));
+            }
+        }
+        sum
+    }
+
+    /// Who of settlement `s`, whose households are `homes`, has one of `g` beyond its keep.
+    fn could_sell(
+        &self,
+        ctx: &Ctx,
+        s: PermanentId,
+        homes: &[&Household],
+        g: usize,
+    ) -> Vec<CouldSell> {
+        let goods = &ctx.catalog.goods;
+        let margin = 1.0 + ctx.params.market.margin;
+        let least = match goods.get(g) {
+            Some(d) if d.tool.is_some() => MIN_OFFER_TOOL,
+            Some(_) => MIN_OFFER_KG,
+            None => return Vec::new(),
+        };
+        let mut out = Vec::new();
+        for &hh in homes {
+            let stores = stores_now(hh, ctx.now, ctx.params, goods);
+            let holding = self.holding_of(ctx, hh, &stores);
+            let at = |of: &[f64]| of.get(g).copied().unwrap_or(0.0);
+            let spare = at(&stores) - at(&holding.keep);
+            // What stands in its workshops for sale, less what its owners lack of it themselves.
+            let shops: f64 = self
+                .open_firms()
+                .filter(|f| f.owner == hh.id && f.lines.iter().any(|&l| usize::from(l) == g))
+                .map(|f| at(&f.stores))
+                .sum();
+            let units = if shops > 0.0 {
+                shops + spare.min(0.0)
+            } else {
+                spare
+            };
+            if units < least {
+                continue;
+            }
+            let own = self.own_costs_of(ctx, hh);
+            let costs = self.pay_costs(ctx, hh, &stores, own);
+            let Some(cost) = costs.get(g).copied().flatten() else {
+                continue;
+            };
+            out.push(CouldSell {
+                owner: hh.id,
+                at: hh.home,
+                units,
+                ask_h: cost * margin,
+                takes: self.what_it_takes(ctx, s, &costs, &holding),
+            });
+        }
+        out
+    }
+
+    /// How far household `hh` comes toward buying one of `g` of `sellers`.
+    fn chance_for(&self, ctx: &Ctx, hh: &Household, sellers: &[CouldSell], g: usize) -> Chances {
+        let goods = &ctx.catalog.goods;
+        let mut out = Chances::default();
+        let stores = stores_now(hh, ctx.now, ctx.params, goods);
+        let held = |x: usize| stores.get(x).copied().unwrap_or(0.0).max(0.0);
+        let holding = self.holding_of(ctx, hh, &stores);
+        let keep = |x: usize| holding.keep.get(x).copied().unwrap_or(0.0);
+        // What it lacks of it, as a buyer reckons it (`best_deal_among`).
+        let have: f64 = make::serving(goods, make::served(goods, g)).map(held).sum();
+        let need = make::tool_need((keep(g) - make::SPARE_TOOL).max(0.0), have);
+        if need <= 0.0 {
+            return out;
+        }
+        let costs = self.own_costs_of(ctx, hh);
+        let own = costs.get(g).copied().flatten();
+        // One it could neither make nor say the worth of is worth a day's work, as a buyer has it.
+        let worth = self.most_for(ctx, hh, &stores, g, own).unwrap_or(24.0);
+        if worth <= 0.0 {
+            return out;
+        }
+        out.wanting = 1;
+        let carry = ctx.params.household.carry_kg.max(1e-9);
+        let reach = self.homes.get(&hh.id).map(|f| &f.reach);
+        for s in sellers.iter().filter(|s| s.owner != hh.id) {
+            out.offered = 1;
+            let units = s.units.min(1.0);
+            let walk_h = reach
+                .and_then(|r| r.seconds_to(cell_of(ctx.map, s.at)))
+                .map(|x| f64::from(x) / 3600.0);
+            for &(p, value_h) in &s.takes {
+                let paid = s.ask_h / value_h * units;
+                let whole = goods.get(p).is_none_or(|d| d.tool.is_none()) || paid >= MIN_OFFER_TOOL;
+                if p == g || !whole || paid > held(p) - keep(p) {
+                    continue;
+                }
+                out.payable = 1;
+                let own_pay = costs.get(p).copied().flatten();
+                let Some(pay) = self.pay_worth(ctx, hh, p, own_pay, held(p), &costs) else {
+                    continue;
+                };
+                let want = holding.want.get(p).copied().unwrap_or(0.0);
+                let loads = (paid * self.unit_kg(ctx, p, Some(hh.id)) / carry)
+                    .ceil()
+                    .max(1.0);
+                let spent = |walk: f64| paid * pay * want + 2.0 * loads * walk;
+                if walk_h.is_some_and(|w| worth * units > spent(w)) {
+                    out.worth_it = 1;
+                    return out;
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether household `household` offers good `g` for payment good `p`: for tests.
+    #[doc(hidden)]
+    pub fn offers_for_tests(&self, household: PermanentId, g: usize, p: usize) -> Option<Offer> {
+        self.household(household)?
+            .offers
+            .iter()
+            .find(|o| usize::from(o.good) == g && usize::from(o.payment) == p)
+            .copied()
+    }
+}
+
+/// What a seller wants of payment good `p`, its settlement's `money` wholly.
+pub(super) fn wanted_as_pay(holding: &Holding, money: Option<usize>, p: usize) -> f64 {
+    if money == Some(p) {
+        1.0
+    } else {
+        holding.want.get(p).copied().unwrap_or(0.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_review_left_out_is_counted_by_good_and_payment_good() {
+        let mut one = TermsWeighed::default();
+        // Three rows, and one too heavy; then none but too heavy ones; then nothing it takes.
+        one.note(4, 3, &[7]);
+        one.note(4, 0, &[7, 9]);
+        one.note(5, 0, &[]);
+        assert_eq!((one.offered, one.rows, one.refused_rows()), (3, 3, 3));
+        assert_eq!(one.refused[&(4, 7)], 2);
+        assert_eq!((one.no_row[&4], one.no_row[&5]), (1, 1));
+        assert_eq!(one.no_row_by_weight.get(&4), Some(&1));
+        assert_eq!(one.no_row_by_weight.get(&5), None);
+        let mut two = one.clone();
+        two.add(&one);
+        assert_eq!(
+            (two.offered, two.refused[&(4, 9)], two.no_row[&5]),
+            (6, 2, 2)
+        );
+        // A line for the whole, two for the rows left out, two for the goods with none.
+        assert_eq!(two.lines(&[]).len(), 1 + 2 + 2);
+        // What was sold, a line for each payment good.
+        two.note_sale((4, 1.0), (7, 46.0), 46.0);
+        two.note_sale((4, 0.5), (7, 23.0), 23.0);
+        two.note_sale((4, 1.0), (9, 12.0), 0.1);
+        let all = two.sold_of(4);
+        assert_eq!((all.deals, all.units), (3, 2.5));
+        assert!((all.paid_kg - 69.1).abs() < 1e-9);
+        assert_eq!(two.sold_of(5), Sold::default());
+        assert_eq!(two.lines(&[]).len(), 1 + 2 + 2 + 2);
+    }
+}

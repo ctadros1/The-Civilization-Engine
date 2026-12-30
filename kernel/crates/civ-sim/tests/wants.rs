@@ -528,9 +528,11 @@ fn the_pages_say_who_goes_without_what_they_want_and_what_meets_it() {
 }
 
 /// Three years of a village whose grown people weave from the start, beside the same village where
-/// nobody does: what each made to wear and to wash with, how many are served, and how it ate. A
-/// reading for the tuning of the wants' hours, which asserts nothing: a village that makes none is
-/// an answer too.
+/// nobody does: what each made to wear and to wash with, how many are served, and how it ate; how
+/// many families had a chance to buy a garment, month by month, how many were sold and for how many
+/// kilograms, and how many stand unsold (plan §9, "A payment is carried, not refused"). A reading
+/// for the tuning of the wants' hours, which asserts nothing: a village that makes none is an
+/// answer too.
 #[test]
 #[ignore = "three years of a village, taught and untaught, in three worlds: cargo test --profile simcheck -p civ-sim --test scenes -- --ignored wants::three_years --nocapture"]
 fn three_years_of_a_village_taught_weaving_and_of_the_same_untaught() {
@@ -548,9 +550,16 @@ fn three_years_of_a_village_taught_weaving_and_of_the_same_untaught() {
             }
             by_household(&mut sim);
             let mut hungry = Vec::new();
+            let mut chances = Vec::new();
             for month in 1..=36 {
                 sim.advance_minutes(MINUTES_PER_DAY * 365 / 12)
                     .expect("advances");
+                let (could, spare) = sim.with_ctx_for_tests(|pop, ctx| {
+                    let beyond = pop.means_of_families(ctx, wares[0], None);
+                    let spare: f64 = beyond.iter().map(|f| f.spare).sum();
+                    (pop.chances_of(ctx, wares[0]), spare)
+                });
+                chances.push(could.worth_it);
                 let (pop, day) = (sim.people(), sim.now().day_index());
                 let homes: Vec<&Household> = pop.households.iter().map(|(_, h)| h).collect();
                 let share: f64 = homes.iter().map(|h| h.tallies.hungry(day)).sum();
@@ -585,6 +594,16 @@ fn three_years_of_a_village_taught_weaving_and_of_the_same_untaught() {
                     month / 12,
                     ever(Flow::Got, grain),
                     &hungry[month - 12..],
+                );
+                let count = &pop.terms_weighed;
+                let sold = count.sold_of(wares[0]);
+                println!(
+                    "  families with a chance of a garment by month {:?}, now {could:?}; sold {:.1} \
+                     for {:.0} kg, unsold {spare:.1}; rows refused for weight {}",
+                    &chances[month - 12..],
+                    sold.units,
+                    sold.paid_kg,
+                    count.refused_rows(),
                 );
             }
         }

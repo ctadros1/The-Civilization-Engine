@@ -185,6 +185,7 @@ classed! {
         work_given: own!(Derived, "within one event or household's day; names the polity that pays"),
         boat_wishes: own!(Derived, "within a day's reviews only"),
         errands_unwalked: own!(Count),
+        terms_weighed: own!(Count),
         seen_away: own!(Person, "names buildings of other places"),
         founding_ways: own!(Place),
         founding_priors: own!(Place, "until the world's first midnight"),

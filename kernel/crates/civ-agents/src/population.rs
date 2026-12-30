@@ -100,6 +100,7 @@ mod norm;
 mod notes;
 mod open_firms;
 mod opinion;
+mod payment_weight;
 mod payments;
 mod picking;
 mod rounds;
@@ -131,6 +132,7 @@ pub use founding::FoundParts;
 pub use learning::WontTeach;
 pub use letting_go::names_kept_days;
 pub use mills::{MillReckoning, MillTrips, MillWeighed};
+pub use payment_weight::{Chances, FamilyMeans, Sold, TermsWeighed};
 pub use payments::Burden;
 pub use picking::PickPlace;
 pub use polity::{SitPools, Sitters, periodic_turn};
@@ -1193,6 +1195,9 @@ pub struct Population {
     /// Errands to sell that reviews left out because no walk could be known to reach the seller's
     /// door today: counters, never saved.
     pub errands_unwalked: crate::reports::ErrandsUnwalked,
+    /// What reviews of offers posted, and the rows they left out for what the payment weighs:
+    /// counters, never saved.
+    pub terms_weighed: TermsWeighed,
     /// The buildings of other settlements each person has seen, newest first, until their
     /// household's next taste review (M5b slice AR).
     pub seen_away: BTreeMap<PermanentId, Vec<PermanentId>>,

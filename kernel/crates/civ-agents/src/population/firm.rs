@@ -7,6 +7,7 @@
 use civ_core::{Handle, PermanentId, SimTime};
 use civ_land::PlotUse;
 
+use super::payment_weight::TermsWeighed;
 use super::{Ctx, Population, cell_of, home_hearth, stores_now};
 use crate::decide::{JobOption, TradeWorth};
 use crate::firm::{AT_ONCE_DAYS, BookKind, Entry, Exit, Firm, WageOffer};
@@ -1042,8 +1043,12 @@ impl Population {
             })
             .collect();
         let old = f.offers.clone();
+        let mut weighed = TermsWeighed::default();
         let rows = match settlement {
-            Some(s) => self.post_terms(ctx, s, &costs, &costs, &holding, &stock, &old),
+            Some(s) => {
+                let count = &mut weighed;
+                self.post_terms(ctx, s, &costs, &costs, &holding, &stock, &old, count)
+            }
             None => Vec::new(),
         };
         let worth: f64 = stock
@@ -1063,6 +1068,7 @@ impl Population {
             Some(owner) => self.keep_privileges(ctx, owner, rows).0,
             None => rows,
         };
+        self.terms_weighed.add(&weighed);
         if let Some(f) = self.firm_mut(id) {
             f.offers = rows;
             f.wage = wage;

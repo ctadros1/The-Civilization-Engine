@@ -15264,6 +15264,17 @@ refused), the wire **1.126**, the content API **257** (256 is other work's).
   place of 1,000 people or more; the ignored year of spread days; L01's full workloads and a pause timed from a real
   viewer; for the batch the chain, Gate C and a paired dashboard. L06's long proof waits for a switch in the host.
 
+**A payment is carried, not refused (2026-12-30, on `claude/a-payment-weighs`, from `271c5c3e`). Written without compiling
+and without running: nothing below has been built, tested or lived.** The rule it is judged by stands in §9 under the same
+name, and was written before the code. Saves, wire and content API keep their numbers.
+- **Shown by reading the code:** `post_terms` left out a payment good when the least lot's price weighed over 20 kg, so a
+  garment had no row for grain; coins were counted there, in buying, in errands and in reselling as kilograms.
+- **0, readings only:** the people count what reviews left out for its weight, by good and payment good, the goods left with
+  no row, and what was sold and for how many kilograms (`terms_weighed`, never saved, read by no life). `payment_weighs`,
+  an example of civ-sim, lives one world and prints that count, each family's grain beyond its keep, each weaver's want for
+  it, and month by month the chances the rule asks for; `table` sets two sides beside each other and says what the rule
+  says. The chances are asked of holdings and costs, not of terms posted, so a world without the change is read alike.
+
 ---
 
 ## 8. Risks and open questions
@@ -21931,3 +21942,24 @@ One line each. Don't re-litigate without a reason written next to the entry.
   12. **Crafts wanted alike are asked for in the order of a draw for each, by household, day and the craft's content id.** *Reason:* a review found content's order choosing which answer to a trouble every household learnt, the fault mended for trying in B06 (15); the key by content id lets a technique be added without moving another's draw.
   13. **Letters for a paid office come after the crafts a household wants, beside one where it could send a second learner, and else only where no craft was to be had.** *Reason:* they came after a craft before too, but only a good bought twice asked for one; now many things do, and each would have put letters off for a year. A household that can send but one learner still sends them for the craft it needs.
   14. **A fee is weighed when the lesson is asked for, and owed whole at midnight, even out of the days of food the household tries to keep.** *Reason:* the day's meals come between, and the teacher has given the hours; at most it eats into those days by one day's lessons, and the next lesson waits.
+- **A payment is carried, not refused (2026-12-30; slices I and B05 after their first reading; ADR-0006 §4, not amended; §7 "A payment is carried, not refused"):** Decided by Claude under standing owner authority (2026-12-30). Two readers of the code found that a hand-made garment, about 46 kg of grain at middling skill, can be sold for grain nowhere: a seller's terms leave out a payment that weighs more than one person carries (20 kg) for the least lot, and a coin is counted there as if it weighed a kilogram. **The rule by which it is judged, written before any of its code:**
+
+  **RULE, WRITTEN BEFOREHAND**
+  - *Nothing else moved:* where the count finds no row refused for weight and no coin used, digests are equal but for meta. If not, it is a fault.
+  - *Scenes at full hours, both kinds of day:* before, no grain row for a garment. After, one is bought for no more than its worth, and the walks lived equal the loads its payment weighs.
+  - *Lived worlds, three seeds taught weaving, with and without.* First count the chances: a family wanting a garment, a neighbour offering one, enough spare payment, and worth above price and walks.
+    - WORKED: chances occur and garments are sold in at least two of the three, with hunger, deaths and field work inside the spread between seeds.
+    - NOT THE BAR: chances hardly occur. The weight limit was not what stopped cloth; read spare grain and what sellers want.
+    - FAULT: chances occur and nothing is sold.
+    - HARMFUL: hunger or deaths beyond the spread. Hold it.
+  - No number is moved to make cloth sell.
+
+  **What is decided, each with its reason:**
+  1. **What a payment weighs is a cost, reckoned in walks.** *Reason:* research 08-06 §1.3 has carrying deducted from what a payment is worth, and says grain works well near and poorly far; 08-12 §2.3 prices carriage in labour, the empty way back with it. A bar was a cliff at 20 kg.
+  2. **Coin is weighed by what its mint struck, a note by nothing.** The heaviest piece in the payer's purse; where nobody is named, the newest issue; before any is struck, what a law to strike it says. *Reason:* a coin of 8 g was held to be a kilogram, so that 21 pieces could not be carried.
+  3. **A material is posted as the buying rule already allows: one load of the payment, for as much as that buys.** Food and fuel keep their least lot, and so do goods to keep things in, which nobody buys yet. *Reason:* the buyer has always cut the lot to one load; only the terms were never posted.
+  4. **A tool, a garment and a blanket are whole, so what they cost may take several loads,** inside one settlement: each load after the first is one more walk there and back, weighed as hours, fitted to the light left and lived before anything changes hands. *Reason:* half a garment is no use, and three walks to a neighbour are an hour's work, not a bar.
+  5. **From another settlement one load, for tools as well.** *Reason:* the terms' own bar was the only thing that kept a tool's price to one load there.
+  6. **Terms that go in one load come first.** Heavier ones take what is left of the four places, the fewest loads first. *Reason:* a seller short of wood and food must not lose those terms to a heap of grain.
+  7. **Payment comes only from what is beyond the keep; no credit and no payment in parts.** *Reason:* a promise against the next harvest is a decision of its own.
+  8. **No new save.** The loads are the walks among a person's steps, which are saved already, and the door counts them there. No new wire or content number and no guessed number, so no `NUDGE:`.

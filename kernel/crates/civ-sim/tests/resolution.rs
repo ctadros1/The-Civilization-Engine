@@ -1547,6 +1547,18 @@ fn nobody_lays_a_second_field_on_the_ground_they_claimed_that_morning() {
                     other.household
                 );
             }
+            // Nor on ground a home was begun on: a part's home is laid before its new field, and
+            // the field was weighed before the home was there.
+            for plot in &sim.land().plots {
+                assert!(
+                    !f.rect.near(&plot.rect, 0),
+                    "day {}: field {} of household {} lies on a plot of household {}",
+                    sim.now().day_index(),
+                    f.id,
+                    f.household,
+                    plot.household
+                );
+            }
         }
         // Who marked one out this morning, and what they are shown doing after midday.
         for f in fields.iter().filter(|f| !known.contains(&f.id)) {

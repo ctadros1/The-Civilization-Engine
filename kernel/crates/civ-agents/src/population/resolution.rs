@@ -363,6 +363,13 @@ fn task_done(ctx: &Ctx, c: &decide::Candidate) -> bool {
         .unwrap_or(true)
 }
 
+/// Whether new ground weighed at `site` has been built on since. No plot lay on it then
+/// ([`farm::find_site`]), but a home begun earlier in the same part may: its ground was found
+/// without a look at what the part's other options would take.
+fn built_on(plots: &[Plot], site: Site) -> bool {
+    plots.iter().any(|p| p.rect.near(&site.rect, 0))
+}
+
 /// One option's share of a part (ADR-0032 §2): its index among the part's options, the whole
 /// repetitions it is lived, and the shortened repetition lived after them, if any.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1060,7 +1067,11 @@ impl Population {
                             let mut runs: Vec<(u32, (f32, f32))> =
                                 vec![(0, work_place(cand, hh.home))];
                             for k in 0..reps_of {
-                                if task_done(ctx, &doing) {
+                                // New ground a home was begun on since it was weighed is not
+                                // marked out: the parts after this one weigh it afresh.
+                                let taken = doing.scored.target == Target::NewField
+                                    && part.site.is_some_and(|s| built_on(&ctx.land.plots, s));
+                                if taken || task_done(ctx, &doing) {
                                     let when = midnight.plus_minutes(at(k));
                                     let Some(next) = self.next_field(ctx, h, &doing, when) else {
                                         spare += if k < planned {
@@ -1187,7 +1198,12 @@ impl Population {
                         company.push((m, minutes, sessions));
                     }
                     self.enacted_works = None;
-                    blocks.push(night(turn_in, MINUTES_PER_DAY));
+                    // They sleep where home is now: a first home begun today has moved it.
+                    let bed = self.household(id).map_or(hh.home, |x| x.home);
+                    blocks.push(DayBlock {
+                        at: bed,
+                        ..night(turn_in, MINUTES_PER_DAY)
+                    });
                     self.day_blocks.insert(m, blocks);
                     relating.push((h, away, at_hearth, (MINUTES_PER_DAY - sunrise) as f64));
                     let awake = (MINUTES_PER_DAY - sunrise).max(1) as f64;
@@ -1672,6 +1688,37 @@ mod tests {
         let draw = |part: u64| Rng64::from_key(&[7, PURPOSE_CLAIM, 11, 60, part, 3]).next_f64();
         assert_ne!(draw(0), draw(1));
         assert_ne!(draw(1), draw(2));
+    }
+
+    /// New ground is built on once a plot lies over any of it, not when one lies beside it.
+    #[test]
+    fn new_ground_is_built_on_when_a_plot_lies_over_it() {
+        let id = PermanentId::from_raw(1).expect("not zero");
+        let square = |x: i32, side: i32| civ_land::RectCm {
+            x,
+            y: 0,
+            w: side,
+            h: side,
+        };
+        let site = Site {
+            rect: square(0, 5_000),
+            walk_min: 5.0,
+            ground: 1.0,
+            clear_h_per_ha: 0.0,
+            placeholder: id,
+        };
+        let plot = |x: i32| Plot {
+            id,
+            household: id,
+            rect: square(x, 800),
+            use_: civ_land::PlotUse::Dwelling,
+            since: SimTime::from_minutes(0),
+            receipt: None,
+            allotted: None,
+        };
+        assert!(!built_on(&[], site));
+        assert!(!built_on(&[plot(5_000), plot(-800)], site), "beside it");
+        assert!(built_on(&[plot(5_000), plot(4_900)], site));
     }
 
     /// Claims are counted by how much of one was wanted, so that a small wish lost is not hidden

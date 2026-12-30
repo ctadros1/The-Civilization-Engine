@@ -914,9 +914,11 @@ impl Population {
                 Some(k) => k.way_to_tool(catalog, t, &weigh),
                 None => make::way_to_tool(catalog, lookup, t, &weigh),
             };
-            if make::tool_need(w, held_all) > 0.0
+            let need = make::tool_need(w, held_all);
+            if need > 0.0
                 && let Some(r) = way(t).and_then(|r| catalog.recipes.get(r))
             {
+                let part = make::still_to_build(goods, t, need);
                 for &(g, amount) in &r.inputs {
                     keep_made_of(
                         catalog,
@@ -924,7 +926,7 @@ impl Population {
                         &held,
                         &weigh,
                         &mut keep,
-                        (g, amount),
+                        (g, amount * part),
                         MATERIAL_DEPTH,
                     );
                 }

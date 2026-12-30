@@ -336,6 +336,31 @@ fn a_tool_it_can_do_without_is_wanted_only_when_it_saves_more_than_it_costs() {
 }
 
 #[test]
+fn an_oven_half_built_keeps_the_clay_of_the_other_half() {
+    let mut sim = world();
+    let (h, grown) = a_household(&sim);
+    known_clay(&mut sim, grown[0]);
+    let clay = good("clay");
+    let mut kept = |oven: f64| {
+        set(&mut sim, h, &[("oven", oven), ("clay", 0.0)]);
+        sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, h))[clay]
+    };
+    let whole = content().catalog.recipes[recipe("build_oven")]
+        .inputs
+        .iter()
+        .find(|&&(g, _)| g == clay)
+        .expect("made of clay")
+        .1;
+    let (none, half, one) = (kept(0.0), kept(0.5), kept(1.0));
+    // Whatever else it keeps clay for is the same each time.
+    assert!(
+        (none - half - 0.25 * whole).abs() < 1e-6,
+        "{none} {half}: the half built, less what mends it"
+    );
+    assert!((none - one - 0.75 * whole).abs() < 1e-6, "{none} {one}");
+}
+
+#[test]
 fn bar_iron_is_forged_by_the_way_at_hand_not_the_first_in_the_catalogue() {
     let mut sim = world();
     let (h, grown) = a_household(&sim);

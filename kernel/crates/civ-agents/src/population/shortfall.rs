@@ -153,6 +153,8 @@ impl Population {
             // No work waits on a good that meets a want, and what it is made of is fetched and
             // made for the share of its worth that is left, or that selling it leaves.
             let meets_want = worth::meets_want(catalog, t);
+            // One half built asks for the other half, and one whole for what mends it.
+            let part = make::still_to_build(goods, t, *need);
             let blocked = !meets_want
                 && make::tools_for_by(goods, known.lookup, t, &held_of) < decide::MIN_TOOL;
             let (need, counts) = if meets_want {
@@ -174,7 +176,7 @@ impl Population {
                     catalog,
                     &held_of,
                     (t, need, blocked),
-                    (g, amount),
+                    (g, amount * part),
                     market::MATERIAL_DEPTH,
                 );
             }

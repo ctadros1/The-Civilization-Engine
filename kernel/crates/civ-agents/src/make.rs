@@ -220,6 +220,22 @@ pub fn tool_need(wanted: f64, held: f64) -> f64 {
     }
 }
 
+/// The share of what tool `t` is made of that a household still wanting `need` of it
+/// ([`tool_need`]) must have by it: of one that stays where it is made, which is built up a
+/// session at a time and mended where it stands, what is still to be built and the little that
+/// mends it; of any other, or one made to sell, the whole, since a new one is made.
+pub fn still_to_build(goods: &[GoodDef], t: usize, need: f64) -> f64 {
+    let fixed = goods
+        .get(t)
+        .and_then(|d| d.tool.as_ref())
+        .is_some_and(|t| t.fixed);
+    if fixed && need > 0.0 {
+        need.min(1.0)
+    } else {
+        1.0
+    }
+}
+
 /// Tool `t` and the tools that serve for it (a copper axe for an axe), by good index, `t` first.
 pub fn serving(goods: &[GoodDef], t: usize) -> impl Iterator<Item = usize> + '_ {
     std::iter::once(t).chain(
@@ -950,6 +966,22 @@ mod tests {
             quern,
             oven,
         ]
+    }
+
+    #[test]
+    fn only_what_is_built_where_it_stands_asks_for_the_rest_of_itself() {
+        let goods = goods();
+        let (quern, oven) = (5, 6);
+        let asks = |t: usize, held: f64| still_to_build(&goods, t, tool_need(1.0, held));
+        // Of an oven not begun all of it, of one half built the other half and what mends it, and
+        // of a whole one what mends it alone.
+        assert_eq!(asks(oven, 0.0), 1.0);
+        assert_eq!(asks(oven, 0.5), 0.75);
+        assert_eq!(asks(oven, 1.0), 0.25);
+        // A worn quern is made anew, whole.
+        assert_eq!(asks(quern, 0.5), 1.0);
+        // An oven nobody needs, made to sell, is made whole.
+        assert_eq!(still_to_build(&goods, oven, 0.0), 1.0);
     }
 
     #[test]

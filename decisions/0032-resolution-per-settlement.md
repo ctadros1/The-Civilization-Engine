@@ -427,3 +427,18 @@ leaves its settlement.
   flour or the wheel's day is spent it yields nothing. The minutes go to the part's next block, else
   to rest.
 - **Unchanged:** worlds with no mill at a neighbour's, saves, Gate C and its tolerances.
+
+## Amendment (2026-12-30): what is had once leaves the rest of its time to the others
+
+Decided by Claude under standing owner authority (2026-12-23), built by Claude (plan §9, "An hour's
+trying takes an hour"). Amends the DG amendment's "hours are shared by expected repetitions" for an
+option taken once a day, or a claim on new ground, a home or a workshop:
+
+- **An option wanted more often than once is had once, and the minutes it leaves are shared among
+  the part's other options** by their own probabilities, as a Detailed day's next decision weighs
+  what is left once it is had. Before, they were spent at home.
+- **Why now:** since slice B06 people try at any trouble, and a session of trying, an hour long and
+  had once a day, is often the likeliest thing by far. Whoever chose it eight times in ten spent
+  one hour of a half-day at it and most of the rest at nothing.
+- **Unchanged:** a part in which no such option is wanted more than once, to the bit; Detailed
+  worlds; saves; Gate C, which still governs the default (§5), and its tolerances.

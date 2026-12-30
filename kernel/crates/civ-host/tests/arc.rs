@@ -382,6 +382,10 @@ fn a_skip_lived_under_the_command_is_the_skip_lived_without_it_and_its_rows_are_
         assert!(s["food_eaten_mcal"].as_f64().expect("they ate") > 0.0);
         assert!(s["sown_ha"].as_f64().expect("sown") <= r["workable_ha"].as_f64().expect("ha"));
         assert!(s["workshop_food_paid_h"].as_f64() <= s["workshop_hire_h"].as_f64());
+        // Every day of a skip is lived by household: its people had hours to share and lived some.
+        assert!(s["to_share_h"].as_f64().expect("hours") > 0.0);
+        assert!(s["lived_h"].as_f64().expect("hours") > 0.0);
+        assert!(s["sown_once_ha"].as_f64() <= s["sown_ha"].as_f64());
         // What the kernel keeps no count of is said to be unknown, never guessed.
         assert!(s["fed_by_pay_or_purchase"].is_null());
         assert!(s["energy"]["water_gj"].is_null() && s["energy"]["current_gj"].is_null());
@@ -423,6 +427,7 @@ fn days_by_the_minute_and_a_loaded_save_are_read_without_a_change_too() {
     assert!(!blocks[1].contains("farming, share of work hours: -"));
     assert!(blocks[1].contains("households fed mostly by pay or purchase: -"));
     assert!(blocks[1].contains("work from water and current: -"));
+    assert!(blocks[1].contains("minutes to share, by household: no day lived so"));
 }
 
 #[test]

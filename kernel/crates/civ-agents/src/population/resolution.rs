@@ -97,6 +97,74 @@ pub struct DayBlock {
     pub asleep: bool,
 }
 
+/// The kinds of claim a day lived by household may lay, in the order [`Dealt`] keeps them.
+pub const CLAIMS: [&str; 3] = ["new ground", "a home", "a workshop"];
+
+/// How much of one claim a part of a day may want, in the order [`Dealt`] keeps them.
+pub const WISHES: [&str; 4] = [
+    "under a third",
+    "a third to two thirds",
+    "two thirds to one",
+    "a whole one",
+];
+
+/// What days lived by household wanted and what they were dealt (counters, not saved; read by no
+/// decision). Claims are kept by kind ([`CLAIMS`]) and by how much of one a part of a day wanted
+/// ([`WISHES`]): added together, what the large wishes are given hides what the small ones lose.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dealt {
+    /// Parts of a day that wanted a claim.
+    pub parts: [[u32; WISHES.len()]; CLAIMS.len()],
+    /// Claims wanted, summed.
+    pub wanted: [[f64; WISHES.len()]; CLAIMS.len()],
+    /// Of each wish `w`, `w (1 - w)`, summed: the variance of a count laid as often as wanted.
+    pub variance: [[f64; WISHES.len()]; CLAIMS.len()],
+    /// Claims dealt.
+    pub dealt: [[u32; WISHES.len()]; CLAIMS.len()],
+    /// Fields laid.
+    pub laid: u32,
+    /// Minutes there were to share, and minutes the blocks lived took, their walks included.
+    pub to_share: f64,
+    pub lived: f64,
+    /// Minutes wanted, walks included, by behaviour in [`Behavior::ALL`] order.
+    pub want_min: [f64; Behavior::ALL.len()],
+}
+
+impl Default for Dealt {
+    fn default() -> Self {
+        Dealt {
+            parts: Default::default(),
+            wanted: Default::default(),
+            variance: Default::default(),
+            dealt: Default::default(),
+            laid: 0,
+            to_share: 0.0,
+            lived: 0.0,
+            want_min: [0.0; Behavior::ALL.len()],
+        }
+    }
+}
+
+impl Dealt {
+    /// Counts a part of a day that wanted claim `kind` `want` times and was dealt it `count` times.
+    fn claim(&mut self, kind: usize, want: f64, count: u32) {
+        let size = wish_size(want);
+        self.parts[kind][size] += 1;
+        self.wanted[kind][size] += want;
+        self.variance[kind][size] += (want * (1.0 - want)).max(0.0);
+        self.dealt[kind][size] += count;
+    }
+}
+
+/// Which of [`WISHES`] a claim wanted `want` times is.
+fn wish_size(want: f64) -> usize {
+    if want >= 1.0 {
+        3
+    } else {
+        ((want * 3.0) as usize).min(2)
+    }
+}
+
 /// The minute of the day a household-resolved day's evening is weighed at, by its daylight `sun`
 /// (sunrise and sunset).
 fn evening_weighed(sun: (i64, i64)) -> i64 {
@@ -253,14 +321,20 @@ fn option_minutes(ctx: &Ctx, c: &decide::Candidate, home: (f32, f32)) -> f64 {
     (f64::from(work_minutes(c)) + walk).max(1.0)
 }
 
+/// Which of [`CLAIMS`] option `c` lays, if it lays one.
+fn lays_claim(c: &decide::Candidate) -> Option<usize> {
+    match c.scored.target {
+        Target::NewField => Some(0),
+        Target::NewBuilding => Some(1),
+        Target::NewFirm => Some(2),
+        _ => None,
+    }
+}
+
 /// Whether option `c` is lived at most once a day: a [`ONCE`] behaviour, or a claim to new
 /// ground, a home or a workshop.
 fn once(ctx: &Ctx, c: &decide::Candidate) -> bool {
-    behavior_of(ctx, c).is_some_and(|b| ONCE.contains(&b))
-        || matches!(
-            c.scored.target,
-            Target::NewField | Target::NewBuilding | Target::NewFirm
-        )
+    behavior_of(ctx, c).is_some_and(|b| ONCE.contains(&b)) || lays_claim(c).is_some()
 }
 
 /// Whether nothing is left of what option `c` does (ADR-0032 §2, a block whose precondition no
@@ -368,8 +442,17 @@ fn whole_counts(want: &[f64], cap: &[f64], shortened: &[bool]) -> Vec<u32> {
 /// crowd out an evening's gathering or poll. Each is lived its whole repetitions, and the fraction of one left as a last
 /// repetition shortened to fit it where its work can be ([`shortened`]); every other option's
 /// count is rounded by largest remainder as it was before ([`whole_counts`]; plan §9, "The
-/// household day lives the fraction of a repetition").
-fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32), tried: bool) -> Vec<Share> {
+/// household day lives the fraction of a repetition"). What was wanted and dealt is counted in
+/// `dealt`.
+fn shares(
+    ctx: &Ctx,
+    plan: &Planned,
+    waking: f64,
+    home: (f32, f32),
+    tried: bool,
+    dealt: &mut Dealt,
+) -> Vec<Share> {
+    dealt.to_share += waking.max(0.0);
     // Options moved by a boat or a cart wait for the journeys they make (slice DH lists them); a
     // ride on a line's train is lived in the block (M10b slice DX, fourth part).
     let moved = |c: &decide::Candidate| {
@@ -421,6 +504,19 @@ fn shares(ctx: &Ctx, plan: &Planned, waking: f64, home: (f32, f32), tried: bool)
     let caps: Vec<f64> = idx.iter().map(|&i| cap(i)).collect();
     let shortened: Vec<bool> = parts.iter().map(Option::is_some).collect();
     let counts = whole_counts(&want, &caps, &shortened);
+    for (k, &i) in idx.iter().enumerate() {
+        let b = behavior_of(ctx, &plan.cands[i]);
+        if let Some(m) = Behavior::ALL
+            .iter()
+            .position(|&x| Some(x) == b)
+            .and_then(|b| dealt.want_min.get_mut(b))
+        {
+            *m += want[k] * length(i);
+        }
+        if let Some(kind) = lays_claim(&plan.cands[i]) {
+            dealt.claim(kind, want[k], counts[k]);
+        }
+    }
     // A gathering and a petition of one evening both sit to its end, so whoever stays through one
     // finds the other over, as in a Detailed day: the less wanted gives way to the other, and its
     // time is spent at home. A poll takes its few minutes and leaves time for either.
@@ -865,7 +961,9 @@ impl Population {
                         // The day's parts are weighed before any of it is lived, so more than one
                         // may offer a session of trying: the first is had.
                         let tried = self.people.get(h).and_then(|p| p.tried) == Some(midnight);
-                        for share in shares(ctx, part, minutes_to_share, hh.home, tried) {
+                        let shared =
+                            shares(ctx, part, minutes_to_share, hh.home, tried, &mut self.dealt);
+                        for share in shared {
                             let cand = &part.cands[share.i];
                             let one = option_minutes(ctx, cand, hh.home);
                             let more = if once(ctx, cand) {
@@ -942,7 +1040,9 @@ impl Population {
                                 } else {
                                     cut.map(|m| m.min(work_minutes(&doing)))
                                 };
+                                let fields = ctx.land.fields.len();
                                 self.enact(ctx, h, &doing, part.site, &hh, work, true);
+                                self.dealt.laid += u32::from(ctx.land.fields.len() > fields);
                                 reps += 1;
                                 worked += work.unwrap_or_else(|| work_minutes(&doing));
                             }
@@ -957,6 +1057,7 @@ impl Population {
                             } else {
                                 each * f64::from(reps)
                             };
+                            self.dealt.lived += lasts;
                             let end = (t + lasts.round() as i64).min(to);
                             if end > t {
                                 // A block for each field its repetitions were lived on.
@@ -1482,6 +1583,35 @@ mod tests {
             whole_counts(&want, &cap, &[true, false, false]),
             vec![2, 0, 0]
         );
+    }
+
+    /// Claims are counted by how much of one was wanted, so that a small wish lost is not hidden
+    /// by a large one given.
+    #[test]
+    fn claims_wanted_and_dealt_are_counted_by_the_size_of_the_wish() {
+        for (want, size) in [
+            (0.0, 0),
+            (0.32, 0),
+            (0.34, 1),
+            (0.66, 1),
+            (0.67, 2),
+            (0.99, 2),
+            (1.0, 3),
+        ] {
+            assert_eq!(wish_size(want), size, "{want}");
+        }
+        let mut d = Dealt::default();
+        assert_eq!(d, Dealt::default());
+        d.claim(0, 0.25, 0);
+        d.claim(0, 0.25, 0);
+        d.claim(0, 0.75, 1);
+        d.claim(0, 1.0, 1);
+        d.claim(2, 0.5, 1);
+        assert_eq!(d.parts, [[2, 0, 1, 1], [0; 4], [0, 1, 0, 0]]);
+        assert_eq!(d.wanted[0], [0.5, 0.0, 0.75, 1.0]);
+        assert_eq!(d.variance[0], [0.375, 0.0, 0.1875, 0.0]);
+        assert_eq!(d.dealt, [[0, 0, 1, 1], [0; 4], [0, 1, 0, 0]]);
+        assert_eq!((d.wanted[2][1], d.dealt[2][1]), (0.5, 1));
     }
 
     fn sleep_params() -> crate::params::SleepParams {

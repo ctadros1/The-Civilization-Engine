@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
 use civ_agents::ledger::{Channel, Transfers};
-use civ_agents::params::GoodUse;
+use civ_agents::params::{GoodDef, GoodUse};
 use civ_agents::person::{Flow, Flows, Step};
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
@@ -400,6 +400,18 @@ fn report_wealth(sim: &Sim, shown: &mut usize, out: &mut dyn Write) -> anyhow::R
     Ok(())
 }
 
+/// The energy of the food that went by `flow` between the counts `before` and `after`, millions of
+/// kilocalories.
+pub(crate) fn food_mcal(goods: &[GoodDef], before: &Flows, after: &Flows, flow: Flow) -> f64 {
+    goods
+        .iter()
+        .enumerate()
+        .filter(|(_, g)| g.purpose == GoodUse::Food)
+        .map(|(i, g)| (after.get(flow, i) - before.get(flow, i)) * g.kcal_per_kg)
+        .sum::<f64>()
+        / 1e6
+}
+
 /// What became of food over the year, millions of kilocalories: gathered and harvested, made and
 /// put into recipes, eaten, spoiled, sown, and taken away by households that left.
 fn report_food(
@@ -409,15 +421,7 @@ fn report_food(
     out: &mut dyn Write,
 ) -> anyhow::Result<()> {
     let goods = &sim.rules().catalog.goods;
-    let mcal = |flow: Flow| {
-        goods
-            .iter()
-            .enumerate()
-            .filter(|(_, g)| g.purpose == GoodUse::Food)
-            .map(|(i, g)| (after.get(flow, i) - before.get(flow, i)) * g.kcal_per_kg)
-            .sum::<f64>()
-            / 1e6
-    };
+    let mcal = |flow: Flow| food_mcal(goods, before, after, flow);
     writeln!(
         out,
         "  food (Mcal): got {:.1}, brought {:.1}; eaten {:.1}, spoiled {:.1}, sown {:.1}, left with \

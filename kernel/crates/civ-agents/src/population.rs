@@ -124,7 +124,7 @@ pub use founding::FoundParts;
 pub use payments::Burden;
 pub use picking::PickPlace;
 pub use polity::{SitPools, Sitters, periodic_turn};
-pub use resolution::{DayBlock, NOT_TAKEN, SwitchInvariants};
+pub use resolution::{CLAIMS, DayBlock, Dealt, NOT_TAKEN, SwitchInvariants, WISHES};
 pub use rounds::{MAX_ROUND_HOMES, ROUND_EVERY_DAYS};
 pub use search::{HireTally, Outcome as HireOutcome, PURPOSE_HIRE};
 pub use seed_probe::{SEED_VARIANTS, SeedDecision, SeedProbe, SeedSample, SeedWhy};
@@ -968,6 +968,8 @@ pub struct Population {
     pub margins: crate::ledger::Margins,
     /// How people spent their time (counters, not saved).
     pub time_use: TimeUse,
+    /// What days lived by household wanted and were dealt (counters, not saved).
+    pub dealt: Dealt,
     /// Hours put into trying toward each technique (counters, not saved: they begin when the world
     /// is opened). For the observer; nothing people do reads it.
     pub trying: knowledge::Trying,

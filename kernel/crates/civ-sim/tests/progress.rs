@@ -445,6 +445,28 @@ fn a_settlement_is_described_by_the_walls_and_machines_that_stand_there() {
     land.carts.changed();
     let words = look::describe(&sim, place);
     assert!(words.starts_with("Walls of wattle and daub ("), "{words}");
+    // Each finished building is told by what it is, with how many there are.
+    let mut kinds: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
+    let catalog = &sim.rules().catalog;
+    for b in &sim.land().buildings {
+        let lives_in = || {
+            sim.people()
+                .household(b.household)
+                .and_then(|h| h.settlement)
+        };
+        if b.finished() && b.standing() && b.settlement.or_else(lives_in) == Some(place) {
+            let i = catalog
+                .building_index(&b.spec.program)
+                .expect("its program");
+            *kinds
+                .entry(catalog.buildings[i].name.to_lowercase())
+                .or_default() += 1;
+        }
+    }
+    assert!(!kinds.is_empty(), "{words}");
+    for (kind, n) in &kinds {
+        assert!(words.contains(&format!("{kind} ({n})")), "{words}");
+    }
     assert!(words.contains("2 water wheels"), "{words}");
     assert!(words.contains("1 road engine"), "{words}");
     let of = |key: &str| {

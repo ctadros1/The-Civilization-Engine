@@ -138,8 +138,9 @@ fn args() -> Args {
             "--groups" => a.groups = value.parse().expect("--groups N"),
             // The last N settlements household-resolved (M9a slice DF, ADR-0032 §1).
             "--household" => a.household = value.parse().expect("--household N"),
-            // Periodic participation under the tier: each member weighs at one review in N.
+            // A ready water wheel for the first household of each settlement (slice B29).
             "--mill" => a.mill = value.parse().expect("--mill KW"),
+            // Periodic participation under the tier: each member weighs at one review in N.
             "--participation" => a.participation = value.parse().expect("--participation N"),
             other => panic!("unknown flag {other}"),
         }

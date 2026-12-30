@@ -379,6 +379,15 @@ fn neighbours_who_would_not_come_to_a_mill_are_not_counted() {
         ..
     } = by_a_fall();
     others_ground(&mut sim, h, ALL_THEY_EAT);
+    // Everybody grinds as well as the best of its people: a neighbour much slower at the quern
+    // would still gain by a wheel too weak to spare its owner anything.
+    let milling = sim.rules().catalog.skill_index("core:skill/milling");
+    let milling = milling.expect("a skill");
+    let its = sim.people().people.iter().filter(|(_, p)| p.household == h);
+    let best = its.map(|(_, p)| p.skill(milling)).fold(0.0, f64::max);
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        p.set_skill(milling, best);
+    }
     let all = reckoned(&mut sim, h);
     assert!(all.homes > 0 && all.custom_kg > 0.0, "{all}");
     let nobody = |r: MillReckoning, why: &str| {

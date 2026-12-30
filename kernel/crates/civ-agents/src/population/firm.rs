@@ -47,7 +47,7 @@ pub(crate) struct DayHands {
 
 impl DayHands {
     /// `who` worked for it on `day`. Its most is kept as [`Firm::saw_at_once`] keeps its own.
-    fn worked(&mut self, who: Handle<Person>, day: i64) {
+    pub(super) fn worked(&mut self, who: Handle<Person>, day: i64) {
         if self.day != day {
             self.day = day;
             self.hands.clear();
@@ -60,6 +60,11 @@ impl DayHands {
             self.most = n;
             self.most_day = day;
         }
+    }
+
+    /// Bytes its list of people holds.
+    pub(super) fn heap_bytes(&self) -> usize {
+        civ_core::heap::list(&self.hands)
     }
 }
 

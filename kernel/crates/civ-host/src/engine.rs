@@ -3339,15 +3339,16 @@ mod tests {
         });
         assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
         // The day is lived past the noon asked for, to its midnight, and stopped there before its
-        // month's work, at a Detailed speed by now.
+        // month's work. The speed chosen waits for the last of that midnight's work (L06.3).
         h.tick_until(|e| e.world.as_ref().is_some_and(|w| w.sim.now() == first));
         assert!(h.sim().part_way() && h.engine.run_ahead.is_some());
-        assert_eq!(h.sim().mode(), Mode::Detailed);
+        assert_eq!(h.sim().mode(), Mode::Accelerated);
         // One more slice does the month's work and arrives.
         h.engine.tick(Duration::from_millis(100));
         h.engine.tick(Duration::from_millis(100));
         assert!(h.engine.run_ahead.is_none());
         assert_eq!(h.sim().now(), first);
+        assert_eq!(h.sim().mode(), Mode::Detailed);
         assert!(h.sim().rests_at_midnight() && h.sim().paused());
     }
 

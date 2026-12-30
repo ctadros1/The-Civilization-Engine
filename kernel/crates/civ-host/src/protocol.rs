@@ -2427,6 +2427,14 @@ mod tests {
         assert_eq!((ids.len() as u64, living), (most, most as u32 + 1));
         assert!(sampled);
         assert!(ids.is_sorted_by(|a, b| a < b));
+        // What a connection sends: the cut list only where it has asked for a view.
+        let out = crate::engine::SnapshotOut {
+            epoch: 1,
+            sim_time: 5,
+            body: many,
+        };
+        assert_eq!(told(out.payload(false)).0.len() as u64, most + 1);
+        assert_eq!(told(out.payload(true)).0.len() as u64, most);
     }
 
     #[test]

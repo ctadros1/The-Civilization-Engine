@@ -13810,6 +13810,8 @@ and M6a gives rivers a daily flow.
     | drying | 2, 3, 7 | 2, 2, 2 |
     | firing | 2, 3, 7 | 2, 2, 2 |
 
+    (These figures and the costs below were read before the review's mends, told at the end, which change
+    which craft a household asks for first; neither was read again.)
     **Every craft left the family that had it, and with learning from others taken out each stayed in two or
     three homes** (that arm has not even the few lessons there were before the slice). The quern, which eases
     the grinding every home does, was in every home by the fifth year, the others in a fifth to a half. In the five years 88 crafts of every kind were learnt from another household, against none; people
@@ -13840,8 +13842,24 @@ and M6a gives rivers a daily flow.
     **Left to the homelab chain:** every other scene module, `civ-host`'s and `civ-ffi`'s tests and the smoke
     worlds. The web did not change, and its tests were not run.
     **Not done:** the full reading (`crafts_spread -- 3 60 3 5 1`, 36 world years, some seven hours on one
-    core) and the paired dashboard (hunger, and the hours lessons and trying take, first). The two scenes above
-    were not run with their mends and this slice together.
+    core) and the paired dashboard (hunger, and the hours lessons and trying take, first).
+    **Mended after a review (2026-12-30)** (§9, 12 to 14). *Content's order chose what a household learnt:* every
+    answer to one trouble presses exactly alike and the tie went to the first listed, so that of clean
+    hands, settling and vaccination an ill household learnt clean hands twelve times of twelve. Crafts
+    wanted alike are asked for by a draw for each, keyed by its content id; so are, among crafts come to at
+    one time, those company tells of. *Letters were crowded out:* any craft learner sent put off for a year the
+    letters a paid office asks for; they are weighed beside a craft now, where a second learner could be
+    sent. *A fee could be paid short,* the day's meals having eaten into what could be spared when the lesson was
+    asked for: it is owed whole. **Seven scenes more, and one widened,** hold these and the rules that had none
+    (a fee only for a lesson had, twelve homes at most, a lesson's walk, ill will, full hands, a harvest at
+    hand): each rule was switched off in a build of its own, and its scene failed. **Run on the mended code:** fmt;
+    clippy; the lib tests of `civ-agents` (403) and `civ-sim` (41); the scenes learning 22, knowledge 13,
+    market 3, sickness 25, diffusion 10, old_saves 2. **Run again with the batch's mended scenes merged in** (`adac36a5`;
+    scenes alone, no kernel source): fmt; clippy; the lib tests of `civ-agents` (403); the scenes learning 22,
+    knowledge 13 (one ignored), market 3, trying 16, discovery 10, inventions 3, going_on_alike 10 (three
+    year-long ones ignored), council 14 and hiring 16, all green, the two red ones above among them. The rest
+    named above was run before the mends and not again, and the batch's mended scenes in fire, giving_up,
+    organization, people, public_buildings, resolution and water were not run with this slice.
 - **M12, Optional LLM `Deliberator`, multi-viewer, close-up fidelity**
   (MetaHuman-grade notables).
   - *Design (2026-10-30, §9 "M12 design"):* brief `docs/briefs/m12-deliberator-viewers.md` (reads
@@ -21178,3 +21196,6 @@ One line each. Don't re-litigate without a reason written next to the entry.
   9. **`codified` counts hours of reading for an hour beside a teacher: 2 for measured recipes, 4 for the feel of the hand,** in 42 technique files. *Reason:* the code already read it so; the spec had it the other way round. Authored priors.
   10. **`NUDGE:` the thresholds are first guesses in one pass:** regard 0.5 for a friend, two bargains for a regular partner, 0.5 a remembered sale and 2 for a workshop, a quarter for the least fee, 90 days to a lapse, 21 days to a harvest, 30 lessons' food for a second learner, 0.75 for a clearly quicker way repaid in two years, three homes for company. *Reason:* no report gives them; the paired dashboard is to say whether lessons take too much of a lean year.
   11. **A course nobody has had a lesson of lapses from the day it began.** *Reason:* the mark for "never" had been read as a day; only a scene could meet it.
+  12. **Crafts wanted alike are asked for in the order of a draw for each, by household, day and the craft's content id.** *Reason:* a review found content's order choosing which answer to a trouble every household learnt, the fault mended for trying in B06 (15); the key by content id lets a technique be added without moving another's draw.
+  13. **Letters for a paid office come after the crafts a household wants, beside one where it could send a second learner, and else only where no craft was to be had.** *Reason:* they came after a craft before too, but only a good bought twice asked for one; now many things do, and each would have put letters off for a year. A household that can send but one learner still sends them for the craft it needs.
+  14. **A fee is weighed when the lesson is asked for, and owed whole at midnight, even out of the days of food the household tries to keep.** *Reason:* the day's meals come between, and the teacher has given the hours; at most it eats into those days by one day's lessons, and the next lesson waits.

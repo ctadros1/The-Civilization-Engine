@@ -369,9 +369,9 @@ families"). The paired dashboard and the full reading below are still to run. Th
 - *What a household asks to learn,* in turn: what it bought and could not make, what it holds or goes without and cannot
   make, what it would make in far fewer hours, then the crafts that might ease its hardest felt trouble by B06's own
   score, and last one craft it has only heard of, when one of its people is curious (`curious_share`, one draw a
-  review). Only curiosity asks that the craft be heard of; the others bring a want to those a household may ask, and come to
-  nothing where none of them knows the craft. *Pay* prompts nothing by itself but the letters a paid office asks for, as
-  before.
+  review). Crafts wanted alike go by a draw for each, never by content's order. Only curiosity asks that the craft be heard of; the others bring a want to those a household may ask, and come to
+  nothing where none of them knows the craft. *Pay* prompts nothing by itself but the letters a paid office asks for,
+  which come after the crafts: beside one where a second learner can be sent, else only where no craft was to be had.
 - *Agreement* is worked out when it is asked for and never saved, so there is no table for it: kin always and for
   nothing, friends and regular trade partners for a fee lessened by regard, and not those who live by selling the craft's
   goods (reason 172). A fee is owed only for a day a lesson was had.

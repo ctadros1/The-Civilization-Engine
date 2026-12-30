@@ -53,6 +53,7 @@ the milestone is too big and gets split.
 | [0044](0044-salvage-sewage-farms-and-sewer-mending.md) | Salvage, sewage farms and mending sewers | Accepted | M11 (deferrals) |
 | [0045](0045-food-batch-identity.md) | Food that carries what its maker shed | Accepted | M6a (deferral) |
 | [0046](0046-whether-to-propose-and-what.md) | Whether to propose, and what | Option D accepted (2026-12-16); B and C not | M4c (deliberation) |
+| [0047](0047-wants-and-effects.md) | What people want beyond food and tools, and what goods do for them | Accepted | M11 (breadth first, B05) |
 
 ## Template
 

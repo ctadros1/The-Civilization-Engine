@@ -181,6 +181,32 @@ COMMON RULES. Older saves load. Never weaken a test.
 
 ## B05. Wants, and the goods that meet them
 
+**Written, not yet run** (2026-12-30, on `claude/wants-and-goods`; no save or wire number, content API 251,
+ADR-0047). **Nothing here has been compiled**, so the proof below, the table of costs, the digests and the paired
+dashboard are all still to come. Where it departs from this spec, and why:
+
+- *Two places list wants in a running world, not three;* the third is a test's. All of them now read
+  `population/worth.rs`, and so do lamps, which a household used to offer for sale while it wanted one.
+- *What such a good is made of is scored by the share of worth the good leaves,* not as a tool's materials are, or reeds
+  for a blanket would press as hard as a missing sickle.
+- *Those who cannot make a good want it once they have heard of the craft or can see it for sale.* Before, only who could
+  make a thing ever asked for one.
+- *Season is a factor and soil is kilograms of nitrogen a hectare*, so that no harvest comes of nothing.
+- *A first garment is a wrap of 660 g, not the 242-hour tunic of the research:* some 56 hours of a practised hand and 100
+  of a beginner's, from cut stems.
+- *A blanket covers two at half the quality.* An hour spent on either brings much the same.
+- *A little of a material nobody at home has is made to see what it is good for* (left over from B06). It changes lives
+  wherever someone knows charcoal, the bloomery, forging or mud brick.
+
+Reckon with, when it is read: every household whose food is safe now has a want unmet from its first day, which takes
+sessions of trying that went to other troubles before, so the long scenes of B06 and B30 may come out otherwise. Soap
+will be rare until there are beasts (B20): a kilogram of tallow is twenty of game. In the default start cloth waits on
+three finds one after another, and a pair of worlds with no cloth in it says nothing about cloth: read a taught village
+too. Its command, three years taught beside untaught, is in `kernel/crates/civ-sim/tests/wants.rs`, the scenes too.
+
+**Left for later:** cold and season, sizes and age, mending and hand-me-downs, dye and status, any effect on health, wool
+and flax (B20), selling yarn and cloth as such (B08), other wants for the slices whose goods meet them.
+
 - **Branch:** `claude/wants-and-goods`. **Size:** L. **Waits for:** B02, B03.
 - **Saves and wire:** none expected: goods are held in existing stores
 - **What changes in lived worlds:** Families make, trade, use and wear out clothes, blankets and soap when food is safe.
@@ -916,7 +942,13 @@ GOAL. A firing began with more hours than a beginner has in a day at the kiln, s
 
 ## Nudges to log
 
-- B05: hours a year each want is worth, and how fast wants fall away when food is short.
+- B05: hours a year each want is worth (warmth and dress 150 a person, between the 110 and 207 that budget shares of 8.4
+  to 15.8 % give; cleanliness 24, half of what soap's 4 % gives), and how fast wants fall away when food is short (all of
+  it between the whole of the food to the next harvest and three quarters of that, `SECURE_FROM`). Also: a good serves
+  until half of it is worn (`FIT` 0.5); nobody counts on one for more than 20 years (`MOST_YEARS`); a first lot of a
+  material is 1 kg (`LOT_KG`), scored as the faintest trouble is; the half-lives of a garment (a year), a blanket (a year
+  and a half) and soap (half a year); and the rates of stripping bast and twisting cord, for which the research has no
+  hours. None has a reading behind it yet.
 - B06: find_scale = 6, the weights of troubles, and the range of time spent trying.
 - B08: the discount (5 % a year, 0.9 for effort now), and how fast unmet demand fades.
 - B09: years averaged for food demand, the share a new seller sows for, and the yearly limit on cutting one's own sowing.

@@ -60,6 +60,21 @@ impl Population {
             .unwrap_or_else(PoisonError::into_inner) = EverKnown::default();
     }
 
+    /// By good, whether a recipe gives it that needs no technique, or one someone ever knew.
+    fn goods_ever_made(&self, catalog: &Catalog) -> Vec<bool> {
+        let ever = self.ever_known_now();
+        let mut made = vec![false; catalog.goods.len()];
+        let ways = catalog.recipes.iter();
+        for r in ways.filter(|r| r.technique.is_none_or(|t| ever.has(t))) {
+            for &(o, _) in &r.outputs {
+                if let Some(slot) = made.get_mut(o) {
+                    *slot = true;
+                }
+            }
+        }
+        made
+    }
+
     /// Fills in what the foods household `hh` cannot get itself cost it, by the energy in them
     /// ([`value::food_by_energy`]), but of a food only that it holds, that founders carry in, that
     /// the land or a field gives, or that is made by a way someone, somewhere, ever knew. Of any
@@ -71,16 +86,23 @@ impl Population {
         hh: &Household,
         costs: &mut [Option<f64>],
     ) {
-        // Asked once for them all, and only for a food nothing else brings.
-        let ever = OnceCell::new();
-        let known = |t: usize| {
-            let has = ever.get_or_init(|| self.ever_known_now()).has(t);
+        // Read off the recipes in one pass for them all, and only for a food nothing else brings.
+        let once = OnceCell::new();
+        let ever_made = |g: usize| {
+            let by_good: &Vec<bool> = once.get_or_init(|| self.goods_ever_made(catalog));
+            let made = by_good.get(g).copied().unwrap_or(false);
             debug_assert_eq!(
-                has,
-                self.knowledge.iter().any(|e| usize::from(e.technique) == t),
+                made,
+                catalog.recipes.iter().any(|r| {
+                    let known = |t: usize| {
+                        let mut record = self.knowledge.iter();
+                        record.any(|e| usize::from(e.technique) == t)
+                    };
+                    r.outputs.iter().any(|&(o, _)| o == g) && r.technique.is_none_or(known)
+                }),
                 "the techniques ever known are not the record's"
             );
-            has
+            made
         };
         let to_be_had = |g: usize| {
             hh.stores.get(g).is_some_and(|&kg| kg > 0.0)
@@ -90,11 +112,7 @@ impl Population {
                     .crops
                     .iter()
                     .any(|c| c.good == g || c.seed_good == g)
-                || catalog
-                    .recipes
-                    .iter()
-                    .filter(|r| r.outputs.iter().any(|&(o, _)| o == g))
-                    .any(|r| r.technique.is_none_or(known))
+                || ever_made(g)
         };
         value::food_by_energy(&catalog.goods, costs, &to_be_had);
     }

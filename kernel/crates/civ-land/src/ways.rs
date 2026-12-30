@@ -31,7 +31,8 @@ pub const RAIL: u8 = 4;
 pub enum Surface {
     /// Cleared ground: brush and stones taken off, the earth as it lies.
     Cleared,
-    /// Shaped earth: cambered and ditched.
+    /// Shaped earth: cambered and ditched. Where the ground is steep it runs across the slope,
+    /// eased for wheels (slice B23a; [`crate::carting::eased_m`]).
     Shaped,
     /// Gravel laid on shaped earth.
     Gravel,
@@ -208,6 +209,12 @@ impl Segment {
         self.surface == Surface::Cleared && self.usable_m + 1e-3 < self.built_m
     }
 
+    /// Whether wheels go across the slope on it: shaped earth worked to its whole width. One only
+    /// begun lies as steep as the ground.
+    pub fn eased(&self) -> bool {
+        self.surface == Surface::Shaped && self.usable_m + 1e-3 >= self.corridor_m
+    }
+
     /// Its steepest grade between neighbouring cells, rise over run, from the ground's
     /// elevations (`elevation` row by row, `width` cells to a row, `cell_m` metres a cell): the
     /// grade a cart would feel until grading eases it (ADR-0029 §6).
@@ -298,6 +305,9 @@ pub struct Ways {
     /// Each cell some way runs through, with the way's position in `list`, sorted: what a walk
     /// is counted against. Derived.
     cells: Vec<(u32, u32)>,
+    /// The cells through which a way of shaped earth, worked to its whole width, runs, sorted:
+    /// where wheels go across the slope (slice B23a). Derived with `cells`.
+    eased: Vec<u32>,
 }
 
 impl Ways {
@@ -307,6 +317,7 @@ impl Ways {
             list,
             revision,
             cells: Vec::new(),
+            eased: Vec::new(),
         };
         ways.index();
         ways
@@ -332,13 +343,24 @@ impl Ways {
 
     fn index(&mut self) {
         self.cells.clear();
+        self.eased.clear();
         for (k, w) in self.list.iter().enumerate() {
             for s in &w.segments {
                 self.cells.extend(s.cells.iter().map(|&c| (c, k as u32)));
+                if s.eased() {
+                    self.eased.extend(&s.cells);
+                }
             }
         }
         self.cells.sort_unstable();
         self.cells.dedup();
+        self.eased.sort_unstable();
+        self.eased.dedup();
+    }
+
+    /// The cells an eased way runs through, ascending ([`Segment::eased`]).
+    pub fn eased(&self) -> &[u32] {
+        &self.eased
     }
 
     /// The ways running through `cell`, by position.

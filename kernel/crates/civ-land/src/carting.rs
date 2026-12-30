@@ -24,6 +24,23 @@ pub const G: f64 = 9.81;
 /// tread of 0.6–1.2 m (a design prior). A cart no wider than this goes on a worn trail.
 pub const TRAIL_TREAD_M: f64 = 1.2;
 
+/// The grade a way eased across a slope is laid at, rise over run (slice B23a): the upper end of
+/// the 3–5 % research 10-07 §2.4 prefers for a loaded cart's route.
+pub const EASED_GRADE: f64 = 0.05;
+/// The most an eased way goes for each metre straight over the ground: four legs back and forth
+/// are about what a cell's width holds with room to turn, so ground steeper than four times
+/// [`EASED_GRADE`] is not eased. NUDGE: a tuning value; the research gives no figure for how
+/// tightly a cart track may double back.
+pub const MOST_EASED: f64 = 4.0;
+
+/// The metres an eased way goes over `metres` of ground that rises `rise` metres (falls, where
+/// negative): across the slope at [`EASED_GRADE`], never less than straight over it; `None` where
+/// that is more than [`MOST_EASED`] times as far.
+pub fn eased_m(metres: f64, rise: f64) -> Option<f64> {
+    let along = metres.max(rise.abs() / EASED_GRADE);
+    (along <= metres * MOST_EASED + 1e-9).then_some(along)
+}
+
 /// A loaded cart as the ground sees it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Wheels {
@@ -133,6 +150,31 @@ impl crate::Land {
         cell: u32,
         wheels: &Wheels,
     ) -> Option<(f64, f64)> {
+        self.going_where(map, cell, wheels, self.wear.is_trail(cell as usize))
+    }
+
+    /// The rolling resistance cell `cell` of `map` gives `wheels`, if they can go on it, with the
+    /// worn trail as the last survey left it ([`crate::paths::Wear::surveyed_trail`]): what a
+    /// travel field is worked out on, so that it stands between surveys and is the same worked
+    /// out again from a save.
+    pub fn cart_resistance_surveyed(
+        &self,
+        map: &civ_world::WorldMap,
+        cell: u32,
+        wheels: &Wheels,
+    ) -> Option<f64> {
+        self.going_where(map, cell, wheels, self.wear.surveyed_trail(cell as usize))
+            .map(|(c, _)| c)
+    }
+
+    /// [`crate::Land::cart_going`], the cell being worn trail or not as `trail` has it.
+    fn going_where(
+        &self,
+        map: &civ_world::WorldMap,
+        cell: u32,
+        wheels: &Wheels,
+        trail: bool,
+    ) -> Option<(f64, f64)> {
         let water = *map.water.get(cell as usize)?;
         let deck_m = if water == WATER_RIVER {
             self.crossings.open_at(cell).map(|i| {
@@ -154,7 +196,6 @@ impl crate::Land {
                     .map(|s| f64::from(s.usable_m))
             })
             .reduce(f64::max);
-        let trail = self.wear.is_trail(cell as usize);
         wheels.going(water, deck_m, way_m, trail)
     }
 }
@@ -240,6 +281,7 @@ impl crate::Land {
             elevation: &map.elevation,
             water: &map.water,
             decks,
+            eased: self.ways.eased(),
             width: map.width,
             height: map.height,
             cell_m: f64::from(map.cell_size_m),
@@ -311,6 +353,9 @@ pub struct Terrain<'a> {
     /// The cells a deck lies over, ascending, with the height it lies at: a cart on a crossing
     /// is at its deck's height, not the water's.
     pub decks: &'a [(u32, f32)],
+    /// The cells an eased way runs through, ascending ([`crate::ways::Ways::eased`]): a step
+    /// between two of them goes across the slope ([`eased_m`]), not straight up it.
+    pub eased: &'a [u32],
     pub width: u32,
     pub height: u32,
     pub cell_m: f64,
@@ -328,9 +373,9 @@ pub struct CartRoute {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Open {
-    seconds: f64,
-    cell: u32,
+pub(crate) struct Open {
+    pub(crate) seconds: f64,
+    pub(crate) cell: u32,
 }
 
 impl Eq for Open {}
@@ -352,7 +397,7 @@ impl PartialOrd for Open {
 
 impl Terrain<'_> {
     /// The height a cart is at on cell `c`, metres: its deck's over water, else the ground's.
-    fn height(&self, c: u32) -> Option<f64> {
+    pub(crate) fn height(&self, c: u32) -> Option<f64> {
         match self.decks.binary_search_by_key(&c, |&(d, _)| d) {
             Ok(i) => Some(f64::from(self.decks[i].1)),
             Err(_) => self.elevation.get(c as usize).copied().map(f64::from),
@@ -362,7 +407,11 @@ impl Terrain<'_> {
     /// The cells a cart may step to from `cell`, with the metres of each step: its eight
     /// neighbours, a diagonal only where neither cell beside it is water its wheels cannot cross,
     /// so a cart never squeezes between two cells of a stream (as walkers do not, M5c slice AW).
-    fn steps(&self, cell: u32, resistance: &dyn Fn(u32) -> Option<f64>) -> Vec<(u32, f64)> {
+    pub(crate) fn steps(
+        &self,
+        cell: u32,
+        resistance: &dyn Fn(u32) -> Option<f64>,
+    ) -> Vec<(u32, f64)> {
         let (w, h) = (i64::from(self.width), i64::from(self.height));
         let (x, y) = (i64::from(cell) % w, i64::from(cell) / w);
         let at = |dx: i64, dy: i64| {
@@ -493,16 +542,43 @@ impl Terrain<'_> {
         by.into_iter().collect()
     }
 
-    fn step_s(
+    /// The seconds `wheels` take over a step of `metres` from cell `a` to its neighbour `b`, at
+    /// their rolling resistances and the grade between them; across the slope where an eased way
+    /// runs through both.
+    pub(crate) fn step_s(
         &self,
         wheels: &Wheels,
         (a, ca): (u32, f64),
         (b, cb): (u32, f64),
         metres: f64,
     ) -> Option<f64> {
+        let eased = self.is_eased(a) && self.is_eased(b);
+        self.step_over(wheels, (a, ca), (b, cb), metres, eased)
+    }
+
+    /// Whether an eased way runs through cell `c`.
+    pub(crate) fn is_eased(&self, c: u32) -> bool {
+        self.eased.binary_search(&c).is_ok()
+    }
+
+    /// [`Self::step_s`] with the step across the slope where `eased` ([`eased_m`]), straight over
+    /// the ground otherwise and where it is too steep to ease.
+    pub(crate) fn step_over(
+        &self,
+        wheels: &Wheels,
+        (a, ca): (u32, f64),
+        (b, cb): (u32, f64),
+        metres: f64,
+        eased: bool,
+    ) -> Option<f64> {
         let (za, zb) = (self.height(a)?, self.height(b)?);
-        let v = wheels.speed(0.5 * (ca + cb), (zb - za) / metres)?;
-        (v > 0.0).then(|| metres / v)
+        let along = if eased {
+            eased_m(metres, zb - za).unwrap_or(metres)
+        } else {
+            metres
+        };
+        let v = wheels.speed(0.5 * (ca + cb), (zb - za) / along)?;
+        (v > 0.0).then(|| along / v)
     }
 
     /// The quickest way for `wheels` from any of `from` to any of `to`, on the cells
@@ -726,6 +802,7 @@ mod tests {
             elevation: &z,
             water: &dry,
             decks: &[],
+            eased: &[],
             width: w,
             height: h,
             cell_m: 8.0,
@@ -769,6 +846,7 @@ mod tests {
             elevation: &elevation,
             water: &water,
             decks: &[],
+            eased: &[],
             width: 7,
             height: 1,
             cell_m: 10.0,
@@ -801,6 +879,7 @@ mod tests {
             elevation: &z,
             water: &dry,
             decks: &[],
+            eased: &[],
             width: w,
             height: h,
             cell_m: 8.0,
@@ -837,6 +916,7 @@ mod tests {
             elevation: &z,
             water: &dry,
             decks: &[],
+            eased: &[],
             width: w,
             height: h,
             cell_m: 8.0,

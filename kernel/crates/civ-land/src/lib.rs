@@ -33,6 +33,7 @@ pub mod earth;
 pub mod enclosures;
 pub mod fields;
 pub mod gas;
+pub mod haul;
 pub mod paths;
 pub mod pits;
 pub mod plans;

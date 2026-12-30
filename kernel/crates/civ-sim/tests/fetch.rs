@@ -1280,7 +1280,8 @@ fn a_buyer_who_could_have_bought_cheaper_at_home_is_kept_with_the_deal_it_had_op
         if at_the_door(&sim) {
             offer_sickle_at_home(&mut sim, neighbour, sickle, grain, 1.0, home_ask);
         }
-        // By the minute from when they set out: the walk is about an hour, the visit a quarter.
+        // By the minute from when they set out: the walk is over an hour and a half, the visit a
+        // quarter of one.
         sim.advance_minutes(if set_off { 1 } else { 30 })
             .expect("advances");
         let pop = sim.people();
@@ -1300,9 +1301,10 @@ fn a_buyer_who_could_have_bought_cheaper_at_home_is_kept_with_the_deal_it_had_op
     let (b0, walk_h, units) = *purchases(&sim, a, b).last().expect("kept on record");
     assert_eq!((b0.good, b0.units), (trade.good, trade.units));
     assert_eq!(usize::from(b0.good), sickle);
-    let home = b0
-        .home_h
-        .unwrap_or_else(|| panic!("a deal open at home: {b0:?}, {trade:?}"));
+    let home = b0.home_h.unwrap_or_else(|| {
+        let there = households_of(&sim, a).contains(&neighbour);
+        panic!("a deal open at home: {b0:?}, {trade:?}, the neighbour still there: {there}")
+    });
     assert!((home - home_ask).abs() < 1e-6, "{b0:?}");
     let dearer = b0.dearer_than_home().expect("judged");
     // The row's band (civ_host::trade), reckoned from this month's carrying alone: 100 × ln(1 +

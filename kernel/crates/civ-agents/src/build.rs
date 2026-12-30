@@ -729,6 +729,19 @@ pub fn name_material(spec: &mut BuildingSpec, goods: &[GoodDef], slot: u8, id: &
     true
 }
 
+/// Whether frame program `def` is built with a trussed roof: the technique it takes is the one
+/// that opens the roof system (slice B21). Its builders know it, as nobody else may build it.
+fn trussed(def: &BuildingDef) -> bool {
+    def.technique.is_some() && def.technique == def.systems[0]
+}
+
+/// Whether frame program `def` of `storeys` storeys stands on storeyed posts, the technique it
+/// takes being the one that opens them (slice B21). A single storey has none, nor have mass
+/// walls, which the caller looks to.
+fn storeyed_posts(def: &BuildingDef, storeys: u8) -> bool {
+    storeys > 1 && def.technique.is_some() && def.technique == def.systems[1]
+}
+
 /// Building `spec` of frame program `def` made in what is at hand (slice B27): with its program's
 /// own covering where `roof`, and with walls of wattle and daub where `walls`, everything else as
 /// it was designed. `None` when that changes nothing, or lays out nothing its program allows.
@@ -762,6 +775,10 @@ pub fn at_hand(
         plain.params[fp::TIES] = 0;
         plain.params[fp::WALL_CM] = def.design?.wall_cm;
         plain.params[fp::STOREY_WALL_CM..fp::OPENINGS].fill(0);
+        // Its posts carry it again, storeyed ones where the program is built with them.
+        if plain.params[fp::POST_SYSTEM] == 0 && storeyed_posts(def, plain.storeys) {
+            plain.params[fp::POST_SYSTEM] = 1;
+        }
     }
     // One made of its program's own throughout names nothing.
     let differs = (0..plain.materials.len())
@@ -931,6 +948,14 @@ pub fn design_within(
                 && fire.is_some_and(|f| f.knows_systems[2])
             {
                 params[fp::TIES] = 1;
+            }
+            // The program's own way of building is in its frame: a trussed roof, or posts a storey
+            // high set one on another, which mass walls leave no place for.
+            if trussed(def) {
+                params[fp::ROOF_SYSTEM] = 1;
+            }
+            if wall_kind == 0 && storeyed_posts(def, storeys) {
+                params[fp::POST_SYSTEM] = 1;
             }
             // From frame version 3 a mass wall keeps to the program's own range, at its least,
             // thickened by caution as it bears more by its square root (ADR-0031 §2: crushing
@@ -2671,5 +2696,63 @@ pub(crate) mod tests {
         .expect("a design");
         assert_eq!(six.version, CONCRETE_VERSION);
         assert!(expand(&six, &tall.rules).is_ok());
+
+        // A program whose own technique opens a system is built with it (slice B21), whatever its
+        // builders fear; one whose technique is another's, or none, is not, though it may be
+        // opened to it.
+        goods.push(good("core:good/stone"));
+        let of = |technique: Option<usize>, systems: [Option<usize>; 5]| {
+            let mut d = def.clone();
+            d.technique = technique;
+            d.systems = systems;
+            d
+        };
+        let two = Shape::Bays {
+            bays: 3,
+            storeys: 2,
+            lofts: 0,
+        };
+        let built = |d: &BuildingDef, s: Shape, fire: Option<FireDesign>| {
+            design_cautious(d, &goods, s, (0.0, 0.0), None, 1.0, None, fire).expect("a design")
+        };
+        let systems = |spec: &BuildingSpec| {
+            (
+                spec.params[frame_params::ROOF_SYSTEM],
+                spec.params[frame_params::POST_SYSTEM],
+            )
+        };
+        let both = [Some(1), Some(2), None, None, None];
+        for d in [of(None, [None; 5]), of(None, both), of(Some(0), both)] {
+            assert_eq!(built(&d, shape, None), built(&def, shape, None));
+            assert_eq!(built(&d, two, None), built(&def, two, None));
+        }
+        let trussed = of(Some(1), both);
+        assert_eq!(systems(&built(&trussed, shape, None)), (1, 0));
+        assert_eq!(systems(&built(&trussed, two, None)), (1, 0));
+        let storeyed = of(Some(2), both);
+        assert_eq!(
+            systems(&built(&storeyed, shape, None)),
+            (0, 0),
+            "one storey has no posts to set one on another"
+        );
+        let posts = built(&storeyed, two, None);
+        assert_eq!(systems(&posts), (0, 1));
+        // Mass walls stand instead of posts; made in what is at hand, its posts carry it again.
+        let walled = built(&storeyed, two, Some(fire_rubble));
+        assert_eq!(walled.params[frame_params::WALL_KIND], 1);
+        assert_eq!(systems(&walled), (0, 0));
+        let plain = at_hand(&walled, &storeyed, &goods, true, true).expect("wattle and daub");
+        assert_eq!(plain.params[frame_params::WALL_KIND], 0);
+        assert_eq!(plain, posts);
+        let old = built(&def, two, Some(fire_rubble));
+        let plain = at_hand(&old, &def, &goods, true, true).expect("wattle and daub");
+        assert_eq!(systems(&plain), (0, 0));
+        for (d, spec) in [
+            (&trussed, built(&trussed, shape, None)),
+            (&storeyed, posts),
+            (&storeyed, walled),
+        ] {
+            assert!(expand(&spec, &d.rules).is_ok(), "{spec:?}");
+        }
     }
 }

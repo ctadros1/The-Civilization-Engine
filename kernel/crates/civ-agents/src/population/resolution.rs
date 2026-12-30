@@ -423,33 +423,39 @@ fn shortened(ctx: &Ctx, c: &decide::Candidate, minutes: f64, home: (f32, f32)) -
     (last > cut).then(|| last - cut)
 }
 
-/// How many times each option of a part would be wanted in its `waking` minutes, were the minutes an
-/// option is chosen for past its `caps` shared among the rest by their own probabilities, again and
-/// again until none is past its limit. Only the reading of what those minutes would bring asks
-/// ([`past_limits`]).
-fn if_shared(probs: &[f64], lengths: &[f64], caps: &[f64], waking: f64) -> Vec<f64> {
-    let mut held = vec![false; probs.len()];
+/// How many times each option of a part is wanted in its `waking` minutes (ADR-0032 §2): chosen with
+/// probability `probs`, it lasts `lengths` minutes, so `waking · p / Σ p·T` times. One wanted more
+/// often than its `caps` is had that often, and the minutes it leaves are the others', by their own
+/// probabilities: once it is had it is no option, as in a Detailed day's later decisions, so an hour's
+/// trying much wanted takes an hour of a half-day and not all of it. `None` where nothing takes any
+/// time.
+fn wanted(probs: &[f64], lengths: &[f64], caps: &[f64], waking: f64) -> Option<Vec<f64>> {
+    let mut want: Vec<Option<f64>> = vec![None; probs.len()];
     let mut left = waking;
     loop {
-        let open: Vec<usize> = (0..probs.len()).filter(|&k| !held[k]).collect();
-        let per: f64 = open.iter().map(|&k| probs[k] * lengths[k]).sum();
-        let past: Vec<usize> = open
-            .into_iter()
-            .filter(|&k| left * probs[k] > caps[k] * per)
-            .collect();
-        if past.is_empty() {
-            let of = |k: usize| match held[k] {
-                true => caps[k],
-                false if per > 0.0 => left * probs[k] / per,
-                false => 0.0,
-            };
-            return (0..probs.len()).map(of).collect();
+        let open = || (0..probs.len()).filter(|&k| want[k].is_none());
+        let per: f64 = open().map(|k| probs[k] * lengths[k]).sum();
+        if per <= 0.0 {
+            break;
         }
-        for k in past {
-            held[k] = true;
+        let share = |k: usize| left * probs[k] / per;
+        // Together they take less than what is left, as each takes less than its share.
+        let had: Vec<usize> = open().filter(|&k| share(k) > caps[k]).collect();
+        if had.is_empty() {
+            let shares: Vec<(usize, f64)> = open().map(|k| (k, share(k))).collect();
+            for (k, n) in shares {
+                want[k] = Some(n);
+            }
+            break;
+        }
+        for k in had {
+            want[k] = Some(caps[k]);
             left -= caps[k] * lengths[k];
         }
     }
+    want.iter()
+        .any(Option::is_some)
+        .then(|| want.into_iter().map(|n| n.unwrap_or(0.0)).collect())
 }
 
 /// The whole repetitions of each option of a part (ADR-0032 §2): `want` lived each, at most `cap`,
@@ -499,15 +505,16 @@ fn claims_laid(want: f64, u: f64) -> u32 {
 /// probability [`decide::choose`] would give it, and lasts its work and its walk there and back,
 /// so over `waking` minutes it is chosen `waking · p / Σ p·T` times. Only [`SHARED`] behaviours
 /// count, [`ONCE`] at most once, and an option that lays claim to new ground, a home or a
-/// workshop once. Who has `tried` already today has no session of trying left to choose, as the
-/// gap between them leaves none in a Detailed day: were it counted and then not held, it would
-/// crowd out an evening's gathering or poll. Each is lived its whole repetitions, and the fraction of one left as a last
-/// repetition shortened to fit it where its work can be ([`shortened`]); every other option's
-/// count is rounded by largest remainder as it was before ([`whole_counts`]; plan §9, "The
-/// household day lives the fraction of a repetition"), but a claim's, which is drawn
-/// ([`claims_laid`]) by `who` lives the day, the day, and which `part` of it this is (0 the
-/// morning, 1 the afternoon, 2 the evening). What was wanted and dealt is counted in `dealt`, and
-/// with it what of the part's time went to nobody ([`Unlived`]).
+/// workshop once, the time it leaves shared among the rest ([`wanted`]). Who has `tried` already
+/// today has no session of trying left to choose, as the gap between them leaves none in a
+/// Detailed day: were it counted and then not held, it would crowd out an evening's gathering or
+/// poll. Each is lived its whole repetitions, and the fraction of one left as a last repetition
+/// shortened to fit it where its work can be ([`shortened`]); every other option's count is
+/// rounded by largest remainder as it was before ([`whole_counts`]; plan §9, "The household day
+/// lives the fraction of a repetition"), but a claim's, which is drawn ([`claims_laid`]) by `who`
+/// lives the day, the day, and which `part` of it this is (0 the morning, 1 the afternoon, 2 the
+/// evening). What was wanted and dealt is counted in `dealt`, and with it what of the part's time
+/// went to nobody ([`Unlived`]).
 #[allow(clippy::too_many_arguments)]
 fn shares(
     ctx: &Ctx,
@@ -546,23 +553,21 @@ fn shares(
     let totals: Vec<f32> = idx.iter().map(|&i| plan.cands[i].scored.total).collect();
     let probs = decide::probabilities(&totals, &ctx.params.decision);
     let length = |i: usize| option_minutes(ctx, &plan.cands[i], home);
-    let per: f64 = idx.iter().zip(&probs).map(|(&i, p)| p * length(i)).sum();
-    if per <= 0.0 {
+    let caps: Vec<f64> = idx
+        .iter()
+        .map(|&i| {
+            if once(ctx, &plan.cands[i]) {
+                1.0
+            } else {
+                f64::INFINITY
+            }
+        })
+        .collect();
+    let lengths: Vec<f64> = idx.iter().map(|&i| length(i)).collect();
+    let Some(want) = wanted(&probs, &lengths, &caps, waking) else {
         dealt.unlived.no_choice[n] += waking;
         return Vec::new();
-    }
-    let cap = |i: usize| {
-        if once(ctx, &plan.cands[i]) {
-            1.0
-        } else {
-            f64::INFINITY
-        }
     };
-    let want: Vec<f64> = idx
-        .iter()
-        .zip(&probs)
-        .map(|(&i, p)| (waking * p / per).min(cap(i)))
-        .collect();
     // The fraction of a repetition each option wants, lived as a shortened one where it can be.
     let parts: Vec<Option<(u32, f64)>> = idx
         .iter()
@@ -572,14 +577,11 @@ fn shares(
             shortened(ctx, &plan.cands[i], minutes, home).map(|work| (work, minutes))
         })
         .collect();
-    let caps: Vec<f64> = idx.iter().map(|&i| cap(i)).collect();
     let shortened: Vec<bool> = parts.iter().map(Option::is_some).collect();
     let mut counts = whole_counts(&want, &caps, &shortened);
     // For the reading of what was not lived: the time past the limits, and the repetitions as they
     // were rounded before any was taken back.
-    let lengths: Vec<f64> = idx.iter().map(|&i| length(i)).collect();
-    let shared = if_shared(&probs, &lengths, &caps, waking);
-    let past = past_limits(&probs, &lengths, &caps, waking, &want, &shared);
+    let past = past_limits(&probs, &lengths, &caps, waking, &want, &want);
     let rounded = whole_counts(&want, &caps, &[]);
     for (k, &i) in idx.iter().enumerate() {
         if lays_claim(&plan.cands[i]).is_some() {
@@ -1682,6 +1684,31 @@ mod tests {
     }
 
     #[test]
+    fn what_is_had_once_leaves_the_rest_of_the_time_to_the_others() {
+        let many = f64::INFINITY;
+        // Nothing wanted past its bound: the hours of a run of decisions, as they always were.
+        let want = wanted(&[0.5, 0.3, 0.2], &[60.0, 30.0, 90.0], &[many; 3], 360.0).expect("some");
+        let per = 0.5 * 60.0 + 0.3 * 30.0 + 0.2 * 90.0;
+        for (n, p) in want.iter().zip([0.5, 0.3, 0.2]) {
+            assert!((n - 360.0 * p / per).abs() < 1e-12, "{want:?}");
+        }
+        // An hour chosen eight times in ten and had once: the other five hours are the others',
+        // as often each as they are chosen, and none of the time is lost.
+        let (probs, lengths) = ([0.8, 0.1, 0.1], [60.0, 30.0, 90.0]);
+        let want = wanted(&probs, &lengths, &[1.0, many, many], 360.0).expect("some");
+        assert_eq!(want[0], 1.0);
+        assert!((want[1] - 2.5).abs() < 1e-12 && (want[2] - 2.5).abs() < 1e-12);
+        // What the time it leaves brings to its own bound leaves the rest in its turn.
+        let (probs, caps) = ([0.8, 0.15, 0.05], [1.0, 1.0, many]);
+        let want = wanted(&probs, &[60.0; 3], &caps, 240.0).expect("some");
+        assert_eq!(want[..2], [1.0, 1.0]);
+        assert!((want[2] - 2.0).abs() < 1e-12, "{want:?}");
+        // With nothing but things had once, the rest is spent at home.
+        assert_eq!(wanted(&[1.0], &[60.0], &[1.0], 360.0), Some(vec![1.0]));
+        assert_eq!(wanted(&[0.0], &[60.0], &[many], 360.0), None);
+    }
+
+    #[test]
     fn a_shared_behaviours_company_is_the_hearths_the_households_or_none_as_a_step_keeps_it() {
         // The company a household-resolved day keeps for a behaviour's work is the company
         // `start_work` gives the step (§9, "The household day keeps no company"): the hearth's
@@ -1750,31 +1777,6 @@ mod tests {
             whole_counts(&want, &cap, &[true, false, false]),
             vec![2, 0, 0]
         );
-    }
-
-    /// What the reading tells of the time past a limit, were it shared: a run of decisions' hours
-    /// where none is past its limit, and the hours one leaves the others', none of them lost.
-    #[test]
-    fn time_past_a_limit_would_be_the_others_by_their_own_probabilities() {
-        let many = f64::INFINITY;
-        let near = |a: f64, b: f64| (a - b).abs() < 1e-12;
-        let want = if_shared(&[0.5, 0.3, 0.2], &[60.0, 30.0, 90.0], &[many; 3], 360.0);
-        let per = 0.5 * 60.0 + 0.3 * 30.0 + 0.2 * 90.0;
-        for (n, p) in want.iter().zip([0.5, 0.3, 0.2]) {
-            assert!(near(*n, 360.0 * p / per), "{want:?}");
-        }
-        // An hour chosen eight times in ten and had once: the other five hours are the others'.
-        let (probs, lengths) = ([0.8, 0.1, 0.1], [60.0, 30.0, 90.0]);
-        let want = if_shared(&probs, &lengths, &[1.0, many, many], 360.0);
-        assert_eq!(want[0], 1.0);
-        assert!(near(want[1], 2.5) && near(want[2], 2.5), "{want:?}");
-        // What it leaves brings another to its own limit, which leaves the rest in its turn.
-        let (probs, caps) = ([0.8, 0.15, 0.05], [1.0, 1.0, many]);
-        let want = if_shared(&probs, &[60.0; 3], &caps, 240.0);
-        assert_eq!(want[..2], [1.0, 1.0]);
-        assert!(near(want[2], 2.0), "{want:?}");
-        // With nothing but what is had once, the rest is nobody's.
-        assert_eq!(if_shared(&[1.0], &[60.0], &[1.0], 360.0), vec![1.0]);
     }
 
     /// A claim wanted a quarter of a time is laid about one time in four, and one wanted whole

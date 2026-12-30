@@ -6864,10 +6864,7 @@ impl Population {
                 (Some(k), Some(p)) => p.skill(k),
                 _ => 0.0,
             };
-            let speed = r
-                .skill
-                .and_then(|k| catalog.skills.get(k))
-                .map_or(1.0, |k| interpolate(&k.speed, level))
+            let speed = self.pace_at(catalog, hh.settlement, r, level)
                 * capacity
                 * a.rate
                 * worth::work_factor(catalog, &stores, a);
@@ -9280,7 +9277,8 @@ impl Population {
             .skill
             .and_then(|k| ctx.catalog.skills.get(k).map(|s| (k, s)));
         let level = skill.map_or(0.0, |(k, _)| p.skill(k));
-        let speed = skill.map_or(1.0, |(_, s)| interpolate(&s.speed, level))
+        let place = self.household(household).and_then(|x| x.settlement);
+        let speed = self.pace_at(ctx.catalog, place, recipe, level)
             * interpolate(&params.capacity_by_age, p.age_years(now))
             * def.rate
             * self.work_factor_of(ctx, household, def);

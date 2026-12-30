@@ -685,7 +685,9 @@ impl Population {
             .skill
             .and_then(|k| ctx.catalog.skills.get(k).map(|s| (k, s)));
         let level = skill.map_or(0.0, |(k, _)| p.skill(k));
-        let speed = skill.map_or(1.0, |(_, s)| interpolate(&s.speed, level))
+        // The works' place is its owners'.
+        let place = self.household(owner).and_then(|x| x.settlement);
+        let speed = self.pace_at(ctx.catalog, place, recipe, level)
             * interpolate(&params.capacity_by_age, p.age_years(now))
             * def.rate
             * self.work_factor_of(ctx, owner, def);

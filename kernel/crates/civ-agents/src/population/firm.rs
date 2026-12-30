@@ -681,7 +681,8 @@ impl Population {
         let level = skill.map_or(0.0, |(k, _)| p.skill(k));
         let speed = skill.map_or(1.0, |(_, s)| interpolate(&s.speed, level))
             * interpolate(&params.capacity_by_age, p.age_years(now))
-            * def.rate;
+            * def.rate
+            * self.work_factor_of(ctx, owner, def);
         let quality = skill.map_or(1.0, |(_, s)| interpolate(&s.quality, level));
         let hours = f64::from(minutes) / 60.0;
         let ran_h = f64::from(ran) / 60.0;

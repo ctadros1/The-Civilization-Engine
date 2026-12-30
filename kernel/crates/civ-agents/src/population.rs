@@ -74,6 +74,7 @@ mod ideology;
 mod influence;
 mod inoculation;
 mod knowledge;
+mod known_rows;
 mod lamps;
 mod land;
 mod landmarks;
@@ -163,6 +164,7 @@ mod watch;
 mod wells;
 pub use wells::WellWeighed;
 mod word;
+mod worth;
 
 pub use deposits::{
     DepositKnown, FIND_M, GroundLooked, LOOKED_BLOCK_M, Prospect, looked_block, looked_block_cells,
@@ -778,6 +780,9 @@ pub struct Population {
     /// The households of each settlement that offer each good ([`market::OfferIndex`]).
     /// Derived, never saved.
     offer_index: std::sync::Mutex<market::OfferIndex>,
+    /// The techniques anyone ever came to know ([`known_rows::EverKnown`]). Derived from
+    /// `knowledge`, never saved.
+    ever_known: std::sync::Mutex<known_rows::EverKnown>,
     homes: FastMap<PermanentId, HomeField>,
     /// Households' fields with their boats, by boat (the ferry brief §7.2). Derived, never saved.
     boat_fields: FastMap<PermanentId, ferry::BoatField>,
@@ -3074,6 +3079,7 @@ impl Population {
         self.settled_stale = true;
         self.firm_index = open_firms::FirmIndex::default();
         self.forget_offers();
+        self.forget_ever_known();
         self.boat_fields.clear();
         self.across_fields.clear();
         self.floods.forget_open();
@@ -6031,12 +6037,6 @@ impl Population {
         // Tools: what the household wants for its working members, what of it is free (not in
         // the hands of members at work), and what the tools it lacks are made of.
         let catalog = ctx.catalog;
-        let ages: Vec<f64> = hh
-            .members
-            .iter()
-            .filter_map(|m| self.person(*m))
-            .map(|q| q.age_years(now))
-            .collect();
         // The techniques anyone in it knows, read once for every question the decision asks of
         // them (an exact cut, ADR-0028 §1).
         let known_techniques = self.techniques_known(&hh.members);
@@ -6051,11 +6051,8 @@ impl Population {
                 .get_or_init(|| self.own_costs_of(ctx, &hh))
                 .clone()
         };
-        let mut wants = make::tool_wants_for(catalog, &ages, params.family.independent_age, &knows);
-        self.cap_power_wants(ctx, &hh, &knows, &costs, &mut wants);
-        self.cap_unpaid_wants(ctx, &hh, &stores, &knows, &costs, &mut wants);
         // As the market would ask them again for the purchase weighed below.
-        let tool_wants = wants.clone();
+        let wants = self.household_wants(ctx, &hh, &stores, &knows, &costs);
         // What it keeps and wants of each good, from these stores, as its sale, purchase and paid
         // work weigh it below: worked out at the first of them to ask.
         let holding_once = OnceCell::new();
@@ -6067,52 +6064,11 @@ impl Population {
         let lookup = make::Lookup::of(catalog);
         let known = market::Known {
             costs: &costs_once,
-            wants: &tool_wants,
+            wants: &wants,
             holding: &holding_once,
             ways: &ways_once,
             lookup: &lookup,
         };
-        // A light it knows how to make is wanted where an hour lit costs it less of its own
-        // hours, in fuel and in the lamp's wear, than the hour of making at home it gives after
-        // dark (M10b slice DU; brief §2.3).
-        for (g, d) in goods.iter().enumerate() {
-            let Some(light) = d.light.as_ref() else {
-                continue;
-            };
-            let known = catalog
-                .recipes
-                .iter()
-                .any(|r| r.outputs.iter().any(|&(o, _)| o == g) && r.technique.is_none_or(&knows));
-            if !known || ages.iter().all(|&a| a < params.family.independent_age) {
-                continue;
-            }
-            // A piped burner's light comes by a main, not from what the household makes: the works
-            // of a main laid whole keeps one by it to fit the next home that connects (M10b slice
-            // DY, fourth part).
-            if light.piped {
-                if ctx
-                    .land
-                    .gas
-                    .mains
-                    .iter()
-                    .any(|m| m.works == hh.id && m.whole() && !m.broken)
-                    && let Some(w) = wants.get_mut(g)
-                {
-                    *w = w.max(1.0);
-                }
-                continue;
-            }
-            // Its fuel decides: the lamp's own hours, spread over its life, count where the
-            // household can put a figure on them (its clay may come from a pit it has not found).
-            let Some(per_hour) = light_hour_cost(goods, &costs(), g) else {
-                continue;
-            };
-            if per_hour < 1.0
-                && let Some(w) = wants.get_mut(g)
-            {
-                *w = w.max(1.0);
-            }
-        }
         let me = self.people.get(h).map(|p| p.id);
         let mut free_tools: Vec<f64> = stores
             .iter()
@@ -6156,7 +6112,7 @@ impl Population {
         }
         let held_of = |g: usize| stores.get(g).copied().unwrap_or(0.0).max(0.0);
         // Nothing is needed of a good not wanted, so the goods serving for it are not summed.
-        let tool_need: Vec<f64> = (0..goods.len())
+        let mut tool_need: Vec<f64> = (0..goods.len())
             .map(|g| {
                 if wants[g] <= 0.0 {
                     0.0
@@ -6165,6 +6121,14 @@ impl Population {
                 }
             })
             .collect();
+        // A good that meets a want is made for the share of its worth that leaves, and not at all
+        // where it leaves nothing, though it might be bought (slice B05).
+        let want_shares = self.want_shares(ctx, &hh, &stores, &knows, &costs, &tool_need);
+        for (need, &share) in tool_need.iter_mut().zip(&want_shares) {
+            if share <= 0.0 {
+                *need = 0.0;
+            }
+        }
         // Pots: as many more as would keep the food that lies anywhere but a raised floor or a
         // pot, and the food the next would keep over the store horizon (M3b slice Q). None of a
         // store nobody in it knows how to make: it would gather what a sack is made of for a
@@ -6205,6 +6169,7 @@ impl Population {
             blocked: tool_material_blocked,
             raw: tool_material_raw,
             made_for,
+            share: tool_material_share,
             fuel: tool_fuel,
             ways,
         } = self.shortfall(
@@ -6216,6 +6181,7 @@ impl Population {
             &costs,
             shortfall::Toward {
                 tools: &tool_need,
+                shares: &want_shares,
                 for_sale: &for_sale,
                 pots: &pots,
                 fuel_day: household_fuel_day,
@@ -6308,6 +6274,11 @@ impl Population {
             Some(d) if d.purpose == GoodUse::Fuel => crate::params::fuel_ratio(&catalog.goods, g),
             _ => 1.0,
         };
+        // What a material wanted only for goods that meet a want counts for (slice B05).
+        let served_of = |g: usize| {
+            let share = tool_material_share.get(g).copied().unwrap_or(0.0);
+            (share > 0.0 && share < 1.0).then_some(share)
+        };
         let dig = |def: usize| -> Option<PatchOption> {
             {
                 let a = catalog.activities.get(def)?;
@@ -6394,6 +6365,7 @@ impl Population {
                                     .get(g)
                                     .copied()
                                     .unwrap_or(false),
+                                served: served_of(g),
                                 at,
                                 deposit: Some(d.id),
                                 by_ride: None,
@@ -6465,6 +6437,7 @@ impl Population {
                         tool_need_kg,
                         fuel_tool_kg,
                         tool_blocked: tool_material_blocked.get(g).copied().unwrap_or(false),
+                        served: served_of(g),
                         at,
                         deposit: None,
                         by_ride: None,
@@ -6543,6 +6516,7 @@ impl Population {
                 tool_need_kg,
                 fuel_tool_kg: 0.0,
                 tool_blocked: tool_material_blocked.get(g).copied().unwrap_or(false),
+                served: served_of(g),
                 at: place.at,
                 deposit: None,
                 by_ride: None,
@@ -6656,6 +6630,7 @@ impl Population {
                             tool_need_kg,
                             fuel_tool_kg,
                             tool_blocked,
+                            served: served_of(res.good),
                             at: cell_centre(map, cell as usize),
                             deposit: None,
                             by_ride: None,
@@ -6826,6 +6801,8 @@ impl Population {
         // with all it holds (the cooking-fuel brief's §3.6 (a) count): for the record only.
         let oven_weighed: std::cell::Cell<Option<(f64, f64)>> = std::cell::Cell::new(None);
         let weigh = ways::Ways::new(self, ctx, &hh, &stores, &costs);
+        // The good they would make a little of this season to see what it is good for (slice B05).
+        let curious_good = OnceCell::new();
         let best_make = |def: usize,
                          _blocked: &[usize]|
          -> Result<MakeOption, (Reason, Option<usize>)> {
@@ -6848,7 +6825,8 @@ impl Population {
                 .and_then(|k| catalog.skills.get(k))
                 .map_or(1.0, |k| interpolate(&k.speed, level))
                 * capacity
-                * a.rate;
+                * a.rate
+                * worth::work_factor(catalog, &stores, a);
             if speed <= 0.0 {
                 return Err((Reason::TooYoung, None));
             }
@@ -6960,7 +6938,8 @@ impl Population {
                 // Its need is the need of the tool it serves for, made the way the household
                 // makes that one (M7d slice CE).
                 let served = make::served(goods, out);
-                let need = tool_need.get(served).copied().unwrap_or(0.0);
+                let need = tool_need.get(served).copied().unwrap_or(0.0)
+                    * want_shares.get(served).copied().unwrap_or(1.0);
                 let sale = for_sale.get(out).copied().unwrap_or(0.0);
                 let way = ways
                     .get(served)
@@ -7084,6 +7063,19 @@ impl Population {
                     },
                     want_kcal / per_unit,
                 )
+            } else if let Some(units) = self.lot_to_see(
+                ctx,
+                &hh,
+                (def, r),
+                (held_of(out), waiting),
+                &|g| {
+                    tool_material.get(g).is_none_or(|&kg| kg <= 0.0)
+                        && build_need.get(g).is_none_or(|&kg| kg <= 0.0)
+                },
+                &curious_good,
+            ) {
+                let points = params.knowledge.trying.w_least;
+                (MakeWorth::Curious { points }, units)
             } else {
                 return Err((Reason::NotNeeded, None));
             };
@@ -7181,6 +7173,10 @@ impl Population {
                         kcal: half * need / (1.0 - need).max(1e-9) / units,
                     }
                 }
+                // Made to meet a want, or for what does: worth the share of that it leaves.
+                MakeWorth::Tool { tool, need } if worth::meets_want(catalog, tool) => {
+                    MakeWorth::Served { share: need }
+                }
                 worth => worth,
             };
             let worth = match worth {
@@ -7209,7 +7205,8 @@ impl Population {
             // household fewer hours a unit, is the one offered. A tool the household needs has its
             // way already, and a batch whose days are past is only opened, its cost spent.
             let settled = waiting > 0.0
-                || (out_good.tool.is_some() && matches!(worth, MakeWorth::Tool { .. }));
+                || (out_good.tool.is_some()
+                    && matches!(worth, MakeWorth::Tool { .. } | MakeWorth::Served { .. }));
             if let (false, Some(p), Some(ri)) = (settled, person, a.recipe) {
                 let per = r
                     .outputs
@@ -7265,6 +7262,12 @@ impl Population {
             best_make: &best_make,
             makes_tool: &makes_tool,
             knows: &|t| self.people.get(h).is_some_and(|p| p.knows(t)),
+            work: &|a: usize| {
+                catalog
+                    .activities
+                    .get(a)
+                    .map_or(1.0, |a| worth::work_factor(catalog, &stores, a))
+            },
         };
         let trying = || self.try_option(ctx, h, &hh, &stores, kcal_day);
         // Taking from another household's store (M4b slice AA, ADR-0015 §2): the person's moral
@@ -8690,9 +8693,10 @@ impl Population {
                     if let (Some(d), Target::Field(field)) = (def.as_ref(), p.act.target)
                         && let Some(task) = d.task
                     {
-                        let eff = interpolate(&params.capacity_by_age, p.age_years(now)) * d.rate;
-                        let hours = f64::from(minutes) / 60.0 * eff;
                         let (who, household) = (p.id, p.household);
+                        let eff = interpolate(&params.capacity_by_age, p.age_years(now)) * d.rate;
+                        let eff = eff * self.work_factor_of(ctx, household, d);
+                        let hours = f64::from(minutes) / 60.0 * eff;
                         self.field_work(ctx, who, household, field, task, hours);
                         // Where they shed while they work (ADR-0021 §4).
                         self.note_worked(ctx, who, field, f64::from(minutes) / 60.0);
@@ -9220,7 +9224,8 @@ impl Population {
         let level = skill.map_or(0.0, |(k, _)| p.skill(k));
         let speed = skill.map_or(1.0, |(_, s)| interpolate(&s.speed, level))
             * interpolate(&params.capacity_by_age, p.age_years(now))
-            * def.rate;
+            * def.rate
+            * self.work_factor_of(ctx, household, def);
         let quality = skill.map_or(1.0, |(_, s)| interpolate(&s.quality, level));
         let reserve_ok = may_eat_reserve(p, now, params);
         let protected = if reserve_ok {
@@ -10125,10 +10130,15 @@ impl Population {
             .unwrap_or(0.0)
             .max(0.0);
         // What its season's water and its soil allow, fixed once the crop is ripe (ADR-0012
-        // §2-3).
+        // §2-3), with what the goods its household holds do for it (slice B05).
+        let aid = worth::crop_aid(
+            ctx.catalog,
+            &x.stores,
+            usize::from(ctx.land.fields[fi].crop),
+        );
         let allow = ctx
             .land
-            .allowance(ctx.land_params, &ctx.land.fields[fi], crop);
+            .allowance(ctx.land_params, &ctx.land.fields[fi], crop, aid);
         let done = ctx.land.fields[fi].work(crop, task, hours, now.day_index(), allow, seed, now);
         let mut stubble = None;
         // What reaping left lies on the field for gleaning (research 08-22), as the stock of the

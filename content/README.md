@@ -509,7 +509,7 @@ and when it is lost are decided at run time. Nothing in content says when a tech
 | `requires` | Its prerequisites as alternative routes, each a list of technique ids: `[["a", "b"], ["c"]]` is a and b, or c. `[]` for none. Someone finds it only if they know one route wholly. |
 | `tried_in`, `needs`, `e50_h` | For discovery (slice N): the activities whose practice counts toward finding it (a share of their hours, `knowledge.experiment_share`), the goods a household must hold to find it at its everyday work, and the qualified hours at which half of those trying have found it. For a session of trying (slice B30) a handful of each good will do: held, fetched by those who know where it lies, or, if it is a material or a fuel, made in at most three makings one after another by recipes whose main product it is, that someone at home knows, with any fixed tool they ask standing there. Name work people do before they know the technique, and some of it work most of them do: at work only a few do, or only once they know it, it is hardly ever found. Curiosity, too, turns only to what is tried in work the household did this season or last. |
 | `[answers]` `spoilage` | The household problem it answers, which draws people to try toward it: goods whose loss to spoiling it would prevent (good ids; `[]` for none). |
-| `[answers]` `activities`, `goods`, `hazards` | Content API 250 (slice B06): the other troubles it might ease, each optional: works that eat a household's hours (activity ids), goods it needs and goes without (good ids), and harms that come on it (`fire`, `flood`, `illness`, `hunger`). Which of a household's troubles a person tries at is a draw, each as likely as it presses hard (slice B30), and which of its answers they happen on is another: an answer says what the trouble is, never what is worth finding. Name a trouble people have before they know the technique, in goods and works they know (an axe they go without), never what the technique makes nor what should follow from it; two techniques may answer the same want, as copper, the bloomery and forging all do the want of an axe. The people profile's `[knowledge.trying]` says how much of a trouble is felt, how often it is tried at, and what share of trying is for curiosity's sake or comes to nothing. |
+| `[answers]` `activities`, `goods`, `hazards`, `wants` | Content API 250 (slice B06): the other troubles it might ease, each optional: works that eat a household's hours (activity ids), goods it needs and goes without (good ids), harms that come on it (`fire`, `flood`, `illness`, `hunger`), and (content API 251, slice B05) wants of theirs that go unmet (want ids), which press by the hours a year they are worth, for each person who goes without, beside a year's work, and not at all while food is short. Which of a household's troubles a person tries at is a draw, each as likely as it presses hard (slice B30), and which of its answers they happen on is another: an answer says what the trouble is, never what is worth finding. Name a trouble people have before they know the technique, in goods and works they know (an axe they go without), never what the technique makes nor what should follow from it; two techniques may answer the same want, as copper, the bloomery and forging all do the want of an axe. The people profile's `[knowledge.trying]` says how much of a trouble is felt, how often it is tried at, and what share of trying is for curiosity's sake or comes to nothing. |
 | `learn_h` | Hours of work beside someone who knows it that teach it. |
 | `upbringing` | Children learn it at home: a child not yet grown, in a household where someone knows it, learns it on reaching the youngest age of the work it gates, or in the year before growing up if the work comes later. |
 
@@ -528,7 +528,7 @@ The people profile's `[knowledge]` table (every value a tuning value):
 | `find_scale` | Content API 250 (slice B06; 0.01 to 1,000, 1 when left out): what every technique's `e50_h` is divided by. The core's 6 lets a world of hundreds stand for the wider one each craft's hours were authored for. A world's own pace of finding (0.1 to 100, the observer's) multiplies it. |
 | `w_try` | Utility points for a session of trying at a trouble as pressing as any. |
 | `try_gap_days` | Least days between one person's sessions of trying at a trouble just felt. |
-| `[knowledge.trying]` | Content API 250 (slice B06), what turns people to trying. `least_share`, `least_work_share`: the share of a household's life a trouble must take, and the share of its work one kind of work must take, to be felt at all. `hard_share`: the share at which a trouble presses as hard as any; between, in proportion. `hard_gap_days`, `w_least`: days between sessions there, and points of a session at a trouble just felt. `lack_share`: what going without a needed good all season comes to. `curious_share`: the share of sessions that answer no trouble, tried at the work the household did last season: a draw among all it might find there, whatever the hours each work takes. `blind_share`: the share of the rest spent on what cannot be done yet, which come to nothing. |
+| `[knowledge.trying]` | Content API 250 (slice B06), what turns people to trying. `least_share`, `least_work_share`: the share of a household's life a trouble must take, and the share of its work one kind of work must take, to be felt at all. `hard_share`: the share at which a trouble presses as hard as any; between, in proportion. `hard_gap_days`, `w_least`: days between sessions there, and points of a session at a trouble just felt. `lack_share`: what going without a needed good all season comes to. `curious_share`: the share of sessions that answer no trouble, tried at the work the household did last season: a draw among all it might find there, whatever the hours each work takes; and (slice B05) the share of seasons a household is curious about something it knows how to make, and makes a kilogram of it if it has none, to see what it is good for: a material or a fuel, by hand and from what lies at home. `blind_share`: the share of the rest spent on what cannot be done yet, which come to nothing. |
 | `watch_m` | How far, metres (0 to 1,000; 0, never), someone at another settlement's hearth or a seller's door there sees its people at work well enough to come to know of a technique the work needs (content API 58, M5b slice AR). Awareness only. |
 
 The core pack has thirteen techniques. Ten are the founders' repertoire of today's work, known by
@@ -1548,8 +1548,14 @@ so there.
 
 Something people want beyond food, fuel, tools and a roof: `name`; `hours_per_year`, what meeting it whole
 is worth in the holder's own hours (above 0, at most 2,000); `per`, `person` or `household`; and `needs`,
-techniques one of the household must know, all of them, to have it (optional). **Compiled only**: nobody
-wants anything by it until the kernel reads the effect `serve` (slice B05).
+techniques one of the household must know, all of them, to have it (optional). A household weighs one more
+good that meets it (the effect `serve`; content API 251, slice B05) at the want's hours a year, for each
+person it serves who went without, times ln(1 + `quality`) (less for those who had one already), times how
+safe its food is, over the good's mean life. How safe is 1 with food to the next harvest and 0 from three
+quarters of that down. What the household holds counts first, and nothing is weighed that it neither holds
+nor has heard how to make, and that no neighbour offers and nobody ever sold there. It makes one, and fetches
+what that is made of, for the share of the worth its own work leaves; it buys one for no more than the worth;
+and where nobody offers any, one who cannot make it is known to want it at its worth, for a maker to make.
 
 ### What goods do: `[[effect]]`, `look` and `field`
 
@@ -1558,7 +1564,7 @@ A good may say what it does by a **verb** the kernel reads, from a closed list, 
 
 | Verb | What it does | Target |
 |---|---|---|
-| `serve` | meets a want | a want |
+| `serve` | meets a want: `amount`, how many people one of the good serves (for a household's want, what share of it), at its `quality` | a want |
 | `work` | an activity goes faster | an activity |
 | `season`, `soil` | a crop grows better; its ground is fed | a crop |
 | `health` | a named risk is lower | the risk's name |
@@ -1568,18 +1574,32 @@ A good may say what it does by a **verb** the kernel reads, from a closed list, 
 | `hands` | works with no person at it | an activity |
 
 **`know` is read** (content API 250, slice B06), though nobody sets out to get a good for it yet, and no good
-has it. The others are not, so a good that uses one is refused (E3012); the slice that first reads a verb adds it
-to `LIVE` in `civ-agents/src/effects.rs`. A good with an effect is a tool with `per_worker = 0`: held and
-worn as a tool, wanted for no work. `look` (one lowercase word) is what the observer may draw a good
-as. `field` (10 to 1,000 m, a tool only) is the longest side of a field it lets a household work. No rule
-reads either yet.
+has it. **`serve` is read** (content API 251, slice B05): people want, make, keep and trade the goods that
+meet their wants, garments and blankets first. The others are not, so a good that uses one is refused
+(E3012); the slice that first reads a verb adds it to `LIVE` in `civ-agents/src/effects.rs`. A good with
+an effect is a tool with `per_worker = 0`: held as a tool, wanted for no work and worn by none, so it
+wears out by its `half_life_days` alone: give it one. `look` (one lowercase word) is what the observer
+may draw a good as. `field` (10 to 1,000 m, a tool only) is the longest side of a field it lets a
+household work. No rule reads either yet.
 
 ### The later pack
 
-Skills nobody arrives with: textiles, machining, chemistry, electrical work, medicine and computing. One
-invention, **plaited sacks**: reeds and grass plaited in one recipe into a store that keeps 30 kg of
-grain as a raised floor would, for less work and fewer years than a pot. Found, slowly, by those who
-cut reeds.
+Skills nobody arrives with: textiles, machining, chemistry, electrical work, medicine and computing. And
+inventions, none of which anyone brings:
+
+- **Plaited sacks**: reeds and grass plaited in one recipe into a store that keeps 30 kg of grain as a
+  raised floor would, for less work and fewer years than a pot. Found, slowly, by those who cut reeds.
+- **Cordage**, **hand spinning** and **weaving** (slice B05): bast stripped from cut reeds, twisted into
+  cord, spun into yarn, woven into cloth, and that made into garments and blankets. Each is found at the
+  work of the one before, the first by those who cut reeds; and each answers the want below.
+
+The want is **warmth and dress**: 150 hours a year for each person, met by a garment each or a blanket
+between two. A practised hand takes some 56 hours over a garment from the cut stems and 100 over a
+blanket, a beginner nearly twice that. A comfort: it makes nobody healthier.
+
+- **Soap** (slice B05): tallow boiled with ash, found by those who render tallow for lamps. It meets the
+  want **cleanliness**, 24 hours a year for each person, and is a comfort too. It is rare until there are
+  beasts to slaughter: a kilogram of tallow takes twenty of game.
 
 ## Planned kinds
 

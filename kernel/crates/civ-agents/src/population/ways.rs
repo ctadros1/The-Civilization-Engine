@@ -37,6 +37,8 @@ pub(crate) struct Ways<'a, 'c> {
     workable: RefCell<BTreeMap<usize, bool>>,
     /// By good and how many steps back it was priced.
     prices: RefCell<BTreeMap<(usize, u32), Option<f64>>>,
+    /// The tools that serve for each tool and the recipes that make each good.
+    lookup: make::Lookup<'a>,
 }
 
 impl<'a, 'c> Ways<'a, 'c> {
@@ -58,6 +60,7 @@ impl<'a, 'c> Ways<'a, 'c> {
             own: OnceCell::new(),
             workable: RefCell::default(),
             prices: RefCell::default(),
+            lookup: make::Lookup::of(ctx.catalog),
         }
     }
 
@@ -73,11 +76,21 @@ impl<'a, 'c> Ways<'a, 'c> {
     /// is worth, at the skill of the best of the household who know its technique and are of an age
     /// to work it: `None` where nobody is.
     fn pace(&self, r: &RecipeDef) -> Option<(f64, f64)> {
+        // A way nobody at home knows has none, whoever's age its work asks: most of the catalogue's
+        // are, so it is asked before anything is read of them (an exact cut, ADR-0028 §1).
+        let unknown = |t| !self.pop.household_knows(&self.hh.members, t);
+        if r.technique.is_some_and(unknown) {
+            return None;
+        }
         // At a workshop hired hands may do what none of its owners is of an age for.
         let hired = self.holder != self.hh.id;
-        let ages: Vec<_> = works(self.ctx.catalog, r)
-            .map(|a| a.min_age_years..=a.max_age_years)
-            .collect();
+        let ages: Vec<_> = if hired {
+            Vec::new()
+        } else {
+            works(self.ctx.catalog, r)
+                .map(|a| a.min_age_years..=a.max_age_years)
+                .collect()
+        };
         let of_age = |p: &Person| {
             hired || ages.is_empty() || {
                 let age = p.age_years(self.ctx.now);
@@ -140,11 +153,13 @@ impl<'a, 'c> Ways<'a, 'c> {
         };
         let price = price.or_else(|| {
             let back = depth.checked_sub(1)?;
-            self.ctx
-                .catalog
-                .recipes
+            let recipes = &self.ctx.catalog.recipes;
+            // Those that make it first, in the catalogue's order; content gives every output an
+            // amount above nothing.
+            self.lookup
+                .makers(g)
                 .iter()
-                .filter(|r| r.outputs.first().is_some_and(|&(o, _)| o == g))
+                .filter_map(|&r| recipes.get(r))
                 .filter_map(|r| self.hours_at(r, g, (full_batch(r), self.holder), back, None))
                 .reduce(f64::min)
         });
@@ -313,7 +328,8 @@ impl Ways<'_, '_> {
             .and_then(|k| Some(interpolate(&catalog.skills.get(k)?.speed, p.skill(k))))
             .unwrap_or(1.0)
             * hands.capacity
-            * a.rate;
+            * a.rate
+            * super::worth::work_factor(catalog, self.stores, a);
         let mut units =
             make::units_from_inputs(r, hands.have).min(make::units_in(r, longest, speed));
         if r.kwh_per_unit > 0.0 {
@@ -359,30 +375,46 @@ impl Population {
             }
             _ => f64::INFINITY,
         };
+        // The recipes it knows, and the work it knows that takes tools of its own, each by index in
+        // the catalogue's order and read off it once, for every tool it lacks and every way a tool
+        // is weighed against (an exact cut, ADR-0028 §1).
+        let ways_once = OnceCell::new();
+        let known_ways = || {
+            ways_once.get_or_init(|| {
+                (0..catalog.recipes.len())
+                    .filter(|&r| known(catalog.recipes[r].technique))
+                    .collect::<Vec<usize>>()
+            })
+        };
+        let work_once = OnceCell::new();
+        let known_work = || {
+            work_once.get_or_init(|| {
+                catalog
+                    .activities
+                    .iter()
+                    .filter(|a| !a.tools.is_empty() && known(a.technique))
+                    .collect::<Vec<_>>()
+            })
+        };
         for (t, want) in wants.iter_mut().enumerate().filter(|(_, w)| **w > 0.0) {
             if goods.get(t).is_none_or(|d| {
                 d.tool.is_none() || d.power.is_some() || d.telegraph.is_some() || d.light.is_some()
             }) {
                 continue;
             }
-            let held: f64 = make::serving(goods, t)
+            let held: f64 = weigh
+                .lookup
+                .serving(t)
                 .map(|g| stores.get(g).copied().unwrap_or(0.0).max(0.0))
                 .sum();
             let used = |r: &RecipeDef| r.tools.contains(&t);
-            if held >= decide::MIN_TOOL
-                || !catalog.recipes.iter().any(used)
-                || catalog
-                    .activities
-                    .iter()
-                    .any(|a| a.tools.contains(&t) && known(a.technique))
-            {
+            if held >= decide::MIN_TOOL || known_work().iter().any(|a| a.tools.contains(&t)) {
                 continue;
             }
-            let mut uses = catalog
-                .recipes
+            let mut uses = known_ways()
                 .iter()
-                .enumerate()
-                .filter(|(_, r)| used(r) && known(r.technique))
+                .map(|&ri| (ri, &catalog.recipes[ri]))
+                .filter(|(_, r)| used(r))
                 .peekable();
             if uses.peek().is_none() {
                 continue;
@@ -391,13 +423,14 @@ impl Population {
                 let Some(&(out, _)) = r.outputs.first() else {
                     return false;
                 };
-                let others: Vec<usize> = (0..catalog.recipes.len())
+                let others: Vec<usize> = known_ways()
+                    .iter()
+                    .copied()
                     .filter(|&o| {
                         let x = &catalog.recipes[o];
                         o != ri
                             && x.outputs.first().is_some_and(|&(g, a)| g == out && a > 0.0)
                             && !used(x)
-                            && known(x.technique)
                             && weigh.at_hand(o)
                     })
                     .collect();
@@ -473,7 +506,7 @@ impl Weigh for Ways<'_, '_> {
         self.ctx.catalog.recipes.get(r).is_some_and(|r| {
             crew_of(goods, r) <= 1
                 && r.tools.iter().all(|&t| {
-                    make::tools_for(goods, t, &held) >= decide::MIN_TOOL
+                    make::tools_for_by(goods, &self.lookup, t, &held) >= decide::MIN_TOOL
                         || self.pop.place_filled(self.ctx, self.holder, r, t)
                 })
                 && self.pop.turns(self.ctx, self.holder, r)

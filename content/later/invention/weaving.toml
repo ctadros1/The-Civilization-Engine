@@ -1,0 +1,120 @@
+# Cloth on a loom of poles and stone weights, and the two things a household first makes of it: a
+# garment and a blanket. The loom is taken down between cloths and is not counted.
+#
+# The garment is the coarsest that dresses someone. Research 07-07 §2.3 works a tunic of 2.5 m² at ten
+# fine threads a centimetre: 5,500 m of thread and 242 hours by spindle, 183 of them spinning. Nobody
+# begins there. A wrap needs no cutting or sewing: 2 m² at five threads a centimetre each way and
+# 300 tex is 2,200 m, 0.66 kg, and some 56 hours of a practised hand from cut stems to dress, 100 of a
+# beginner's. It wears out by half in a year and serves a year and a half on average; 0.5 to 2 main
+# garments a year were made or bought in low-income homes, and Cato gave a tunic and
+# a cloak every two years (07-07 §3).
+#
+# A blanket covers two, for longer, and warms them only at night: half as good to each. It takes
+# nearly twice the cloth, so an hour spent on either brings much the same.
+#
+# Found by those who spin or plait. Nobody arrives with it. The figures not cited are tuning values.
+kind = "invention"
+id = "later:invention/weaving"
+
+[technique]
+id = "later:technique/weaving"
+name = "Weaving"
+can = "set up a loom and weave cloth"
+domain = "later:skill/textiles"
+requires = [["later:technique/hand_spinning"]]
+tried_in = ["later:activity/spin_yarn", "later:activity/plait_sack"]
+needs = ["later:good/yarn"]
+e50_h = 10000.0
+learn_h = 100.0
+upbringing = true
+
+[technique.answers]
+spoilage = []
+wants = ["later:want/warmth_and_dress"]
+
+# Coarse tabby, 330 g a square metre.
+[[good]]
+id = "later:good/cloth"
+name = "Cloth"
+purpose = "material"
+half_life_days = 730.0
+sheltered_half_life_days = 3650.0
+
+[[good]]
+id = "later:good/garment"
+name = "Garment"
+purpose = "tool"
+half_life_days = 365.0
+look = "garment"
+
+# Held as a tool that no work wants, so it wears by the days alone: these hours are never read.
+[good.tool]
+life_h = 1000.0
+per_worker = 0.0
+fixed = false
+
+[[good.effect]]
+verb = "serve"
+target = "later:want/warmth_and_dress"
+amount = 1.0
+
+[[good]]
+id = "later:good/blanket"
+name = "Blanket"
+purpose = "tool"
+half_life_days = 547.0
+look = "blanket"
+
+[good.tool]
+life_h = 1000.0
+per_worker = 0.0
+fixed = false
+
+[[good.effect]]
+verb = "serve"
+target = "later:want/warmth_and_dress"
+amount = 2.0
+quality = 0.5
+
+# Three square metres to the kilogram at a quarter of a square metre an hour (research 07-07 §2.2: 0.1
+# to 0.5), and six hours of setting up the loom, a share of its 4 to 20 for a cloth of a kilogram or
+# more.
+[[recipe]]
+id = "later:recipe/weave_cloth"
+name = "Weave cloth"
+doing = "weaving"
+unit_h = 18.0
+inputs = [{ good = "later:good/yarn", amount = 1.0 }]
+outputs = [{ good = "later:good/cloth", amount = 1.0 }]
+
+[recipe.work]
+par = 2.2
+
+# Hemmed, wrapped and tied with a cord: a beginner's is as good as anyone's, so it takes no skill.
+[[recipe]]
+id = "later:recipe/make_garment"
+name = "Make a garment"
+doing = "making a garment"
+skill = ""
+unit_h = 3.0
+inputs = [
+  { good = "later:good/cloth", amount = 0.66 },
+  { good = "later:good/cordage", amount = 0.05 },
+]
+outputs = [{ good = "later:good/garment", amount = 1.0 }]
+
+[recipe.work]
+par = 1.5
+
+# Two widths joined, 3.6 m² in all.
+[[recipe]]
+id = "later:recipe/make_blanket"
+name = "Make a blanket"
+doing = "making a blanket"
+skill = ""
+unit_h = 4.0
+inputs = [{ good = "later:good/cloth", amount = 1.2 }]
+outputs = [{ good = "later:good/blanket", amount = 1.0 }]
+
+[recipe.work]
+par = 1.5

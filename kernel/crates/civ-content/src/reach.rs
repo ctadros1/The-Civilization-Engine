@@ -413,7 +413,7 @@ fn wanted(
                 toward(catalog, known, &mut out, &mut followed, fuel, 0);
             }
         }
-        // What a store is made of is brought home, never made (until B03).
+        // What a store is made of is brought home; what of it is made is not followed here.
         if d.store.is_some() && made_here(g) {
             out[g] = true;
             for r in &catalog.recipes {
@@ -581,7 +581,7 @@ fn costed(catalog: &Catalog, land: &LandParams) -> Vec<bool> {
     }
     let grown = civ_agents::value::grown_costs(&catalog.crops, n, 1.0, 0, &|_| 0.0);
     let mut costs = civ_agents::value::own_costs(catalog, &|_| Some(0.5), &brought, &grown);
-    civ_agents::value::food_by_energy(&catalog.goods, &mut costs);
+    civ_agents::value::food_by_energy(&catalog.goods, &mut costs, &|_| true);
     costs.iter().map(Option::is_some).collect()
 }
 
@@ -941,7 +941,8 @@ impl Reach {
                         && !d.answers_spoilage.iter().any(|&g| want[g])
                         && !d.answers.goods.iter().any(|&g| want[g])
                         && !d.answers.activities.iter().any(|&a| worth_doing(a))
-                        && d.answers.hazards.is_empty(),
+                        && d.answers.hazards.is_empty()
+                        && d.answers.wants.is_empty(),
                 }
             })
             .collect();

@@ -1,0 +1,65 @@
+# Soft soap of tallow boiled with a lye of wood ash. The research gives no recipe and no hours: its
+# amounts are authoring priors by what fat and ash hold, and its hours tuning values.
+#
+# It will be rare. A kilogram of tallow takes twenty of game, some thirty hours' hunting, until there
+# are beasts to slaughter; whoever makes soap must know how to render it for lamps, and pick the ash
+# out of the household's own heap. So soap is made by those with meat to spare, or not at all.
+#
+# Found by those who render tallow, where fat, fire and ash meet. Nobody arrives with it.
+kind = "invention"
+id = "later:invention/soap"
+
+[technique]
+id = "later:technique/soap_boiling"
+name = "Soap boiling"
+can = "boil tallow with ash lye into soap"
+domain = "later:skill/chemistry"
+requires = [["core:technique/lamps"]]
+tried_in = ["core:activity/render_tallow"]
+needs = ["core:good/tallow"]
+e50_h = 10000.0                  # half what lamps ask: the fat is already to hand
+learn_h = 20.0
+upbringing = true
+
+[technique.answers]
+spoilage = []
+wants = ["later:want/cleanliness"]
+
+# A piece of a quarter of a kilogram, what one person washes with. It is used up by the days: half of
+# it in half a year, a third to half a kilogram a person a year, against the 1.3 kg of a bare
+# subsistence basket in a trading economy (research 08-15 §2.4).
+[[good]]
+id = "later:good/soap"
+name = "Soap"
+purpose = "tool"
+half_life_days = 180.0
+look = "soap"
+
+# Held as a tool that no work wants, so it wears by the days alone: these hours are never read.
+[good.tool]
+life_h = 1000.0
+per_worker = 0.0
+fixed = false
+
+[[good.effect]]
+verb = "serve"
+target = "later:want/cleanliness"
+amount = 1.0
+
+# Three parts of tallow in five, the rest water and lye; two kilograms of ash for each of fat. The
+# leaching, the fire and the stirring are an hour a piece.
+[[recipe]]
+id = "later:recipe/boil_soap"
+name = "Boil soap"
+doing = "boiling soap"
+skill = ""                       # soft soap forgives a beginner: what it costs is its fat
+unit_h = 1.0
+inputs = [
+  { good = "core:good/tallow", amount = 0.15 },
+  { good = "core:good/ash", amount = 0.3 },
+  { good = "core:good/firewood", amount = 1.0 },
+]
+outputs = [{ good = "later:good/soap", amount = 1.0 }]
+
+[recipe.work]
+par = 2.2

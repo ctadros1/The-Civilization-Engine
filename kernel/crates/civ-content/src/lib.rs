@@ -63,7 +63,7 @@ pub use start::StartDef;
 /// Version of the authoring format this build understands.
 pub const CONTENT_SCHEMA: u32 = 1;
 /// Version of the kernel's content API (which kinds and meanings exist).
-pub const KERNEL_CONTENT_API: u32 = 250;
+pub const KERNEL_CONTENT_API: u32 = 251;
 /// The base pack. It names no other pack's ids (E2007), and the rules for what a pack adds (E3009
 /// to E3011) are only reported for it ([`reach::Reach`]).
 pub const CORE_PACK: &str = "core";
@@ -1299,6 +1299,11 @@ fn resolve(
     }
     activities.sort_by(|a, b| a.id.cmp(&b.id));
     let activity_index = |id: &str| activities.iter().position(|a| a.id == id);
+    // The wants a technique answers, by their place once compiled, which is by id
+    // ([`resolve_effects`]).
+    let mut want_ids: Vec<&str> = parsed.wants.iter().map(|d| d.file.id.as_str()).collect();
+    want_ids.sort_unstable();
+    let want_index = |id: &str| want_ids.iter().position(|w| *w == id);
     let mut techniques = Vec::new();
     for d in &parsed.techniques {
         let f = &d.file;
@@ -1345,6 +1350,12 @@ fn resolve(
                     .iter()
                     .map(|g| ("answers.goods", g, good_index(g).is_some())),
             )
+            .chain(
+                f.answers
+                    .wants
+                    .iter()
+                    .map(|w| ("answers.wants", w, want_index(w).is_some())),
+            )
         {
             if !found {
                 missing(c, parsed, &d.rel, field, id);
@@ -1352,7 +1363,13 @@ fn resolve(
             }
         }
         if ok {
-            techniques.extend(f.def(&skill_index, &technique_index, &activity_index, &good_index));
+            techniques.extend(f.def(
+                &skill_index,
+                &technique_index,
+                &activity_index,
+                &good_index,
+                &want_index,
+            ));
         }
     }
     techniques.sort_by(|a, b| a.id.cmp(&b.id));

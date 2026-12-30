@@ -1,0 +1,68 @@
+# Fibre stripped from cut stems and twisted into cord by hand: the first step toward cloth, and older
+# than it (research 07-07 §5.2: cord of bark fibre some 50,000 years old, cloth of tree bast at
+# Çatalhöyük about 6700-6500 BCE). The land has no flax or lime trees of its own yet, so the fibre
+# comes of the reeds and tall grass people cut for roofs. The research gives no hours for stripping by
+# hand: both rates are tuning values.
+#
+# Found by those who cut reeds, at that work or by trying, as plaiting is. Nobody arrives with it.
+kind = "invention"
+id = "later:invention/cordage"
+
+[technique]
+id = "later:technique/cordage"
+name = "Bast and cord"
+can = "strip fibre from stems and twist it into cord"
+domain = "later:skill/textiles"
+requires = []
+tried_in = ["core:activity/cut_reeds"]
+needs = ["core:good/thatch"]
+e50_h = 2000.0                   # a near technique, as drying and plaiting are
+learn_h = 20.0
+upbringing = true
+
+[technique.answers]
+spoilage = []
+wants = ["later:want/warmth_and_dress"]
+
+# Long fibre from the outside of the stem. Dry, it keeps for years; left out, it rots as thatch does.
+[[good]]
+id = "later:good/bast"
+name = "Bast fibre"
+purpose = "material"
+half_life_days = 730.0
+sheltered_half_life_days = 3650.0
+
+[[good]]
+id = "later:good/cordage"
+name = "Cord"
+purpose = "material"
+half_life_days = 730.0
+sheltered_half_life_days = 3650.0
+
+# Four kilograms of stems for one of fibre: soaking takes days but nobody's hours; stripping and
+# scraping take ten.
+[[recipe]]
+id = "later:recipe/strip_bast"
+name = "Strip bast"
+doing = "stripping bast"
+skill = ""                       # strength and patience: a beginner is as quick
+unit_h = 10.0
+inputs = [{ good = "core:good/thatch", amount = 4.0 }]
+outputs = [{ good = "later:good/bast", amount = 1.0 }]
+
+[recipe.work]
+par = 2.2
+min_age_years = 10.0
+
+[[recipe]]
+id = "later:recipe/twist_cord"
+name = "Twist cord"
+doing = "twisting cord"
+skill = ""
+unit_h = 8.0
+inputs = [{ good = "later:good/bast", amount = 1.1 }]
+outputs = [{ good = "later:good/cordage", amount = 1.0 }]
+
+[recipe.work]
+par = 1.5                        # done sitting
+min_age_years = 8.0

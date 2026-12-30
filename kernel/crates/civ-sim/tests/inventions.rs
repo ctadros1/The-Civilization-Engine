@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use civ_agents::build;
+use civ_agents::params::Answers;
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_schema::SAVE_EXTENSION;
@@ -215,10 +216,18 @@ fn what_nobody_knows_changes_no_life() {
     let mut without = world(5, &core_alone());
     let mut with = world(5, content());
     // Nobody tries at anything: with one more thing to come upon, what someone tries at is drawn
-    // from one more (slice B06), which is a life changed by trying, not by the pack lying there.
+    // from one more (slice B06), which is a life changed by trying, not by the pack lying there. Nor
+    // does the later pack answer any trouble: a session worth nothing is still one choice more.
     for sim in [&mut without, &mut with] {
-        let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
+        let rules = sim.rules_mut_for_tests().expect("rules");
+        let k = &mut rules.people.knowledge;
         (k.w_try, k.trying.w_least) = (0.0, 0.0);
+        let techniques = &mut rules.catalog.techniques;
+        for d in techniques.iter_mut().filter(|d| d.id.starts_with("later:")) {
+            d.answers_spoilage = Vec::new();
+            d.answers = Answers::default();
+            d.tried_in = Vec::new();
+        }
     }
     let day = |without: &mut Sim, with: &mut Sim| {
         without.advance_minutes(24 * 60).expect("advances");

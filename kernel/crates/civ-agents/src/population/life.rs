@@ -15,7 +15,7 @@
 
 use super::*;
 use crate::demography::{
-    DAYS_PER_MONTH, Draw, conception_chance, couple_score, daily_from_monthly, death_today,
+    DAYS_PER_MONTH, Draw, conception_chance, couple_score, daily_from_monthly, death_today_scaled,
     fecundity, inherit_traits, life_rng, minutes_of_days, pick_name, pick_softmax,
     pregnancy_course, recovery_days, too_close,
 };
@@ -425,7 +425,9 @@ impl Population {
             };
             let (age, d) = (p.age_years(now), depleted(p, now, params));
             let u = life_rng(ctx.seed, id, day, Draw::Death).next_f64();
-            let natural = death_today(&params.mortality, age, d, u);
+            // What their household holds against illness and accident (slice B05).
+            let spared = self.health_factor(ctx, p.household, crate::effects::BASELINE_RISK);
+            let natural = death_today_scaled(&params.mortality, age, d, u, spared);
             // A blessing or a curse moves their own chance of illness or accident (M4c slice AJ):
             // the same draw against it, and what it turned is noted.
             let cause = match self.influences.luck(id, day) {
@@ -436,7 +438,7 @@ impl Population {
                         age,
                         d,
                         u,
-                        luck.harm(),
+                        luck.harm() * spared,
                     );
                     if moved.is_some() != natural.is_some() {
                         self.note_turned(ctx, id, luck, None);

@@ -154,9 +154,9 @@ pub fn picked_costs(
     out
 }
 
-/// Food a household cannot get itself (provisions carried in) is worth what the same energy
-/// costs it in its cheapest food: fills in those costs, by energy.
-pub fn food_by_energy(goods: &[crate::params::GoodDef], costs: &mut [Option<f64>]) {
+/// Hours a kilocalorie costs a household in the cheapest food it has a cost for (`costs`); `None`
+/// where it has none.
+pub fn hours_per_kcal(goods: &[crate::params::GoodDef], costs: &[Option<f64>]) -> Option<f64> {
     use crate::params::GoodUse;
     let per_kcal = goods
         .iter()
@@ -164,11 +164,23 @@ pub fn food_by_energy(goods: &[crate::params::GoodDef], costs: &mut [Option<f64>
         .filter(|(d, _)| d.purpose == GoodUse::Food && d.kcal_per_kg > 0.0)
         .filter_map(|(d, c)| c.map(|c| c / d.kcal_per_kg))
         .fold(f64::INFINITY, f64::min);
-    if !per_kcal.is_finite() {
+    per_kcal.is_finite().then_some(per_kcal)
+}
+
+/// Food a household cannot get itself (provisions carried in) is worth what the same energy
+/// costs it in its cheapest food: fills in those costs, by energy, of the foods there are any of
+/// `to_be_had`.
+pub fn food_by_energy(
+    goods: &[crate::params::GoodDef],
+    costs: &mut [Option<f64>],
+    to_be_had: &dyn Fn(usize) -> bool,
+) {
+    use crate::params::GoodUse;
+    let Some(per_kcal) = hours_per_kcal(goods, costs) else {
         return;
-    }
-    for (d, c) in goods.iter().zip(costs.iter_mut()) {
-        if d.purpose == GoodUse::Food && d.kcal_per_kg > 0.0 && c.is_none() {
+    };
+    for (g, (d, c)) in goods.iter().zip(costs.iter_mut()).enumerate() {
+        if d.purpose == GoodUse::Food && d.kcal_per_kg > 0.0 && c.is_none() && to_be_had(g) {
             *c = Some(per_kcal * d.kcal_per_kg);
         }
     }
@@ -210,6 +222,9 @@ pub fn own_costs_turned(
     grown: &[Option<f64>],
 ) -> Vec<Option<f64>> {
     let n = catalog.goods.len();
+    // The recipes a round goes through, in the catalogue's order: all in the first, and after it
+    // only those it knows (an exact cut, ADR-0028 §1: the others give nothing in any round).
+    let mut ways: Vec<usize> = (0..catalog.recipes.len()).collect();
     let pick = |a: Option<f64>, b: Option<f64>| match (a, b) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),
@@ -228,7 +243,8 @@ pub fn own_costs_turned(
     let mut paces: Vec<Option<Option<(f64, f64, f64)>>> = vec![None; catalog.recipes.len()];
     for _ in 0..ROUNDS {
         let mut changed = false;
-        for (ri, r) in catalog.recipes.iter().enumerate() {
+        for &ri in &ways {
+            let r = &catalog.recipes[ri];
             let Some(&(out, per)) = r.outputs.first() else {
                 continue;
             };
@@ -294,6 +310,7 @@ pub fn own_costs_turned(
         if !changed {
             break;
         }
+        ways.retain(|&ri| paces[ri] != Some(None));
     }
     cost
 }

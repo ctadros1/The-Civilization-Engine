@@ -55,8 +55,8 @@ pub use buildings::{
     workable_h,
 };
 pub use fields::{
-    Allowance, CropParams, Field, FieldStage, FieldTask, KEPT_SOWING_H, Lease, Party, RectCm,
-    WorkDone, calendar_year,
+    Allowance, CropAid, CropParams, Field, FieldStage, FieldTask, KEPT_SOWING_H, Lease, Party,
+    RectCm, WorkDone, calendar_year,
 };
 pub use paths::{PathParams, Trail, ViewTile, Wear, WearTile};
 pub use soil::{FieldSoil, HarvestRecord, Limit, SoilParams};
@@ -1580,11 +1580,19 @@ impl Land {
         )
     }
 
-    /// What field `f`'s season and soil allow its harvest of `crop` this year (ADR-0012 §2-3).
-    pub fn allowance(&self, params: &LandParams, f: &Field, crop: &CropParams) -> Allowance {
+    /// What field `f`'s season and soil allow its harvest of `crop` this year (ADR-0012 §2-3),
+    /// with what its household's goods do for it (`aid`).
+    pub fn allowance(
+        &self,
+        params: &LandParams,
+        f: &Field,
+        crop: &CropParams,
+        aid: CropAid,
+    ) -> Allowance {
+        let supply_n = f64::from(f.soil.supply_n) + aid.soil_n_kg_ha.max(0.0);
         Allowance {
-            water: self.water_factor(f),
-            soil_kg_per_ha: f.soil.allows_kg_ha(&params.soil, crop),
+            water: self.water_factor(f) * aid.season,
+            soil_kg_per_ha: params.soil.allows_kg_ha(supply_n, crop),
         }
     }
 

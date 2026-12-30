@@ -3,7 +3,7 @@
 //! M7d slice CE; M11d).
 
 use super::ways::Ways;
-use super::{Ctx, LAMP_FUEL_HOURS, MIN_PRESERVE_DAYS, Population, market};
+use super::{Ctx, LAMP_FUEL_HOURS, MIN_PRESERVE_DAYS, Population, market, worth};
 use crate::person::Household;
 use crate::{decide, make};
 
@@ -11,6 +11,9 @@ use crate::{decide, make};
 pub(super) struct Toward<'a> {
     /// How much of each tool it still wants ([`make::tool_need`]).
     pub tools: &'a [f64],
+    /// The share of its worth each good that meets a want leaves, made
+    /// (`Population::want_shares`): empty where nothing does, and all others whole.
+    pub shares: &'a [f64],
     /// What each tool is worth making to sell (`Population::for_sale`).
     pub for_sale: &'a [f64],
     /// The stores it would gain from ([`crate::build::pots_wanted`]).
@@ -31,8 +34,12 @@ pub(super) struct Shortfall {
     /// Whether it is wanted as what a material is made of ([`market::MaterialWants::raw`]).
     pub raw: Vec<bool>,
     /// The tool or store each material it makes itself is for, and how much that is needed: a
-    /// tool's need, or the share of a trip's worth of food the store's making would keep.
+    /// tool's need, by the share of its worth it leaves for one that meets a want, or the share of
+    /// a trip's worth of food the store's making would keep.
     pub made_for: Vec<Option<(usize, f64)>>,
+    /// The most any one thing each material or fuel is wanted for counts for
+    /// ([`market::MaterialWants::share`]).
+    pub share: Vec<f64>,
     /// Kilograms of each fuel beyond its hearth's keep that a material it makes is made of.
     pub fuel: Vec<f64>,
     /// The recipe it would make each tool it needs or would sell by.
@@ -58,6 +65,7 @@ impl Population {
         let goods = &catalog.goods;
         let Toward {
             tools: tool_need,
+            shares,
             for_sale,
             pots,
             fuel_day,
@@ -67,6 +75,10 @@ impl Population {
         let mut tool_material = vec![0.0; goods.len()];
         let mut tool_material_blocked = vec![false; goods.len()];
         let mut tool_material_raw = vec![false; goods.len()];
+        // What a building's materials want of a fuel already is wanted whole.
+        let mut tool_material_share: Vec<f64> = (0..goods.len())
+            .map(|g| f64::from(u8::from(tool_fuel.get(g).is_some_and(|&kg| kg > 0.0))))
+            .collect();
         // How each tool it needs is made: by the recipe of it, or of a tool that serves for it,
         // that costs the fewest of its hours for each hour of use (M7d slice CE). And the
         // materials those ways need that it makes itself (copper for a copper axe): the tool each
@@ -99,11 +111,24 @@ impl Population {
             let Some(r) = ways[t].and_then(|r| catalog.recipes.get(r)) else {
                 continue;
             };
-            let blocked = make::tools_for_by(goods, known.lookup, t, &held_of) < decide::MIN_TOOL;
+            // No work waits on a good that meets a want, and what it is made of is fetched and
+            // made for the share of its worth that is left, or that selling it leaves.
+            let meets_want = worth::meets_want(catalog, t);
+            let blocked = !meets_want
+                && make::tools_for_by(goods, known.lookup, t, &held_of) < decide::MIN_TOOL;
+            let (need, counts) = if meets_want {
+                let share = need * shares.get(t).copied().unwrap_or(0.0);
+                let share = share.max(for_sale.get(t).copied().unwrap_or(0.0));
+                (share, share.min(worth::MOST_SHARE))
+            } else {
+                (*need, 1.0)
+            };
             let mut wanting = market::MaterialWants {
                 need: &mut tool_material,
                 blocked: &mut tool_material_blocked,
                 made_for: &mut made_for,
+                share: &mut tool_material_share,
+                counts,
                 raw: &mut tool_material_raw,
                 fuel: &mut tool_fuel,
                 beyond_hearth: &beyond_hearth,
@@ -114,7 +139,7 @@ impl Population {
                 wanting.toward(
                     catalog,
                     &held_of,
-                    (t, *need, blocked),
+                    (t, need, blocked),
                     (g, amount),
                     market::MATERIAL_DEPTH,
                 );
@@ -134,6 +159,7 @@ impl Population {
             let short = (reserve - held_of(fuel)).max(0.0);
             if short > 0.0 && reserve > 0.0 {
                 made_for[fuel] = Some((lamp, short / reserve));
+                tool_material_share[fuel] = 1.0;
                 if let Some(m) = tool_material.get_mut(fuel) {
                     *m += short;
                 }
@@ -155,6 +181,7 @@ impl Population {
                 && let Some(t) = tool_material.get_mut(p.good)
             {
                 *t += short;
+                tool_material_share[p.good] = 1.0;
             }
         }
         // And what the stores it would gain from are made of, a session's worth at most: what of
@@ -189,6 +216,8 @@ impl Population {
                 need: &mut tool_material,
                 blocked: &mut tool_material_blocked,
                 made_for: &mut made_for,
+                share: &mut tool_material_share,
+                counts: 1.0,
                 raw: &mut tool_material_raw,
                 fuel: &mut tool_fuel,
                 beyond_hearth: &beyond_hearth,
@@ -210,6 +239,7 @@ impl Population {
             blocked: tool_material_blocked,
             raw: tool_material_raw,
             made_for,
+            share: tool_material_share,
             fuel: tool_fuel,
             ways,
         }

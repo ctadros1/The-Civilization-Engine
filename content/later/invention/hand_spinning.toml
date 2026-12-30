@@ -1,0 +1,45 @@
+# Thread by hand: lengths of bast spliced end to end and twisted on a spindle. Splicing leaves out the
+# drafting of loose fibre, which came later (research 07-07 §1.1). The spindle is a stick and a stone,
+# made in minutes, and is not counted.
+#
+# Coarse thread, 300 tex: 3,300 m to the kilogram. A spindle gives 25 to 150 m an hour (research 07-07
+# §2.2); at 67 m a kilogram takes 50 hours, which is most of the work in any cloth.
+#
+# Found by those who strip bast and twist cord. Nobody arrives with it.
+kind = "invention"
+id = "later:invention/hand_spinning"
+
+[technique]
+id = "later:technique/hand_spinning"
+name = "Spinning by hand"
+can = "splice and spin bast into thread"
+domain = "later:skill/textiles"
+requires = [["later:technique/cordage"]]
+tried_in = ["later:activity/twist_cord", "later:activity/strip_bast"]
+needs = ["later:good/bast"]
+e50_h = 5000.0                   # a small step from cord (a tuning value)
+learn_h = 40.0
+upbringing = true
+
+[technique.answers]
+spoilage = []
+wants = ["later:want/warmth_and_dress"]
+
+[[good]]
+id = "later:good/yarn"
+name = "Hand-spun yarn"
+purpose = "material"
+half_life_days = 730.0
+sheltered_half_life_days = 3650.0
+
+[[recipe]]
+id = "later:recipe/spin_yarn"
+name = "Spin yarn"
+doing = "spinning"
+unit_h = 50.0
+inputs = [{ good = "later:good/bast", amount = 1.1 }]
+outputs = [{ good = "later:good/yarn", amount = 1.0 }]
+
+[recipe.work]
+par = 1.5                        # done sitting, and between other things
+min_age_years = 8.0

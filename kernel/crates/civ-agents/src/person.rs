@@ -1332,6 +1332,9 @@ impl Keeping {
         let pots: f64 = goods
             .iter()
             .zip(stores)
+            // What is not held is passed over before its good is read, here and below: most of
+            // the catalogue is not, and nothing of it is still nothing (an exact cut, ADR-0028 §1).
+            .filter(|&(_, &n)| n != 0.0)
             .filter_map(|(g, &n)| g.store.as_ref().map(|s| n.max(0.0) * s.keeps_kg))
             .sum();
         self.with_pots(pots)
@@ -1362,7 +1365,7 @@ impl Keeping {
             |g: usize| rate(goods[g].half_life_days) - rate(goods[g].sheltered_half_life_days);
         let mut order: Vec<usize> = (0..goods.len())
             .filter(|&g| {
-                goods[g].sheltered_half_life_days > 0.0 && stores.get(g).is_some_and(|&kg| kg > 0.0)
+                stores.get(g).is_some_and(|&kg| kg > 0.0) && goods[g].sheltered_half_life_days > 0.0
             })
             .collect();
         order.sort_by(|&a, &b| gain(b).total_cmp(&gain(a)).then(a.cmp(&b)));
@@ -1423,7 +1426,7 @@ impl Keeping {
             && stores
                 .iter()
                 .zip(goods)
-                .filter(|(_, g)| g.sheltered_half_life_days > 0.0)
+                .filter(|&(&kg, g)| kg != 0.0 && g.sheltered_half_life_days > 0.0)
                 .map(|(kg, _)| kg.max(0.0))
                 .sum::<f64>()
                 <= self.roofed_kg
@@ -1630,6 +1633,10 @@ impl Household {
             }
         };
         for (i, (kg, g)) in out.iter_mut().zip(goods).enumerate() {
+            // Nothing held is nothing left.
+            if *kg == 0.0 {
+                continue;
+            }
             let roofed = self.sheltered && g.sheltered_half_life_days > 0.0;
             match shares.as_ref().and_then(|s| s.get(i)) {
                 Some(&(raised, under)) if roofed => {
@@ -1705,7 +1712,8 @@ impl Household {
 pub fn food_kcal(stores: &[f64], goods: &[GoodDef]) -> (f64, f64) {
     let (mut all, mut raw) = (0.0, 0.0);
     for (kg, g) in stores.iter().zip(goods) {
-        if g.edible() && !g.kept_back() {
+        // What is not held is passed over before its good is read.
+        if *kg != 0.0 && g.edible() && !g.kept_back() {
             let kcal = kg.max(0.0) * g.kcal_per_kg;
             all += kcal;
             if !g.cooked() {
@@ -1719,33 +1727,38 @@ pub fn food_kcal(stores: &[f64], goods: &[GoodDef]) -> (f64, f64) {
 /// Food energy in a set of stores, kcal, ready or not (grain and flour count): what the
 /// household has to live on. Goods kept back (seed) are not counted.
 pub fn stock_kcal(stores: &[f64], goods: &[GoodDef]) -> f64 {
-    stores
+    let held: f64 = stores
         .iter()
         .zip(goods)
-        .filter(|(_, g)| g.purpose == GoodUse::Food && !g.kept_back())
+        // What is not held is passed over before its good is read.
+        .filter(|&(&kg, g)| kg != 0.0 && g.purpose == GoodUse::Food && !g.kept_back())
         .map(|(kg, g)| kg.max(0.0) * g.kcal_per_kg)
-        .sum()
+        .sum();
+    // A sum of no terms may be a negative zero, which this makes a plain one.
+    held + 0.0
 }
 
 /// Food energy of the goods kept back (seed), kcal.
 pub fn reserve_food_kcal(stores: &[f64], goods: &[GoodDef]) -> f64 {
-    stores
+    let held: f64 = stores
         .iter()
         .zip(goods)
-        .filter(|(_, g)| g.purpose == GoodUse::Food && g.kept_back())
+        .filter(|&(&kg, g)| kg != 0.0 && g.purpose == GoodUse::Food && g.kept_back())
         .map(|(kg, g)| kg.max(0.0) * g.kcal_per_kg)
-        .sum()
+        .sum();
+    held + 0.0
 }
 
 /// Fuel in a set of stores, in kilograms of the first fuel (firewood) by heat (M10a slice DP).
 pub fn fuel_kg(stores: &[f64], goods: &[GoodDef]) -> f64 {
-    stores
+    let held: f64 = stores
         .iter()
         .zip(goods)
         .enumerate()
-        .filter(|(_, (_, g))| g.purpose == GoodUse::Fuel)
+        .filter(|&(_, (&kg, g))| kg != 0.0 && g.purpose == GoodUse::Fuel)
         .map(|(i, (kg, _))| kg.max(0.0) * crate::params::fuel_ratio(goods, i))
-        .sum()
+        .sum();
+    held + 0.0
 }
 
 /// A household's hearth as its stores are burned by (ADR-0033 §1, amended 2026-12-16): the fire
@@ -1779,7 +1792,8 @@ pub fn burn_fuel(
 ) -> f64 {
     let mut ash = 0.0;
     for (i, (held, g)) in stores.iter_mut().zip(goods).enumerate() {
-        if g.purpose == GoodUse::Fuel && kg > 0.0 {
+        // Once all is burned, no good is read.
+        if kg > 0.0 && g.purpose == GoodUse::Fuel {
             // `kg` is in kilograms of the first fuel; another burns by its heat.
             let per_kg = crate::params::fuel_ratio(goods, i);
             let take = (kg / per_kg).min(*held);
@@ -1909,6 +1923,56 @@ mod tests {
             good("nuts", GoodUse::Food, 5000.0, 0.0, Eaten::Raw),
             good("wood", GoodUse::Fuel, 0.0, 0.0, Eaten::Never),
         ]
+    }
+
+    #[test]
+    fn goods_not_held_leave_what_is_held_as_it_was() {
+        // The same stores in a catalogue of many more goods, none of them held: fuels, foods
+        // that spoil and some kept back. What is held comes to the same, to the bit.
+        let mut few = goods();
+        few[1].half_life_days = 100.0;
+        few[1].sheltered_half_life_days = 400.0;
+        let mut many = few.clone();
+        for i in 0..40 {
+            let mut g = few[i % 3].clone();
+            g.id = format!("more-{i}");
+            g.sheltered_half_life_days = 50.0 + i as f64;
+            if i % 5 == 0 {
+                g.reserve_for = Some(0);
+            }
+            many.push(g);
+        }
+        let bits = |v: &[f64]| -> Vec<u64> { v.iter().map(|x| x.to_bits()).collect() };
+        for stores in [vec![8.0, 8.0, 15.0], vec![0.0, 3.7, 0.0], vec![0.0; 3]] {
+            for (sheltered, roofed_kg) in [(false, 0.0), (true, 2.0), (true, f64::INFINITY)] {
+                let settle = |goods: &[GoodDef]| {
+                    let mut held = stores.clone();
+                    held.resize(goods.len(), 0.0);
+                    let mut h = household(held);
+                    h.sheltered = sheltered;
+                    h.keeping = Keeping {
+                        raised_kg: 0.0,
+                        roofed_kg,
+                        raised_factor: 2.0,
+                    };
+                    let t = SimTime::from_minutes(3 * 1440 + 77);
+                    h.stores_and_ash_at_time(t, goods, &|_: i64| 2.0)
+                };
+                let ((a, ash), (b, ash_many)) = (settle(&few), settle(&many));
+                assert_eq!(bits(&a), bits(&b[..3]));
+                assert!(b[3..].iter().all(|&kg| kg.to_bits() == 0), "{b:?}");
+                assert_eq!(ash.to_bits(), ash_many.to_bits());
+                let read = |s: &[f64], g: &[GoodDef]| {
+                    let (all, raw) = food_kcal(s, g);
+                    let kept = reserve_food_kcal(s, g);
+                    bits(&[all, raw, stock_kcal(s, g), kept, fuel_kg(s, g)])
+                };
+                assert_eq!(read(&a, &few), read(&b, &many));
+            }
+        }
+        // Holding nothing is a plain zero, as a sum of nothings was.
+        assert_eq!(stock_kcal(&[0.0; 3], &few).to_bits(), 0);
+        assert_eq!(fuel_kg(&[0.0; 3], &few).to_bits(), 0);
     }
 
     #[test]

@@ -213,6 +213,7 @@ impl Population {
             &[
                 "settled",
                 "offer_index",
+                "ever_known",
                 "route_tiles",
                 "field_index",
                 "building_index",

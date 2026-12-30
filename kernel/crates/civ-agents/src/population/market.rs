@@ -10,10 +10,9 @@ use civ_core::{FastMap, Handle, PermanentId};
 use civ_land::LandParams;
 use civ_world::nav::TravelField;
 
-use super::{Ctx, Population, cell_of, fuel_per_day, stores_now};
+use super::{Ctx, Population, cell_of, fuel_per_day, stores_now, worth};
 use crate::condition;
 use crate::decide::{TradeOption, TradeWorth};
-use crate::farm;
 use crate::firm::{BookKind, Entry};
 use crate::ledger::{Channel, Leg, Trade};
 use crate::make;
@@ -640,26 +639,16 @@ impl Population {
     }
 
     /// How many of each good household `household` wants as a tool, by good, as its keep reckons
-    /// them ([`make::tool_wants_for`] and its caps): for tests.
+    /// them ([`Self::household_wants`]): for tests.
     #[doc(hidden)]
     pub fn tools_wanted_for_tests(&self, ctx: &Ctx, household: PermanentId) -> Vec<f64> {
         let Some(hh) = self.household(household) else {
             return Vec::new();
         };
         let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
-        let ages: Vec<f64> = hh
-            .members
-            .iter()
-            .filter_map(|m| self.person(*m))
-            .map(|p| p.age_years(ctx.now))
-            .collect();
         let knows = |t: usize| self.household_knows(&hh.members, t);
-        let grown = ctx.params.family.independent_age;
-        let mut wants = make::tool_wants_for(ctx.catalog, &ages, grown, &knows);
         let costs = || self.own_costs_of(ctx, hh);
-        self.cap_power_wants(ctx, hh, &knows, &costs, &mut wants);
-        self.cap_unpaid_wants(ctx, hh, &stores, &knows, &costs, &mut wants);
-        wants
+        self.household_wants(ctx, hh, &stores, &knows, &costs)
     }
 
     /// What a household's goods cost it, hours of its own work per unit, at its best member's
@@ -753,7 +742,7 @@ impl Population {
         );
         let by = || turned().flatten();
         let mut costs = value::own_costs_turned(catalog, &level, &by, &gathered, &grown);
-        value::food_by_energy(&catalog.goods, &mut costs);
+        self.price_food_by_energy((catalog, params, land_params), hh, &mut costs);
         costs
     }
 
@@ -853,10 +842,7 @@ impl Population {
         let mut want = vec![0.0; n];
         let members = hh.members.len().max(1);
         let kcal_day = members as f64 * params.household.daily_kcal_per_person;
-        let outlook = catalog.crops.get(params.farm.crop).map_or(0.0, |c| {
-            farm::days_to_harvest(c, self.fields_of(ctx.land, hh.id), ctx.now.day_index())
-                + params.household.harvest_margin_days
-        });
+        let outlook = self.food_outlook_days(ctx, hh);
         let food_keep = outlook * kcal_day * (1.0 + FOOD_KEEP_MARGIN);
         let food = stock_kcal(stores, goods);
         let want_food = if food < food_keep || food <= 0.0 {
@@ -881,13 +867,19 @@ impl Population {
                 keep[g] = held(g) - spare;
             }
         }
-        let ages: Vec<f64> = hh
-            .members
-            .iter()
-            .filter_map(|m| self.person(*m))
-            .map(|p| p.age_years(ctx.now))
-            .collect();
-        let knows = |t: usize| self.household_knows(&hh.members, t);
+        // The techniques anyone in it knows, read once where its wants are still to be worked out,
+        // which ask of every recipe's and most work's (an exact cut, ADR-0028 §1: each was asked of
+        // every member); a decision that brings its wants leaves only a fuel's or two to ask.
+        let known_techniques = known.is_none().then(|| self.techniques_known(&hh.members));
+        let knows = |t: usize| {
+            let asked = || self.household_knows(&hh.members, t);
+            let Some(all) = &known_techniques else {
+                return asked();
+            };
+            let k = all.binary_search(&(t as u16)).is_ok();
+            debug_assert_eq!(k, asked());
+            k
+        };
         let costs_here = std::cell::OnceCell::new();
         let costs_once = known.map_or(&costs_here, |k| k.costs);
         let costs = || {
@@ -897,13 +889,7 @@ impl Population {
         };
         let wants = match known {
             Some(k) => k.wants.to_vec(),
-            None => {
-                let mut wants =
-                    make::tool_wants_for(catalog, &ages, params.family.independent_age, &knows);
-                self.cap_power_wants(ctx, hh, &knows, &costs, &mut wants);
-                self.cap_unpaid_wants(ctx, hh, stores, &knows, &costs, &mut wants);
-                wants
-            }
+            None => self.household_wants(ctx, hh, stores, &knows, &costs),
         };
         let weigh = super::ways::Ways::new(self, ctx, hh, stores, &costs);
         let lookup_here = make::Lookup::of(catalog);
@@ -1038,15 +1024,19 @@ impl Population {
                     r.outputs.iter().any(|&(o, _)| o == usize::from(line))
                         && r.technique.is_none_or(knows)
                 }) {
-                    let mut session = vec![0.0f64; goods.len()];
-                    for &(g, amount) in &r.inputs {
-                        session[g] += amount * r.max_units.max(1.0);
-                    }
-                    for &(g, amount) in &r.session_inputs {
-                        session[g] += amount;
-                    }
-                    for (g, kg) in session.into_iter().enumerate() {
-                        if kg > 0.0 && goods[g].fuel.is_some() {
+                    // Only of what the recipe takes: a good it takes twice is summed whole at each.
+                    for &(g, _) in r.inputs.iter().chain(&r.session_inputs) {
+                        if goods[g].fuel.is_none() {
+                            continue;
+                        }
+                        let mut kg = 0.0;
+                        for &(_, amount) in r.inputs.iter().filter(|i| i.0 == g) {
+                            kg += amount * r.max_units.max(1.0);
+                        }
+                        for &(_, amount) in r.session_inputs.iter().filter(|i| i.0 == g) {
+                            kg += amount;
+                        }
+                        if kg > 0.0 {
                             let kept = kg * params.household.fuel_target_days;
                             out[g] = out[g].max(kept);
                         }
@@ -1178,8 +1168,11 @@ impl Population {
             }
             let wants = (holding.keep.get(t).copied().unwrap_or(0.0) - make::SPARE_TOOL).max(0.0);
             let need = make::tool_need(wants, make::serving(goods, t).map(held).sum());
+            // One that meets a want is asked for at its worth by those who cannot make it too
+            // (slice B05).
+            let own = costs.get(t).copied().flatten();
             if need > 0.0
-                && let Some(c) = costs.get(t).copied().flatten()
+                && let Some(c) = self.most_for(ctx, hh, &stores, t, own)
             {
                 wanted.push((t, need, c));
             }
@@ -1330,8 +1323,8 @@ impl Population {
             .recipes
             .iter()
             .filter(|r| {
-                r.technique.is_none_or(knows)
-                    && r.inputs.iter().any(|&(i, _)| open(i) && short(i) <= 1e-9)
+                r.inputs.iter().any(|&(i, _)| open(i) && short(i) <= 1e-9)
+                    && r.technique.is_none_or(knows)
             })
             .collect();
         if ways.is_empty() {
@@ -1589,6 +1582,23 @@ impl Population {
             &fresh,
             "a household's offers changed without the index of offers knowing"
         );
+    }
+
+    /// The least a neighbour of household `hh` asks for a unit of good `g`, hours of the seller's
+    /// work, from the index of offers. A workshop's own offers are not looked through: what it
+    /// sells has a price here once any is sold.
+    pub(super) fn least_ask(&self, hh: &Household, g: usize) -> Option<f64> {
+        let (settlement, good) = (hh.settlement?, u16::try_from(g).ok()?);
+        let index = self.offer_index_now();
+        let sellers = index.by_good.get(&settlement)?.get(&good)?;
+        sellers
+            .iter()
+            .filter_map(|&h| self.households.get(h))
+            .filter(|x| x.id != hh.id)
+            .flat_map(|x| &x.offers)
+            .filter(|o| o.good == good)
+            .map(|o| f64::from(o.ask_h))
+            .min_by(f64::total_cmp)
     }
 
     /// The best purchase household `hh` can make with its `stores` as they stand: the offer in
@@ -1862,8 +1872,16 @@ impl Population {
                     if need <= 0.0 || units < MIN_OFFER_TOOL - 1e-6 {
                         continue;
                     }
-                    let own = costs()[g].unwrap_or(f64::INFINITY) * units;
-                    (units, TradeWorth::Tool { need }, own)
+                    // One that meets a want is worth no more than it gives over its life, to one
+                    // who cannot make it too (slice B05); its share is reckoned with the walk.
+                    let own = self.most_for(ctx, hh, stores, g, costs()[g]);
+                    let own = own.unwrap_or(f64::INFINITY) * units;
+                    let worth = if worth::meets_want(ctx.catalog, g) {
+                        TradeWorth::Served { share: 0.0 }
+                    } else {
+                        TradeWorth::Tool { need }
+                    };
+                    (units, worth, own)
                 } else if d.purpose == GoodUse::Food && d.kcal_per_kg > 0.0 {
                     if short_kcal <= 0.0 {
                         continue;
@@ -1876,7 +1894,11 @@ impl Population {
                     }
                     // Short of food before the harvest, growing more is no help now: food is
                     // worth more the shorter the household is.
-                    let own = costs()[g].unwrap_or(f64::INFINITY) * (1.0 + lean) * units;
+                    // One it has no price of, as nobody was ever known to make it, it still
+                    // weighs by its energy once it is offered some.
+                    let own = costs()[g]
+                        .or_else(|| Some(value::hours_per_kcal(goods, costs())? * d.kcal_per_kg));
+                    let own = own.unwrap_or(f64::INFINITY) * (1.0 + lean) * units;
                     let kcal = units * d.kcal_per_kg;
                     (units, TradeWorth::Food { kcal }, own)
                 } else if salvage(g) {
@@ -2000,6 +2022,15 @@ impl Population {
                     TradeWorth::Goods { .. } => TradeWorth::Goods {
                         hours: saving.min(24.0),
                     },
+                    // The share of its worth left once it is paid for and fetched, as making one
+                    // leaves a share.
+                    TradeWorth::Served { .. } => {
+                        let whole = self.next_worth(ctx, hh, stores, &knows, g).unwrap_or(0.0);
+                        let spent = pay_h + 2.0 * walk / 60.0;
+                        TradeWorth::Served {
+                            share: worth::left_of(whole * units, Some(spent)),
+                        }
+                    }
                     w => w,
                 };
                 // What it cannot get itself saves all a buyer would give: rank those by price.
@@ -3716,6 +3747,11 @@ pub(super) struct MaterialWants<'a> {
     pub need: &'a mut Vec<f64>,
     pub blocked: &'a mut Vec<bool>,
     pub made_for: &'a mut Vec<Option<(usize, f64)>>,
+    /// The most any one thing each good is wanted for counts for, 0–1: 1 for a tool or a store,
+    /// and for a good that meets a want the share of its worth it leaves (slice B05).
+    pub share: &'a mut Vec<f64>,
+    /// What the one this is asked for counts for.
+    pub counts: f64,
     /// Whether each good is wanted as what a material is made of (ore for a metal), not as one
     /// of a tool's own materials (M11d: what a household goes prospecting for).
     pub raw: &'a mut Vec<bool>,
@@ -3749,6 +3785,9 @@ impl MaterialWants<'_> {
         if blocked && let Some(b) = self.blocked.get_mut(g) {
             *b = true;
         }
+        if short > 0.0 {
+            self.counted(g);
+        }
         if depth == 0 {
             return;
         }
@@ -3779,9 +3818,20 @@ impl MaterialWants<'_> {
                 .is_some_and(|d| d.purpose == GoodUse::Fuel)
                 && let Some(f) = self.fuel.get_mut(i)
             {
-                *f += (a - (self.beyond_hearth)(i)).max(0.0);
+                let more = (a - (self.beyond_hearth)(i)).max(0.0);
+                *f += more;
+                if more > 0.0 {
+                    self.counted(i);
+                }
             }
             self.toward(catalog, held, (t, need, blocked), (i, a), depth - 1);
+        }
+    }
+
+    /// Good `g` is wanted for this: it counts for the most of all it is wanted for.
+    fn counted(&mut self, g: usize) {
+        if let Some(s) = self.share.get_mut(g) {
+            *s = s.max(self.counts);
         }
     }
 }

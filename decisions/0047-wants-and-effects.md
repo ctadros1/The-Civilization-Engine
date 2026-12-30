@@ -13,7 +13,8 @@ so cloth, soap, books or a wireless could be invented and never made. Every such
 a rule of its own in the kernel; the arc has dozens of them.
 
 Research read: 07-07 (textiles: a hand-spun tunic is 242 hours; a tunic and a cloak every two years),
-08-15 §2.3 (clothing took 8.4 to 15.8 % of labourers' budgets, soap 4.0 %), 04-02 (a farmer's day).
+08-15 §2.3 ("other (clothing)" took 8.4 to 15.8 % of labourers' budgets, soap 4.0 %), 04-02 (a
+farmer's day).
 
 ## Decision
 

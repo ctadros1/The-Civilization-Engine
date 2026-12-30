@@ -17,7 +17,7 @@ use civ_sim::{NewWorld, Sim, persist};
 
 const DAY: i64 = 24 * 60;
 
-fn content() -> &'static ContentRegistry {
+pub(crate) fn content() -> &'static ContentRegistry {
     static CONTENT: OnceLock<ContentRegistry> = OnceLock::new();
     CONTENT.get_or_init(|| {
         let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR")))
@@ -30,7 +30,7 @@ fn content() -> &'static ContentRegistry {
 
 /// Settlements of `band` people each, one per entry of `neighbours` beside the first, that know
 /// where each other camped; with a fixed identity, so the world lives the same life every run.
-fn world(seed: u64, band: u32, neighbours: &[u32]) -> Sim {
+pub(crate) fn world(seed: u64, band: u32, neighbours: &[u32]) -> Sim {
     Sim::create_for_tests(
         &NewWorld {
             name: "Neighbours".to_owned(),
@@ -50,7 +50,7 @@ fn world(seed: u64, band: u32, neighbours: &[u32]) -> Sim {
     .expect("generates")
 }
 
-fn good(sim: &Sim, id: &str) -> usize {
+pub(crate) fn good(sim: &Sim, id: &str) -> usize {
     sim.rules()
         .catalog
         .goods
@@ -60,7 +60,7 @@ fn good(sim: &Sim, id: &str) -> usize {
 }
 
 /// Sets a household's stores of the goods given by content id.
-fn set(sim: &mut Sim, household: PermanentId, kg: &[(&str, f64)]) {
+pub(crate) fn set(sim: &mut Sim, household: PermanentId, kg: &[(&str, f64)]) {
     let goods: Vec<usize> = kg.iter().map(|&(id, _)| good(sim, id)).collect();
     let h = sim
         .people_mut_for_tests()
@@ -75,7 +75,7 @@ fn set(sim: &mut Sim, household: PermanentId, kg: &[(&str, f64)]) {
 }
 
 /// The households of settlement `s`, largest first.
-fn households_of(sim: &Sim, s: PermanentId) -> Vec<PermanentId> {
+pub(crate) fn households_of(sim: &Sim, s: PermanentId) -> Vec<PermanentId> {
     let mut found: Vec<_> = sim
         .people()
         .households
@@ -88,7 +88,7 @@ fn households_of(sim: &Sim, s: PermanentId) -> Vec<PermanentId> {
 }
 
 /// Where person `p` lives.
-fn home_of(sim: &Sim, p: PermanentId) -> Option<PermanentId> {
+pub(crate) fn home_of(sim: &Sim, p: PermanentId) -> Option<PermanentId> {
     let pop = sim.people();
     pop.person(p)
         .and_then(|q| pop.household(q.household))
@@ -98,18 +98,18 @@ fn home_of(sim: &Sim, p: PermanentId) -> Option<PermanentId> {
 /// Two settlements; a household of the second offers sickles, which nobody of the first knows how
 /// to make or holds, and the largest household of the first has grain and provisions to pay
 /// with.
-struct Scene {
-    sim: Sim,
-    a: PermanentId,
-    b: PermanentId,
-    seller: PermanentId,
-    buyer: PermanentId,
-    sickle: usize,
+pub(crate) struct Scene {
+    pub(crate) sim: Sim,
+    pub(crate) a: PermanentId,
+    pub(crate) b: PermanentId,
+    pub(crate) seller: PermanentId,
+    pub(crate) buyer: PermanentId,
+    pub(crate) sickle: usize,
     /// The content's weight of an hour's walk.
-    walk_hour: f64,
+    pub(crate) walk_hour: f64,
 }
 
-fn scene() -> Scene {
+pub(crate) fn scene() -> Scene {
     // World 10: its two camps are on one bank of the trunk river, which nobody can wade, about an
     // hour's walk apart.
     scene_in(10)
@@ -216,7 +216,7 @@ fn scene_among(seed: u64, neighbours: &[u32]) -> Scene {
 }
 
 /// Reports `household` holds of `seller`'s offers of good `g`, told today by one of its people.
-fn plant_reports(sim: &mut Sim, household: PermanentId, seller: PermanentId, g: usize) {
+pub(crate) fn plant_reports(sim: &mut Sim, household: PermanentId, seller: PermanentId, g: usize) {
     let day = sim.now().day_index();
     let pop = sim.people_mut_for_tests();
     let s = pop.household(seller).expect("seller").clone();
@@ -248,7 +248,7 @@ fn plant_reports(sim: &mut Sim, household: PermanentId, seller: PermanentId, g: 
 }
 
 /// Trades settled in `market` by buyers of `from`.
-fn bought_by(sim: &Sim, market: PermanentId, from: PermanentId) -> Vec<Trade> {
+pub(crate) fn bought_by(sim: &Sim, market: PermanentId, from: PermanentId) -> Vec<Trade> {
     sim.people()
         .market(market)
         .map(|m| {
@@ -262,7 +262,11 @@ fn bought_by(sim: &Sim, market: PermanentId, from: PermanentId) -> Vec<Trade> {
 }
 
 /// Purchases and trips that bought nothing, by why, of people of `from` at `to`, all years.
-fn contact(sim: &Sim, from: PermanentId, to: PermanentId) -> (u32, [u32; Missed::COUNT]) {
+pub(crate) fn contact(
+    sim: &Sim,
+    from: PermanentId,
+    to: PermanentId,
+) -> (u32, [u32; Missed::COUNT]) {
     sim.people()
         .contacts
         .years

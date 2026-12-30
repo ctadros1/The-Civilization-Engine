@@ -57,12 +57,12 @@ fn two_settlements() -> Sim {
     sim
 }
 
-fn places(sim: &Sim) -> Vec<PermanentId> {
+pub(crate) fn places(sim: &Sim) -> Vec<PermanentId> {
     sim.land().settlements.iter().map(|s| s.id).collect()
 }
 
 /// [`two_settlements`], both lived by household from now on, their days spread or whole.
-fn by_household(spread: bool) -> Sim {
+pub(crate) fn by_household(spread: bool) -> Sim {
     let mut sim = two_settlements();
     sim.set_household_days_spread(spread);
     let all = places(&sim);
@@ -71,7 +71,7 @@ fn by_household(spread: bool) -> Sim {
 }
 
 /// The people living in settlement `s`.
-fn residents(sim: &Sim, s: PermanentId) -> Vec<PermanentId> {
+pub(crate) fn residents(sim: &Sim, s: PermanentId) -> Vec<PermanentId> {
     let people = sim.people();
     people
         .people
@@ -98,7 +98,7 @@ fn left(sim: &Sim) -> usize {
 }
 
 /// Advances to minute `minute` of the day that is `days` midnights ahead.
-fn advance_to(sim: &mut Sim, days: i64, minute: i64) {
+pub(crate) fn advance_to(sim: &mut Sim, days: i64, minute: i64) {
     for _ in 0..days {
         sim.advance_to_midnight().expect("advances");
     }
@@ -107,14 +107,14 @@ fn advance_to(sim: &mut Sim, days: i64, minute: i64) {
     sim.advance_minutes(ahead).expect("advances");
 }
 
-fn save(sim: &mut Sim, dir: &Path) -> PathBuf {
+pub(crate) fn save(sim: &mut Sim, dir: &Path) -> PathBuf {
     let saves = SaveDir::create(dir, civ_schema::SAVE_EXTENSION).expect("save dir");
     persist::save(sim, &saves, SaveKind::Manual, "spread")
         .expect("saves")
         .path
 }
 
-fn load(path: &Path) -> Sim {
+pub(crate) fn load(path: &Path) -> Sim {
     persist::load(path, content()).expect("loads")
 }
 
@@ -130,7 +130,7 @@ fn differing(a: &Sim, b: &Sim, with_queue: bool) -> Vec<String> {
         .collect()
 }
 
-fn assert_same(what: &str, a: &Sim, b: &Sim) {
+pub(crate) fn assert_same(what: &str, a: &Sim, b: &Sim) {
     let d = differing(a, b, true);
     assert!(d.is_empty(), "{what}: sections differ: {d:?}");
 }
@@ -144,7 +144,7 @@ fn date_the_chronicle_by_the_day(sim: &mut Sim) {
 }
 
 /// Two worlds one of whose days are spread are the same by 23:59, when all have lived the day.
-fn assert_same_by_the_days_end(whole: &mut Sim, spread: &mut Sim) {
+pub(crate) fn assert_same_by_the_days_end(whole: &mut Sim, spread: &mut Sim) {
     for sim in [&mut *whole, &mut *spread] {
         advance_to(sim, 0, MINUTES_PER_DAY - 1);
         date_the_chronicle_by_the_day(sim);

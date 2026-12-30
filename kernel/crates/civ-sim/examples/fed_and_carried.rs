@@ -12,6 +12,9 @@
 //!     --seeds 1,2,3,4,5 --years 20 --cut-year 4 --minutes 200
 //! ```
 //!
+//! Founders know no wheel. `--teach core:technique/wheel_and_axle` has the first member of every
+//! founding household know it from the first day, to read what a cart does for the harvest (B23a).
+//!
 //! It ends with its checks, and fails if the world read is not the world unread or if goods moved
 //! that it did not hear of. A world out of time says NOT FINISHED and is read as far as it came.
 //!
@@ -38,6 +41,7 @@ use civ_content::ContentRegistry;
 use civ_core::time::{DAYS_PER_YEAR, MINUTES_PER_DAY};
 use civ_core::{PermanentId, SimTime};
 use civ_land::carting::Wheels;
+use civ_land::ways::{Segment, Surface};
 use civ_land::{Field, FieldStage};
 use civ_sim::{NewWorld, Sim, persist};
 use civ_world::nav::TravelField;
@@ -76,6 +80,8 @@ struct Asked {
     /// The year whose crop is cut in the second life of each world; 0 for none.
     cut_year: i64,
     cut_to: f64,
+    /// Techniques one of each founding household knows from the first day.
+    teach: Vec<String>,
 }
 
 /// What land a family had when the sowing window last closed.
@@ -284,6 +290,12 @@ struct Carried {
     counted_kg: f64,
     counted_h: f64,
     lost_kg: f64,
+    /// Of that, what a cart at the door helped home and the hours it spared; the made carts there
+    /// were at the end, and the ways then laid across a slope, or being laid.
+    carted_kg: f64,
+    spared_h: f64,
+    carts: usize,
+    eased: usize,
 }
 
 impl Carried {
@@ -297,6 +309,10 @@ impl Carried {
         self.counted_kg += o.counted_kg;
         self.counted_h += o.counted_h;
         self.lost_kg += o.lost_kg;
+        self.carted_kg += o.carted_kg;
+        self.spared_h += o.spared_h;
+        self.carts += o.carts;
+        self.eased += o.eased;
     }
 }
 
@@ -1082,6 +1098,13 @@ impl Reader {
         self.carried.counted_kg = m.carried_kg - then.carried_kg;
         self.carried.counted_h = m.carried_h - then.carried_h;
         self.carried.lost_kg = m.sheaves_lost_kg - then.sheaves_lost_kg;
+        self.carried.carted_kg = m.carted_kg - then.carted_kg;
+        self.carried.spared_h = m.carted_spared_h - then.carted_spared_h;
+        let land = sim.land();
+        self.carried.carts = land.carts.list.iter().filter(|c| c.made()).count();
+        let across = |s: &Segment| s.surface == Surface::Shaped;
+        let ways = land.ways.list.iter();
+        self.carried.eased = ways.filter(|w| w.segments.iter().any(across)).count();
     }
 }
 
@@ -1133,6 +1156,17 @@ fn make(content: &ContentRegistry, asked: &Asked, seed: u64) -> Result<Sim, Stri
         Sim::create_for_tests(&request, content, IDENTITY).map_err(|e| format!("{e:?}"))?;
     if let Some(problem) = sim.founding_problem() {
         return Err(format!("the band could not settle: {problem}"));
+    }
+    let firsts: Vec<PermanentId> = sim
+        .people()
+        .households
+        .iter()
+        .filter_map(|(_, h)| h.members.first().copied())
+        .collect();
+    for technique in &asked.teach {
+        for &who in &firsts {
+            sim.introduce_technique(who, technique, false)?;
+        }
     }
     let _ = sim.begin_skip();
     Ok(sim)
@@ -1893,6 +1927,14 @@ fn print_carried(read: &[(u64, &Reader)]) {
         figure(per(all.counted_h * 100.0, all.counted_kg), 2)
     );
     println!(
+        "  by cart: {:.1} t of it, sparing {:.0} hours; at the end {} carts made and {} ways laid \
+         across a slope",
+        all.carted_kg / 1000.0,
+        all.spared_h,
+        all.carts,
+        all.eased
+    );
+    println!(
         "  VERDICT, all worlds, the walk weighted by the grain carried: {}",
         go(per(all.kg_min, all.kg))
     );
@@ -2055,6 +2097,7 @@ fn ask() -> Asked {
         threads: thread::available_parallelism().map_or(1, |n| n.get()),
         cut_year: 0,
         cut_to: 0.3,
+        teach: Vec::new(),
     };
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -2073,9 +2116,10 @@ fn ask() -> Asked {
             "--threads" => asked.threads = value.parse().expect("--threads takes a number"),
             "--cut-year" => asked.cut_year = value.parse().expect("--cut-year takes a year"),
             "--cut-to" => asked.cut_to = value.parse().expect("--cut-to takes a share"),
+            "--teach" => asked.teach = value.split(',').map(str::to_owned).collect(),
             other => panic!(
                 "unknown option {other} (known: --seeds, --years, --size, --band, --minutes, \
-                 --threads, --cut-year, --cut-to)"
+                 --threads, --cut-year, --cut-to, --teach)"
             ),
         }
     }

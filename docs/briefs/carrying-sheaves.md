@@ -84,3 +84,20 @@ world's farm work and adds saved state.
 - **Save and load:** a world saved with sheaves half carried goes on alike.
 - **Gates:** a node3 bench, and a long run whose dashboard keeps its population and food rows.
   Hours worked rise, and no row is graded on that.
+
+## 7. By cart (slice B23a, written 2026-12-30)
+
+- **Where a made cart stands at the door**, the hours a kilogram takes are the cart's: out empty,
+  home with no more than it holds, loaded and unloaded by hand, over ground that takes its wheels;
+  on foot where that is less. One cart gives a day's work a day. Carriers, choices, offers and wages
+  read the one figure (`Population::carry_h_per_kg`).
+- **A way** no cart takes is eased across the slope at 5 % (research 10-07 §2.4), a trail's tread
+  wide, by the household that gains, where the hours it spares over ten years are more than its
+  laying takes.
+- **The sums**, by hand and not from a run: a family's 2.5 t of sheaves walked home from 8.5 minutes
+  off take some 40 hours a year; by a handcart on a made way 13 to 15, and the cart costs about 6 a
+  year. What is left repays about 520 m of new way in ten years, and the way there is about 600 m.
+  So one family alone does not quite gain by laying the whole of it over bare ground; it gains where
+  part is trail already or another's way serves it too.
+- **Not yet:** the loads walked on foot still wear no ground, so no trail comes of carrying;
+  neighbours do not lay a way together; an eased way does not wear out.

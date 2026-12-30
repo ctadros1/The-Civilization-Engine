@@ -79,6 +79,9 @@ pub struct FarmView<'a> {
     pub carry_kg: f64,
     /// Minutes to load a load of sheaves and set it down at home (`farm.carry_load_min`).
     pub carry_load_min: f64,
+    /// Hours the sheaves of a kilogram of grain take to bring home by the cart at its door, by
+    /// field, where that is less than carrying them (slice B23a); empty without one.
+    pub by_cart: Vec<(PermanentId, f64)>,
 }
 
 /// What a household knows of dunging its fields from its midden (M3c slice V).
@@ -488,10 +491,13 @@ impl<'a> FarmView<'a> {
     }
 
     /// Hours of a capable adult's work to carry home the sheaves of a kilogram of grain from field
-    /// `f`, `walk` minutes' walk from home ([`CropParams::carry_h_per_kg`]).
-    fn carry_h_per_kg(&self, walk: f64) -> f64 {
-        self.crop
-            .carry_h_per_kg(self.carry_kg, walk, self.carry_load_min)
+    /// `f`, `walk` minutes' walk from home ([`CropParams::carry_h_per_kg`]), or by its cart.
+    fn carry_h_per_kg(&self, f: &Field, walk: f64) -> f64 {
+        let foot = self
+            .crop
+            .carry_h_per_kg(self.carry_kg, walk, self.carry_load_min);
+        let cart = self.by_cart.iter().find(|c| c.0 == f.id);
+        cart.map_or(foot, |c| c.1.min(foot))
     }
 
     /// The carrying left over the work the household can still give it before the first field's
@@ -509,7 +515,7 @@ impl<'a> FarmView<'a> {
             let Some(walk) = walk_min(f) else {
                 continue;
             };
-            work += f64::from(f.sheaves_kg) * self.carry_h_per_kg(walk);
+            work += f64::from(f.sheaves_kg) * self.carry_h_per_kg(f, walk);
             let lying = (self.day - f.stage_since.day_index()) as f64;
             days = days.min((grace - lying).max(1.0));
         }
@@ -522,7 +528,7 @@ impl<'a> FarmView<'a> {
     /// What carrying field `f`'s sheaves home, `walk` minutes' walk away, is worth: the food the
     /// grain brings per hour of carrying and threshing it, and the hours of carrying left.
     fn carry_worth(&self, f: &Field, walk: f64) -> (f64, f64) {
-        let h_per_kg = self.carry_h_per_kg(walk);
+        let h_per_kg = self.carry_h_per_kg(f, walk);
         let per_hour = self.kcal_per_kg / (h_per_kg + self.crop.thresh_h_per_kg).max(1e-9);
         (per_hour, f64::from(f.sheaves_kg) * h_per_kg)
     }
@@ -541,7 +547,7 @@ impl<'a> FarmView<'a> {
             _ => 1.0,
         };
         let expected = f.expected_kg(crop, self.day, water);
-        let remaining = f.remaining_work_h(crop, self.day, expected, self.carry_h_per_kg(walk));
+        let remaining = f.remaining_work_h(crop, self.day, expected, self.carry_h_per_kg(f, walk));
         let per_hour = expected * self.kcal_per_kg / remaining.max(1e-6);
         let left = match task {
             FieldTask::Tend => (crop.tend_h_per_ha * f.crop_ha() - f64::from(f.tended_h)).max(0.0),
@@ -1182,6 +1188,7 @@ mod tests {
             manuring: None,
             carry_kg: 20.0,
             carry_load_min: 2.0,
+            by_cart: Vec::new(),
         }
     }
 

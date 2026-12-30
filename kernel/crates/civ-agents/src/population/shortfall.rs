@@ -184,6 +184,16 @@ impl Population {
                 tool_material_share[p.good] = 1.0;
             }
         }
+        // The timber of a cart worth making for its harvests alone, as a tool's material (B23a).
+        if let Some((g, kg)) = self.harvest_cart_timber(ctx, hh, stores, costs) {
+            let short = (kg - held_of(g)).max(0.0);
+            if short > 0.0
+                && let Some(m) = tool_material.get_mut(g)
+            {
+                *m += short;
+                tool_material_share[g] = 1.0;
+            }
+        }
         // And what the stores it would gain from are made of, a session's worth at most: what of
         // that it makes itself (yarn for a woven sack), and what that is made of in turn, walked
         // back as a tool's materials are. It is made for a store only as far as the store would

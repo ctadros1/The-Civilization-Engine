@@ -356,6 +356,19 @@ impl Wear {
             .is_some_and(|&k| self.tiles[k].is_trail(local))
     }
 
+    /// Whether `cell` was trail at the last survey, as the routing view has it: unlike
+    /// [`Wear::is_trail`], it changes only at a survey, and a save keeps it.
+    pub fn surveyed_trail(&self, cell: usize) -> bool {
+        let (t, local) = self.locate(cell);
+        match self.view_slot.get(t as usize) {
+            Some(&k) if k != u32::MAX => self
+                .view_trail
+                .get(k as usize * (TILE_CELLS / 64) + local / 64)
+                .is_some_and(|bits| (bits >> (local % 64)) & 1 == 1),
+            _ => false,
+        }
+    }
+
     /// Someone walked across `cells` on `day` (each cell once).
     pub fn walk(&mut self, cells: &[u32], day: i64, params: &PathParams) {
         let alpha = params.wear_per_walk as f32;

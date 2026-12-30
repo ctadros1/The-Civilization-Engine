@@ -20,6 +20,7 @@
 //! again of its households in equal shares where what they reckoned it spares them repays it.
 //! A household's long way for its carts is told once it is cleared.
 
+use super::harvest_carts::laid_metres;
 use super::*;
 use crate::decide::WayFacts;
 use crate::history::{Conveyance, WayStep};
@@ -84,7 +85,7 @@ impl Population {
 
     /// The way household `household` is making: one it keeps whose built width is short of its
     /// corridor.
-    fn way_being_made(ctx: &Ctx, household: PermanentId) -> Option<usize> {
+    pub(super) fn way_being_made(ctx: &Ctx, household: PermanentId) -> Option<usize> {
         ctx.land.ways.list.iter().position(|w| {
             w.segments.iter().any(|s| {
                 s.keeper == Keeper::Household(household) && s.built_m + 1e-3 < s.corridor_m
@@ -556,7 +557,7 @@ impl Population {
         // Cleared ground is cleared from its usable width: what has grown over since it was built
         // is cleared again (backlog D, fourteenth item).
         let left_of = |s: &Segment| {
-            let metres = f64::from(ctx.map.cell_size_m) * s.cells.len() as f64;
+            let metres = laid_metres(ctx.map, s);
             f64::from(s.corridor_m - s.usable_m.min(s.built_m)).max(0.0) * metres * works.clear_h_m2
         };
         let walk_of = |cell: u32| {
@@ -576,7 +577,25 @@ impl Population {
             // A way laid on trail is cleared from nothing to a tread's width, sparing the
             // roughness its carts lost on each of its cells; a passing place is widened from the
             // tread, sparing half the waits at its cell.
-            let (labour_h, saved_h) = if s.corridor_m <= tread + 1e-3 {
+            // One eased for its cart (slice B23a) spares the hours the cart was reckoned by when
+            // it was laid out, over all that was laid out with it.
+            let (labour_h, saved_h) = if s.surface == Surface::Shaped {
+                let whole: f64 = ctx
+                    .land
+                    .ways
+                    .list
+                    .iter()
+                    .filter(|o| o.begun == w.begun)
+                    .flat_map(|o| &o.segments)
+                    .filter(|o| o.surface == Surface::Shaped && o.keeper == s.keeper)
+                    .map(|o| f64::from(o.corridor_m - LAID_FROM_M) * laid_metres(ctx.map, o))
+                    .sum();
+                let cart = ctx.land.carts.made_of(x.id).next();
+                (
+                    (whole * works.clear_h_m2).max(1e-6),
+                    cart.map_or(0.0, |c| f64::from(c.saves_h_year)) * works.passing_life_years,
+                )
+            } else if s.corridor_m <= tread + 1e-3 {
                 let half = ctx.params.places.use_half_life_days;
                 let rough: f64 = self
                     .traffic
@@ -852,7 +871,7 @@ impl Population {
             if !ours || from + 1e-3 >= s.corridor_m {
                 continue;
             }
-            let area = cell_m * s.cells.len() as f64;
+            let area = laid_metres(ctx.map, s);
             let wider = (hours / rate_h_m2 / area.max(1e-6)) as f32;
             let before = s.built_m;
             let to = (from + wider).min(s.corridor_m);

@@ -2193,6 +2193,7 @@ fn wheels_scene() -> (Scene, usize) {
         elevation: &map.elevation,
         water: &map.water,
         decks: &decks,
+        eased: &[],
         width: map.width,
         height: map.height,
         cell_m: f64::from(map.cell_size_m),

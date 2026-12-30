@@ -1190,6 +1190,9 @@ impl Population {
                 p.burn_kcal_min = rate;
             }
         }
+        // The common work its members gave is paid for now, before the next household lives: left
+        // to the next event, as it was, it was lost to a save made at this midnight.
+        self.pay_for_work_given(ctx);
         // The view its weighings kept (ADR-0032's serial amendment) goes with its day: kept, it
         // was read by the household's first Detailed decision, if it moved into a Detailed place.
         self.views.remove(&id);

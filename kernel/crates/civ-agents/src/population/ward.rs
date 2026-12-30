@@ -169,7 +169,7 @@ classed! {
         reports: own!(Household, "what it believes of other places' sellers, and its errands"),
         convergence: own!(Count, "by month and pair of settlements"),
         stop_trade_between: own!(ReadByAll),
-        work_given: own!(Derived, "within one event only; names the polity whose store pays"),
+        work_given: own!(Derived, "within one event or household's day; names the polity that pays"),
         boat_wishes: own!(Derived, "within a day's reviews only"),
         errands_unwalked: own!(Count),
         seen_away: own!(Person, "names buildings of other places"),

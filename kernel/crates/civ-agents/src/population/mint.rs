@@ -594,9 +594,23 @@ impl Population {
         household: PermanentId,
         hours: f64,
     ) {
-        self.work_given.push((polity, household, hours));
+        self.give_work_for_tests(polity, household, hours);
         self.pay_for_work_given(ctx);
     }
+
+    /// For tests: household `household` gave `hours` to a common work of polity `polity`, not yet
+    /// paid for.
+    #[doc(hidden)]
+    pub fn give_work_for_tests(&mut self, polity: PermanentId, household: PermanentId, hours: f64) {
+        self.work_given.push((polity, household, hours));
+    }
+
+    /// Hours given to common works that pay has not yet been reckoned for: none whenever the clock
+    /// rests, as no save holds them.
+    pub fn unreckoned_work_h(&self) -> f64 {
+        self.work_given.iter().map(|w| w.2).sum()
+    }
+
     /// What each of `households` would be paid a year under each template of pay for common
     /// work, kcal, by template index then household (M7d slice CE3a): its even share of the
     /// money polity `pi`'s store holds, at what a unit is worth to it in hours, at what its hours

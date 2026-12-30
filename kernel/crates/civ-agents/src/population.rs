@@ -1131,7 +1131,8 @@ pub struct Population {
     pub stop_trade_between: bool,
     /// Hours households gave to polities' common works since the last event was handled
     /// (polity, household, hours): paid for under a law of pay for common work as each event
-    /// ends (M7d slice CE3a), so never held across a save.
+    /// ends (M7d slice CE3a), and as each household's own day ends where days are lived by
+    /// household (L06), so never held across a save.
     pub(crate) work_given: Vec<(PermanentId, PermanentId, f64)>,
     /// The households whose review today found a boat worth making (household, vehicle, bank
     /// cell, hours of walking a year it would save): begun as the day's reviews end (M8b slice

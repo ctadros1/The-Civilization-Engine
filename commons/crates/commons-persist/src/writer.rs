@@ -503,5 +503,19 @@ mod tests {
         let pruned = saves.prune(SaveKind::Autosave, 1).expect("prune");
         assert!(pruned.is_empty(), "pushed out {pruned:?}");
         assert_eq!(saves.scan().expect("scan"), before);
+
+        // The one spared stays however old it is, and counts among those kept.
+        let first = before[0].path.clone();
+        for _ in 0..3 {
+            publish(&|_| Ok(())).expect("a file that loads is kept");
+        }
+        let removed = saves
+            .prune_sparing(SaveKind::Autosave, 2, Some(&first))
+            .expect("prune");
+        assert_eq!(removed.len(), 2, "{removed:?}");
+        let left = saves.scan().expect("scan");
+        let numbers: Vec<u64> = left.iter().map(|g| g.generation).collect();
+        assert_eq!((left.len(), &left[0].path), (2, &first), "{numbers:?}");
+        assert_eq!(numbers, [1, 4]);
     }
 }

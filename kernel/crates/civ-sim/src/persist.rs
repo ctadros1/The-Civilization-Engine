@@ -845,12 +845,32 @@ pub fn save_loadable(
     content: &ContentRegistry,
     prove: bool,
 ) -> Result<Published, PersistError> {
-    let loads = |path: &Path| load(path, content).map(drop).map_err(|e| e.to_string());
-    if prove || !sim.problems().is_empty() {
+    let loads =
+        |path: &Path| unless_it_panics(|| load(path, content).map(drop).map_err(|e| e.to_string()));
+    let sound = || {
+        let none = sim.problems().is_empty();
+        none.then_some(()).ok_or_else(String::new)
+    };
+    if prove || unless_it_panics(sound).is_err() {
         save_past(sim, dir, kind, label, Some(&loads))
     } else {
         save_past(sim, dir, kind, label, None)
     }
+}
+
+/// What `asked` says of a save, a panic counting as a refusal: a world bad enough to make the
+/// loader panic is one that would not load, and must not take the running world down with it.
+fn unless_it_panics(asked: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(asked)).unwrap_or_else(|panic| {
+        let said = panic
+            .downcast_ref::<String>()
+            .map(String::as_str)
+            .or_else(|| panic.downcast_ref::<&str>().copied());
+        Err(format!(
+            "loading it panicked: {}",
+            said.unwrap_or("no reason given")
+        ))
+    })
 }
 
 /// Every section of a save of `sim`, in file order.
@@ -1697,6 +1717,19 @@ fn decode_hydro(bytes: &[u8]) -> Result<Hydro, LoadError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_loader_that_panics_refuses_the_save_and_harms_nothing_else() {
+        let far = std::hint::black_box(7);
+        let refused = unless_it_panics(|| {
+            let _ = [0_u8; 3][far];
+            Ok(())
+        });
+        assert!(refused.is_err_and(|why| why.contains("panicked: index out of bounds")));
+        assert_eq!(unless_it_panics(|| Ok(())), Ok(()));
+        let why = || Err("a bank of no shape".to_owned());
+        assert_eq!(unless_it_panics(why), why());
+    }
 
     #[test]
     fn a_section_of_more_than_a_million_tables_is_read() {

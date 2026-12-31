@@ -213,6 +213,17 @@ impl SaveDir {
 
     /// Deletes the oldest files of `kind` so that at most `keep` remain. Returns what was removed.
     pub fn prune(&self, kind: SaveKind, keep: usize) -> io::Result<Vec<PathBuf>> {
+        self.prune_sparing(kind, keep, None)
+    }
+
+    /// Like [`SaveDir::prune`], but never deletes `spared`, which counts among those kept however
+    /// old it is: the next oldest goes in its place.
+    pub fn prune_sparing(
+        &self,
+        kind: SaveKind,
+        keep: usize,
+        spared: Option<&Path>,
+    ) -> io::Result<Vec<PathBuf>> {
         let of_kind: Vec<GenerationFile> = self
             .scan()?
             .into_iter()
@@ -220,7 +231,8 @@ impl SaveDir {
             .collect();
         let excess = of_kind.len().saturating_sub(keep);
         let mut removed = Vec::with_capacity(excess);
-        for g in of_kind.into_iter().take(excess) {
+        let old = of_kind.into_iter().filter(|g| Some(&*g.path) != spared);
+        for g in old.take(excess) {
             fs::remove_file(&g.path)?;
             removed.push(g.path);
         }

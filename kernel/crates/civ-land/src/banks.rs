@@ -81,7 +81,7 @@ impl BankSegment {
     /// within the litre the land's check forgives.
     pub(crate) fn supplied_by(&self, work: &Earthwork, pit: &Earthwork) -> bool {
         f64::from(work.cut_m3) + self.refill_m3
-            <= f64::from(pit.cut_m3) * self.compacted_per_bank + 1e-3
+            <= f64::from(pit.cut_m3) * self.compacted_per_bank + FORGIVEN_M3
     }
 
     /// What mending a finished bank would take (M6b slice BG; research 11-12 §4.1: refill and
@@ -602,23 +602,37 @@ pub fn borrow_mended_of_roundings(
     let took = (f64::from(work.cut_m3) + bank.refill_m3) / bank.compacted_per_bank;
     let rounded =
         !bank.supplied_by(work, pit) && took - f64::from(pit.cut_m3) <= roundings_m3(took);
-    rounded.then_some(took as f32)
+    rounded.then(|| pit_record(bank, took))
 }
 
-/// How far a borrow pit's record may stand from what its bank's earth took and still be set right,
-/// m³: what the land's own check forgives. More is no rounding, and is left for it to find.
-const ROUNDING_M3: f32 = 1e-3;
+/// How much more compacted earth than its pit gave the land's check forgives a bank, m³.
+const FORGIVEN_M3: f64 = 1e-3;
+
+/// The record, in 32 bits, of a pit that gave `took_m3` to `bank`: the nearest, but the next above
+/// it where the nearest is short by near what the land's check forgives. That is from 16,000 m³
+/// on, where 32 bits go by two litres and more: the largest bank, mended as it settles, has taken
+/// twice that within some fifty years.
+fn pit_record(bank: &BankSegment, took_m3: f64) -> f32 {
+    let nearest = took_m3 as f32;
+    if (took_m3 - f64::from(nearest)) * bank.compacted_per_bank > FORGIVEN_M3 / 2.0 {
+        nearest.next_up()
+    } else {
+        nearest
+    }
+}
 
 /// Sets borrow pit `pit`'s earth to what `bank`'s took of it, `placed_m3` laid as it was built and
 /// its refill since, after a step has dug its share. The pit's earth is kept in 32 bits, and each
 /// step's share was rounded into it: over the thousands of visits a bank takes, the roundings added
-/// up to earth in the bank that no pit had given.
+/// up to earth in the bank that no pit had given. A record further off than the land's check
+/// forgives and one step rounds is no rounding, and is left for that check to find.
 fn settle_borrow(pit: &mut Earthwork, bank: &BankSegment, placed_m3: f32) {
-    let took = ((f64::from(placed_m3) + bank.refill_m3) / bank.compacted_per_bank) as f32;
-    // A step rounds twice at most, each time by less than the last place of the pit's earth.
-    let rounding = (2.0 * f32::EPSILON * took).max(ROUNDING_M3);
-    if (pit.cut_m3 - took).abs() <= rounding {
-        pit.cut_m3 = took;
+    let took = (f64::from(placed_m3) + bank.refill_m3) / bank.compacted_per_bank;
+    // A step rounds twice at most, each time by less than the last place of the pit's earth; and
+    // it may begin from a record as short as the check forgives, which an old save can hold.
+    let rounding = FORGIVEN_M3 / bank.compacted_per_bank + 2.0 * f64::from(f32::EPSILON) * took;
+    if (f64::from(pit.cut_m3) - took).abs() <= rounding {
+        pit.cut_m3 = pit_record(bank, took);
     }
 }
 
@@ -1049,6 +1063,92 @@ mod tests {
         assert!(worst > 0.2, "{worst}");
         assert!((0.09..0.10).contains(&roundings_m3(355.0)));
         assert!(roundings_m3(9_333.0) < 66.0);
+    }
+
+    #[test]
+    fn a_bank_the_check_passes_is_passed_after_every_visit_that_follows() {
+        let map = crate::tests::map();
+        let id = |n| PermanentId::from_raw(n).expect("id");
+        let work = |n, kind, rect, cut_m3, done| Earthwork {
+            id: id(n),
+            kind,
+            rect,
+            level_cm: 0,
+            side_run_cm: 200,
+            plot: None,
+            deposit: None,
+            heap: None,
+            household: id(3),
+            cut_m3,
+            done,
+            version: EARTH_VERSION,
+            begun: SimTime::ZERO,
+        };
+        let pit = |cut_m3| {
+            work(
+                2,
+                EarthKind::Pit,
+                rect_m(34.0, 16.0, 53.0, 35.0),
+                cut_m3,
+                0.0,
+            )
+        };
+        let mut ground = GroundDelta::new(map.width, map.height, map.cell_size_m);
+
+        // An old save's, half built, its pit short by all but the last of what is forgiven.
+        let bank = BankSegment {
+            height_m: 2.0,
+            ..bank_line([24.0, 16.0], [24.0, 48.0])
+        };
+        let half = (bank.fill_m3() / 2.0) as f32;
+        let short = 1.09e-3;
+        let dug = (f64::from(half) / bank.compacted_per_bank - short) as f32;
+        for visit_m3 in [0.1, 0.11, 0.12, 0.13, 0.14] {
+            let mut works = [
+                work(1, EarthKind::Bank, bank.envelope(), half, 0.5),
+                pit(dug),
+            ];
+            assert!(bank.supplied_by(&works[0], &works[1]), "sound at first");
+            while works[0].done < 1.0 {
+                place_from_borrow(&bank, &mut works, &map, &mut ground, visit_m3).expect("lays it");
+                assert!(
+                    bank.supplied_by(&works[0], &works[1]),
+                    "{visit_m3}: {works:?}"
+                );
+            }
+        }
+
+        // And one mended for generations, until 32 bits no longer tell four litres.
+        let laid = work(
+            1,
+            EarthKind::Bank,
+            bank.envelope(),
+            bank.fill_m3() as f32,
+            1.0,
+        );
+        let mut old = BankSegment {
+            refill_m3: 36_000.0,
+            ..bank
+        };
+        let took = |b: &BankSegment| (f64::from(laid.cut_m3) + b.refill_m3) / b.compacted_per_bank;
+        let mut works = [laid, pit(pit_record(&old, took(&old)))];
+        for _ in 0..500 {
+            old.settlement_m = 0.1;
+            mend(&mut old, &mut works, &map, &mut ground, 0.0937, 0.0).expect("mends it");
+            assert!(old.supplied_by(&works[0], &works[1]), "{works:?}");
+        }
+        assert!(old.refill_m3 > 36_040.0);
+
+        // Short by its visits' roundings, such a pit is set right so that the check passes it.
+        for n in 0..500 {
+            let old = BankSegment {
+                refill_m3: 36_000.0 + f64::from(n) * 0.0937,
+                ..bank
+            };
+            let short = pit((took(&old) - 0.5) as f32);
+            let mended = borrow_mended_of_roundings(&old, &laid, &short).expect("is set right");
+            assert!(old.supplied_by(&laid, &pit(mended)), "{n}: {mended}");
+        }
     }
 
     #[test]

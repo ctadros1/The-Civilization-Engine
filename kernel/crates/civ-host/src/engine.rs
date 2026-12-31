@@ -209,28 +209,48 @@ struct World {
     dir: SaveDir,
     last_autosave: Instant,
     last_autosave_unix_ms: i64,
-    /// The newest autosave in `dir` known to load, having been loaded whole: the world came from
-    /// it, or it was loaded back before it was kept ([`World::must_prove`]).
-    proven: Option<PathBuf>,
+    /// The newest save in `dir` known to load, and since when, having been loaded whole: the world
+    /// came from it, or it is an autosave loaded back before it was kept ([`World::must_prove`]).
+    /// Autosaves that were not never push it out.
+    proven: Option<(PathBuf, Instant)>,
+    /// Whether the last autosave was refused: the world is known not to load again.
+    refused: bool,
     /// A pause asked for during an Accelerated day, which stops the clock at its midnight
     /// (ADR-0011 §2).
     pause_at_midnight: bool,
 }
 
+/// Whether an autosave is loaded back whole before it is kept, though no fault is found in the
+/// world itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Proof {
+    /// It is: there will be no other of this world, and time for it.
+    Always,
+    /// When [`World::must_prove`] says so.
+    WhenDue,
+    /// It is not, for the host is being closed: a console window closed in Windows leaves it some
+    /// five seconds, which a whole load may take by itself, and the save would be lost.
+    NoTime,
+}
+
 impl World {
-    /// Whether the next autosave must be loaded back whole before it is kept: when keeping it
-    /// would push out the last one known to load, or there is none. So of `keep` autosaves one
-    /// always loads, and the pause of a whole load comes once in `keep` autosaves.
-    fn must_prove(&self, keep: usize) -> bool {
-        let Ok(files) = self.dir.scan() else {
+    /// Whether the next autosave must be loaded back whole before it is kept: when none here is
+    /// known to load, or the one that is has come to be the oldest of the `keep` kept, unless it
+    /// is so recent that it is rather kept in place of the next oldest. At Max the world is saved
+    /// at every month's end, seconds apart; so the pause of a whole load comes at most once in
+    /// `keep` autosaves *and* once in the time they take at one every `interval`.
+    fn must_prove(&self, keep: usize, interval: Duration) -> bool {
+        let (Some((proven, since)), Ok(files)) = (&self.proven, self.dir.scan()) else {
             return true;
         };
-        let autosaves = files.iter().filter(|g| g.kind == SaveKind::Autosave);
+        let beside = keep.saturating_sub(1);
         // Those still kept beside the next one, the newest first.
-        !autosaves
-            .rev()
-            .take(keep.saturating_sub(1))
-            .any(|g| Some(&g.path) == self.proven.as_ref())
+        let mut autosaves = files.iter().filter(|g| g.kind == SaveKind::Autosave).rev();
+        if autosaves.by_ref().take(beside).any(|g| g.path == *proven) {
+            return false;
+        }
+        let apart = interval.saturating_mul(u32::try_from(beside).unwrap_or(u32::MAX));
+        !files.iter().any(|g| g.path == *proven) || since.elapsed() >= apart
     }
 
     /// Whether the world stands where Accelerated mode may stop, publish and save: anywhere in
@@ -1123,7 +1143,7 @@ impl Engine {
     }
 
     fn install(&mut self, mut sim: Sim, origin: Origin) {
-        self.preserve_current("Before switching worlds");
+        self.preserve_current("Before switching worlds", Proof::Always);
         let left = self.world.as_ref().map(|w| w.dir.path().to_owned());
         let base = persist::world_dir_name(sim.meta());
         let (dir_name, branched) = match &origin {
@@ -1193,9 +1213,10 @@ impl Engine {
             last_autosave_unix_ms: 0,
             // Known to load, having just been.
             proven: match &origin {
-                Origin::Loaded(file) => Some(self.config.saves_root.join(file)),
+                Origin::Loaded(file) => Some((self.config.saves_root.join(file), Instant::now())),
                 Origin::Created => None,
             },
+            refused: false,
             pause_at_midnight: false,
         });
         self.epoch = self.epoch.wrapping_add(1);
@@ -1214,7 +1235,7 @@ impl Engine {
         match origin {
             Origin::Created => {
                 self.event(wire::EventKind::WorldCreated, created_text);
-                self.autosave("World created", false);
+                self.autosave("World created", Proof::WhenDue);
             }
             Origin::Loaded(file) => {
                 let branch = if branched {
@@ -1271,13 +1292,12 @@ impl Engine {
         (session::new_branch_dir(root, &base), true)
     }
 
-    /// Autosaves the current world, about to be left, if it changed since its last save. The save
-    /// is loaded back whole before it is kept, for there will be no other.
-    fn preserve_current(&mut self, label: &str) {
+    /// Autosaves the current world, about to be left, if it changed since its last save.
+    fn preserve_current(&mut self, label: &str, proof: Proof) {
         if self.world.as_ref().is_none_or(|w| !w.sim.is_dirty()) {
             return;
         }
-        if self.autosave(label, true) {
+        if self.autosave(label, proof) {
             return;
         }
         // It could not be saved so that it loads. What it had become is still written down, as
@@ -1293,10 +1313,9 @@ impl Engine {
 
     /// Autosaves the current world and removes the oldest autosaves past those kept. A world that
     /// would not load again is not saved: the autosaves there stay, it goes on running, and the
-    /// failure is told with its cause. `prove` has the file loaded back whole first, as it is in
-    /// any case when an autosave known to load would be pushed out ([`World::must_prove`]).
-    /// Returns whether the world was saved.
-    fn autosave(&mut self, label: &str, prove: bool) -> bool {
+    /// failure is told with its cause. An autosave known to load is only ever pushed out by another
+    /// ([`World::proven`]). Returns whether the world was saved.
+    fn autosave(&mut self, label: &str, proof: Proof) -> bool {
         let Some(world) = self.world.as_mut() else {
             return false;
         };
@@ -1308,20 +1327,30 @@ impl Engine {
         let Some(world) = self.world.as_mut() else {
             return false;
         };
-        let prove = prove || world.must_prove(self.config.keep_autosaves);
+        let keep = self.config.keep_autosaves;
+        let prove = match proof {
+            Proof::Always => true,
+            Proof::WhenDue => world.must_prove(keep, self.config.autosave_interval),
+            Proof::NoTime => world.refused,
+        };
         let content = &self.config.content;
         let kind = SaveKind::Autosave;
         let saved = persist::save_loadable(&mut world.sim, &world.dir, kind, label, content, prove);
         let kept = saved.is_ok();
+        world.refused = !kept;
         match saved {
             Ok(published) => {
                 if prove {
-                    world.proven = Some(published.path.clone());
+                    world.proven = Some((published.path.clone(), Instant::now()));
                 }
                 world.last_autosave_unix_ms = commons_persist::now_unix_ms();
-                let pruned = world
-                    .dir
-                    .prune(SaveKind::Autosave, self.config.keep_autosaves);
+                let pruned = match &world.proven {
+                    Some((proven, _)) if prove => world.dir.prune_sparing(kind, keep, Some(proven)),
+                    // Both the one known to load and this one stay.
+                    Some((proven, _)) => world.dir.prune_sparing(kind, keep.max(2), Some(proven)),
+                    // Saved in haste, none known to load: nothing is pushed out for it.
+                    None => Ok(Vec::new()),
+                };
                 let text = format!(
                     "Autosaved “{}” at {} (generation {}).",
                     world.sim.meta().name,
@@ -1389,10 +1418,11 @@ impl Engine {
         if advance.minutes > 0 && at_rest {
             self.changed = true;
         }
-        let due =
-            advance.months > 0 || world.last_autosave.elapsed() >= self.config.autosave_interval;
+        // One known not to load is tried again only at the interval: each try costs a whole load.
+        let month = advance.months > 0 && !world.refused;
+        let due = month || world.last_autosave.elapsed() >= self.config.autosave_interval;
         if due && at_rest && world.sim.is_dirty() {
-            self.autosave("Autosave", false);
+            self.autosave("Autosave", Proof::WhenDue);
         }
     }
 
@@ -2068,7 +2098,7 @@ impl Engine {
             t.view.stage = now.to_string();
         }
         if autosave_due {
-            self.autosave("Autosave", false);
+            self.autosave("Autosave", Proof::WhenDue);
         }
     }
 
@@ -2093,7 +2123,7 @@ impl Engine {
         self.urgent = true;
         self.event(wire::EventKind::Info, format!("{what} to {date}"));
         if dirty {
-            self.autosave("Autosave", false);
+            self.autosave("Autosave", Proof::WhenDue);
         }
     }
 
@@ -2144,7 +2174,7 @@ impl Engine {
         if let Some(cancel) = self.task.as_ref().and_then(|t| t.cancel.as_ref()) {
             cancel.store(true, Ordering::Relaxed);
         }
-        self.preserve_current("On exit");
+        self.preserve_current("On exit", Proof::NoTime);
         if let Err(e) = SessionMarker::remove(&self.config.saves_root) {
             tracing::warn!("the session marker could not be removed: {e}");
         }
@@ -4628,8 +4658,7 @@ mod tests {
         let mut proofs = std::collections::BTreeSet::new();
         for _ in 0..9 {
             h.live(1);
-            let proven = h.engine.world.as_ref().and_then(|w| w.proven.clone());
-            let proven = proven.expect("one is known to load");
+            let proven = proven(&h).expect("one is known to load");
             assert!(proven.exists(), "{proven:?} was pushed out");
             proofs.insert(proven);
         }
@@ -4639,8 +4668,66 @@ mod tests {
         let newest = h.files().first().cloned().expect("a save");
         h.load(&newest);
         let world = h.engine.world.as_ref().expect("a world");
-        assert_eq!(world.proven, Some(h.dir.path().join(&newest)));
-        assert!(!world.must_prove(3));
+        assert_eq!(proven(&h), Some(h.dir.path().join(&newest)));
+        assert!(!world.must_prove(3, Duration::ZERO));
+    }
+
+    /// The path of the save known to load.
+    fn proven(h: &Harness) -> Option<PathBuf> {
+        let world = h.engine.world.as_ref()?;
+        world.proven.as_ref().map(|(path, _)| path.clone())
+    }
+
+    #[test]
+    fn saves_seconds_apart_keep_the_one_known_to_load_rather_than_load_another() {
+        // As at Max, where every month's end is saved: twelve autosaves within the time four take
+        // at the usual interval.
+        let mut h = Harness::new(None, None);
+        h.engine.config.keep_autosaves = 5;
+        h.create("Hasty");
+        let first = proven(&h).expect("the first is loaded back");
+        for _ in 0..12 {
+            assert!(h.engine.autosave("Autosave", Proof::WhenDue));
+            assert_eq!(proven(&h).as_ref(), Some(&first), "loaded back too soon");
+            assert!(first.exists(), "pushed out by one not known to load");
+        }
+        let numbers = |h: &mut Harness| -> Vec<u64> {
+            let mut all: Vec<u64> = h.saves().iter().map(|s| s.generation).collect();
+            all.sort_unstable();
+            all
+        };
+        assert_eq!(numbers(&mut h), [1, 10, 11, 12, 13]);
+        // Its time over, the next is loaded back and takes its place.
+        h.engine.config.autosave_interval = Duration::ZERO;
+        assert!(h.engine.autosave("Autosave", Proof::WhenDue));
+        assert_ne!(proven(&h), Some(first));
+        assert_eq!(numbers(&mut h), [10, 11, 12, 13, 14]);
+    }
+
+    #[test]
+    fn a_world_closed_in_haste_pushes_out_no_save_known_to_load() {
+        // Closing the host there is no time for a whole load. A fault only that would find is then
+        // saved unseen, but beside the good save, however few are kept.
+        let mut h = Harness::new(None, None);
+        h.engine.config.keep_autosaves = 1;
+        h.create("Closed");
+        let good = h.files();
+        assert_eq!(good.len(), 1);
+        h.engine.config.autosave_interval = Duration::from_secs(3600);
+        h.engine.tick(Duration::from_millis(200));
+        let world = h.engine.world.as_mut().expect("a world");
+        let reach = world.sim.map().reaches[0].id;
+        let land = world.sim.land_mut_for_tests();
+        land.river_forcings.push(civ_land::RiverForcing {
+            reach,
+            discharge_m3s: 1.0,
+            until_day: 1_000,
+            influence: 999,
+        });
+        assert!(h.engine.autosave("On exit", Proof::NoTime));
+        let files = h.files();
+        assert_eq!(files.len(), 2, "{files:?}");
+        assert!(!loads(&h, &files[0]) && loads(&h, &good[0]));
     }
 
     impl Harness {

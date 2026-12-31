@@ -21958,3 +21958,32 @@ One line each. Don't re-litigate without a reason written next to the entry.
   12. **Crafts wanted alike are asked for in the order of a draw for each, by household, day and the craft's content id.** *Reason:* a review found content's order choosing which answer to a trouble every household learnt, the fault mended for trying in B06 (15); the key by content id lets a technique be added without moving another's draw.
   13. **Letters for a paid office come after the crafts a household wants, beside one where it could send a second learner, and else only where no craft was to be had.** *Reason:* they came after a craft before too, but only a good bought twice asked for one; now many things do, and each would have put letters off for a year. A household that can send but one learner still sends them for the craft it needs.
   14. **A fee is weighed when the lesson is asked for, and owed whole at midnight, even out of the days of food the household tries to keep.** *Reason:* the day's meals come between, and the teacher has given the hours; at most it eats into those days by one day's lessons, and the next lesson waits.
+- **A household's day stops making once it has what it wanted: the rule, written before the code (2026-12-31; ADR-0032 §2; found by a tracer of slice B08; `claude/enough-is-made` from `a81c6fe7`):** Decided by Claude under standing owner authority (2026-12-23). Nothing had been changed, compiled or run when this was written.
+
+  **What is so, shown by reading the code.** A day lived by household weighs its three parts before any of it is lived, and lives each option its share of the part, in whole sessions. A day by the minute weighs again after every session. By kind of work, what stops a household's day before its share is lived:
+
+  | Work | By the minute | By household |
+  |---|---|---|
+  | Baking, grinding and pounding at home, drying food | not offered once the store it is made for is full | nothing |
+  | Spinning, smelting, coking and gas, and other stock for a tool, pots or walls | not offered once what was short is there | nothing |
+  | Tool making | not offered once the household holds enough of them | nothing: each session makes another whole tool |
+  | A batch that burns for days | not offered while it burns | nothing: the later sessions make nothing |
+  | Digging, cutting and picking up what is made into something | not offered once enough is held | nothing |
+  | Making with too little to make it of | not offered | nothing: empty sessions |
+  | Fire wood; wild food | always offered, wanted less as the store fills | nothing, and the by-the-minute day has no bound either |
+  | Field work | the task done | the task done (`task_done`) |
+  | Grain to a neighbour's mill | the flour wanted | the flour wanted (slice B29) |
+  | Water | the day's use | the day's use |
+  | Trying, teaching, trades, gatherings, claims | once, or a gap between | once |
+
+  1. **A session is lived only while the reason it was chosen for stands.** What is weighed says, with the option, how much of what is still wanted; before each repetition one function asks what is left of that, and a session that would pass it is worked only for the part still wanted. *Reason:* it is what a person by the minute does. It is the same measure by which the option was offered, so nothing new is judged.
+  2. **What is left of the time is the part's other options', as with what is had once** (`5f199c8c`): the sessions wanted are a ceiling where a part's time is shared out, and what is over later goes to the part's next block or is rest at home, counted as before.
+  3. **Fire wood and wild food are left as they are.** *Reason:* by the minute they are never refused, only wanted less; a line drawn here would be a number nobody measured.
+  4. **What is made to sell, work for hire, and the mint's metal keep their own bounds.**
+  5. **No number is tuned, and none is guessed.** No save, wire or content number.
+
+  **The measure.** Three seeds or more, the same worlds, one year: each lived by household and by the minute, before (`a81c6fe7`) and after. Read: made by good a head, eaten a head a day, fuel burned at hearths and used in making, food spoiled, hours a person a day by activity, deaths by hunger and in all, and beside them `civ-host`'s Gate C on both sides. For each reading, how far the household's day lies from the by-the-minute day, before and after; the spread is the largest less the smallest over seeds of the by-the-minute runs.
+  *WORKED* if, over the seeds, the household's day comes nearer to the by-the-minute day both in what is made (the middle, over goods made in either, of the distance as a share of the larger) and in what is spoiled, and hunger (eaten a head a day, deaths by hunger) lies no farther from it than before by more than the spread between seeds.
+  *HARMFUL* if in the household's day deaths by hunger or deaths in all rise, or what is eaten a head falls, by more than the spread between seeds. Then it is taken out, whatever else came nearer.
+  *Neither* is said as it is, with what came nearer and what did not; no number is moved to change the reading.
+  A by-the-minute world must live as before to the last byte: if not, a fault, and it does not land.

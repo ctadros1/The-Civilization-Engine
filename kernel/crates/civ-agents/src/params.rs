@@ -151,11 +151,14 @@ pub enum Behavior {
     /// gave up chose at midnight, carried or carrying (the giving-up brief §3.4). Never chosen
     /// among the day's options: a moving household's members take it at their first decision.
     Move,
+    /// See to the household's beasts at home (slice B20d; content API 260): out and in, watched,
+    /// milked, straw carried to them. Only while the household has any and care is owed them.
+    Herd,
 }
 
 impl Behavior {
     /// Every behavior, in a fixed order (part of the boundary: never reorder).
-    pub const ALL: [Behavior; 49] = [
+    pub const ALL: [Behavior; 50] = [
         Behavior::Sleep,
         Behavior::Eat,
         Behavior::FetchWater,
@@ -205,6 +208,7 @@ impl Behavior {
         Behavior::Midden,
         Behavior::Pick,
         Behavior::Move,
+        Behavior::Herd,
     ];
 
     /// The authored name of a behavior.
@@ -259,6 +263,7 @@ impl Behavior {
             Behavior::Midden => "midden",
             Behavior::Pick => "pick",
             Behavior::Move => "move",
+            Behavior::Herd => "herd",
         }
     }
 
@@ -328,16 +333,20 @@ pub enum GoodUse {
     Tool,
     /// Keeps other goods in it (a pot): counted one by one, each giving room (M3b slice Q).
     Store,
+    /// Kept alive (slice B20d): counted in heads, fed, and killed whole for its meat. Kept last,
+    /// as a use is written into saves by its place here.
+    Beast,
 }
 
 impl GoodUse {
     /// Every use, in a fixed order.
-    pub const ALL: [GoodUse; 5] = [
+    pub const ALL: [GoodUse; 6] = [
         GoodUse::Food,
         GoodUse::Fuel,
         GoodUse::Material,
         GoodUse::Tool,
         GoodUse::Store,
+        GoodUse::Beast,
     ];
 
     /// The authored name.
@@ -348,6 +357,7 @@ impl GoodUse {
             GoodUse::Material => "material",
             GoodUse::Tool => "tool",
             GoodUse::Store => "store",
+            GoodUse::Beast => "beast",
         }
     }
 
@@ -364,6 +374,7 @@ impl GoodUse {
             GoodUse::Material => "materials",
             GoodUse::Tool => "tools",
             GoodUse::Store => "pots and stores",
+            GoodUse::Beast => "beasts",
         }
     }
 }
@@ -511,6 +522,47 @@ pub struct GoodDef {
     pub telegraph: Option<GoodTelegraph>,
     /// What it does as a passenger lift (ADR-0042 §2; content API 215); a fixed tool only.
     pub lift: Option<GoodLift>,
+    /// What it eats, asks and gives alive, and what it leaves killed (slice B20d; content API
+    /// 260): `None` for a good that is not a beast.
+    pub beast: Option<BeastDef>,
+}
+
+/// What a beast gives of a good, alive or killed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BeastYield {
+    /// The good, by index in the catalog's goods; `None` until the content is resolved.
+    pub good: Option<usize>,
+    /// Kilograms a head: a year for what it gives alive, once for what it leaves killed.
+    pub kg: f64,
+}
+
+/// A beast a household keeps (slice B20d): a mean head of a herd of all ages and both sexes, as
+/// the count of its good is of heads alike. Every number is a guess or a reading of research 08-02
+/// §5, said where it is authored.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BeastDef {
+    /// What a head weighs alive, kilograms.
+    pub live_kg: f64,
+    /// Dry matter a head eats a day where there is enough, kilograms.
+    pub feed_kg_day: f64,
+    /// Hours of someone's work a head asks a day.
+    pub care_h_day: f64,
+    /// Milk people take of a head a year, beyond what its young drink.
+    pub milk: Option<BeastYield>,
+    /// Wool of a head a year.
+    pub wool: Option<BeastYield>,
+    /// Meat a killed head leaves that people eat.
+    pub meat: BeastYield,
+    /// Hide a killed head leaves.
+    pub hide: Option<BeastYield>,
+    /// Nitrogen of a head's dung that reaches its household's heap in a year, kilograms.
+    pub dung_n_kg_year: f64,
+    /// Young born a head a year, and heads that die, the young among them, a head a year, where
+    /// there is enough to eat.
+    pub births_year: f64,
+    pub deaths_year: f64,
+    /// Days of eating nothing in which a herd dies away to about a third.
+    pub starve_days: f64,
 }
 
 /// What a passenger lift does (ADR-0042 §2): a car of `rated_kg` running at `speed_ms`, driven by
@@ -1935,6 +1987,21 @@ pub struct BandParams {
     pub site_w_flood: f64,
     /// Height above the nearest stream below which a site floods, metres.
     pub site_flood_hand_m: f64,
+    /// The beasts its families bring (slice B20d): none by the people profile, those of its start
+    /// in a world made with one that brings some. A world whose founders bring none never has any,
+    /// and nothing of beasts is reckoned there.
+    pub beasts: Vec<BroughtBeast>,
+}
+
+/// A beast founding families bring, few and uneven (slice B20d).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BroughtBeast {
+    /// The good it is, by index in the catalog's goods.
+    pub good: usize,
+    /// The share of families that bring any, 0 to 1.
+    pub share: f64,
+    /// The most a family brings: one that brings any brings from one to this, all alike likely.
+    pub most: u32,
 }
 
 /// A crop households grow beside their grain, on ground the grain has borne (slice B20c): a pulse,

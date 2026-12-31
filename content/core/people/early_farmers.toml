@@ -170,7 +170,8 @@ site_radius_m = 2000.0
 # founding). Arriving in March, a band can break only so much ground in its first spring, and with
 # hand tools it crops all it needs only by its third harvest; a poor second harvest then empties
 # its stores. Eighteen months of food carries it to the third (a tuning value). It also stands for
-# the herds real colonists drove in, which M1 does not have.
+# the herds real colonists drove in, which these founders do not bring: a start that brings beasts
+# (core:start/herds) takes their food off this.
 provisions_days = 545.0
 provisions_good = "core:good/provisions"
 # Seed carried in: about a quarter hectare's worth a person at 90 kg/ha, roughly what a band can

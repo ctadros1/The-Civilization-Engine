@@ -1,0 +1,21 @@
+# Founders some of whom drive beasts before them (slice B20d; content API 260). The default founders
+# bring none, so this start is how a world with beasts is made on purpose and set beside the same
+# world without them.
+# They bring that much less other food: what their beasts would feed them killed, all eaten, is taken
+# off the food they carry in, never below half of it. The days of food founders carry have stood for
+# their herds too since they were set (early_farmers.toml, [band]), so a family with beasts would
+# otherwise bring them twice.
+# Later comers bring none, and nobody can buy a beast yet: a family without any gets some only when
+# one that has them marries into it, is taken in by it, or leaves it what it held.
+kind = "start"
+id = "core:start/herds"
+name = "Emmer and beasts"
+description = "Some founding families bring sheep and goats, a few of them a cow or two, and less other food. Beasts give milk, meat, hides and dung, and ask for grazing, straw and hours of care every day."
+
+# NUDGE (2026-12-31): how many. Research 08-02 §5.5 would give a small mixed household 0 to 3 cows
+# and 0 to 10 sheep and goats as a scenario, not a count, and asks that some have none. A band on the
+# move brings fewer: about four families in ten bring none of either.
+beasts = [
+  { beast = "core:good/sheep_and_goats", share = 0.5, most = 4 },
+  { beast = "core:good/cattle", share = 0.2, most = 2 },
+]

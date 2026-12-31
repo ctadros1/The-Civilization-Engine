@@ -2790,6 +2790,7 @@ impl PeopleFile {
                 site_w_slope_per_pct: b.site_w_slope_per_pct,
                 site_w_flood: b.site_w_flood,
                 site_flood_hand_m: b.site_flood_hand_m,
+                beasts: Vec::new(),
             },
             farm: FarmParams {
                 crop,

@@ -3,8 +3,8 @@
 
 use civ_agents::effects::Verb;
 use civ_agents::params::{
-    Eaten, GoodDef, GoodFire, GoodFuel, GoodHolder, GoodLift, GoodLight, GoodPower, GoodTelegraph,
-    GoodUse, MoneyDef, PowerSource, StoreDef, ToolDef,
+    BeastDef, BeastYield, Eaten, GoodDef, GoodFire, GoodFuel, GoodHolder, GoodLift, GoodLight,
+    GoodPower, GoodTelegraph, GoodUse, MoneyDef, PowerSource, StoreDef, ToolDef,
 };
 use civ_agents::structure::Timber;
 use serde::Deserialize;
@@ -20,7 +20,8 @@ pub(crate) struct GoodFile {
     pub kind: String,
     pub id: String,
     pub name: String,
-    /// `food`, `fuel`, `material`, `tool` or `store`.
+    /// `food`, `fuel`, `material`, `tool`, `store` or, since content API 260, `beast` (counted in
+    /// heads, not kilograms).
     pub purpose: String,
     pub kcal_per_kg: f64,
     pub half_life_days: f64,
@@ -80,6 +81,103 @@ pub(crate) struct GoodFile {
     /// read by no rule yet.
     #[serde(default)]
     pub field: Option<f64>,
+    /// Content API 260 (slice B20d): what a beast eats, asks and gives; a beast must have one.
+    #[serde(default)]
+    pub beast: Option<BeastFile>,
+}
+
+/// A beast (slice B20d). See [`civ_agents::params::BeastDef`], which says what each number is.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct BeastFile {
+    pub live_kg: f64,
+    pub feed_kg_day: f64,
+    pub care_h_day: f64,
+    #[serde(default)]
+    pub milk: Option<YieldFile>,
+    #[serde(default)]
+    pub wool: Option<YieldFile>,
+    pub meat: YieldFile,
+    #[serde(default)]
+    pub hide: Option<YieldFile>,
+    pub dung_n_kg_year: f64,
+    pub births_year: f64,
+    pub deaths_year: f64,
+    pub starve_days: f64,
+}
+
+/// What a beast gives of a good: kilograms a head, a year or once.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct YieldFile {
+    /// The good, by content id.
+    pub good: String,
+    pub kg: f64,
+}
+
+impl BeastFile {
+    /// Each thing it gives, by the name its file gives it: `(name, what, whether it is food)`.
+    pub fn yields(&self) -> impl Iterator<Item = (&'static str, &YieldFile, bool)> {
+        [
+            ("milk", self.milk.as_ref(), true),
+            ("wool", self.wool.as_ref(), false),
+            ("meat", Some(&self.meat), true),
+            ("hide", self.hide.as_ref(), false),
+        ]
+        .into_iter()
+        .filter_map(|(name, y, food)| Some((name, y?, food)))
+    }
+
+    /// The compiled beast, its goods still to be resolved (`civ_content::compile`).
+    fn def(&self) -> BeastDef {
+        let of = |y: &YieldFile| BeastYield {
+            good: None,
+            kg: y.kg,
+        };
+        BeastDef {
+            live_kg: self.live_kg,
+            feed_kg_day: self.feed_kg_day,
+            care_h_day: self.care_h_day,
+            milk: self.milk.as_ref().map(of),
+            wool: self.wool.as_ref().map(of),
+            meat: of(&self.meat),
+            hide: self.hide.as_ref().map(of),
+            dung_n_kg_year: self.dung_n_kg_year,
+            births_year: self.births_year,
+            deaths_year: self.deaths_year,
+            starve_days: self.starve_days,
+        }
+    }
+
+    /// Range problems, as messages.
+    fn problems(&self) -> Vec<String> {
+        let mut p = Vec::new();
+        let mut within = |name: &str, v: f64, lo: f64, hi: f64| {
+            if !(v.is_finite() && v > lo && v <= hi) {
+                p.push(format!(
+                    "`beast.{name}` must be above {lo} and at most {hi} (got {v})"
+                ));
+            }
+        };
+        within("live_kg", self.live_kg, 0.0, 2000.0);
+        within("feed_kg_day", self.feed_kg_day, 0.0, 50.0);
+        within("care_h_day", self.care_h_day, 0.0, 10.0);
+        within("starve_days", self.starve_days, 0.0, 365.0);
+        within("births_year", self.births_year, 0.0, 10.0);
+        within("deaths_year", self.deaths_year, 0.0, 10.0);
+        within("dung_n_kg_year", self.dung_n_kg_year, 0.0, 200.0);
+        for (name, y, _) in self.yields() {
+            within(&format!("{name}.kg"), y.kg, 0.0, 10_000.0);
+        }
+        let killed = self.meat.kg + self.hide.as_ref().map_or(0.0, |h| h.kg);
+        if killed > self.live_kg {
+            p.push(format!(
+                "`beast.meat` and `beast.hide` come to {killed} kg, more than the {} it weighs",
+                self.live_kg
+            ));
+        }
+        p
+    }
 }
 
 /// One thing a good does (slice B02). See [`civ_agents::effects::GoodEffect`].
@@ -397,6 +495,7 @@ impl GoodFile {
                 stop_s: l.stop_s,
                 shaft_m2: l.shaft_m2,
             }),
+            beast: self.beast.as_ref().map(BeastFile::def),
         })
     }
 
@@ -790,9 +889,17 @@ impl GoodFile {
                 ),
             }
         }
+        match (purpose, &self.beast) {
+            (Some(GoodUse::Beast), None) => {
+                p.push("a beast needs its `[beast]` table".to_owned());
+            }
+            (Some(GoodUse::Beast), Some(b)) => p.extend(b.problems()),
+            (Some(_), Some(_)) => p.push("only a beast takes a `[beast]` table".to_owned()),
+            _ => {}
+        }
         match purpose {
             None => p.push(format!(
-                "unknown purpose `{}` (known: food, fuel, material, tool, store)",
+                "unknown purpose `{}` (known: food, fuel, material, tool, store, beast)",
                 self.purpose
             )),
             Some(GoodUse::Food) => {
@@ -821,6 +928,20 @@ impl GoodFile {
                 }
                 if sheltered != 0.0 {
                     p.push("a fuel keeps: `sheltered_half_life_days` must be 0".to_owned());
+                }
+            }
+            Some(GoodUse::Beast) => {
+                if self.kcal_per_kg != 0.0 {
+                    p.push("a beast is not eaten, its meat is: `kcal_per_kg` must be 0".to_owned());
+                }
+                if self.half_life_days != 0.0 || sheltered != 0.0 {
+                    p.push(
+                        "a beast dies as its `[beast]` table says: its half-lives must be 0"
+                            .to_owned(),
+                    );
+                }
+                if self.shared {
+                    p.push("a beast is the household's own: `shared` must be false".to_owned());
                 }
             }
             Some(GoodUse::Material | GoodUse::Tool | GoodUse::Store) => {

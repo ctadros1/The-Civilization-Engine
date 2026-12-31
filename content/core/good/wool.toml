@@ -1,0 +1,12 @@
+# Wool as it is plucked or shorn, greasy (slice B20d). Nothing is made of it yet: spinning it is left
+# to the crafts of cloth. NUDGE (2026-12-31): the half-life is the one given to yarn kept dry.
+kind = "good"
+id = "core:good/wool"
+name = "Wool"
+purpose = "material"
+kcal_per_kg = 0.0
+half_life_days = 730.0
+sheltered_half_life_days = 3650.0
+eaten = "never"
+shared = false
+reserve_for = ""

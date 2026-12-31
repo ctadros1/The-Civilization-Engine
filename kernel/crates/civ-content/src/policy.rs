@@ -1173,8 +1173,8 @@ impl PolicyFile {
                 }
                 if civ_agents::params::GoodUse::from_name(&g.purpose).is_none() {
                     p.push(format!(
-                        "`privilege.purpose` must be `food`, `fuel`, `material`, `tool` or \
-                         `store` (got `{}`)",
+                        "`privilege.purpose` must be `food`, `fuel`, `material`, `tool`, \
+                         `store` or `beast` (got `{}`)",
                         g.purpose
                     ));
                 }
@@ -1706,8 +1706,8 @@ impl PolicyFile {
             (Some(d), Some(PolicyKind::Duty)) => {
                 if civ_agents::params::GoodUse::from_name(&d.purpose).is_none() {
                     p.push(format!(
-                        "`duty.purpose` must be `food`, `fuel`, `material`, `tool` or `store` \
-                         (got `{}`)",
+                        "`duty.purpose` must be `food`, `fuel`, `material`, `tool`, `store` or \
+                         `beast` (got `{}`)",
                         d.purpose
                     ));
                 }

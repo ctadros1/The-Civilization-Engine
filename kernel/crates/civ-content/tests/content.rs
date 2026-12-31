@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use civ_agents::effects::{Per, Target, Verb};
-use civ_agents::params::Behavior;
+use civ_agents::params::{BeastYield, Behavior, GoodUse};
 use civ_content::reach::beyond_finding;
 use civ_content::{ContentRegistry, LoadReport, load};
 
@@ -5286,6 +5286,172 @@ fn a_start_names_crops_grown_beside_the_grain_and_the_validator_refuses_what_can
             .iter()
             .any(|d| d.code == "E3001" && d.message.contains("does not bring back its seed"))
     );
+}
+
+/// The messages of `report`, for a failed assertion to show.
+fn told(report: &LoadReport) -> Vec<String> {
+    report.diagnostics.iter().map(ToString::to_string).collect()
+}
+
+fn refused(report: &LoadReport, code: &str, needle: &str) {
+    assert!(report.registry.is_none(), "{needle} is refused");
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == code && d.message.contains(needle)),
+        "{code} {needle}: {:#?}",
+        told(report)
+    );
+}
+
+#[test]
+fn a_start_names_the_beasts_families_bring_and_the_validator_refuses_what_is_none() {
+    // Content API 260 (slice B20d): the core start compiles, its beasts by index; the people
+    // profile's founders bring none, and neither do those of a start that names none.
+    let preset = real_preset();
+    let start = real("start/herds.toml");
+    let load = |body: &str| {
+        load_fixture(&[
+            ("worldgen/river_valley.toml", &preset),
+            ("start/herds.toml", body),
+            ("start/pulses.toml", &real("start/pulses.toml")),
+        ])
+    };
+    let content = registry(load(&start));
+    assert!(content.people.params.band.beasts.is_empty());
+    assert!(
+        content
+            .start("core:start/pulses")
+            .expect("the other start")
+            .beasts
+            .is_empty()
+    );
+    let def = content.start("core:start/herds").expect("the core start");
+    assert!(def.founders.is_empty() && def.crops.is_empty());
+    let named: Vec<(&str, f64, u32)> = def
+        .beasts
+        .iter()
+        .map(|b| (content.catalog.goods[b.good].id.as_str(), b.share, b.most))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            ("core:good/sheep_and_goats", 0.5, 4),
+            ("core:good/cattle", 0.2, 2)
+        ]
+    );
+
+    let row = "{ beast = \"core:good/cattle\", share = 0.2, most = 2 },";
+    assert!(start.contains(row), "the row the cases change");
+    for (from, to, code, needle) in [
+        (
+            "core:good/cattle",
+            "core:good/mystery",
+            "E2006",
+            "core:good/mystery",
+        ),
+        (
+            "core:good/cattle",
+            "core:good/milk",
+            "E3001",
+            "it is not a beast",
+        ),
+        (
+            "core:good/cattle",
+            "core:good/sheep_and_goats",
+            "E3001",
+            "it is named twice",
+        ),
+        ("share = 0.2", "share = 0.0", "E3001", "must be above 0"),
+        ("share = 0.2", "share = 1.5", "E3001", "at most 1"),
+        ("most = 2", "most = 0", "E3001", "must be between 1 and"),
+    ] {
+        let body = start.replace(from, to);
+        assert_ne!(body, start, "the fixture for {needle} changes the start");
+        refused(&load(&body), code, needle);
+    }
+}
+
+#[test]
+fn a_beast_says_what_it_eats_and_gives_and_what_it_leaves_killed() {
+    let preset = real_preset();
+    let cattle = real("good/cattle.toml");
+    let load = |body: &str| {
+        load_fixture(&[
+            ("worldgen/river_valley.toml", &preset),
+            ("good/cattle.toml", body),
+        ])
+    };
+    let content = registry(load(&cattle));
+    let goods = &content.catalog.goods;
+    let id = |y: Option<BeastYield>| y.and_then(|y| y.good).map(|g| goods[g].id.as_str());
+    let beasts: Vec<_> = goods.iter().filter(|d| d.beast.is_some()).collect();
+    assert_eq!(beasts.len(), 2);
+    for d in &beasts {
+        assert_eq!(d.purpose, GoodUse::Beast, "{}", d.id);
+        let b = d.beast.expect("a beast");
+        assert_eq!(id(b.milk), Some("core:good/milk"));
+        assert_eq!(id(Some(b.meat)), Some("core:good/meat"));
+        assert_eq!(id(b.hide), Some("core:good/hide"));
+        // What it gives and leaves in a year, dry or wet, is less than it eats, and a herd that
+        // has enough grows.
+        let given = b.milk.map_or(0.0, |y| y.kg) + b.wool.map_or(0.0, |y| y.kg);
+        assert!(given + b.live_kg * b.births_year < b.feed_kg_day * 365.0);
+        assert!(b.births_year > b.deaths_year);
+    }
+    assert!(
+        content
+            .catalog
+            .activities
+            .iter()
+            .any(|a| a.behavior == Behavior::Herd)
+    );
+
+    for (from, to, code, needle) in [
+        ("[beast]", "[mystery]", "E1001", "mystery"),
+        (
+            "purpose = \"beast\"",
+            "purpose = \"material\"",
+            "E3001",
+            "only a beast takes",
+        ),
+        (
+            "live_kg = 250.0",
+            "live_kg = 90.0",
+            "E3001",
+            "more than the",
+        ),
+        (
+            "starve_days = 90.0",
+            "starve_days = 0.0",
+            "E3001",
+            "`beast.starve_days` must be above 0",
+        ),
+        (
+            "milk = { good = \"core:good/milk\"",
+            "milk = { good = \"core:good/hide\"",
+            "E3001",
+            "`beast.milk.good` must be a food",
+        ),
+        (
+            "hide = { good = \"core:good/hide\"",
+            "hide = { good = \"core:good/milk\"",
+            "E3001",
+            "`beast.hide.good` must be a material",
+        ),
+        (
+            "meat = { good = \"core:good/meat\"",
+            "meat = { good = \"core:good/mystery\"",
+            "E2006",
+            "core:good/mystery",
+        ),
+        ("shared = false", "shared = true", "E3001", "`shared` must"),
+    ] {
+        let body = cattle.replace(from, to);
+        assert_ne!(body, cattle, "the fixture for {needle} changes the beast");
+        refused(&load(&body), code, needle);
+    }
 }
 
 #[test]

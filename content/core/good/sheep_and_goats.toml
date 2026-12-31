@@ -1,0 +1,35 @@
+# Sheep and goats, kept together as small farmers keep them, counted in heads (slice B20d; content
+# API 260). A head is a mean one of a herd of all ages and both sexes, so a lone head stands for what
+# a tenth of ten gives: which animals are ewes, and how old, is not kept.
+kind = "good"
+id = "core:good/sheep_and_goats"
+name = "Sheep and goats"
+purpose = "beast"
+kcal_per_kg = 0.0
+half_life_days = 0.0
+sheltered_half_life_days = 0.0
+eaten = "never"
+shared = false
+reserve_for = ""
+
+# Shown (research 08-02 §5.1, herds kept by hand south of the Sahara, 1973 to 2000; nobody weighed
+# those of the first farmers): a grown ewe weighs 28.7 kg and a goat 27.8; 1.10 and 1.21 births a
+# female a year of 1.12 and 1.34 young; 27 % of the young dead by six months; 11 to 12 % of the grown
+# a year. Inferred: half the herd bears, so 0.7 young a head a year and 0.3 deaths, the young ones
+# among them; feed at 2.5 % of live weight a day (§5.4, for cattle).
+# NUDGE (2026-12-31), supposed: the hours of care, the milk, the dung that reaches the heap, the hide
+# and the days to starve: no report gives them for herds this small. Wool is under a ewe's 1.75 kg
+# (§5.3, one breed), as goats give none and wool came late to sheep. A carcass is 14.2 kg (§5.3), of
+# which some 10 is eaten.
+[beast]
+live_kg = 28.0
+feed_kg_day = 0.7
+care_h_day = 0.1
+dung_n_kg_year = 0.6
+births_year = 0.7
+deaths_year = 0.3
+starve_days = 60.0
+milk = { good = "core:good/milk", kg = 10.0 }
+wool = { good = "core:good/wool", kg = 1.0 }
+meat = { good = "core:good/meat", kg = 10.0 }
+hide = { good = "core:good/hide", kg = 1.5 }

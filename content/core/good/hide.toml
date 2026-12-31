@@ -1,0 +1,12 @@
+# A hide, scraped and dried (slice B20d). Nothing is made of it yet: leather waits for its own craft.
+# NUDGE (2026-12-31): the half-life, a year in the open and five under a roof; no report gives one.
+kind = "good"
+id = "core:good/hide"
+name = "Hides"
+purpose = "material"
+kcal_per_kg = 0.0
+half_life_days = 365.0
+sheltered_half_life_days = 1825.0
+eaten = "never"
+shared = false
+reserve_for = ""

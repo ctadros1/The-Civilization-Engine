@@ -234,8 +234,9 @@ impl Rules {
     /// `start-technology.md`): the start's techniques follow the people profile's founders, so
     /// every draw of the profile's is as a world without it makes, and the skill levels it gives
     /// go to the founders who bring its work; and the crops it names are grown beside the grain
-    /// (slice B20c). Nothing else differs: a start is knowledge people carry, never buildings,
-    /// fields or institutions, nor goods but the tools and the seed that work needs.
+    /// (slice B20c), and the beasts it names are brought by some founding families (slice B20d).
+    /// Nothing else differs: a start is what people know and drive before them, never buildings,
+    /// fields or institutions, nor goods but the beasts, tools and seed that work needs.
     pub fn started(content: &ContentRegistry, start: Option<&civ_content::StartDef>) -> Rules {
         let mut people = content.people.params.clone();
         if let Some(start) = start {
@@ -245,6 +246,7 @@ impl Rules {
                 .extend(start.founders.iter().copied());
             people.knowledge.start_skills.clone_from(&start.skills);
             people.farm.second.clone_from(&start.crops);
+            people.band.beasts.clone_from(&start.beasts);
         }
         Rules {
             people,

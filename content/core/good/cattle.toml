@@ -1,0 +1,32 @@
+# Cattle kept for milk and meat, counted in heads (slice B20d; content API 260). A head is a mean one
+# of a herd of all ages and both sexes. None is trained to pull: oxen and ploughs are not here.
+kind = "good"
+id = "core:good/cattle"
+name = "Cattle"
+purpose = "beast"
+kcal_per_kg = 0.0
+half_life_days = 0.0
+sheltered_half_life_days = 0.0
+eaten = "never"
+shared = false
+reserve_for = ""
+
+# Shown (research 08-02 §5.1 to §5.4, herds kept by hand south of the Sahara, 1973 to 2000): a grown
+# cow weighs 244 kg; 0.587 births a cow a year; 22 % of calves dead in their first year and 6 % of
+# the grown a year; people take 252 kg of milk a lactation, of which there are 0.587 a year; feed at
+# 2.5 % of live weight a day; a carcass is half the live weight. Inferred: half the herd bears, so
+# 0.29 calves a head a year, 0.12 deaths and 74 kg of milk (252 x 0.587 / 2); 87 kg of a 125 kg
+# carcass is eaten.
+# NUDGE (2026-12-31), supposed: the hours of care, the dung that reaches the heap (about half of what
+# a beast folded at night drops), the hide and the days to starve.
+[beast]
+live_kg = 250.0
+feed_kg_day = 6.25
+care_h_day = 0.5
+dung_n_kg_year = 5.0
+births_year = 0.29
+deaths_year = 0.12
+starve_days = 90.0
+milk = { good = "core:good/milk", kg = 74.0 }
+meat = { good = "core:good/meat", kg = 87.0 }
+hide = { good = "core:good/hide", kg = 15.0 }

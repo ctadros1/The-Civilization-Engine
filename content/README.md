@@ -249,7 +249,7 @@ Something people carry home and keep.
 
 | Field | Meaning |
 |---|---|
-| `purpose` | `food`, `fuel`, `material` (built with, or made into something), `tool` (M3a) or `store` (a vessel food is kept in; M3b, content API 20). |
+| `purpose` | `food`, `fuel`, `material` (built with, or made into something), `tool` (M3a), `store` (a vessel food is kept in; M3b, content API 20) or `beast` (kept alive; content API 260). A beast is counted in heads, not kilograms, needs a `[beast]` table, and is neither eaten, shared nor left to spoil: its meat is. |
 | `kcal_per_kg` | Food energy; 0 for anything else. |
 | `half_life_days` | Days for half a stored amount to spoil; 0 keeps. Fuel must keep. |
 | `sheltered_half_life_days` | The same in a household's store under its own roof; 0 when a roof makes no difference. Never shorter than `half_life_days`; a good that keeps needs none. |
@@ -264,6 +264,27 @@ Something people carry home and keep.
 People eat the most perishable food that can be eaten first. A material or tool is never eaten,
 kept back or shared: a household brings it for what it builds and makes, and only as much as it
 still needs. A tool is worn by the hours of the work that needs it, and gone when worn out.
+
+#### `[beast]`
+
+Content API 260 (slice B20d) lets a good be a beast. A head is a mean one of a herd of all ages and
+both sexes, so counts may be fractions; which animals bear, and how old they are, is not kept.
+
+| Field | Meaning |
+|---|---|
+| `live_kg` | What a head weighs alive (above 0, at most 2,000). Meat and hide together may not be more. |
+| `feed_kg_day` | Dry matter it eats a day where there is enough (above 0, at most 50). It grazes first, by the season and by its settlement's unfarmed ground, and eats its household's straw after that. |
+| `care_h_day` | Hours of someone's work it asks a day (above 0, at most 10), given by an activity of `behavior = "herd"`. Untended it lives and gives nothing. |
+| `milk`, `wool` | Optional `{ good, kg }`: kilograms a head gives a year, fed and tended in full. Milk is a food and wool a material (E3001). |
+| `meat` | `{ good, kg }`: the meat of a killed head that people eat; a food. |
+| `hide` | Optional `{ good, kg }`: the hide of a killed head; a material. |
+| `dung_n_kg_year` | Nitrogen of a head's dung that reaches its household's heap in a year (above 0, at most 200). |
+| `births_year`, `deaths_year` | Young born and heads dead a head a year where there is enough (above 0, at most 10). |
+| `starve_days` | Days without anything to eat that leave about a third of a herd (above 0, at most 365). Fed less than half of its need it wastes, the faster the less it had. |
+
+A household kills whole beasts, for food when its food will not reach its harvest, or rather than let
+them starve. The core pack has `core:good/sheep_and_goats` and `core:good/cattle`, and what they
+give: `core:good/milk`, `core:good/wool` and `core:good/hide`, with `core:good/meat`.
 
 ### `crop`
 
@@ -2533,9 +2554,10 @@ carrying for nothing).
 Content API 244 (the owner's decisions of 2026-12-10, item 10; `docs/briefs/start-technology.md`
 option (a), built as a candidate held until measured; ADR-0008 §1 as amended) adds the kind
 `start`: techniques a world's founders bring besides the people profile's, chosen when the world
-is created. None chosen is the world as it was. A start is knowledge people carry, never an era:
-it gives no buildings, fields or institutions, and no goods but the tools and the seed its work
-needs, and gates nothing. It names a technique in `founders`, a crop in `crops`, or both.
+is created. None chosen is the world as it was. A start is what people know and drive before them,
+never an era: it gives no buildings, fields or institutions, and no goods but the beasts, tools and
+seed its work needs, and gates nothing. It names a technique in `founders`, a crop in `crops`, a
+beast in `beasts`, or more than one of them.
 
 | Field | Meaning |
 |---|---|
@@ -2543,6 +2565,7 @@ needs, and gates nothing. It names a technique in `founders`, a crop in `crops`,
 | `founders` | Optional since content API 255. `[{ technique, share }]`: as the people profile's `[knowledge] founders`, the share (above 0, at most 1) of founders old enough for each technique's work who know it. Each draw follows the profile's, so every founder knows what the same seed's world without a start gives them. A band brings at least one knower of each; households bring the movable tools the known work needs (no fixed ones: a kiln or furnace is built when worth it). The technique must gate work, and must not be one the profile already gives. |
 | `skills` | Optional `[{ skill, founder_level }]`: a founder who brings one of the start's techniques of that skill brings a level drawn between the two, as `founder_level` is drawn (from age 10). The skill must be one the profile's founders bring no level of (`founder_level = [0.0, 0.0]`), and the domain of one of the start's techniques. |
 | `crops` | Optional (content API 255, slice B20c). `[{ crop, share }]`: crops its people grow beside the grain the people profile lives by, each for a share of the food they plan to grow (above 0; at most 0.5 together). As the season opens a household turns whole fields to it, up to that share and never past it: of the fields it would crop with the grain, those that give least for their work, only where the grain was reaped last, and only with seed. So it takes no ground that would rest, no new ground and none that gave it at its last harvest, and it plans that much less grain. A household short of ground turns the same share of what it works. Founders, and those who come later, bring seed for their share. The work and its techniques are the field work's. |
+| `beasts` | Optional (content API 260, slice B20d). `[{ beast, share, most }]`: beasts its founding families bring, the share of families that bring any (above 0, at most 1) and the most heads one brings (1 to 20): a family that brings any brings from one to that, all alike likely, by a draw of its own that moves no other. What they would feed it killed is taken off the food it carries in, never below half of that food. Those who come later bring none, and beasts are not sold yet, so a family without any gets some only by marriage, by being taken in, or as an heir. |
 
 The validator refuses an unknown technique or skill (E2006), and a technique the profile gives,
 one that gates no work, a share or range out of bounds, a skill founders already bring, or a skill
@@ -2550,11 +2573,13 @@ none of the start's techniques is the work of (E3001). It refuses an unknown cro
 that is the profile's own grain, is named twice, feeds nobody or would not bring back its seed
 (E3001). A save records its world's start (schema
 227), and one whose start the loaded content lacks is refused, never loaded with the profile's
-founders in its place. The core pack has two. `core:start/kilns_and_copper`: firing, charcoal
+founders in its place. A beast must exist (E2006), be a good of purpose `beast` and be named once
+(E3001). The core pack has three. `core:start/kilns_and_copper`: firing, charcoal
 burning, copper smelting and jointed framing, one founder in ten each, and smithing `[0.2, 0.6]`
 for those who smelt (authoring priors). `core:start/pulses`: lentils for nine hundredths of the
 food people plan to grow (research 08-15 §2.4's 20 kg of beans or peas a person a year; a tuning
-value).
+value). `core:start/herds`: sheep and goats, one to four heads for half of the families, and cattle,
+one or two for a fifth of them (guesses).
 
 ### `culture`
 

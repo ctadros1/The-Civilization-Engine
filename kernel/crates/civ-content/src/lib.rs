@@ -25,7 +25,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use civ_agents::effects::{Effects, GoodEffect, Target, Verb};
-use civ_agents::params::{Catalog, GoodUse, PeopleParams, SecondCrop};
+use civ_agents::params::{BroughtBeast, Catalog, GoodUse, PeopleParams, SecondCrop};
 use civ_land::LandParams;
 use civ_world::TerrainParams;
 use serde::de::DeserializeOwned;
@@ -63,7 +63,7 @@ pub use start::StartDef;
 /// Version of the authoring format this build understands.
 pub const CONTENT_SCHEMA: u32 = 1;
 /// Version of the kernel's content API (which kinds and meanings exist).
-pub const KERNEL_CONTENT_API: u32 = 257;
+pub const KERNEL_CONTENT_API: u32 = 260;
 /// The base pack. It names no other pack's ids (E2007), and the rules for what a pack adds (E3009
 /// to E3011) are only reported for it ([`reach::Reach`]).
 pub const CORE_PACK: &str = "core";
@@ -1831,6 +1831,35 @@ fn resolve(
             holders.push((g, held));
         }
     }
+    // What a beast gives alive and leaves killed (slice B20d): milk and meat are food, wool and
+    // hide are materials.
+    let mut beasts: Vec<(usize, &'static str, usize)> = Vec::new();
+    for d in &parsed.goods {
+        let (Some(b), Some(g)) = (d.file.beast.as_ref(), good_index(&d.file.id)) else {
+            continue;
+        };
+        for (name, y, food) in b.yields() {
+            let what = if food {
+                GoodUse::Food
+            } else {
+                GoodUse::Material
+            };
+            match good_index(&y.good) {
+                None => missing(c, parsed, &d.rel, &format!("beast.{name}.good"), &y.good),
+                Some(i) if goods[i].purpose != what => c.push(
+                    "E3001",
+                    &d.rel,
+                    None,
+                    format!(
+                        "`beast.{name}.good` must be a {}; `{}` is not",
+                        what.name(),
+                        y.good
+                    ),
+                ),
+                Some(i) => beasts.push((g, name, i)),
+            }
+        }
+    }
     // What a tool leaves as it wears away (ADR-0044 §1): a good that is not a tool.
     let mut scraps: Vec<(usize, usize, f64)> = Vec::new();
     for d in &parsed.goods {
@@ -1879,6 +1908,20 @@ fn resolve(
     for (g, f) in engines {
         if let Some(w) = goods[g].power.as_mut() {
             w.fuel = f;
+        }
+    }
+    for (g, name, good) in beasts {
+        let Some(b) = goods[g].beast.as_mut() else {
+            continue;
+        };
+        let slot = match name {
+            "milk" => b.milk.as_mut(),
+            "wool" => b.wool.as_mut(),
+            "hide" => b.hide.as_mut(),
+            _ => Some(&mut b.meat),
+        };
+        if let Some(y) = slot {
+            y.good = Some(good);
         }
     }
     for (g, held) in holders {
@@ -2030,7 +2073,8 @@ fn gate(
 /// (so no default founder's level moves), and be the domain of one of the start's techniques: a
 /// start gives the skill of the work it brings, never a skill on its own. A crop must exist, be
 /// other than the grain the people profile lives by, be food, and bring back more than its seed
-/// at the share of a harvest people plan by (slice B20c).
+/// at the share of a harvest people plan by (slice B20c). A beast must exist, be a good that is
+/// kept as one, and be named once (slice B20d).
 fn resolve_starts(
     c: &mut Collector,
     parsed: &Parsed,
@@ -2151,6 +2195,36 @@ fn resolve_starts(
                 share: s.share,
             });
         }
+        let mut beasts: Vec<BroughtBeast> = Vec::new();
+        for b in &d.file.beasts {
+            let Some(g) = catalog.goods.iter().position(|x| x.id == b.beast) else {
+                missing(c, parsed, &d.rel, "beasts", &b.beast);
+                ok = false;
+                continue;
+            };
+            let problem = if catalog.goods[g].beast.is_none() {
+                Some("it is not a beast")
+            } else if beasts.iter().any(|x| x.good == g) {
+                Some("it is named twice")
+            } else {
+                None
+            };
+            if let Some(why) = problem {
+                c.push(
+                    "E3001",
+                    &d.rel,
+                    None,
+                    format!("`beasts` names `{}`: {why}", b.beast),
+                );
+                ok = false;
+                continue;
+            }
+            beasts.push(BroughtBeast {
+                good: g,
+                share: b.share,
+                most: b.most,
+            });
+        }
         if ok {
             starts.push(StartDef {
                 id: d.file.id.clone(),
@@ -2159,6 +2233,7 @@ fn resolve_starts(
                 founders,
                 skills,
                 crops,
+                beasts,
             });
         }
     }

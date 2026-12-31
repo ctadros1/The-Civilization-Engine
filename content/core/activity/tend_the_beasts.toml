@@ -1,0 +1,20 @@
+# Seeing to the household's beasts (slice B20d; content API 260): letting them out and bringing them
+# in, watching, milking, carrying straw. Only for a household that has any, while care is owed them:
+# the hours a day each kind asks, less what its people have given. It is lived at home, as the ground
+# they graze is not on the map: the walk out with them is inside the hours, not in the paths.
+# NUDGE (2026-12-31): the lengths of a turn and the effort.
+kind = "activity"
+id = "core:activity/tend_the_beasts"
+name = "Tend the beasts"
+doing = "tending the beasts"
+behavior = "herd"
+par = 2.5
+min_age_years = 7.0
+max_age_years = 75.0
+min_minutes = 20
+max_minutes = 240
+daylight_only = true
+max_walk_minutes = 30
+technique = ""
+tools = []
+rate = 1.0

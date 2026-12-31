@@ -1,0 +1,13 @@
+# Milk of a household's own beasts, soured or curdled the day it is drawn, as it was kept before
+# anything kept it cold (slice B20d). NUDGE (2026-12-31): about 650 kcal a kilogram, whole cow's milk;
+# half of it is gone in a week, for curds, which no report gives.
+kind = "good"
+id = "core:good/milk"
+name = "Milk"
+purpose = "food"
+kcal_per_kg = 650.0
+half_life_days = 7.0
+sheltered_half_life_days = 0.0
+eaten = "raw"
+shared = false
+reserve_for = ""

@@ -1,13 +1,13 @@
 //! Starts (`kind = "start"`): techniques a world's founders bring besides the people profile's,
 //! and the skill some of them bring for that work (plan §2, core loop 1; brief
-//! `docs/briefs/start-technology.md`; ADR-0008 §1 as amended), and crops they grow beside their
-//! grain (slice B20c). A start is knowledge carried by people, never an era: it gives no buildings,
-//! fields or institutions, and no goods but the tools and the seed that work needs, and gates
-//! nothing.
+//! `docs/briefs/start-technology.md`; ADR-0008 §1 as amended), crops they grow beside their
+//! grain (slice B20c), and beasts some of them bring (slice B20d). A start is what people know and
+//! drive before them, never an era: it gives no buildings, fields or institutions, and no goods but
+//! the beasts, tools and seed that work needs, and gates nothing.
 //! What follows from it (ore found or not, a kiln built when worth it, metal made) is decided by
 //! people at run time.
 
-use civ_agents::params::SecondCrop;
+use civ_agents::params::{BroughtBeast, SecondCrop};
 use serde::Deserialize;
 
 /// The `kind` value of a start.
@@ -17,6 +17,8 @@ pub const ID_KIND: &str = "start";
 /// The most of the food they plan to grow that a start's people may grow as other crops than the
 /// grain they live by, which is what their plans are reckoned in.
 const MOST_SECOND: f64 = 0.5;
+/// The most heads of one beast a start may have a family bring: a founding band brings few.
+const MOST_BEASTS: u32 = 20;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,6 +40,20 @@ pub(crate) struct StartFile {
     /// by default.
     #[serde(default)]
     pub crops: Vec<Crop>,
+    /// Beasts its founding families bring (content API 260, slice B20d); none by default.
+    #[serde(default)]
+    pub beasts: Vec<Beast>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Beast {
+    /// The beast, by the content id of its good.
+    pub beast: String,
+    /// The share of founding families that bring any.
+    pub share: f64,
+    /// The most a family brings, in heads: one that brings any brings from one to this.
+    pub most: u32,
 }
 
 #[derive(Debug, Deserialize)]
@@ -67,8 +83,25 @@ impl StartFile {
     /// Range problems, as messages.
     pub fn problems(&self) -> Vec<String> {
         let mut p = Vec::new();
-        if self.founders.is_empty() && self.crops.is_empty() {
-            p.push("`founders` must name at least one technique, or `crops` a crop".to_owned());
+        if self.founders.is_empty() && self.crops.is_empty() && self.beasts.is_empty() {
+            p.push(
+                "`founders` must name at least one technique, or `crops` a crop, or `beasts` a beast"
+                    .to_owned(),
+            );
+        }
+        for b in &self.beasts {
+            if !(b.share.is_finite() && b.share > 0.0 && b.share <= 1.0) {
+                p.push(format!(
+                    "`beasts` share of `{}` must be above 0 and at most 1 (got {})",
+                    b.beast, b.share
+                ));
+            }
+            if !(1..=MOST_BEASTS).contains(&b.most) {
+                p.push(format!(
+                    "`beasts` most of `{}` must be between 1 and {MOST_BEASTS} (got {})",
+                    b.beast, b.most
+                ));
+            }
         }
         for c in &self.crops {
             if !(c.share.is_finite() && c.share > 0.0) {
@@ -122,4 +155,6 @@ pub struct StartDef {
     /// The crops its people grow beside their grain, each with the share of their food it is meant
     /// to be.
     pub crops: Vec<SecondCrop>,
+    /// The beasts its founding families bring, few and uneven.
+    pub beasts: Vec<BroughtBeast>,
 }

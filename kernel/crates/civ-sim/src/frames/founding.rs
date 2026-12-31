@@ -83,6 +83,17 @@ pub fn start_adds(content: &ContentRegistry, start: &StartDef) -> Vec<String> {
             second.share * 100.0
         ));
     }
+    for b in &start.beasts {
+        let Some(good) = catalog.goods.get(b.good) else {
+            continue;
+        };
+        out.push(format!(
+            "{:.0}% of the families bring {}, from one to {} each, and so much less other food",
+            b.share * 100.0,
+            lower_first(&good.name),
+            b.most
+        ));
+    }
     out
 }
 

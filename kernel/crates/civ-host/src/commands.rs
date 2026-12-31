@@ -369,6 +369,13 @@ pub fn save_verify(path: &Path, content: &ContentRegistry) -> ExitCode {
             if sim.content_changed() {
                 println!("note: it was saved with different content than is loaded now");
             }
+            if sim.banks_mended() > 0 {
+                println!(
+                    "note: an older version's records of {} flood bank(s) were out by a rounding; \
+                     they are set right as it loads",
+                    sim.banks_mended()
+                );
+            }
             ExitCode::SUCCESS
         }
         Err(e) => {

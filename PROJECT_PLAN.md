@@ -15237,32 +15237,59 @@ built or run;** what is said below is by reading. No new save, wire or content n
 - **The reading** by the rule of §9: `mill_worth` (an example). **Must be run first:** clippy, the lib tests of civ-land
   and civ-agents, the scenes, the digests.
 
-**Batch 1231b: four slices joined on 1231a (2026-12-30, on `claude/batch-1231b`, from `21786ce2`). It compiles; no
-test, scene or world of it has been run.** Saves are now **243** (242 and 243 are new; 223, 224, 233, 238 and 239 are
-refused), the wire **1.126**, the content API **257** (256 is other work's).
+**Batch 1231b: five slices and two sets of mends joined on 1231a (2026-12-30, on `claude/batch-1231b`, from `21786ce2`).
+It compiles, and its tests and nineteen scene modules pass here; no long world of it has been lived.** Saves are now
+**243** (242 and 243 are new; 223, 224, 233, 238 and 239 are refused), the wire **1.126**, the content API **257** (256 is
+other work's).
 - **Joined, in this order:** L02, a clock that says its pace (`538e1000`); L06.4, a household day that may be spread over the
   clock (`5abcf0f7`, save 242; off, and nothing turns it on); B14a, ways that get better with a place's practice
-  (`90f6a47b`, save 243, content API 257); B29b, what a mill is worth (`a8c581a9`). Each has its own entry above or in §9.
-- **Checked:** `cargo check` of all targets after each join, then clippy with warnings denied, the format and the
-  generated schema code, all clean at the end. A script held each join against both its sides, so that no added line is
-  lost, and counted the lists of `memory.rs` anew. A second reader then counted every line of each join against both
-  sides and their common base, and found none lost or doubled; two notes still named 237 as the last save without a day
-  under way, and now say 241. What follows is by reading.
+  (`90f6a47b`, save 243, content API 257); B29b, what a mill is worth (`a8c581a9`). Then `claude/batch-1230a` (`8ee68be6`), the
+  release line's sharper scenes and its records; B19, crafts that pass between families (`40058641`); and
+  `claude/mend-1231a` (`d9878f5e`), four red scenes of 1231a that now stage what they test. Each slice has its own entry
+  above or in §9.
+- **How each join was held:** a script compares it with both its sides, so that no added line is lost; another counts
+  the lists of `memory.rs` against their lengths and looks for a name listed twice; `cargo check` of all targets follows. No
+  line was lost, and the lists stand at 33, 36 and 9.
 - **Found in joining, and mended:** a save made at a crash part way through a midnight would have named the household day that
-  had just ended, and been refused on loading; it now leaves that day out, with a scene of its own (not yet run). The
-  list of fields that hold nothing had joined without a word at the wrong length. The linter asked two small things.
+  had just ended, and been refused on loading; it now leaves that day out, with a scene of its own, which passes. The
+  list of fields that hold nothing had joined without a word at the wrong length. Two copies of one function of the
+  tallies had joined the same way, and one is left. A scene that counts a save's sections said 47; there are 49, and it
+  names the two new ones, `dayqueue` and `levels`.
+- **B19 meets what the batch already had, in what a household asks lessons for** (§9, B14a). It weighed a quicker way by the
+  recipe's own hours for one person. It now reads the hours of the crew that way asks for (B11a), at what the place has
+  made of it by practice (B14a), through the batch's one index of who makes what; an unmet want (B05) sends a household for
+  lessons as an empty store does; and who has a workshop is read from the index of open ones (L14). A scene has a new
+  cause: a place that has ground at its hand mill for ten thousand hours asks for no lesson in the rotary quern, and
+  one that has not does.
+- **Two reds, both in what the tests set up, and how that is known:**
+  - *A run to a time that an accelerated day has passed* (`civ-host`, L02) expected a Detailed clock between the first of a
+    month's day and its month's work. Since L06.4 a new day begins behind all of its midnight's work, the month's and the
+    year's too, and a change of mode comes with it, as that slice decided and tests. The run itself ended where it should. The test now
+    expects the old mode before the month's work and the new one after it, and still holds the run's end.
+  - *A day's trips to a mill* (B29a) gave the wheel two hours for one day and expected the trips to take them all. On that
+    day one family came, wanted 4.4 kg ground, and took it home. Twenty such days were lived to see which was wrong: no trip ever
+    passed the two hours, and on nineteen days they were taken to the last minute by two trips or three. The scene now lives six such
+    days, holds the limit on each, and asks for four on which two trips or more share it to the end. Nothing in the
+    kernel changed. *Not traced:* which of the slices moved that slack day, or why the days before it were slack too.
+- **Run here** (`simcheck`): clippy with warnings denied for the workspace and all targets; the format; the generated
+  schema code, up to date; the crates' own tests: `civ-agents` 440, `civ-content` 14, `civ-host` 174, `civ-land` 177, `civ-schema` 3,
+  `civ-sim` 44. Scenes, passed and ignored: roundtrip 115, old_saves 2, start 5, culture 6, deposits 7, modes 14 and 1, spread_day
+  10 and 1, better_ways 9, mills 15, drives 15, learning 22, knowledge 13 and 1, trying 17, wants 7 and 1, salvage 12, hiring 16, doors 7
+  and 5, resolution 47, going_on_alike 10 and 3. The two tests mended above were red in their full
+  runs and were then run by themselves; nothing but tests changed after the scenes were built.
 - **Read, and found to agree:** practice waits in the day's minutes and joins the level once, after the last household of
   a spread day and before the new day is weighed, so a day spread and a day whole count the same. A mill is weighed
   only in a midnight's day step, never in the middle of a spread day; its owner's hours are turned to flour by the one
   function of pace that B14a set. *Coarse, and kept:* those hours are read at today's pace, not at that of the day they
   were worked. No craft that gets better makes what a mill makes, so it is nothing yet.
-- **Owed first:** 1231a's mended scenes (`claude/mend-1231a`), which are not in here; the crates' tests; the scenes of the four
-  slices with `start::`, `culture::`, `deposits::`, `roundtrip::`, `old_saves::`, `resolution::` and `going_on_alike::`; the web's build
-  and tests. Then digests against `21786ce2` in worlds where nobody knows a water way or one of the six crafts: only `meta`, the
-  content and the new sections `dayqueue` and `levels` may differ.
+- **Owed first:** every other scene module, `civ-ffi`'s tests and the smoke worlds; the web's build and tests. Digests
+  against `21786ce2` no longer hold still by design, since B19 changes who learns; the question for a pair is whether, with
+  nobody within a lesson's walk and nobody who knows a water way or one of the six crafts, only `meta`, the content and the
+  sections `dayqueue` and `levels` differ.
 - **Owed after:** `mill_worth` over ten worlds, by its rule; fifty years of `civ-host arc` for practice, and its pair with one
-  place of 1,000 people or more; the ignored year of spread days; L01's full workloads and a pause timed from a real
-  viewer; for the batch the chain, Gate C and a paired dashboard. L06's long proof waits for a switch in the host.
+  place of 1,000 people or more; `crafts_spread -- 3 60 3 5 1` for B19, read on this batch and not on B19's own branch, because
+  a place with more knowers practises more; the ignored year of spread days; L01's full workloads and a pause timed from a
+  real viewer; for the batch the chain, Gate C and a paired dashboard. L06's long proof waits for a switch in the host.
 
 ---
 
@@ -21883,7 +21910,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   **Written, and found on the way (30 December; nothing compiled yet).** Steps B14a-1 to B14a-5 stand on `claude/ways-get-better`, from `d0a80ae9`; save 243, content API 257 (242 is the household day's).
   *The one point of the midnight stands early in it,* after the day before has been lived and before anybody moves, dies or tries. A move or a loss of this midnight therefore joins at the next one, and is saved until then. Coarse: somebody taken in days after being sent away, whose old place has lost the craft meanwhile, brings nothing of it.
   *The settlement's page says it in words* ("Become good at: ..., 19 % fewer hours"), through the rows of facts there are already: no new wire number.
-  *Crafts passing between families (B19) meets it* in the technique files, where `codified` and `[better]` are both added and both stay; in `memory.rs` and `ward.rs`, a line each; in the fields of `Population`; and wherever a `TechniqueDef` is written out, which needs `better: None`. The rules do not meet: B19 says who comes to know a craft, this how long its work takes where they live. After joining, a place with more knowers practises more, so B19's reading is taken again.
+  *Crafts passing between families (B19) meets it* in the technique files, where `codified` and `[better]` are both added and both stay; in `memory.rs` and `ward.rs`, a line each; in the fields of `Population`; and wherever a `TechniqueDef` is written out, which needs `better: None`. The rules meet in one place, found when they were joined (§7, "Batch 1231b"): B19 has a household ask for a craft that would take far fewer of its hours, and those hours are now read at the place's practice, on both sides of the comparison. *Reason:* a household compares the way it works with the way it might, as both stand where it lives; a place long practised at the slow way gains less by the quicker one, and may not ask for it. Otherwise B19 says who comes to know a craft, and this how long its work takes where they live. A place with more knowers practises more, so B19's reading is taken again.
   *Added to the deepen-later list:* the page of a technique saying where it is done best; the count of blows at the mint, which adds to a place's practice and has no scene of its own; a power station's or gasworks' hours; the forecast of a day's striking, which still reckons at the first hours.
 - **What a mill is worth, decided before it is built (2026-12-30; breadth-first slice B29, steps 3 and 4; `docs/briefs/breadth-first-slices.md` B29, `docs/briefs/mill-and-scale-prep.md`, the survey's entry of 2026-12-25 above; branch `claude/what-a-mill-is-worth` from `d0a80ae9`):** Decided by Claude under standing owner authority (2026-12-30).
   1. **A site is weighed at low flow.** Its power is what its reach gives in the leanest calendar month of a middling year, taken for the whole year. The years are ten of the landscape's own weather (NUDGE: ten, about what people remember), run through the world's own ground water from its settled state; the rivers' future is never read. *Reason:* a mill is lived with in August, and the survey found the leanest month at 0.13 of the mean. The simpler reckoning that finds the bankfull flow gives the ground's share back evenly and would call it half; it is not used.
@@ -21903,7 +21930,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   - **It does nothing** if no settlement of the ten worlds builds, while the survey's method finds sites there: then the first reason in the counts is looked into before anything is changed, and no value is moved to bring a mill sooner.
   - **It does harm** if the toll that came is under a fifth of what was counted on; if a household leaves its fields or goes hungry digging (more members hungry in households with a race under way than in the others of their settlement, over the same days, by more than a tenth of them); or if a review takes longer than two seconds. Between works and harm it is read as unproved, kept, and written so.
   - Later, and not in the first step: the arc at pace 1 and 10 on several seeds, for who found each step, who learned it, which sites were weighed and why refused. No mill in most settlements is right, not a fault.
-- **A household day that may be spread over the clock (2026-12-30; live-scale slice L06.4; §7 "Batch 1231b"; [ADR-0032](decisions/0032-resolution-per-settlement.md), amended the same day; compiled, not run):** Decided by Claude under standing owner authority (2026-12-30). It is off, and nothing turns it on.
+- **A household day that may be spread over the clock (2026-12-30; live-scale slice L06.4; §7 "Batch 1231b"; [ADR-0032](decisions/0032-resolution-per-settlement.md), amended the same day; its scenes pass):** Decided by Claude under standing owner authority (2026-12-30). It is off, and nothing turns it on.
   1. **The queue stays, empty, from its last household to the next midnight.** *Reason:* a save made at 23:00 must still say that its places are lived by household.
   2. **A day's approximations are kept with it.** *Reason:* a mode held for the first of a month comes after that day has begun, as in a midnight lived whole.
   3. **The switch belongs to the run and is never saved; the day under way is.** *Reason:* that day is the world's own unfinished work.

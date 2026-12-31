@@ -15055,6 +15055,17 @@ limit of 2) for each 1,000 building-years.
   each 1,000 building-years, counted between saves: two storeys 57 (15 in about 262), longhouses of one storey 0.5
   (1 in 2,012), workshops 0.4 (1 in 2,848), huts 0.5 (3 in 6,368). In 1224d there were three longhouses in five
   worlds at year 50 and none of two storeys in any save read; in the release 80, and 12 of two storeys at year 20.
+  *1231b's own saves say the same:* of its 23 longhouses, 19 are seen as two storeys on posts of 15 to 18 cm, in about
+  414 building-years (46 for each 1,000, and at most three more whose design no save shows); one is of one storey, charred,
+  in about 1,919 (0.5). Its standing houses of two storeys had a middle margin in a storm of 1.6 to 3.1, the least
+  0.99; of one storey 7.5 to 12.
+- **Found beside it, a fault of the 1231 line and not of the release: its saves do not load.** All 55 saves of
+  1231b's dashboard, year 10 to year 50 in all five worlds, are refused by their own version's `persist::load`: "names
+  a plan by a missing law", once "a building raised in common". Slice L10 (`9a04fa6e`) moves a law that ended long ago to
+  `Polity::old_laws`, while `persist/agents.rs` looks for the law of a plan, a raised building, a bank, a claim, a
+  well or a crossing among `laws` alone. *Shown by a scratch switch:* with `old_laws` looked through as well, all 55
+  load. The same lines stand in 1231e. Not mended here: this branch, from the release, has no old laws. **To be mended,
+  with a scene (a plan whose law ended over a year ago, saved and loaded), before 1231e's chain or dashboard.**
 - **The margins** of standing houses in a storm of 600 Pa, the middle one: one storey 7.5 at 15 cm, two storeys
   1.8 (from 1.0 to 2.6 at 15 to 18 cm). Every timber frame had posts of its program's one girth whatever its
   storeys. A post buckles by the square of its length and one floor more weighs on it, so two storeys stood at

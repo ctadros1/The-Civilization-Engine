@@ -9,6 +9,8 @@ use std::path::Path;
 use std::sync::OnceLock;
 
 use civ_agents::credit::{Claim, Pledge, Standing};
+use civ_agents::farm;
+use civ_agents::person::Household;
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_sim::{NewWorld, Sim, persist};
@@ -80,10 +82,33 @@ fn live_dry(sim: &mut Sim, minutes: i64) {
     }
 }
 
-/// A village of world 4, lived dry (see [`live_dry`]) until a household holds a sown field: that
-/// household, its food gone, is to borrow; the largest other household, holding 3000 kg of grain
-/// and every other household's fields, can lend; every other household holds no food and no
-/// field.
+/// Whether household `x`'s fields would bring in, their seed taken out, what its people eat until
+/// their harvest is in. A lender believes a loan the likelier lost the less the borrower's harvest
+/// covers it (ADR-0027 §3), and one with less ground than this it refuses.
+fn could_repay(sim: &Sim, x: &Household) -> bool {
+    let (rules, day) = (sim.rules(), sim.now().day_index());
+    let crop = &rules.catalog.crops[0];
+    let fields = || {
+        let all = sim.land().fields.iter();
+        all.filter(|f| f.holder.household() == Some(x.id))
+    };
+    let ha: f64 = fields().map(|f| f.area_ha()).sum();
+    let harvest = (farm::expected_yield_kg_ha(fields(), crop, day) - crop.seed_kg_per_ha) * ha;
+    let kcal_day = x.members.len() as f64 * rules.people.household.daily_kcal_per_person;
+    let eaten = kcal_day / rules.catalog.goods[crop.good].kcal_per_kg
+        * farm::days_to_harvest(crop, fields(), day);
+    harvest >= eaten
+}
+
+/// A village of world 4, lived dry (see [`live_dry`]) until a household holds a sown field and
+/// ground enough to repay a loan from (see [`could_repay`]): that household, its food gone, is to
+/// borrow; the largest other household, holding 3000 kg of grain and every other household's
+/// fields, can lend; every other household holds no food and no field.
+///
+/// The first to sow need not have broken ground enough. Since people try at any trouble (slice B06)
+/// the first here is a household of six with one field of a quarter hectare, 234 kg to come against
+/// the 475 it eats until then, and its lender rightly refuses it; with nobody trying it is one of
+/// eight with three fields, 672 kg against 634, and 674 kg is lent.
 fn village() -> Scene {
     let mut sim = Sim::create_for_tests(
         &NewWorld {
@@ -112,7 +137,7 @@ fn village() -> Scene {
             .households
             .iter()
             .map(|(_, h)| h)
-            .filter(|h| !h.members.is_empty())
+            .filter(|h| !h.members.is_empty() && could_repay(&sim, h))
             .map(|h| h.id)
             .find(|&h| {
                 fields.iter().any(|f| {
@@ -123,7 +148,7 @@ fn village() -> Scene {
             break;
         }
     }
-    let borrower = borrower.expect("a household holds a sown field");
+    let borrower = borrower.expect("a household holds a sown field and could repay");
     let mut others: Vec<(usize, PermanentId)> = sim
         .people()
         .households

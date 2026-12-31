@@ -1595,7 +1595,12 @@ fn meets(sim: &mut Sim, id: u32) -> civ_agents::war::Clash {
         }
     }
     sim.with_ctx_for_tests(|pop, ctx| pop.clash_for_tests(ctx, id));
-    let order = &sim.people().order;
+    // They were set down there and set down home again: nobody walked.
+    let order = &mut sim.people_mut_for_tests().order;
+    let band = order.bands.iter_mut().find(|x| x.id == id);
+    let band = band.expect("band");
+    band.home = band.members.clone();
+    band.stage = civ_agents::war::BandStage::Home;
     order.clashes.last().expect("it met them").clone()
 }
 
@@ -1881,12 +1886,9 @@ fn what_each_held_is_told_by_name_and_kept_through_a_save() {
     let irons = clash.kits.iter().filter(|k| k.holds == Some(iron as u16));
     assert_eq!(irons.count(), 1, "one axe arms one: {:?}", clash.kits);
     // The chronicle tells it by the goods' names.
-    let told = sim.people().chronicle.iter().rev();
-    let told = told
-        .filter(|e| e.kind == civ_agents::history::ChronicleKind::Raid)
-        .map(|e| e.name.clone())
-        .next()
-        .expect("the raid is told");
+    let mut chronicle = sim.people().chronicle.iter().rev();
+    let raid = chronicle.find(|e| e.kind == civ_agents::history::ChronicleKind::Raid);
+    let told = raid.expect("the raid is told").name.clone();
     let spears = match spears {
         1 => "1 with a spear".to_owned(),
         n => format!("{n} with spears"),
@@ -1913,7 +1915,9 @@ fn what_each_held_is_told_by_name_and_kept_through_a_save() {
     let order = &mut sim.people_mut_for_tests().order;
     order.clashes.last_mut().expect("a clash").kits.pop();
     let (_dir, path) = published(&sim, &info);
-    let err = persist::load(&path, content()).err().expect("refused");
+    let Err(err) = persist::load(&path, content()) else {
+        panic!("a list that is not of the fighters loaded")
+    };
     assert!(format!("{err}").contains("held goods"), "{err}");
 }
 

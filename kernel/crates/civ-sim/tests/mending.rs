@@ -1238,6 +1238,12 @@ fn a_world_saved_after_an_askers_builders_pass_the_build_ages_mid_day_goes_on_al
         .age_years(sim.now());
     assert!(age > 65.0, "past the build ages now: {age}");
     assert!(sim.people().household(asker).is_some());
+    // The day's asks, worked out afresh now, are those of the morning, when someone of it was of an
+    // age to build: it asks nobody. The save holds the morning's, so that the two worlds go on
+    // alike does not show by itself whose age was read when.
+    let [kept, fresh] = kept_and_fresh(&mut sim);
+    assert_eq!(kept, fresh, "ages read as they were at the day's start");
+    assert_eq!(asked_by(&fresh, asker), None, "{fresh:?}");
     saves_and_goes_on_alike(&mut sim, 48);
 }
 

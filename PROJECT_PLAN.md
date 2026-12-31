@@ -15375,8 +15375,8 @@ none of more than 5,000 people.** The wire is now **1.127**; saves stay **243** 
 - **Owed first:** `VIEW` at 20,000 people (`bench_live`), and the digests of two lived worlds against `a81c6fe7`, which are
   expected to be equal. Then what 1231b owes, its long runs and every other scene module; and the other browser tests.
 
-**Two scenes of the later buildings (B21), red since they were first run (2026-12-31, on `claude/homes-scenes` from
-`e806f2b8`).** Neither was ever green, so no slice joined since moved them. `f16e8282` to `5c742b9e` were written without
+**Three scenes of the later buildings (B21), red since they were first run (2026-12-31, on `claude/homes-scenes` from
+`e806f2b8`).** None was ever green, so no slice joined since moved them. `f16e8282` to `5c742b9e` were written without
 being compiled; from `27c6e35e` on they could not compile (two functions named `places_in`); the clash was mended in the
 join `5ef191fa`, and from there to `e806f2b8` the sums, the tastes, the frame grammar and the three programs do not differ.
 Two causes, and neither is a rule gone wrong.
@@ -15401,7 +15401,16 @@ Two causes, and neither is a rule gone wrong.
   mass walls of 30 cm 0.17 to 0.51, a one-bay workshop under tile 0.86. At its usual design that largest longhouse keeps
   1.07 under thatch and 0.96 under tile. How near lived tastes come to that was not read; it may bear on buildings
   giving way more often in the later batches.
-- *Run:* `homes::`, `drives::` and `public_buildings::` whole and green, and all of `civ-content`. `letting::rooms_to_let_are_built_where_rooms_let_and_lived_in_by_their_landlord` is red and was red before too, with the old sizes: it is being read.
+- **A third scene, red for the same reason:** `letting::rooms_to_let_are_built_where_rooms_let_and_lived_in_by_their_landlord`,
+  written with the slice in `e9f8ae42`; red with the old sizes of the rooms as with the new. The scene gave its builder a
+  finished hut, but the builder had begun one of its own on the first day, so its 400 t of timber were kept for that and it
+  designed no new home at any hours. *Shown by a scratch switch* that took the hut begun out of the village: the scene
+  passed whole. It now lives two set-ups, one where the builder first finishes the hut it began and one where it has begun
+  none, and asserts that nothing is designed while the hut is unfinished. Every older check is kept.
+- *Run:* `homes::` (32), `drives::` (15), `public_buildings::` (6) and `letting::` (7) whole and green on the mended tree,
+  with all of `civ-content`, the lib tests of `civ-sim` (50) and clippy on the scenes. There are no modules `buildings::`
+  or `structures::`. *Not run:* the other scene modules, and a lived world: a household that builds rooms or that knows of
+  them pays for thicker walls and rafters, so worlds that reach storeyed framing may differ.
 
 ## 8. Risks and open questions
 
@@ -22081,7 +22090,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   10. **The page asks only where more than 5,000 live, with a margin of a quarter of the view on each side, at most ten times a second.** *Reason:* a smaller world then works exactly as it did. **`NUDGE:` a quarter (`MARGIN`) and 100 ms (`LEAST_MS`), `web/src/inview.ts`; and a view is asked for anew once what was asked for is more than three times as wide (`LOOSE`), so the count told is of about what is on screen.**
   11. **A spectator may ask.** *Reason:* it is a question and changes nothing.
   12. **ADR-0028 §5 is amended in place; no new ADR is opened.** *Reason:* the message is additive and the decision the same, but for who begins.
-- **What the later buildings must stand (2026-12-31; slice B21; §7 "Two scenes of the later buildings"; `claude/homes-scenes`):** Decided by Claude under standing owner authority (2026-12-31).
+- **What the later buildings must stand (2026-12-31; slice B21; §7 "Three scenes of the later buildings"; `claude/homes-scenes`):** Decided by Claude under standing owner authority (2026-12-31).
   1. *A program's least sizes are set by the worst its own ranges allow (widest windows, steepest roof, deepest eaves, heaviest covering), not by its usual design.* *Reason:* taste may ask for any of them, and nothing later in the design refuses one that would fall.
   2. **`NUDGE:` rooms: mass walls 85 to 110 cm for 70 to 90, rafters 11 cm for 10.** *Reason:* the least, in steps of 5 cm and 1 cm, that stand in every shape, wall and covering; no source for the sizes.
   3. *A household still keeps what it builds with until a building is finished, and begins no other meanwhile.* *Reason:* the rule is older than the slice and does what it says; the scene had asked against it.

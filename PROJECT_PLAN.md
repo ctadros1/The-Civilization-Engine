@@ -15266,7 +15266,8 @@ refused), the wire **1.126**, the content API **257** (256 is other work's).
 
 **A payment is carried, not refused (2026-12-30, on `claude/a-payment-weighs`, from `271c5c3e`). Written without
 compiling, then built, tested and doubted by another on 2026-12-31. It works in its scenes, but no cloth
-was sold in the two villages lived with it for six months: see "What tools do to it" below.** The rule it is judged by stands in §9 under the same name,
+was sold in the two villages lived with it for six months: see "What tools do to it" below, and "What is asked for in
+payment is worth its price", the step after it.** The rule it is judged by stands in §9 under the same name,
 and was written before the code. Saves, wire and content API keep their numbers.
 - **Shown by reading the code:** `post_terms` left out a payment good when the least lot's price weighed over 20 kg, so a
   garment had no row for grain; coins were counted there, in buying, in errands and in reselling as kilograms.
@@ -15301,17 +15302,11 @@ and was written before the code. Saves, wire and content API keep their numbers.
   as any; its calls of `post_terms` want the count as the last argument. By git's reckoning `market.rs` and `decide.rs` join
   without a conflict and this entry adds one, in `firm.rs`; three more were there from the base. `claude/known-rows` edits `market.rs` too, where it
   stops goods nobody makes from being taken in payment, which leaves more places to the others.
-- **What tools do to it. Shown:** a tool has no weight as a payment, so a garment for 23 sickles or 49 spears "goes in one
-  load", and terms that go in one load come first. A household takes a tool in payment until it holds more than twice
-  what it keeps of it, and it makes no more than it keeps, so quern, axe, sickle, spear and hoe fill the four places,
-  and grain gets none. In two villages of 60 taught weaving and lived by household for six months (seeds 3 and 5, asked
-  each month what each family would post for a garment), none of 172 answers had a row for any food, no garment was
-  sold, and of 7,743 rows posted in all ten were over one load. The scenes' sellers are therefore given more than twice
-  the tools they keep; with fewer, `wants::terms_for_grain_that_tools_leave_no_place_for_are_counted` shows the rows.
-  The bar at 20 kg was real, but it is not the only one: before the change too the tools stood before the grain. **To be
-  decided, and not by moving a number to sell cloth:** what a payment in tools weighs and whether many of a kind are a
-  payment at all, whether heavy terms have places of their own, or whether terms nobody of the place could pay keep a
-  place.
+- **What tools did to it. Shown, and mended by the step after this one:** a tool had no weight as a payment, so a garment
+  for 23 sickles or 49 spears "went in one load", and terms that go in one load come first: quern, axe, sickle, spear and
+  hoe filled the four places, and grain got none. In two villages of 60 taught weaving and lived by household for six
+  months (seeds 3 and 5), none of 172 answers had a row for any food, and no garment was sold. The bar at 20 kg was real,
+  but it is not the only one: before the change too the tools stood before the grain.
 - **Also shown there:** hardly a family wanted food at all in the first four months (at most five of 15 took any), and
   grain comes among flour, groats and bread, which go in fewer or as many loads. Dried meat and fish did not stand
   before it: neither had a price.
@@ -15321,10 +15316,15 @@ and was written before the code. Saves, wire and content API keep their numbers.
   common case; the scenes gave their sellers no tools, the smith still knew the stone axe, the trip was looked for after
   it had been lived, and the scene of the four places had nothing heavy that would have come first. Each part of the
   rule was then broken once, and its scene went red.
-- **A scene of other work changed its day. Shown:** `salvage::salvage_is_picked_to_sell_...` was green within its ten days
-  without the heavy terms for tools and garments, and with them its buyer comes later. The ash is offered, and is the
-  buyer's best purchase at noon, from about the fifth day. It is given the sixteen days its sisters have, and is green.
-  **Supposed:** that this is only another life of the same village; why the buyer waits was not traced further.
+- **A scene of other work changed its day, and why. Shown by printing the buyer's choices:** in
+  `salvage::salvage_is_picked_to_sell_...` the ash was the buyer's best purchase, in one load, at every hour from the
+  fourth day: no rule of this branch put it off or shadowed it. A buyer set out for it on the 11th, 13th and 14th days
+  lived and came home with nothing. The seller had paid 5.1 kg of its ash away for provisions, and its terms went on
+  offering 19.75 kg of the 14.67 it held until its next weekly review; the buyer asked for all 19.75, and the ledger
+  refused each time. After the review it was sold. **That is a fault older than this branch** (the base `271c5c3e` has the same lines): what
+  a household pays with, uses or lends is not taken off its own terms, and next door a refused purchase says nothing to
+  either. *Not mended here:* it moves every world, and wants a rule and a scene of its own. The scene has its ten days
+  back, and with the step after this one the ash is sold on the fifth.
 - **Coarse, and kept:** in a day lived by household the walks of a heavy payment fit the light when the day's part is
   weighed, and may be lived later in that part; and who trades at a door may take another good there for as many loads
   as they carried.
@@ -15333,8 +15333,49 @@ and was written before the code. Saves, wire and content API keep their numbers.
 - **Run on 2026-12-31:** clippy over the whole workspace, clean; the 445 tests of `civ-agents`; `wants::`, `money::`, `market::`,
   `metal::`, `telegraph::`, `fetch::`, `salvage::`, `spread_day::` and `worth::`, 144 scenes green and none red; `going_on_alike::`, green
   but for its ignored years.
-- **Owed:** `resolution::` (begun, cut off by the clock) and the roundtrip; digests of default worlds, each commit against the base;
+- **Owed:** the roundtrip; digests of default worlds, each commit against the base;
   three seeds taught weaving for three years with and without, by the rule of §9; then a paired dashboard.
+
+**What is asked for in payment is worth its price (2026-12-31, on `claude/a-payment-weighs`).** The step after the one
+above. Its rule stands in §9 under "What is asked for in payment is worth its price to the seller", written before its code.
+- **Built:** a payment is worth to its taker what each unit of it is in turn (`Taken`): whole while it is short of it, then by
+  what it keeps over what it holds, as its wants have it. A price is the amount so worth the ask, for the least lot; terms
+  that would leave the seller past what it still takes are not posted. A money, a coin, a note, and a metal that has
+  bought its holder something are taken to pass on, and are priced as they were. A tool, a garment or a vessel weighs what
+  its lightest recipe takes, less what is burned (`Catalog::piece_kg`): a sickle 0.8 kg, a spear or hoe 1.5, a quern 30, a
+  garment 0.71. The payment is cut to one load in tools as in goods. No content field, no save, no NUDGE: no number was guessed.
+- **Lived, seeds 3 and 5, every grown person taught, 60 people, six months by household.** What a family would ask for a
+  garment, 172 answers on each side. Before: up to 10 axes, 7 querns, 53 spears, 79 hoes or 51 sickles; 588 of 688 terms left the
+  seller past twice its keep, and none was for food. After: cloth (0.9 kg), yarn (1.1 kg) or 0.7 to 1.1 of a blanket, and in 36
+  answers bread, flour or groats (26 to 72 kg); 0 of 521 terms go past twice the keep. **Put up for sale: none, before or after.
+  Sold: none.** 53 and 68 garments were made on both sides, all but half a one for the maker's own family. Hunger and deaths are 0.
+- **Lived too, which the rule does not ask for: one family in three taught** (`some`), so that most cannot make their own. In
+  seed 5 one family put a garment up: before for 29.6 sickles, 2.9 querns, 3.9 axes or 31.7 spears; after for 35 kg of flour,
+  28.6 of groats, 37 of bread or 0.8 of a blanket. None was sold. Blankets were: five for 403 kg of grain in seed 5 and one for 75
+  kg in seed 3, carried in several loads; before, none.
+- **By the rule: NOT ENOUGH, and not HARMFUL.** The link missing is *one to be had*: who weaves, weaves for its own, and has none
+  beyond its keep but at the end of the sixth month. Where one was up (seed 5, a third taught) four could have paid, and to none was it
+  worth it. No number is moved for it.
+- **What it costs. The wider run must read this:** everything else was bought 58 times before and 27 after in seed 3, 30 and 31 in
+  seed 5. The rule calls it harmful only if both fall by more than half. In the two villages it does not ask for both did: 83 to 25,
+  70 to 29. What went is tools for firewood (63 to 12 purchases, 55 to 3). A family keeps three days of firewood, 12 to 30 kg, so
+  the 10 to 17 kg a tool costs often takes it past twice that. Before, enough was taken for firewood to become the village's
+  money within two to four months, and a money is wanted without end; after, that did not happen (in seed 5 grain
+  became the money in the sixth month, and yarn where all were taught). Inferred from the counts and the terms, not traced
+  sale by sale. Whether a good may become a money while hardly anyone takes more of it than they use is a question for the
+  slice that has families take what others would take.
+- **Shown by breaking each part once:** with the worth of a payment and the want for it both taken out,
+  `wants::a_family_asks_for_no_more_of_a_tool_than_it_would_still_want` is red (9.4 axes, 7.0 querns); with either alone taken out it stays green,
+  as each holds the amount by itself, and the arithmetic of the worth is held by the unit tests of `payment_weight.rs`.
+  `a_tool_weighs_what_goes_into_it` was red while the charcoal burned for an iron tool was counted in its weight.
+- **A second scene whose buyer could not pay. Shown by printing its choices:** `salvage::picking_to_sell_...` was green because its buyer paid
+  for the ash in firewood, a good its seller held 200 to 300 kg of and keeps 16. Now a seller with that much takes no more, asks
+  for food, and the buyer held just the year's food it keeps, so it had none to pay with. The buyer is given food to spare, and
+  the ash is sold on the day it goes on offer. What the scene is about, the hours and the walk of the picking, is untouched.
+- **Run on 2026-12-31:** `wants::`, `money::`, `market::`, `metal::`, `fetch::`, `salvage::` and `worth::` 114 green and one ignored,
+  `resolution::` 47 green, `civ-agents --lib` 446 green, clippy clean of `civ-agents`, `civ-content` and `civ-sim` with every target,
+  format clean. The four worlds above lived the same on this build.
+- **Owed:** what the entry above owes, now with this step in it; a rule and a scene for terms that outlive the goods they offer.
 
 ---
 

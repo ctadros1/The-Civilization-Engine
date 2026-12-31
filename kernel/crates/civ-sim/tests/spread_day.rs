@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use civ_agents::Approximations;
+use civ_agents::person::Flow;
 use civ_agents::population::{LAST_DUE_MIN, SavedCrew, SavedDay};
 use civ_content::ContentRegistry;
 use civ_core::time::MINUTES_PER_DAY;
@@ -231,6 +232,56 @@ fn every_household_is_due_once_in_the_order_of_a_whole_midnight() {
 fn a_world_wholly_by_household_is_the_same_at_each_days_end_whole_or_spread() {
     // Forty days hold a month's end wherever they begin.
     assert!(lives_the_same_whole_and_spread(40) > 0, "a month began");
+}
+
+/// What a day stops making at (ADR-0032 §2, amended 2026-12-31) is asked of the household's own
+/// stores and books, so a day spread over the clock stops where a whole one does: with every home
+/// out of bread, and flour and wood for months, as much is baked in both, and no home's bread passes
+/// what it keeps.
+#[test]
+fn a_day_that_stops_once_enough_is_made_is_the_same_whole_or_spread() {
+    let (mut whole, mut spread) = (by_household(false), by_household(true));
+    let rules = whole.rules().clone();
+    let (goods, params) = (rules.catalog.goods.clone(), rules.people.clone());
+    let good = |id: &str| goods.iter().position(|g| g.id == id).expect(id);
+    let (bread, flour) = (good("core:good/bread"), good("core:good/flour"));
+    let wood = good("core:good/firewood");
+    for sim in [&mut whole, &mut spread] {
+        advance_to(sim, 1, MINUTES_PER_DAY - 1);
+    }
+    for sim in [&mut whole, &mut spread] {
+        let now = sim.now();
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            x.stores = civ_agents::population::stores_now(x, now, &params, &goods);
+            x.stores_at = now;
+            for (kg, d) in x.stores.iter_mut().zip(&goods) {
+                if d.edible() && !d.kept_back() {
+                    *kg = 0.0;
+                }
+            }
+            x.stores[flour] = 300.0;
+            x.stores[wood] = 1_000.0;
+        }
+    }
+    let baked = |sim: &Sim| -> f64 {
+        let homes = sim.people().households.iter();
+        homes.map(|(_, x)| x.flows.get(Flow::Made, bread)).sum()
+    };
+    let before = baked(&whole);
+    for _ in 0..3 {
+        advance_to(&mut whole, 1, NOON);
+        advance_to(&mut spread, 1, NOON);
+        assert_same_by_the_days_end(&mut whole, &mut spread);
+        for (_, x) in whole.people().households.iter() {
+            let keeps = params.household.ready_food_days
+                * params.household.daily_kcal_per_person
+                * x.members.len() as f64;
+            let held = x.stores[bread] * goods[bread].kcal_per_kg;
+            // A minute of the quickest baking beyond it, as sessions are kept in whole minutes.
+            assert!(held <= keeps + 300.0, "{held:.0} of {keeps:.0} kcal kept");
+        }
+    }
+    assert!(baked(&whole) > before, "nobody baked");
 }
 
 // The year takes tens of minutes, so it is run by hand:

@@ -491,15 +491,14 @@ pub(crate) struct BandsFile {
     pub fight: FightFile,
 }
 
-/// How an encounter runs (M6c slice BJ; content API 96). See [`civ_agents::war::FightParams`].
+/// How an encounter runs (M6c slice BJ; content API 96; what a spear and an axe do is their own
+/// `[arms]` since 262). See [`civ_agents::war::FightParams`].
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct FightFile {
     pub max_minutes: u16,
     pub frontage_home: u32,
     pub land_hands: f64,
-    pub land_axe: f64,
-    pub land_spear: f64,
     pub hurt_days: [u16; 2],
     pub kill_share: f64,
     pub will_seen: f64,
@@ -551,8 +550,6 @@ impl BandsFile {
                 max_minutes: f.max_minutes,
                 frontage_home: f.frontage_home,
                 land_hands: f.land_hands,
-                land_axe: f.land_axe,
-                land_spear: f.land_spear,
                 hurt_days: f.hurt_days,
                 kill_share: f.kill_share,
                 will_seen: f.will_seen,
@@ -588,8 +585,6 @@ impl BandsFile {
             ("bands.will_home", self.will_home, 0.0, 100.0),
             ("bands.will_neighbour", self.will_neighbour, 0.0, 100.0),
             ("bands.fight.land_hands", f.land_hands, 0.0, 1.0),
-            ("bands.fight.land_axe", f.land_axe, 0.0, 1.0),
-            ("bands.fight.land_spear", f.land_spear, 0.0, 1.0),
             ("bands.fight.kill_share", f.kill_share, 0.0, 1.0),
             ("bands.fight.will_seen", f.will_seen, 0.0, 100.0),
             ("bands.fight.will_gave", f.will_gave, 0.0, 100.0),

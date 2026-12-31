@@ -16,3 +16,9 @@ reserve_for = ""
 life_h = 200.0
 per_worker = 0.5
 fixed = false
+
+# Content API 262. The chance that one who holds it, paired with a foe, lands a blow in a minute,
+# against 0.03 with bare hands: a design prior (ADR-0023 §4; no report gives a rate). A copper or an
+# iron axe serves for it here as at work, and lands no more often.
+[arms]
+lands = 0.06

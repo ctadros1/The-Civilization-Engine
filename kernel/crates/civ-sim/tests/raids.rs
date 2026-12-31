@@ -1661,3 +1661,110 @@ fn who_a_raid_hurt_is_kept_from_work_as_its_blows_say_after_a_load_too() {
         says(world);
     }
 }
+
+/// Fifty fights in a doorway between the same seven people, who take up arms from what their
+/// households hold: a spear and half of another, an axe and nothing, against half a stone axe,
+/// half an iron one, and nothing twice. Each strikes by `arms` of what they took up. Returns the
+/// blows, and a digest of all of them and of how each fight ended.
+fn fixed_fights(
+    arms: impl Fn(Option<usize>) -> civ_agents::war::Arms,
+) -> (Vec<Vec<civ_agents::war::Struck>>, u64) {
+    use civ_agents::war::{Fighter, Holding, Side, armed, fight_with};
+    let rules = content();
+    let goods = &rules.catalog.goods;
+    let good = |id: &str| goods.iter().position(|g| g.id == id);
+    let (spear, axe) = (good("core:good/spear"), good("core:good/axe"));
+    let of = |held: &[(Option<usize>, f64)]| {
+        let mut stores = vec![0.0; goods.len()];
+        for &(g, n) in held {
+            stores[g.expect("a good")] = n;
+        }
+        stores
+    };
+    let raiders = armed(goods, &of(&[(spear, 1.5), (axe, 1.0)]), 4);
+    assert_eq!(raiders, [spear, spear, axe, None]);
+    let iron = good("core:good/iron_axe");
+    let home = armed(goods, &of(&[(axe, 0.5), (iron, 0.5)]), 3);
+    assert_eq!(home, [axe, None, None], "two halves are one axe");
+    let held: Vec<Option<usize>> = raiders.iter().chain(&home).copied().collect();
+    let arms: Vec<_> = held.iter().map(|&g| arms(g)).collect();
+    let id = |n: usize| PermanentId::from_raw(n as u64).expect("not zero");
+    let mut told = 0xcbf2_9ce4_8422_2325_u64;
+    let mut mix = |x: u64| told = (told ^ x).wrapping_mul(0x0100_0000_01b3);
+    let mut all = Vec::new();
+    for seed in 0..50 {
+        let mut fighters: Vec<Fighter> = held
+            .iter()
+            .enumerate()
+            .map(|(i, &g)| Fighter {
+                person: id(i + 1),
+                side: if i < 4 { Side::Band } else { Side::Defence },
+                holds: Holding::of(goods, g),
+                will: 3.0,
+                regard_leader: 0.5,
+                gave_way: None,
+                hurt_days: 0,
+                killed: false,
+            })
+            .collect();
+        let fight = &rules.people.params.bands.fight;
+        let leads = [Some(id(1)), Some(id(5))];
+        let (blows, minutes, ended) = fight_with(&mut fighters, &arms, 3, leads, 600, seed, fight);
+        for b in &blows {
+            mix(u64::from(b.minute));
+            mix(b.harm.by.get());
+            mix(b.harm.to.get());
+            mix(u64::from(b.harm.days));
+            mix(u64::from(b.harm.killed));
+        }
+        mix(u64::from(minutes));
+        mix(u64::from(ended.code()));
+        all.push(blows);
+    }
+    (all, told)
+}
+
+#[test]
+fn a_fixed_fight_gives_the_blows_it_gave_when_the_numbers_were_not_the_goods() {
+    // The digest was reckoned outside the kernel by the rules and numbers of 1231c, which knew a
+    // spear, an axe and bare hands by name and read their chances from the people profile (B22a-2).
+    let rules = content();
+    let fight = &rules.people.params.bands.fight;
+    let (blows, told) = fixed_fights(|g| civ_agents::war::Arms::of(&rules.catalog.goods, g, fight));
+    let struck: usize = blows.iter().map(Vec::len).sum();
+    assert_eq!((struck, told), (279, 0xe82c_8f9d_0c36_2c79));
+}
+
+#[test]
+fn the_best_arms_go_out_first_and_of_two_alike_the_first_by_good() {
+    use civ_agents::params::GoodArms;
+    use civ_agents::war::{Holding, armed};
+    let mut goods = content().catalog.goods.clone();
+    let good = |id: &str| content().catalog.goods.iter().position(|g| g.id == id);
+    let [spear, axe, copper, iron, sickle] = [
+        "core:good/spear",
+        "core:good/axe",
+        "core:good/copper_axe",
+        "core:good/iron_axe",
+        "core:good/sickle",
+    ]
+    .map(|id| good(id).expect("a good"));
+    let mut stores = vec![0.0; goods.len()];
+    for g in [spear, axe, copper, iron, sickle] {
+        stores[g] = 1.0;
+    }
+    let took = |goods: &[civ_agents::params::GoodDef], n| armed(goods, &stores, n);
+    // A sickle is no arm; metal axes serve as axes, after the stone one.
+    let some = |v: &[usize]| v.iter().map(|&g| Some(g)).collect::<Vec<_>>();
+    let mut out = some(&[spear, axe, copper, iron]);
+    out.push(None);
+    assert_eq!(took(&goods, 5), out);
+    assert_eq!(took(&goods, 2), some(&[spear, axe]), "one each");
+    // Better arms go before a spear whatever they are called, and as good an arm as the axe by
+    // which of the two is the first good.
+    goods[iron].arms = Some(GoodArms { lands: 0.1 });
+    goods[sickle].arms = Some(GoodArms { lands: 0.06 });
+    assert_eq!(took(&goods, 5), some(&[iron, spear, axe, copper, sickle]));
+    assert_eq!(Holding::of(&goods, Some(iron)), Holding::Other);
+    assert_eq!(Holding::of(&goods, Some(copper)), Holding::Axe);
+}

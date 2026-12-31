@@ -1638,6 +1638,7 @@ mod tests {
             holder: None,
             telegraph: None,
             lift: None,
+            arms: None,
             money: None,
             id: name.into(),
             name: name.into(),

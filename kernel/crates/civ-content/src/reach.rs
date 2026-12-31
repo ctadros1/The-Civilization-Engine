@@ -494,7 +494,7 @@ impl AtHand for Everyones<'_> {
 }
 
 /// Goods that do something: eaten, kept as seed, burnt, paid with, a store, a tool of work, a
-/// drive, light, lift or line, built with, named by a law or a treatment (`named`), of a live
+/// drive, light, lift or line, an arm, built with, named by a law or a treatment (`named`), of a live
 /// effect; or made into something that does.
 fn used(catalog: &Catalog, land: &LandParams, named: &[usize], live: &[Verb]) -> Vec<bool> {
     let goods = &catalog.goods;
@@ -512,6 +512,7 @@ fn used(catalog: &Catalog, land: &LandParams, named: &[usize], live: &[Verb]) ->
                 || d.holder.is_some()
                 || d.telegraph.is_some()
                 || d.lift.is_some()
+                || d.arms.is_some()
                 || BUILT_WITH.contains(&d.id.as_str())
                 || catalog.effects.of(g).any(|e| live.contains(&e.verb))
         })

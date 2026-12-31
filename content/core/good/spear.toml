@@ -19,3 +19,8 @@ reserve_for = ""
 life_h = 100.0
 per_worker = 0.5
 fixed = false
+
+# Content API 262. The chance that one who holds it, paired with a foe, lands a blow in a minute,
+# against 0.03 with bare hands: a design prior (ADR-0023 §4; no report gives a rate).
+[arms]
+lands = 0.08

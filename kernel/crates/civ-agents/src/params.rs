@@ -511,6 +511,17 @@ pub struct GoodDef {
     pub telegraph: Option<GoodTelegraph>,
     /// What it does as a passenger lift (ADR-0042 §2; content API 215); a fixed tool only.
     pub lift: Option<GoodLift>,
+    /// What it does in a fight (slice B22a; content API 262): `None` for a good that is no arm of
+    /// its own, though a tool that serves for one that is counts as it ([`crate::war::armed`]).
+    pub arms: Option<GoodArms>,
+}
+
+/// What a good does in a fight (slice B22a, ADR-0023 §4): it sets how often a blow lands, never
+/// how hard it falls. Priors in the content, each named there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GoodArms {
+    /// The chance that one who holds it, paired with a foe, lands a blow in a minute.
+    pub lands: f64,
 }
 
 /// What a passenger lift does (ADR-0042 §2): a car of `rated_kg` running at `speed_ms`, driven by

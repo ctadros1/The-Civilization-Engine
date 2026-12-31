@@ -63,7 +63,7 @@ pub use start::StartDef;
 /// Version of the authoring format this build understands.
 pub const CONTENT_SCHEMA: u32 = 1;
 /// Version of the kernel's content API (which kinds and meanings exist).
-pub const KERNEL_CONTENT_API: u32 = 257;
+pub const KERNEL_CONTENT_API: u32 = 262;
 /// The base pack. It names no other pack's ids (E2007), and the rules for what a pack adds (E3009
 /// to E3011) are only reported for it ([`reach::Reach`]).
 pub const CORE_PACK: &str = "core";
@@ -820,8 +820,8 @@ fn reach_problems(
                 None,
                 format!(
                     "good `{}` has no use: it is not eaten, burnt, paid with, worked with, built \
-                     with or kept in, no law or treatment asks for it, it has no effect, and \
-                     nothing with a use is made of it",
+                     with or kept in, no law or treatment asks for it, it is no arm, it has no \
+                     effect, and nothing with a use is made of it",
                     d.file.id
                 ),
             );

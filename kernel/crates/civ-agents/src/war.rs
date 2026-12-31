@@ -15,7 +15,7 @@ use civ_core::{PermanentId, Rng64};
 use crate::crime::Harm;
 use crate::decide::MIN_TOOL;
 use crate::make;
-use crate::params::GoodDef;
+use crate::params::{GoodArms, GoodDef};
 
 /// Purpose tag for whether a blow lands in a minute.
 pub const PURPOSE_LAND: u64 = 0x6c61_6e64_626c_6f77; // "landblow"
@@ -184,8 +184,9 @@ impl Side {
     }
 }
 
-/// What someone holds into a fight (ADR-0023 §4: equipment is goods; it sets the hazard, never a
-/// damage multiplier). Codes are part of saves: append only.
+/// What someone holds into a fight, as saves have always told it (ADR-0023 §4: equipment is goods;
+/// it sets the hazard, never a damage multiplier). How often it lands a blow is the good's own
+/// `[arms]` ([`GoodArms`]). Codes are part of saves: append only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Holding {
     /// Their hands, or whatever comes to them.
@@ -194,11 +195,13 @@ pub enum Holding {
     Axe = 1,
     /// A spear.
     Spear = 2,
+    /// Arms of another kind.
+    Other = 3,
 }
 
 impl Holding {
     /// Every holding, in code order.
-    pub const ALL: [Holding; 3] = [Holding::Hands, Holding::Axe, Holding::Spear];
+    pub const ALL: [Holding; 4] = [Holding::Hands, Holding::Axe, Holding::Spear, Holding::Other];
 
     /// Its number in saves.
     pub fn code(self) -> u8 {
@@ -216,43 +219,92 @@ impl Holding {
             Holding::Hands => "bare hands",
             Holding::Axe => "an axe",
             Holding::Spear => "a spear",
+            Holding::Other => "other arms",
         }
     }
 
-    /// The tool it is, by content id, which a tool that serves for it is held as too: a metal axe
-    /// serves as an axe in a fight as at work (the content's `serves`). `None` for bare hands.
-    pub fn tool(self) -> Option<&'static str> {
-        match self {
-            Holding::Hands => None,
-            Holding::Axe => Some("core:good/axe"),
-            Holding::Spear => Some("core:good/spear"),
+    /// What holding good `held` is told as: an axe or a spear for those two goods and for a tool
+    /// held for one of them ([`arm_of`]), bare hands for none.
+    pub fn of(goods: &[GoodDef], held: Option<usize>) -> Holding {
+        let Some(arm) = held.map(|g| arm_of(goods, g)) else {
+            return Holding::Hands;
+        };
+        match goods[arm].id.as_str() {
+            "core:good/axe" => Holding::Axe,
+            "core:good/spear" => Holding::Spear,
+            _ => Holding::Other,
         }
     }
 }
 
-/// What each of `people` people of one household holds into a fight, from its `stores` (ADR-0023
-/// §4: equipment is goods): its spears first, then its axes, one each. There is one for as many as
-/// could work with them: a tool worn by use is a tool until too little of it is left to work with
-/// ([`MIN_TOOL`]). Every side of every encounter is armed by this, and so must be any reckoning of
-/// one beforehand.
-pub fn holdings(goods: &[GoodDef], stores: &[f64], people: usize) -> Vec<Holding> {
+/// The good whose `[arms]` tell how good `g` fights: its own if it has them, else those of the tool
+/// it serves for (the content's `serves`): a metal axe serves as an axe in a fight as at work.
+fn arm_of(goods: &[GoodDef], g: usize) -> usize {
+    match goods[g].tool.as_ref().and_then(|t| t.serves) {
+        Some(t) if goods[g].arms.is_none() => t,
+        _ => g,
+    }
+}
+
+/// What good `g` does in a fight, by its own `[arms]` or those of the tool it serves for; `None`
+/// for a good that is no arm.
+pub fn arms_of(goods: &[GoodDef], g: usize) -> Option<GoodArms> {
+    goods[arm_of(goods, g)].arms
+}
+
+/// What each of `people` people of one household takes into a fight from its `stores`, by good
+/// index (ADR-0023 §4: equipment is goods): the best arms first, by how often they land a blow,
+/// one each, and of two alike the first by good index; `None` for bare hands. There is one for as
+/// many as could work with them: a tool worn by use is a tool until too little of it is left to
+/// work with ([`MIN_TOOL`]), and what is left of the tools that serve for an arm and are none of
+/// their own counts with it, as it does at work. Every side of every encounter is armed by this,
+/// and so must be any reckoning of one beforehand.
+pub fn armed(goods: &[GoodDef], stores: &[f64], people: usize) -> Vec<Option<usize>> {
     let held = |g: usize| stores.get(g).copied().unwrap_or(0.0);
+    let mut kinds: Vec<(usize, f64)> = goods
+        .iter()
+        .enumerate()
+        .filter_map(|(g, d)| d.arms.map(|a| (g, a.lands)))
+        .collect();
+    kinds.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     let mut out = Vec::with_capacity(people);
-    for h in [Holding::Spear, Holding::Axe] {
-        let Some(t) = h
-            .tool()
-            .and_then(|id| goods.iter().position(|g| g.id == id))
-        else {
-            continue;
-        };
-        let mut left = make::tools_for(goods, t, &held);
+    for (t, _) in kinds {
+        let of: Vec<(usize, f64)> = make::serving(goods, t)
+            .filter(|&g| g == t || goods[g].arms.is_none())
+            .map(|g| (g, make::in_use(goods, g, held(g))))
+            .collect();
+        let mut left: f64 = of.iter().map(|x| x.1).sum();
+        let mut used = 0.0;
         while out.len() < people && left >= MIN_TOOL {
-            out.push(h);
+            out.push(at_hand(&of, used));
             left -= 1.0;
+            used += 1.0;
         }
     }
-    out.resize(people, Holding::Hands);
+    out.resize(people, None);
     out
+}
+
+/// The good reached first once `used` tools have been handed out of `of`, goods and how much there
+/// is of each, taken in order.
+fn at_hand(of: &[(usize, f64)], used: f64) -> Option<usize> {
+    let mut past = used;
+    for &(g, n) in of {
+        if n > past {
+            return Some(g);
+        }
+        past -= n;
+    }
+    // Rounding may leave the last tool a hair past the last good.
+    of.iter().rev().find(|x| x.1 > 0.0).map(|x| x.0)
+}
+
+/// [`armed`], as saves tell it.
+pub fn holdings(goods: &[GoodDef], stores: &[f64], people: usize) -> Vec<Holding> {
+    armed(goods, stores, people)
+        .into_iter()
+        .map(|g| Holding::of(goods, g))
+        .collect()
 }
 
 /// How an encounter ended (ADR-0023 §4). Codes are part of saves: append only.
@@ -468,9 +520,13 @@ pub struct FightParams {
     pub max_minutes: u16,
     /// Pairs that can fight at once at a household's home (its door and yard).
     pub frontage_home: u32,
-    /// The chance a paired fighter lands a blow in a minute, by what they hold.
+    /// The chance a paired fighter with bare hands lands a blow in a minute; who holds arms lands
+    /// them by the good's own `[arms]`.
     pub land_hands: f64,
+    /// The core content's spear and axe, for the fights tests put together of no goods.
+    #[cfg(test)]
     pub land_axe: f64,
+    #[cfg(test)]
     pub land_spear: f64,
     /// The range of days a landed blow keeps someone from work, and the share that kill.
     pub hurt_days: [u16; 2],
@@ -494,7 +550,9 @@ impl FightParams {
             max_minutes: 60,
             frontage_home: 3,
             land_hands: 0.03,
+            #[cfg(test)]
             land_axe: 0.06,
+            #[cfg(test)]
             land_spear: 0.08,
             hurt_days: [3, 21],
             kill_share: 0.02,
@@ -505,22 +563,29 @@ impl FightParams {
             will_leader: 1.0,
         }
     }
+}
 
-    /// The chance someone holding `h` lands a blow in a minute.
-    pub fn land(&self, h: Holding) -> f64 {
-        match h {
-            Holding::Hands => self.land_hands,
-            Holding::Axe => self.land_axe,
-            Holding::Spear => self.land_spear,
+/// How someone fights by what they took into it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Arms {
+    /// The chance they land a blow in a minute, paired with a foe.
+    pub lands: f64,
+}
+
+impl Arms {
+    /// Those of one who holds good `held`, or fights with bare hands.
+    pub fn of(goods: &[GoodDef], held: Option<usize>, params: &FightParams) -> Arms {
+        Arms {
+            lands: held
+                .and_then(|g| arms_of(goods, g))
+                .map_or(params.land_hands, |a| a.lands),
         }
     }
 }
 
-/// Runs an encounter among `fighters` (each side's leader the first of it, if `leads`), at a place
-/// allowing `frontage` pairs, beginning at minute `start` with draws keyed by `seed`. Fills in who
-/// gave way and when, hurts and deaths, and returns every blow, the minutes it ran and how it
-/// ended. Pairs form in order of who most wants to stand there, then by id; unpaired people
-/// strike nobody. Both sides strike from the state before the minute.
+/// [`fight_with`] for fighters put together of no goods: a spear and an axe land blows as the core
+/// content's do. Tests only: every encounter of a world is fought with goods.
+#[cfg(test)]
 pub fn fight(
     fighters: &mut [Fighter],
     frontage: u32,
@@ -529,6 +594,34 @@ pub fn fight(
     seed: u64,
     params: &FightParams,
 ) -> (Vec<Struck>, u16, Ended) {
+    let arms: Vec<Arms> = fighters
+        .iter()
+        .map(|f| Arms {
+            lands: match f.holds {
+                Holding::Hands | Holding::Other => params.land_hands,
+                Holding::Axe => params.land_axe,
+                Holding::Spear => params.land_spear,
+            },
+        })
+        .collect();
+    fight_with(fighters, &arms, frontage, leads, start, seed, params)
+}
+
+/// Runs an encounter among `fighters` (each side's leader the first of it, if `leads`), who fight
+/// by `arms`, one for each of them in their order, at a place allowing `frontage` pairs, beginning at minute `start` with draws keyed by `seed`. Fills in who
+/// gave way and when, hurts and deaths, and returns every blow, the minutes it ran and how it
+/// ended. Pairs form in order of who most wants to stand there, then by id; unpaired people
+/// strike nobody. Both sides strike from the state before the minute.
+pub fn fight_with(
+    fighters: &mut [Fighter],
+    arms: &[Arms],
+    frontage: u32,
+    leads: [Option<PermanentId>; 2],
+    start: i64,
+    seed: u64,
+    params: &FightParams,
+) -> (Vec<Struck>, u16, Ended) {
+    assert_eq!(fighters.len(), arms.len(), "arms for each fighter");
     let mut blows: Vec<Struck> = Vec::new();
     let standing = |f: &Fighter| f.gave_way.is_none() && !f.killed;
     let side_count = |fs: &[Fighter], s: Side| fs.iter().filter(|f| f.side == s).count();
@@ -566,7 +659,8 @@ pub fn fight(
         let mut landed: Vec<Harm> = Vec::new();
         for (&a, &d) in lines[0].iter().zip(&lines[1]).take(pairs) {
             for (by, to) in [(a, d), (d, a)] {
-                if let Some(h) = strike(seed, &fighters[by], &fighters[to], at, params) {
+                let sides = [by, to].map(|i| (fighters[i].person, arms[i]));
+                if let Some(h) = strike(seed, sides, at, params) {
                     landed.push(h);
                 }
             }
@@ -628,10 +722,16 @@ pub fn fight(
     (blows, params.max_minutes, ended)
 }
 
-/// Whether `by` lands a blow on `to` in minute `at`, and how hard it falls.
-fn strike(seed: u64, by: &Fighter, to: &Fighter, at: i64, params: &FightParams) -> Option<Harm> {
-    let key = |purpose: u64| [seed, purpose, by.person.get(), to.person.get(), at as u64];
-    if Rng64::from_key(&key(PURPOSE_LAND)).next_f64() >= params.land(by.holds) {
+/// Whether the first of `[by, to]`, each with how they are armed, lands a blow on the second in
+/// minute `at`, and how hard it falls.
+fn strike(
+    seed: u64,
+    [(by, with), (to, _)]: [(PermanentId, Arms); 2],
+    at: i64,
+    params: &FightParams,
+) -> Option<Harm> {
+    let key = |purpose: u64| [seed, purpose, by.get(), to.get(), at as u64];
+    if Rng64::from_key(&key(PURPOSE_LAND)).next_f64() >= with.lands {
         return None;
     }
     let [lo, hi] = params.hurt_days;
@@ -640,8 +740,8 @@ fn strike(seed: u64, by: &Fighter, to: &Fighter, at: i64, params: &FightParams) 
     let days = lo + (u * (span + 1.0)).floor().min(span) as u16;
     let killed = Rng64::from_key(&key(PURPOSE_SLAY)).next_f64() < params.kill_share;
     Some(Harm {
-        by: by.person,
-        to: to.person,
+        by,
+        to,
         days,
         killed,
     })

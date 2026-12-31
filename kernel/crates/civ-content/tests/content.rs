@@ -527,6 +527,39 @@ fn a_fuel_says_what_it_gives_burned() {
 }
 
 #[test]
+fn an_arm_says_how_often_it_lands_a_blow() {
+    // Slice B22a (content API 262). The core's spear and axe land blows as often as the people
+    // profile once said they did, and the metal axes, which serve for an axe, say nothing of
+    // their own.
+    let reg = registry(load(&repo_content()));
+    let lands: Vec<(&str, f64)> = reg
+        .catalog
+        .goods
+        .iter()
+        .filter_map(|g| g.arms.map(|a| (g.id.as_str(), a.lands)))
+        .collect();
+    assert_eq!(lands, [("core:good/axe", 0.06), ("core:good/spear", 0.08)]);
+    let spear = real("good/spear.toml");
+    for (body, needle) in [
+        (spear.replace("lands = 0.08", "lands = 0.0"), "`arms.lands`"),
+        (spear.replace("lands = 0.08", "lands = 1.5"), "`arms.lands`"),
+        (
+            spear.replace("fixed = false", "fixed = true"),
+            "only a tool people carry",
+        ),
+    ] {
+        assert_ne!(body, spear, "{needle}: the fixture changed nothing");
+        let report = load_fixture(&[
+            ("worldgen/river_valley.toml", &real_preset()),
+            ("good/spear.toml", &body),
+        ]);
+        assert_eq!(codes(&report), vec!["E3001"], "{needle}");
+        let said = &report.diagnostics[0].message;
+        assert!(said.contains(needle), "{needle}: {said}");
+    }
+}
+
+#[test]
 fn a_machine_says_the_crew_it_wants() {
     // M10a slice DT (content API 164): a fixed tool may ask for more than one hand at it; a tool
     // carried about may not, and a crew is 1 to 20.
@@ -6016,6 +6049,18 @@ fn faults_in_an_invention_are_refused_by_file_table_and_code() {
     ];
     let sound = load_both_as_if_live(&[], &[(CHARM_AT, CHARM), (LUCK_AT, LUCK)], &[Verb::Serve]);
     assert!(sound.diagnostics.is_empty(), "{:#?}", sound.diagnostics);
+    // A tool that does nothing has no use; one people fight with has.
+    let effect = "[[good.effect]]\nverb = \"serve\"\ntarget = \"later:want/luck\"\namount = 1.0\n";
+    for (does, fine) in [("", false), ("[good.arms]\nlands = 0.05\n", true)] {
+        let body = edit(effect, does);
+        let report = load_both_as_if_live(
+            &[],
+            &[(CHARM_AT, body.as_str()), (LUCK_AT, LUCK)],
+            &[Verb::Serve],
+        );
+        let idle = report.diagnostics.iter().any(|d| d.code == "E3010");
+        assert_eq!(idle, !fine, "{does}: {:#?}", report.diagnostics);
+    }
     for (body, code, table, needle) in cases {
         let report = load_both_as_if_live(
             &[],

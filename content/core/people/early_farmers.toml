@@ -1623,10 +1623,9 @@ max_minutes = 60
 # Pairs that can fight at once at a household's home, its door and yard (13-07 §1.5:
 # E = min(N_available, K_usable)).
 frontage_home = 3
-# The chance a paired fighter lands a blow in a minute, by what they hold.
+# The chance a paired fighter with bare hands lands a blow in a minute; one who holds arms does by
+# the good's own `[arms]` (content/core/good/spear.toml, axe.toml).
 land_hands = 0.03
-land_axe = 0.06
-land_spear = 0.08
 # Days a landed blow keeps someone from work, and the share that kill: the watch's blows'
 # priors (M4c slice AI; no report gives a rate for a blow among villagers).
 hurt_days = [3, 21]

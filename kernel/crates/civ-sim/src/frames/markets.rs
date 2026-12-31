@@ -944,6 +944,7 @@ mod tests {
             holder: None,
             telegraph: None,
             lift: None,
+            arms: None,
             money: None,
             id: format!("core:good/{}", name.to_lowercase()),
             name: name.into(),

@@ -3,8 +3,8 @@
 
 use civ_agents::effects::Verb;
 use civ_agents::params::{
-    Eaten, GoodDef, GoodFire, GoodFuel, GoodHolder, GoodLift, GoodLight, GoodPower, GoodTelegraph,
-    GoodUse, MoneyDef, PowerSource, StoreDef, ToolDef,
+    Eaten, GoodArms, GoodDef, GoodFire, GoodFuel, GoodHolder, GoodLift, GoodLight, GoodPower,
+    GoodTelegraph, GoodUse, MoneyDef, PowerSource, StoreDef, ToolDef,
 };
 use civ_agents::structure::Timber;
 use serde::Deserialize;
@@ -80,6 +80,18 @@ pub(crate) struct GoodFile {
     /// read by no rule yet.
     #[serde(default)]
     pub field: Option<f64>,
+    /// Content API 262 (slice B22a): what it does in a fight; only a tool that is not fixed.
+    #[serde(default)]
+    pub arms: Option<ArmsFile>,
+}
+
+/// What a good does in a fight (slice B22a). See [`civ_agents::params::GoodArms`]. A tool that
+/// serves for one with arms and has none of its own fights as that one does.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ArmsFile {
+    /// The chance that one who holds it lands a blow in a minute, above 0 and at most 1.
+    pub lands: f64,
 }
 
 /// One thing a good does (slice B02). See [`civ_agents::effects::GoodEffect`].
@@ -397,6 +409,7 @@ impl GoodFile {
                 stop_s: l.stop_s,
                 shaft_m2: l.shaft_m2,
             }),
+            arms: self.arms.as_ref().map(|a| GoodArms { lands: a.lands }),
         })
     }
 
@@ -597,6 +610,21 @@ impl GoodFile {
             if !self.tool.as_ref().is_some_and(|t| t.fixed) {
                 p.push(
                     "only a fixed tool stands in a building: `[lift]` needs `[tool] fixed = true`"
+                        .to_owned(),
+                );
+            }
+        }
+        if let Some(a) = &self.arms {
+            if !(a.lands.is_finite() && a.lands > 0.0 && a.lands <= 1.0) {
+                p.push(format!(
+                    "`arms.lands` must be above 0 and at most 1 (got {})",
+                    a.lands
+                ));
+            }
+            if self.tool.as_ref().is_none_or(|t| t.fixed) {
+                p.push(
+                    "only a tool people carry is taken into a fight: `[arms]` needs a `[tool]` \
+                     table with `fixed = false`"
                         .to_owned(),
                 );
             }

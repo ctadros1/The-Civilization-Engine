@@ -21348,6 +21348,20 @@ One line each. Don't re-litigate without a reason written next to the entry.
   - *Step 2.* Nothing is cut at a limit any more; hours in no block fell from 80.8 to 22.3; lived over to share is .963, .967 and .987 in August, September and October, and 1.007 at most in any month; the field had 1.009 of what step 1 reckoned; the four minute-lived worlds are the same. **Every line "it has worked".**
   - *Printed, not judged.* Field hours in July to September 154.7 to 166.2 (by the minute 215.4); ground sown in year 2 .331 to .337 ha a head (by the minute .359). The sceptic was right that this is no remedy for the autumn.
   - Step 3 and Gate C are sent as 52805609744.
+  - *Step 3 READ (52805609744, 2026-12-31; seven worlds over four years, two years of one lived by the minute's ledger):* **NO HARM on every line.** The ledger's lines are arc's (4 of 4), and the mend is seen in all seven worlds.
+
+    | Seven worlds pooled | Without | With |
+    |---|---|---|
+    | ground sown, year 1, ha a head | .1008 | .1025 |
+    | ground sown, year 2, ha a head | .2873 | .2966 |
+    | no roof on 1 November, year 1 | 33.5 % | 32.7 % |
+    | food in store on 1 April of year 2, days | 138.9 | 139.7 |
+    | deaths under five, years 1 to 4 | 401 | 369 |
+    | all deaths, years 1 to 4 | 1,001 | 953 |
+    | hunger deaths, years 2 to 4 | 621 | 578 |
+
+    **"Hunger is mended" may not be said:** hunger deaths fell by 6.9 %, and the rule asked for a third. "Autumn matters little" is not shown (+.0081 ha a head).
+  - *Its Gate C, three lives, says the same as 52825392835: IT MAY NOT GO IN.* The valley's Gini is +5.3 % without and **+19.4 % with** (tolerance 8 %). The coast is out without it on two rows (Gini -11.1 %, leisure -3.4 %) and with it on one (Gini -9.2 %; leisure -1.9 %). The two runs share the gate's own two villages, so this is no second witness of new villages: the wider reading, 52889587262, still decides.
 
   **GATE C AND THE FIFTY-YEAR PAIR READ (52825392835, 2026-12-31; 1f97108d without the mend, 5f199c8c with it): BY THE RULE THE MEND MAY NOT GO IN. It is held.**
   - *Gate C.* One row that is inside its tolerance without the mend leaves it with the mend: the valley's inequality, -0.6 % without and +20.2 % with, against 8 %. That is enough. The household lives are three a fixture; the twenty lives by the minute are the same on both sides to the digit.

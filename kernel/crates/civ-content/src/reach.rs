@@ -494,8 +494,8 @@ impl AtHand for Everyones<'_> {
 }
 
 /// Goods that do something: eaten, kept as seed, burnt, paid with, a store, a tool of work, a
-/// drive, light, lift or line, an arm, built with, named by a law or a treatment (`named`), of a live
-/// effect; or made into something that does.
+/// drive, light, lift or line, an arm, built with, named by a law or a treatment (`named`), of a
+/// live effect; or made into something that does.
 fn used(catalog: &Catalog, land: &LandParams, named: &[usize], live: &[Verb]) -> Vec<bool> {
     let goods = &catalog.goods;
     let mut out: Vec<bool> = goods

@@ -1667,9 +1667,9 @@ fn who_a_raid_hurt_is_kept_from_work_as_its_blows_say_after_a_load_too() {
 /// half an iron one, and nothing twice. Each strikes by `arms` of what they took up. Returns the
 /// blows, and a digest of all of them and of how each fight ended.
 fn fixed_fights(
-    arms: impl Fn(Option<usize>) -> civ_agents::war::Arms,
+    arms: impl Fn(civ_agents::war::Kit) -> civ_agents::war::Arms,
 ) -> (Vec<Vec<civ_agents::war::Struck>>, u64) {
-    use civ_agents::war::{Fighter, Holding, Side, armed, fight_with};
+    use civ_agents::war::{Fighter, Holding, Kit, Side, armed, fight_with};
     let rules = content();
     let goods = &rules.catalog.goods;
     let good = |id: &str| goods.iter().position(|g| g.id == id);
@@ -1687,7 +1687,15 @@ fn fixed_fights(
     let home = armed(goods, &of(&[(axe, 0.5), (iron, 0.5)]), 3);
     assert_eq!(home, [axe, None, None], "two halves are one axe");
     let held: Vec<Option<usize>> = raiders.iter().chain(&home).copied().collect();
-    let arms: Vec<_> = held.iter().map(|&g| arms(g)).collect();
+    let arms: Vec<_> = held
+        .iter()
+        .map(|&g| {
+            arms(Kit {
+                holds: g.map(|g| g as u16),
+                wears: None,
+            })
+        })
+        .collect();
     let id = |n: usize| PermanentId::from_raw(n as u64).expect("not zero");
     let mut told = 0xcbf2_9ce4_8422_2325_u64;
     let mut mix = |x: u64| told = (told ^ x).wrapping_mul(0x0100_0000_01b3);
@@ -1730,7 +1738,8 @@ fn a_fixed_fight_gives_the_blows_it_gave_when_the_numbers_were_not_the_goods() {
     // spear, an axe and bare hands by name and read their chances from the people profile (B22a-2).
     let rules = content();
     let fight = &rules.people.params.bands.fight;
-    let (blows, told) = fixed_fights(|g| civ_agents::war::Arms::of(&rules.catalog.goods, g, fight));
+    let (blows, told) =
+        fixed_fights(|kit| civ_agents::war::Arms::of(&rules.catalog.goods, kit, fight));
     let struck: usize = blows.iter().map(Vec::len).sum();
     assert_eq!((struck, told), (279, 0xe82c_8f9d_0c36_2c79));
 }
@@ -1762,9 +1771,68 @@ fn the_best_arms_go_out_first_and_of_two_alike_the_first_by_good() {
     assert_eq!(took(&goods, 2), some(&[spear, axe]), "one each");
     // Better arms go before a spear whatever they are called, and as good an arm as the axe by
     // which of the two is the first good.
-    goods[iron].arms = Some(GoodArms { lands: 0.1 });
-    goods[sickle].arms = Some(GoodArms { lands: 0.06 });
+    let lands = |lands| GoodArms {
+        lands,
+        protects: 0.0,
+    };
+    goods[iron].arms = Some(lands(0.1));
+    goods[sickle].arms = Some(lands(0.06));
     assert_eq!(took(&goods, 5), some(&[iron, spear, axe, copper, sickle]));
     assert_eq!(Holding::of(&goods, Some(iron)), Holding::Other);
     assert_eq!(Holding::of(&goods, Some(copper)), Holding::Axe);
+}
+
+#[test]
+fn what_is_worn_turns_blows_aside_with_what_is_held_and_never_all_of_them() {
+    use civ_agents::params::GoodArms;
+    use civ_agents::war::{Arms, Kit, MOST_TURNED, kits};
+    let rules = content();
+    let fight = &rules.people.params.bands.fight;
+    let mut goods = rules.catalog.goods.clone();
+    let good = |id: &str| rules.catalog.goods.iter().position(|g| g.id == id);
+    let [spear, hoe, sickle] = ["core:good/spear", "core:good/hoe", "core:good/sickle"]
+        .map(|id| good(id).expect("a good"));
+    let mut stores = vec![0.0; goods.len()];
+    (stores[spear], stores[hoe], stores[sickle]) = (2.0, 1.0, 1.0);
+    // The core's goods turn nothing aside, and nobody wears any.
+    for kit in kits(&goods, &stores, 3) {
+        assert_eq!(kit.wears, None);
+        assert_eq!(Arms::of(&goods, kit, fight).protects, 0.0);
+    }
+    // Two goods that are worn stand in for a shield and a coat: the better goes out first, one
+    // each, beside what is held.
+    let worn = |protects| GoodArms {
+        lands: 0.0,
+        protects,
+    };
+    goods[hoe].arms = Some(worn(0.3));
+    goods[sickle].arms = Some(worn(0.5));
+    let kit = |holds: Option<usize>, wears: Option<usize>| Kit {
+        holds: holds.map(|g| g as u16),
+        wears: wears.map(|g| g as u16),
+    };
+    let took = kits(&goods, &stores, 3);
+    assert_eq!(
+        took,
+        [
+            kit(Some(spear), Some(sickle)),
+            kit(Some(spear), Some(hoe)),
+            kit(None, None)
+        ]
+    );
+    for (&k, (lands, protects)) in took.iter().zip([(0.08, 0.5), (0.08, 0.3), (0.03, 0.0)]) {
+        let arms = Arms::of(&goods, k, fight);
+        assert_eq!(arms.lands, lands);
+        assert!((arms.protects - protects).abs() < 1e-12, "{arms:?}");
+    }
+    // What is held may turn blows aside too; each takes its share of what the other lets by, and
+    // some always land.
+    for (held, turned) in [(0.2, 0.6), (0.9, MOST_TURNED)] {
+        goods[spear].arms = Some(GoodArms {
+            lands: 0.08,
+            protects: held,
+        });
+        let arms = Arms::of(&goods, took[0], fight);
+        assert!((arms.protects - turned).abs() < 1e-12, "{held}: {arms:?}");
+    }
 }

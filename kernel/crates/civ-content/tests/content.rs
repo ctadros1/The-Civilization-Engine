@@ -539,9 +539,23 @@ fn an_arm_says_how_often_it_lands_a_blow() {
         .filter_map(|g| g.arms.map(|a| (g.id.as_str(), a.lands)))
         .collect();
     assert_eq!(lands, [("core:good/axe", 0.06), ("core:good/spear", 0.08)]);
+    // Nothing in the content turns a blow aside yet.
+    let arms = reg.catalog.goods.iter().filter_map(|g| g.arms);
+    assert!(arms.into_iter().all(|a| a.protects == 0.0));
     let spear = real("good/spear.toml");
     for (body, needle) in [
-        (spear.replace("lands = 0.08", "lands = 0.0"), "`arms.lands`"),
+        (
+            spear.replace("lands = 0.08", "lands = 0.0"),
+            "`lands` or `protects`",
+        ),
+        (
+            spear.replace("lands = 0.08", "lands = -0.1"),
+            "`arms.lands`",
+        ),
+        (
+            spear.replace("lands = 0.08", "lands = 0.08\nprotects = 0.95"),
+            "`arms.protects`",
+        ),
         (spear.replace("lands = 0.08", "lands = 1.5"), "`arms.lands`"),
         (
             spear.replace("fixed = false", "fixed = true"),
@@ -6051,7 +6065,11 @@ fn faults_in_an_invention_are_refused_by_file_table_and_code() {
     assert!(sound.diagnostics.is_empty(), "{:#?}", sound.diagnostics);
     // A tool that does nothing has no use; one people fight with has.
     let effect = "[[good.effect]]\nverb = \"serve\"\ntarget = \"later:want/luck\"\namount = 1.0\n";
-    for (does, fine) in [("", false), ("[good.arms]\nlands = 0.05\n", true)] {
+    for (does, fine) in [
+        ("", false),
+        ("[good.arms]\nlands = 0.05\n", true),
+        ("[good.arms]\nprotects = 0.3\n", true),
+    ] {
         let body = edit(effect, does);
         let report = load_both_as_if_live(
             &[],

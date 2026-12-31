@@ -520,8 +520,12 @@ pub struct GoodDef {
 /// how hard it falls. Priors in the content, each named there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GoodArms {
-    /// The chance that one who holds it, paired with a foe, lands a blow in a minute.
+    /// The chance that one who holds it, paired with a foe, lands a blow in a minute; 0 for what
+    /// is not held but worn.
     pub lands: f64,
+    /// The share of the blows that would land on one who has it that it turns aside: 0 for none,
+    /// at most [`crate::war::MOST_TURNED`].
+    pub protects: f64,
 }
 
 /// What a passenger lift does (ADR-0042 §2): a car of `rated_kg` running at `speed_ms`, driven by

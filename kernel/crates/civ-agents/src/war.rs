@@ -24,6 +24,10 @@ pub const PURPOSE_FALL: u64 = 0x6661_6c6c_626c_6f77; // "fallblow"
 /// Purpose tag for whether a landed blow kills.
 pub const PURPOSE_SLAY: u64 = 0x736c_6179_626c_6f77; // "slayblow"
 
+/// The most of the blows that would land on someone that all they have turns aside. Below 1, so
+/// that no fight between the well protected runs on without end for want of a blow (a prior).
+pub const MOST_TURNED: f64 = 0.9;
+
 /// What a band set out to do (ADR-0023 §3). Codes are part of saves: append only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BandPurpose {
@@ -252,19 +256,58 @@ pub fn arms_of(goods: &[GoodDef], g: usize) -> Option<GoodArms> {
     goods[arm_of(goods, g)].arms
 }
 
-/// What each of `people` people of one household takes into a fight from its `stores`, by good
-/// index (ADR-0023 §4: equipment is goods): the best arms first, by how often they land a blow,
-/// one each, and of two alike the first by good index; `None` for bare hands. There is one for as
-/// many as could work with them: a tool worn by use is a tool until too little of it is left to
-/// work with ([`MIN_TOOL`]), and what is left of the tools that serve for an arm and are none of
-/// their own counts with it, as it does at work. Every side of every encounter is armed by this,
-/// and so must be any reckoning of one beforehand.
+/// What someone takes into a fight, by good index.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Kit {
+    /// What they hold; `None` for bare hands.
+    pub holds: Option<u16>,
+    /// What they wear, or carry before them, that lands no blow of its own.
+    pub wears: Option<u16>,
+}
+
+/// What each of `people` people of one household takes into a fight from its `stores` (ADR-0023
+/// §4: equipment is goods): what is held by how often it lands a blow and what is worn by the
+/// share of blows it turns aside, the best first, one of each to a person, and of two alike the
+/// first by good index. Every side of every encounter is armed by this, and so must be any
+/// reckoning of one beforehand.
+pub fn kits(goods: &[GoodDef], stores: &[f64], people: usize) -> Vec<Kit> {
+    let index = |g: Option<usize>| g.and_then(|g| u16::try_from(g).ok());
+    let held = armed(goods, stores, people);
+    let worn = handed_out(goods, stores, people, |a| {
+        (a.lands <= 0.0 && a.protects > 0.0).then_some(a.protects)
+    });
+    held.into_iter()
+        .zip(worn)
+        .map(|(h, w)| Kit {
+            holds: index(h),
+            wears: index(w),
+        })
+        .collect()
+}
+
+/// What each of [`kits`] holds; `None` for bare hands.
 pub fn armed(goods: &[GoodDef], stores: &[f64], people: usize) -> Vec<Option<usize>> {
+    handed_out(goods, stores, people, |a| {
+        (a.lands > 0.0).then_some(a.lands)
+    })
+}
+
+/// The goods of `stores` that `worth` gives a number, handed out one each among `people` people,
+/// the best first and of two alike the first by good index; `None` for those who go without. There
+/// is one for as many as could work with them: a tool worn by use is a tool until too little of it
+/// is left to work with ([`MIN_TOOL`]), and what is left of the tools that serve for an arm and are
+/// none of their own counts with it, as it does at work.
+fn handed_out(
+    goods: &[GoodDef],
+    stores: &[f64],
+    people: usize,
+    worth: impl Fn(&GoodArms) -> Option<f64>,
+) -> Vec<Option<usize>> {
     let held = |g: usize| stores.get(g).copied().unwrap_or(0.0);
     let mut kinds: Vec<(usize, f64)> = goods
         .iter()
         .enumerate()
-        .filter_map(|(g, d)| d.arms.map(|a| (g, a.lands)))
+        .filter_map(|(g, d)| Some((g, worth(d.arms.as_ref()?)?)))
         .collect();
     kinds.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
     let mut out = Vec::with_capacity(people);
@@ -570,15 +613,21 @@ impl FightParams {
 pub struct Arms {
     /// The chance they land a blow in a minute, paired with a foe.
     pub lands: f64,
+    /// The share of the blows that would land on them that is turned aside.
+    pub protects: f64,
 }
 
 impl Arms {
-    /// Those of one who holds good `held`, or fights with bare hands.
-    pub fn of(goods: &[GoodDef], held: Option<usize>, params: &FightParams) -> Arms {
+    /// Those of one who took `kit`: what they hold lands their blows, or their bare hands do; and
+    /// of the blows what they hold lets by, what they wear turns aside its own share, all of it no
+    /// more than [`MOST_TURNED`].
+    pub fn of(goods: &[GoodDef], kit: Kit, params: &FightParams) -> Arms {
+        let arms = |g: Option<u16>| g.and_then(|g| arms_of(goods, usize::from(g)));
+        let (held, worn) = (arms(kit.holds), arms(kit.wears));
+        let lets_by = |a: Option<GoodArms>| a.map_or(1.0, |a| 1.0 - a.protects);
         Arms {
-            lands: held
-                .and_then(|g| arms_of(goods, g))
-                .map_or(params.land_hands, |a| a.lands),
+            lands: held.map_or(params.land_hands, |a| a.lands),
+            protects: (1.0 - lets_by(held) * lets_by(worn)).min(MOST_TURNED),
         }
     }
 }
@@ -602,16 +651,18 @@ pub fn fight(
                 Holding::Axe => params.land_axe,
                 Holding::Spear => params.land_spear,
             },
+            protects: 0.0,
         })
         .collect();
     fight_with(fighters, &arms, frontage, leads, start, seed, params)
 }
 
 /// Runs an encounter among `fighters` (each side's leader the first of it, if `leads`), who fight
-/// by `arms`, one for each of them in their order, at a place allowing `frontage` pairs, beginning at minute `start` with draws keyed by `seed`. Fills in who
-/// gave way and when, hurts and deaths, and returns every blow, the minutes it ran and how it
-/// ended. Pairs form in order of who most wants to stand there, then by id; unpaired people
-/// strike nobody. Both sides strike from the state before the minute.
+/// by `arms`, one for each of them in their order, at a place allowing `frontage` pairs, beginning
+/// at minute `start` with draws keyed by `seed`. Fills in who gave way and when, hurts and deaths,
+/// and returns every blow, the minutes it ran and how it ended. Pairs form in order of who most
+/// wants to stand there, then by id; unpaired people strike nobody. Both sides strike from the
+/// state before the minute.
 pub fn fight_with(
     fighters: &mut [Fighter],
     arms: &[Arms],
@@ -723,15 +774,16 @@ pub fn fight_with(
 }
 
 /// Whether the first of `[by, to]`, each with how they are armed, lands a blow on the second in
-/// minute `at`, and how hard it falls.
+/// minute `at`, and how hard it falls. One draw tells whether it lands, whatever either has: with
+/// more turned aside some blows that would have landed do not, and none lands that would not have.
 fn strike(
     seed: u64,
-    [(by, with), (to, _)]: [(PermanentId, Arms); 2],
+    [(by, with), (to, against)]: [(PermanentId, Arms); 2],
     at: i64,
     params: &FightParams,
 ) -> Option<Harm> {
     let key = |purpose: u64| [seed, purpose, by.get(), to.get(), at as u64];
-    if Rng64::from_key(&key(PURPOSE_LAND)).next_f64() >= with.lands {
+    if Rng64::from_key(&key(PURPOSE_LAND)).next_f64() >= with.lands * (1.0 - against.protects) {
         return None;
     }
     let [lo, hi] = params.hurt_days;
@@ -855,6 +907,58 @@ mod tests {
             deathless * 10 >= runs * 8,
             "{deathless} of {runs} ended with nobody dead"
         );
+    }
+
+    #[test]
+    fn what_turns_blows_aside_only_ever_takes_some_away() {
+        let p = FightParams::core();
+        let bare = Arms {
+            lands: 0.08,
+            protects: 0.0,
+        };
+        let struck = |protects: f64| -> Vec<(u64, i64, Harm)> {
+            let to = Arms { protects, ..bare };
+            (0..200u64)
+                .flat_map(|seed| (0..60).map(move |at| (seed, at)))
+                .filter_map(|(seed, at)| {
+                    strike(seed, [(id(1), bare), (id(2), to)], at, &p).map(|h| (seed, at, h))
+                })
+                .collect()
+        };
+        let mut before = struck(0.0);
+        let all = before.len() as f64;
+        for protects in [0.25, 0.5, MOST_TURNED] {
+            let after = struck(protects);
+            // Each blow that still lands is one that landed before, and as hard as it was.
+            assert!(after.iter().all(|b| before.contains(b)), "{protects}");
+            assert!(after.len() < before.len(), "{protects}");
+            let share = after.len() as f64 / all;
+            assert!(
+                (share - (1.0 - protects)).abs() < 0.06,
+                "{protects}: {share} of the blows still land"
+            );
+            before = after;
+        }
+        assert!(!before.is_empty(), "the most protected are struck too");
+    }
+
+    #[test]
+    fn the_most_protected_still_end_a_fight() {
+        // Both sides as well protected as anyone may be, and each side gives way at the first blow
+        // it sees one of its own take: such a blow comes before the longest an encounter runs.
+        let mut ended_by_blows = 0;
+        for seed in 0..50 {
+            let mut f = side(1, 3, Side::Band, Holding::Spear, 0.4);
+            f.extend(side(100, 3, Side::Defence, Holding::Spear, 0.4));
+            let arms = [Arms {
+                lands: 0.08,
+                protects: MOST_TURNED,
+            }; 6];
+            let p = FightParams::core();
+            let (_, _, ended) = fight_with(&mut f, &arms, 3, [None; 2], 0, seed, &p);
+            ended_by_blows += usize::from(ended != Ended::Parted);
+        }
+        assert!(ended_by_blows > 40, "{ended_by_blows} of 50");
     }
 
     #[test]

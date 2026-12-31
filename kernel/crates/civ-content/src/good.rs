@@ -90,8 +90,14 @@ pub(crate) struct GoodFile {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ArmsFile {
-    /// The chance that one who holds it lands a blow in a minute, above 0 and at most 1.
+    /// The chance that one who holds it lands a blow in a minute, at least 0 and at most 1; 0, the
+    /// default, for what is worn and not held.
+    #[serde(default)]
     pub lands: f64,
+    /// The share of the blows that would land on one who has it that it turns aside, at least 0,
+    /// the default, and at most [`civ_agents::war::MOST_TURNED`].
+    #[serde(default)]
+    pub protects: f64,
 }
 
 /// One thing a good does (slice B02). See [`civ_agents::effects::GoodEffect`].
@@ -409,7 +415,10 @@ impl GoodFile {
                 stop_s: l.stop_s,
                 shaft_m2: l.shaft_m2,
             }),
-            arms: self.arms.as_ref().map(|a| GoodArms { lands: a.lands }),
+            arms: self.arms.as_ref().map(|a| GoodArms {
+                lands: a.lands,
+                protects: a.protects,
+            }),
         })
     }
 
@@ -615,11 +624,20 @@ impl GoodFile {
             }
         }
         if let Some(a) = &self.arms {
-            if !(a.lands.is_finite() && a.lands > 0.0 && a.lands <= 1.0) {
-                p.push(format!(
-                    "`arms.lands` must be above 0 and at most 1 (got {})",
-                    a.lands
-                ));
+            for (name, v, most) in [
+                ("arms.lands", a.lands, 1.0),
+                ("arms.protects", a.protects, civ_agents::war::MOST_TURNED),
+            ] {
+                if !(v.is_finite() && (0.0..=most).contains(&v)) {
+                    p.push(format!("`{name}` must be between 0 and {most} (got {v})"));
+                }
+            }
+            if a.lands == 0.0 && a.protects == 0.0 {
+                p.push(
+                    "an arm lands blows or turns them aside: `[arms]` needs `lands` or `protects` \
+                     above 0"
+                        .to_owned(),
+                );
             }
             if self.tool.as_ref().is_none_or(|t| t.fixed) {
                 p.push(

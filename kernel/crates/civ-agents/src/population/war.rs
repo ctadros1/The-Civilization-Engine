@@ -10,7 +10,7 @@ use crate::decide::BandFacts;
 use crate::polity::{LawStatus, PolicyKind};
 use crate::ties::Act;
 use crate::war::{
-    Arms, Band, BandPurpose, BandStage, Clash, Ended, Fighter, Holding, Side, armed, fight_with,
+    Arms, Band, BandPurpose, BandStage, Clash, Ended, Fighter, Holding, Kit, Side, fight_with, kits,
 };
 use crate::word::{Blamed, Claim, ClaimKind};
 
@@ -1319,19 +1319,14 @@ impl Population {
             .is_some_and(|a| a.behavior == Behavior::Band)
     }
 
-    /// The good each of `people` of household `household` holds into a fight, in the order given
-    /// ([`armed`]).
-    fn armed(
-        &self,
-        ctx: &Ctx,
-        household: PermanentId,
-        people: &[PermanentId],
-    ) -> Vec<Option<usize>> {
+    /// What each of `people` of household `household` takes into a fight, in the order given
+    /// ([`kits`]).
+    fn kits(&self, ctx: &Ctx, household: PermanentId, people: &[PermanentId]) -> Vec<Kit> {
         let stores = self
             .household(household)
             .map(|x| x.stores.as_slice())
             .unwrap_or_default();
-        armed(&ctx.catalog.goods, stores, people.len())
+        kits(&ctx.catalog.goods, stores, people.len())
     }
 
     /// For tests: band `band` meets whoever stands against it now, those who arrived being there.
@@ -1374,15 +1369,15 @@ impl Population {
             }
         }
         for (&hh, people) in &by_household {
-            for (k, held) in self.armed(ctx, hh, people).into_iter().enumerate() {
+            for (k, kit) in self.kits(ctx, hh, people).into_iter().enumerate() {
                 let m = people[k];
                 let will = bp.will_band
                     + bp.w_grievance * self.keenness(ctx, m, Blamed::Household(b.target));
-                arms.push(Arms::of(goods, held, &bp.fight));
+                arms.push(Arms::of(goods, kit, &bp.fight));
                 fighters.push(Fighter {
                     person: m,
                     side: Side::Band,
-                    holds: Holding::of(goods, held),
+                    holds: Holding::of(goods, kit.holds.map(usize::from)),
                     will: will as f32,
                     regard_leader: self.ties.regard(m, b.organizer, day, tp).clamp(0.0, 1.0) as f32,
                     gave_way: None,
@@ -1431,13 +1426,13 @@ impl Population {
         }
         for (&hh, people) in &by_defender {
             let ids: Vec<PermanentId> = people.iter().map(|x| x.0).collect();
-            for (k, held) in self.armed(ctx, hh, &ids).into_iter().enumerate() {
+            for (k, kit) in self.kits(ctx, hh, &ids).into_iter().enumerate() {
                 let (m, w) = people[k];
-                arms.push(Arms::of(goods, held, &bp.fight));
+                arms.push(Arms::of(goods, kit, &bp.fight));
                 fighters.push(Fighter {
                     person: m,
                     side: Side::Defence,
-                    holds: Holding::of(goods, held),
+                    holds: Holding::of(goods, kit.holds.map(usize::from)),
                     will: w as f32,
                     regard_leader: elder
                         .map_or(0.0, |e| self.ties.regard(m, e, day, tp).clamp(0.0, 1.0))

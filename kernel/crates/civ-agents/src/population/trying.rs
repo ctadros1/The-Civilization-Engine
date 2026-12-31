@@ -40,6 +40,8 @@ struct ToTry<'a> {
     ground: Ground<'a>,
     catalog: &'a Catalog,
     x: &'a Household,
+    /// Its members, who are asked of one technique after another.
+    members: Vec<&'a Person>,
     stores: &'a [f64],
     /// By technique: someone at home knows it.
     known: Vec<OnceCell<bool>>,
@@ -62,6 +64,7 @@ impl<'a> ToTry<'a> {
             ground,
             catalog,
             x,
+            members: x.members.iter().filter_map(|&m| people.person(m)).collect(),
             stores,
             known: vec![OnceCell::new(); catalog.techniques.len()],
             had: vec![OnceCell::new(); catalog.goods.len()],
@@ -103,7 +106,7 @@ impl AtHand for ToTry<'_> {
     }
 
     fn knows(&self, t: usize) -> bool {
-        *self.known[t].get_or_init(|| self.people.known_at_home(self.x, t))
+        *self.known[t].get_or_init(|| self.members.iter().any(|p| p.knows(t)))
     }
 
     fn stands(&self, g: usize) -> bool {

@@ -69,13 +69,62 @@ impl CartWorth {
 /// as the cart, eased across the slope, and laid whole.
 type WaysSeen = Vec<(PermanentId, u32, bool, bool, bool)>;
 
+/// The ground a settlement's carts are looked for on, as it lies: all that their travel field and
+/// the ways worth easing read of it that ever changes. Its heights and its water do not.
+#[derive(Debug, PartialEq)]
+struct CartGround {
+    ways: WaysSeen,
+    /// The cells near it whose way is eased across the slope, ascending.
+    eased: Vec<u32>,
+    /// The decks near it, by cell, with their heights.
+    decks: Vec<(u32, f32)>,
+    /// The cells near it that take the wheels, with the rolling resistance of each.
+    takes: FastMap<u32, f64>,
+}
+
+impl CartGround {
+    /// The ground near `hearth` for cart `def`, as last surveyed: only worn trail, the ways carts
+    /// go on and the decks over water take wheels, so only those cells are asked after.
+    fn now(ctx: &Ctx, hearth: (f32, f32), def: &VehicleDef) -> CartGround {
+        let land = &*ctx.land;
+        let near = within(ctx, hearth);
+        let takes = takes(ctx, hearth, def.wheels(0.0, ctx.params.nav.tobler_ms(0.0)));
+        let ways = land.ways.list.iter().filter(|w| w.modes & CART != 0);
+        let ways = ways.flat_map(|w| w.segments.iter().flat_map(|s| s.cells.iter().copied()));
+        let decks = land.crossings.list.iter().filter(|c| c.open());
+        let decks = decks.flat_map(|c| c.cells.iter().copied());
+        CartGround {
+            ways: Population::ways_seen(ctx, def.width_m),
+            eased: land
+                .ways
+                .eased()
+                .iter()
+                .copied()
+                .filter(|&c| near(c))
+                .collect(),
+            decks: land
+                .cart_decks(ctx.map)
+                .into_iter()
+                .filter(|d| near(d.0))
+                .collect(),
+            takes: land
+                .wear
+                .surveyed_trail_cells()
+                .chain(ways)
+                .chain(decks)
+                .filter_map(|c| Some((c, takes(c)?)))
+                .collect(),
+        }
+    }
+}
+
 /// A settlement's travel field for a cart, with what it was worked out on.
 #[derive(Debug)]
 struct KeptField {
-    /// The hearth, the paths' survey, the crossings and the walking ground.
-    ground: ([u32; 2], u32, u32, u64),
-    ways_rev: u32,
-    ways: WaysSeen,
+    hearth: [u32; 2],
+    /// The paths' survey, the crossings and the ways when its ground was last looked at.
+    seen: (u32, u32, u32),
+    ground: Arc<CartGround>,
     serial: u64,
     field: Arc<HaulField>,
 }
@@ -262,8 +311,14 @@ impl Population {
             .collect()
     }
 
-    /// The travel field of cart `def` from `hearth`, worked out afresh.
-    fn haul_field_now(ctx: &Ctx, hearth: (f32, f32), def: &VehicleDef) -> HaulField {
+    /// The travel field of cart `def` from `hearth`, worked out afresh over the cells `res` says
+    /// take its wheels.
+    fn haul_field_now(
+        ctx: &Ctx,
+        hearth: (f32, f32),
+        def: &VehicleDef,
+        res: &dyn Fn(u32) -> Option<f64>,
+    ) -> HaulField {
         let pace = ctx.params.nav.tobler_ms(0.0);
         let empty = def.wheels(0.0, pace);
         let loads: Vec<(f64, Wheels)> = LOADS
@@ -275,59 +330,94 @@ impl Population {
             .collect();
         let decks = ctx.land.cart_decks(ctx.map);
         let terrain = ctx.land.cart_terrain(ctx.map, &decks);
-        let res = takes(ctx, hearth, empty);
-        HaulField::new(&terrain, &res, hearth, &loads, &empty)
+        HaulField::new(&terrain, res, hearth, &loads, &empty)
     }
 
-    /// The travel field of vehicle `vehicle` (a cart, `def`) from `hearth`, `key`'s, and its
-    /// number: kept while the ground stands, across the work on ways that changes nothing a
-    /// cart's wheels go on.
+    /// The travel field of vehicle `vehicle` (a cart, `def`) from `hearth`, `key`'s, its number
+    /// and the ground it was worked out on: kept while that ground stands. Its ground is looked at
+    /// again when paths are surveyed, a deck opens or falls or a way changes, and most of those
+    /// leave it as it was. What only walkers mind, a flood on a ford or a gate, is no matter to it.
     fn haul_field(
         &self,
         ctx: &Ctx,
         (key, hearth): (PermanentId, (f32, f32)),
         (vehicle, def): (usize, &VehicleDef),
-    ) -> (u64, Arc<HaulField>) {
+    ) -> (u64, Arc<HaulField>, Arc<CartGround>) {
         let land = &*ctx.land;
-        let ground = (
-            bits(hearth),
+        let seen = (
             land.wear.rev(),
             land.crossings.revision(),
-            ctx.nav.travel_revision(),
+            land.ways.revision(),
         );
-        let ways_rev = land.ways.revision();
+        let hearth_bits = bits(hearth);
         let mut kept = self.hauls.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(k) = kept.fields.get(&(key, vehicle))
-            && k.ground == ground
-            && k.ways_rev == ways_rev
+        let here = kept.fields.get_mut(&(key, vehicle));
+        let here = here.filter(|k| k.hearth == hearth_bits);
+        if let Some(k) = &here
+            && k.seen == seen
         {
-            return (k.serial, k.field.clone());
+            return (k.serial, k.field.clone(), k.ground.clone());
         }
-        let ways = Self::ways_seen(ctx, def.width_m);
-        if let Some(k) = kept.fields.get_mut(&(key, vehicle))
-            && k.ground == ground
-            && k.ways == ways
+        let ground = CartGround::now(ctx, hearth, def);
+        if let Some(k) = here
+            && *k.ground == ground
         {
-            debug_assert!(
-                *k.field == Self::haul_field_now(ctx, hearth, def),
-                "a way changed without its carts' field knowing"
-            );
-            k.ways_rev = ways_rev;
-            return (k.serial, k.field.clone());
+            k.seen = seen;
+            return (k.serial, k.field.clone(), k.ground.clone());
         }
-        let field = Arc::new(Self::haul_field_now(ctx, hearth, def));
+        let res = |c: u32| ground.takes.get(&c).copied();
+        let field = Arc::new(Self::haul_field_now(ctx, hearth, def, &res));
+        let ground = Arc::new(ground);
         let serial = kept.number();
         kept.fields.insert(
             (key, vehicle),
             KeptField {
-                ground,
-                ways_rev,
-                ways,
+                hearth: hearth_bits,
+                seen,
+                ground: ground.clone(),
                 serial,
                 field: field.clone(),
             },
         );
-        (serial, field)
+        (serial, field, ground)
+    }
+
+    /// The numbers of each settlement's travel field and ways worth easing as whoever asks now is
+    /// given them, and what is wrong with them against each worked out afresh on the ground as it
+    /// lies: for tests.
+    #[doc(hidden)]
+    pub fn hauls_against_fresh_for_tests(&self, ctx: &Ctx) -> (Vec<(u64, u64)>, Vec<String>) {
+        let (mut numbers, mut wrong) = (Vec::new(), Vec::new());
+        let Some(cart) = Self::harvest_cart(ctx) else {
+            return (numbers, wrong);
+        };
+        let mut done = BTreeSet::new();
+        for (_, x) in self
+            .households
+            .iter()
+            .filter(|(_, x)| !x.members.is_empty())
+        {
+            let (key, hearth) = Self::hauls_from(ctx, x);
+            if !done.insert(key) {
+                continue;
+            }
+            let lies = takes(
+                ctx,
+                hearth,
+                cart.1.wheels(0.0, ctx.params.nav.tobler_ms(0.0)),
+            );
+            let (serial, field, _) = self.haul_field(ctx, (key, hearth), cart);
+            if *field != Self::haul_field_now(ctx, hearth, cart.1, &lies) {
+                wrong.push(format!("the travel field of {key}"));
+            }
+            let (tree_no, tree) = self.ease_ways(ctx, x, cart, serial);
+            let (stamp, costs) = self.easing_asked(ctx, x, cart, serial);
+            if *tree != Self::ease_tree_now(ctx, hearth, cart.1, (&stamp, costs), &lies) {
+                wrong.push(format!("the ways worth easing of {key}"));
+            }
+            numbers.push((serial, tree_no));
+        }
+        (numbers, wrong)
     }
 
     /// Hours a kilogram of grain takes household `hh` to bring home by the cart at its door, by
@@ -359,7 +449,7 @@ impl Population {
             return Vec::new();
         }
         let from = Self::hauls_from(ctx, x);
-        let (_, haul) = self.haul_field(ctx, from, (vehicle, def));
+        let (_, haul, _) = self.haul_field(ctx, from, (vehicle, def));
         let terrain = ctx.land.cart_terrain(ctx.map, &[]);
         let door = cells_near(&terrain, x.home);
         // By field: hours a kilogram by cart and on foot, and what lies there to be brought home.
@@ -422,17 +512,17 @@ impl Population {
         )
     }
 
-    /// The ways from household `x`'s hearth that would cost its settlement's carts least, eased
-    /// where the ground does not take them, and their number: weighed by the harvest a family of
-    /// it brings home from its fields on ground of average quality, so they stand while yields
-    /// change. Never through a home.
-    fn ease_ways(
+    /// What the ways worth easing from household `x`'s hearth are found from, with the travel
+    /// field numbered `field`: the homes none is laid through, and the harvest a family of its
+    /// settlement brings home from its fields on ground of average quality, so they stand while
+    /// yields change.
+    fn easing_asked(
         &self,
         ctx: &Ctx,
         x: &Household,
-        (vehicle, def): (usize, &VehicleDef),
+        (_, def): (usize, &VehicleDef),
         field: u64,
-    ) -> (u64, Arc<EaseTree>) {
+    ) -> (TreeStamp, EaseCosts) {
         let (key, hearth) = Self::hauls_from(ctx, x);
         let (params, catalog) = (ctx.params, ctx.catalog);
         let pace = params.nav.tobler_ms(0.0);
@@ -474,33 +564,67 @@ impl Population {
             trips: trips.to_bits(),
             most_h: most_h.to_bits(),
         };
+        let costs = EaseCosts {
+            trips,
+            work_h_m: way_h_m(ctx),
+            most_h,
+        };
+        (stamp, costs)
+    }
+
+    /// The ways from household `x`'s hearth that would cost its settlement's carts least, eased
+    /// where the ground does not take them, and their number ([`Self::easing_asked`]). Never
+    /// through a home.
+    fn ease_ways(
+        &self,
+        ctx: &Ctx,
+        x: &Household,
+        (vehicle, def): (usize, &VehicleDef),
+        field: u64,
+    ) -> (u64, Arc<EaseTree>) {
+        let (key, hearth) = Self::hauls_from(ctx, x);
+        let (stamp, costs) = self.easing_asked(ctx, x, (vehicle, def), field);
         let mut kept = self.hauls.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((seen, serial, tree)) = kept.trees.get(&(key, vehicle))
             && *seen == stamp
         {
             return (*serial, tree.clone());
         }
-        let decks = ctx.land.cart_decks(ctx.map);
-        let terrain = ctx.land.cart_terrain(ctx.map, &decks);
-        let (full, empty) = (def.wheels(def.payload_kg, pace), def.wheels(0.0, pace));
-        let res = takes(ctx, hearth, empty);
-        let near = within(ctx, hearth);
-        let open = |c: u32| {
-            near(c)
-                && ctx.map.water.get(c as usize) == Some(&WATER_LAND)
-                && stamp.homes.binary_search(&c).is_err()
+        let ground = kept.fields.get(&(key, vehicle)).map(|k| k.ground.clone());
+        let lies = takes(ctx, hearth, def.wheels(0.0, ctx.params.nav.tobler_ms(0.0)));
+        let res = |c: u32| match &ground {
+            Some(g) => g.takes.get(&c).copied(),
+            None => lies(c),
         };
-        let costs = EaseCosts {
-            trips,
-            work_h_m: way_h_m(ctx),
-            most_h,
-        };
-        let from = cells_near(&terrain, hearth);
-        let tree = Arc::new(terrain.ease_tree((&full, &empty), &res, &open, &from, costs));
+        let tree = Self::ease_tree_now(ctx, hearth, def, (&stamp, costs), &res);
+        let tree = Arc::new(tree);
         let serial = kept.number();
         kept.trees
             .insert((key, vehicle), (stamp, serial, tree.clone()));
         (serial, tree)
+    }
+
+    /// The ways from `hearth` that would cost cart `def` least by `costs`, through none of the
+    /// homes of `asked`, worked out afresh over the cells `res` says take its wheels.
+    fn ease_tree_now(
+        ctx: &Ctx,
+        hearth: (f32, f32),
+        def: &VehicleDef,
+        (asked, costs): (&TreeStamp, EaseCosts),
+        res: &dyn Fn(u32) -> Option<f64>,
+    ) -> EaseTree {
+        let pace = ctx.params.nav.tobler_ms(0.0);
+        let decks = ctx.land.cart_decks(ctx.map);
+        let terrain = ctx.land.cart_terrain(ctx.map, &decks);
+        let (full, empty) = (def.wheels(def.payload_kg, pace), def.wheels(0.0, pace));
+        let near = within(ctx, hearth);
+        let open = |c: u32| {
+            near(c)
+                && ctx.map.water.get(c as usize) == Some(&WATER_LAND)
+                && asked.homes.binary_search(&c).is_err()
+        };
+        let from = cells_near(&terrain, hearth);
+        terrain.ease_tree((&full, &empty), res, &open, &from, costs)
     }
 
     /// What cart `def` (vehicle `vehicle`) would be worth to household `x` for bringing home its
@@ -513,7 +637,7 @@ impl Population {
         (vehicle, def): (usize, &VehicleDef),
     ) -> Option<CartWorth> {
         let from = Self::hauls_from(ctx, x);
-        let (field, haul) = self.haul_field(ctx, from, (vehicle, def));
+        let (field, haul, _) = self.haul_field(ctx, from, (vehicle, def));
         let (tree_no, tree) = self.ease_ways(ctx, x, (vehicle, def), field);
         let year = civ_land::calendar_year(ctx.now.day_index());
         let expected = |f: &Field| {

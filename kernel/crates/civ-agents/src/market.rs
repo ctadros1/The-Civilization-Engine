@@ -227,6 +227,18 @@ impl Market {
     /// What a unit of `good` fetched in the latest month it sold, hours of its sellers' work (from
     /// the price history).
     pub fn price_h(&self, good: usize) -> Option<f64> {
+        // Most goods never sold here: that is known without walking the months.
+        let sold = self.sold.get(good).is_some_and(|&u| u > 0.0);
+        if !sold && self.last.get(good).copied().flatten().is_none() {
+            debug_assert!(
+                !self
+                    .history
+                    .iter()
+                    .any(|h| usize::from(h.good) == good && h.units > 0.0),
+                "good {good} sold and nothing remembers it"
+            );
+            return None;
+        }
         self.history
             .iter()
             .rev()

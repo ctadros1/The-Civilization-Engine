@@ -411,14 +411,14 @@ impl Terrain<'_> {
         &self,
         cell: u32,
         resistance: &dyn Fn(u32) -> Option<f64>,
-    ) -> Vec<(u32, f64)> {
+    ) -> impl Iterator<Item = (u32, f64)> + use<> {
         let (w, h) = (i64::from(self.width), i64::from(self.height));
         let (x, y) = (i64::from(cell) % w, i64::from(cell) / w);
         let at = |dx: i64, dy: i64| {
             let (nx, ny) = (x + dx, y + dy);
             (nx >= 0 && ny >= 0 && nx < w && ny < h).then(|| (ny * w + nx) as u32)
         };
-        let mut out = Vec::with_capacity(8);
+        let (mut out, mut n_out) = ([(0, 0.0); 8], 0);
         for (dx, dy) in [
             (-1, -1),
             (0, -1),
@@ -442,12 +442,13 @@ impl Terrain<'_> {
                 if !(side(at(dx, 0)) && side(at(0, dy))) {
                     continue;
                 }
-                out.push((n, self.cell_m * std::f64::consts::SQRT_2));
+                out[n_out] = (n, self.cell_m * std::f64::consts::SQRT_2);
             } else {
-                out.push((n, self.cell_m));
+                out[n_out] = (n, self.cell_m);
             }
+            n_out += 1;
         }
-        out
+        out.into_iter().take(n_out)
     }
 
     /// Seconds for `wheels` to go one step of `metres` from `a` to `b`, on the mean of their

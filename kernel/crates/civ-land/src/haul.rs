@@ -14,8 +14,10 @@
 //! levelling its clearing already counts up to a slope of about 25 %, so easing costs the clearing
 //! of the longer way and nothing more. Water is crossed only by a deck that is there.
 
-use std::collections::{BTreeSet, BinaryHeap, HashMap};
+use std::cell::{OnceCell, RefCell};
+use std::collections::{BTreeSet, BinaryHeap};
 
+use civ_core::hash::FastMap;
 use civ_world::WATER_LAND;
 
 use crate::carting::{DOOR_LEG_M, Open, Terrain, Wheels, eased_m};
@@ -55,9 +57,9 @@ struct Loaded {
     /// Seconds a metre of the leg between a door or a field and the ground the cart goes on.
     leg_s_m: f64,
     /// Seconds home to the hearth, by cell.
-    home: HashMap<u32, f64>,
+    home: FastMap<u32, f64>,
     /// The cells it reaches from the hearth with that load: whose door it can be brought to.
-    out: HashMap<u32, f64>,
+    out: FastMap<u32, f64>,
 }
 
 /// A settlement's travel field for a cart: from its hearth over the ground that takes the wheels.
@@ -65,7 +67,7 @@ struct Loaded {
 pub struct HaulField {
     loads: Vec<Loaded>,
     /// Seconds from the hearth to each cell, empty.
-    empty: HashMap<u32, f64>,
+    empty: FastMap<u32, f64>,
     empty_leg_s_m: f64,
 }
 
@@ -150,27 +152,44 @@ impl HaulField {
     /// The trip for load number `i` to a field and home again over the ground as it lies, `field`
     /// being the cells near the field's middle; `None` where no way takes it there and back.
     pub fn trip(&self, i: usize, field: &[(u32, f64)]) -> Option<Trip> {
+        self.trip_with(i, field, || self.out_s(field))
+    }
+
+    /// Seconds from the hearth out empty to a field, `field` being the cells near its middle;
+    /// `None` where no way takes the cart there.
+    fn out_s(&self, field: &[(u32, f64)]) -> Option<f64> {
+        field
+            .iter()
+            .filter_map(|(c, m)| Some(self.empty.get(c)? + m * self.empty_leg_s_m))
+            .min_by(f64::total_cmp)
+    }
+
+    /// [`Self::trip`], the seconds out ([`Self::out_s`]) given by `out`.
+    fn trip_with(
+        &self,
+        i: usize,
+        field: &[(u32, f64)],
+        out: impl Fn() -> Option<f64>,
+    ) -> Option<Trip> {
         let l = self.loads.get(i)?;
         let home = field
             .iter()
             .filter_map(|(c, m)| Some(l.home.get(c)? + m * l.leg_s_m))
             .min_by(f64::total_cmp)?;
-        let out = field
-            .iter()
-            .filter_map(|(c, m)| Some(self.empty.get(c)? + m * self.empty_leg_s_m))
-            .min_by(f64::total_cmp)?;
         Some(Trip {
             load_kg: l.load_kg,
-            seconds: home + out,
+            seconds: home + out()?,
         })
     }
 
     /// The best trip to a field and home to a door over the ground as it lies: of the loads that
     /// come to both, the one that takes least time a kilogram.
     pub fn best_trip(&self, field: &[(u32, f64)], door: &[(u32, f64)]) -> Option<Trip> {
+        // The way out is empty whatever comes home.
+        let out = OnceCell::new();
         (0..self.loads.len())
             .filter(|&i| self.to_door(i, door))
-            .filter_map(|i| self.trip(i, field))
+            .filter_map(|i| self.trip_with(i, field, || *out.get_or_init(|| self.out_s(field))))
             .reduce(Trip::better)
     }
 }
@@ -186,12 +205,63 @@ pub struct EaseCosts {
     pub most_h: f64,
 }
 
+/// A figure for each cell of the ground a search comes to, `none` elsewhere: held by runs of
+/// cells, so that only the ground it comes to takes room.
+#[derive(Clone, Debug, PartialEq)]
+struct Cells<T> {
+    runs: Vec<Option<Box<[T]>>>,
+    none: T,
+}
+
+impl<T: Copy> Cells<T> {
+    /// Cells to a run.
+    const RUN: usize = 256;
+
+    /// Over ground of `cells` cells.
+    fn new(cells: usize, none: T) -> Cells<T> {
+        Cells {
+            runs: vec![None; cells.div_ceil(Self::RUN)],
+            none,
+        }
+    }
+
+    fn get(&self, c: u32) -> T {
+        let c = c as usize;
+        match self.runs.get(c / Self::RUN) {
+            Some(Some(run)) => run[c % Self::RUN],
+            _ => self.none,
+        }
+    }
+
+    /// Nothing is held of a cell beyond the ground.
+    fn set(&mut self, c: u32, v: T) {
+        let c = c as usize;
+        let none = self.none;
+        if let Some(run) = self.runs.get_mut(c / Self::RUN) {
+            run.get_or_insert_with(|| vec![none; Self::RUN].into())[c % Self::RUN] = v;
+        }
+    }
+}
+
+/// How a cell lies for a cart, as far as a search has asked.
+#[derive(Clone, Copy)]
+enum Lies {
+    Unasked,
+    /// No way goes there.
+    Closed,
+    /// It does not take the wheels, and a way may be laid there.
+    Open,
+    /// It takes the wheels, at this rolling resistance.
+    Takes(f64),
+}
+
 /// The ways out from a hearth that cost least, in the hours carts take on them over the years and
 /// the hours of easing what they cannot go on as it lies.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EaseTree {
-    /// By cell: the hours to it, and the cell before it on the way out (itself at the hearth).
-    at: HashMap<u32, (f64, u32)>,
+    /// By cell: the hours to it, without end where none was worth finding, and the cell before it
+    /// on the way out (itself at the hearth).
+    at: Cells<(f64, u32)>,
 }
 
 impl EaseTree {
@@ -200,7 +270,8 @@ impl EaseTree {
     pub fn way_from(&self, near: &[(u32, f64)]) -> Option<(Vec<u32>, f64)> {
         let (_, end, metres) = near
             .iter()
-            .filter_map(|&(c, m)| Some((self.at.get(&c)?.0, c, m)))
+            .map(|&(c, m)| (self.at.get(c).0, c, m))
+            .filter(|(h, _, _)| h.is_finite())
             .min_by(|a, b| {
                 a.0.total_cmp(&b.0)
                     .then(a.2.total_cmp(&b.2))
@@ -208,9 +279,11 @@ impl EaseTree {
             })?;
         let mut cells = vec![end];
         let mut c = end;
-        while let Some(&(_, before)) = self.at.get(&c)
-            && before != c
-        {
+        loop {
+            let (_, before) = self.at.get(c);
+            if before == c {
+                break;
+            }
             cells.push(before);
             c = before;
         }
@@ -264,8 +337,8 @@ impl Terrain<'_> {
         resistance: &dyn Fn(u32) -> Option<f64>,
         from: &[(u32, f64)],
         toward: bool,
-    ) -> HashMap<u32, f64> {
-        let mut best: HashMap<u32, f64> = HashMap::new();
+    ) -> FastMap<u32, f64> {
+        let mut best: FastMap<u32, f64> = FastMap::default();
         let mut heap = BinaryHeap::new();
         for &(cell, seconds) in from {
             if best.get(&cell).is_none_or(|&b| seconds < b) {
@@ -281,6 +354,10 @@ impl Terrain<'_> {
                 continue;
             };
             for (next, metres) in self.steps(cell, resistance) {
+                // No step takes less than no time: one come to as soon is not come to sooner.
+                if best.get(&next).is_some_and(|&b| b <= seconds) {
+                    continue;
+                }
                 let Some(there) = resistance(next) else {
                     continue;
                 };
@@ -318,24 +395,52 @@ impl Terrain<'_> {
         costs: EaseCosts,
     ) -> EaseTree {
         let way = loaded.way_c;
-        let goes = |c: u32| resistance(c).or_else(|| open(c).then_some(way));
+        let ground = self.width as usize * self.height as usize;
+        // Each cell is asked after from all its neighbours: its ground is looked up once.
+        let asked = RefCell::new(Cells::new(ground, Lies::Unasked));
+        let lies = |c: u32| {
+            let known = asked.borrow().get(c);
+            if !matches!(known, Lies::Unasked) {
+                return known;
+            }
+            let found = match resistance(c) {
+                Some(r) => Lies::Takes(r),
+                None if open(c) => Lies::Open,
+                None => Lies::Closed,
+            };
+            asked.borrow_mut().set(c, found);
+            found
+        };
+        let takes = |c: u32| match lies(c) {
+            Lies::Takes(r) => Some(r),
+            _ => None,
+        };
+        let goes = |c: u32| match lies(c) {
+            Lies::Takes(r) => Some(r),
+            Lies::Open => Some(way),
+            Lies::Unasked | Lies::Closed => None,
+        };
         let hours = |s: f64| s * costs.trips / 3600.0;
         let leg = leg_s_m(loaded) + leg_s_m(empty);
-        let mut at: HashMap<u32, (f64, u32)> = HashMap::new();
+        let mut at = Cells::new(ground, (f64::INFINITY, 0));
         let mut heap = BinaryHeap::new();
         for &(cell, metres) in from {
             let h = hours(metres * leg);
             if h <= costs.most_h && goes(cell).is_some() {
-                at.insert(cell, (h, cell));
+                at.set(cell, (h, cell));
                 heap.push(Open { seconds: h, cell });
             }
         }
         while let Some(Open { seconds: h, cell }) = heap.pop() {
-            if at.get(&cell).is_some_and(|&(b, _)| h > b) {
+            if h > at.get(cell).0 {
                 continue;
             }
             for (next, metres) in self.steps(cell, &goes) {
-                let (here, there) = (resistance(cell), resistance(next));
+                // No step costs less than nothing: one come to for as little is not bettered.
+                if at.get(next).0 <= h {
+                    continue;
+                }
+                let (here, there) = (takes(cell), takes(next));
                 // Home loaded from the farther cell, out empty to it.
                 let there_and_back = |ca: f64, cb: f64, eased: bool| {
                     let home = self.step_over(loaded, (next, cb), (cell, ca), metres, eased)?;
@@ -362,8 +467,8 @@ impl Terrain<'_> {
                 let Some(total) = step.map(|s| h + s).filter(|&t| t <= costs.most_h) else {
                     continue;
                 };
-                if at.get(&next).is_none_or(|&(b, _)| total < b) {
-                    at.insert(next, (total, cell));
+                if total < at.get(next).0 {
+                    at.set(next, (total, cell));
                     heap.push(Open {
                         seconds: total,
                         cell: next,
@@ -661,7 +766,8 @@ mod tests {
             work_h_m: 0.41,
             most_h: 1.0e6,
         };
-        let tree = t.ease_tree((&full, &empty), &trail, &|c| c < W * H, &near, costs);
+        let anywhere = |c: u32| c < W * H;
+        let tree = t.ease_tree((&full, &empty), &trail, &anywhere, &near, costs);
         assert!(tree.way_from(&[(3 * W + 35, 0.0)]).is_none());
         assert!(tree.way_from(&[(3 * W + 15, 0.0)]).is_some());
         let row: Vec<u32> = (0..30).rev().map(|x| 3 * W + x).collect();

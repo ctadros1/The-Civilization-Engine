@@ -369,6 +369,25 @@ impl Wear {
         }
     }
 
+    /// The cells that were trail at the last survey ([`Wear::surveyed_trail`]), tile by tile.
+    pub fn surveyed_trail_cells(&self) -> impl Iterator<Item = u32> + '_ {
+        let (w, h) = (self.width as usize, self.height as usize);
+        let (tile, across) = (TILE as usize, self.tiles_x as usize);
+        self.surveyed_tiles().flat_map(move |(index, _, trail)| {
+            let (x0, y0) = (
+                index as usize % across * tile,
+                index as usize / across * tile,
+            );
+            trail.iter().enumerate().flat_map(move |(k, &bits)| {
+                (0..64usize)
+                    .filter(move |b| (bits >> b) & 1 == 1)
+                    .map(move |b| (x0 + (k * 64 + b) % tile, y0 + (k * 64 + b) / tile))
+                    .filter(move |&(x, y)| x < w && y < h)
+                    .map(move |(x, y)| (y * w + x) as u32)
+            })
+        })
+    }
+
     /// Someone walked across `cells` on `day` (each cell once).
     pub fn walk(&mut self, cells: &[u32], day: i64, params: &PathParams) {
         let alpha = params.wear_per_walk as f32;
@@ -1066,6 +1085,25 @@ mod tests {
         let lines = traced(&cells);
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert_eq!(lines[0].len(), 40, "every cell of it: {lines:?}");
+    }
+
+    #[test]
+    fn the_surveyed_trail_cells_are_those_surveyed_trail() {
+        let p = params();
+        // Not whole tiles across, so the last of each row runs past the edge.
+        let (w, h) = (200u32, 150u32);
+        let mut wear = Wear::new(w, h, 8.0);
+        let path: Vec<u32> = (0..150).map(|k| k * w + k + 50).collect();
+        for _ in 0..60 {
+            wear.walk(&path, 0, &p);
+        }
+        assert_eq!(wear.surveyed_trail_cells().count(), 0, "not yet surveyed");
+        wear.survey(0, &p);
+        let mut cells: Vec<u32> = wear.surveyed_trail_cells().collect();
+        cells.sort_unstable();
+        let asked = (0..w * h).filter(|&c| wear.surveyed_trail(c as usize));
+        assert_eq!(cells, asked.collect::<Vec<u32>>());
+        assert!(cells.len() >= path.len());
     }
 
     #[test]

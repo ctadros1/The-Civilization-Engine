@@ -14,12 +14,13 @@ use civ_agents::population::{cell_centre, cell_of};
 use civ_content::ContentRegistry;
 use civ_core::PermanentId;
 use civ_land::carting::Terrain;
+use civ_land::crossings::{Collapse, Crossing, CrossingOwner, CrossingState};
 use civ_land::haul::LOADS;
 use civ_land::ways::{CART, Keeper, Rank, Segment, Surface, Way};
 use civ_land::{FieldStage, RectCm};
 use civ_sim::persist;
 use civ_sim::{NewWorld, Sim};
-use civ_world::{WATER_LAND, WorldMap};
+use civ_world::{WATER_LAND, WATER_RIVER, WorldMap};
 
 const PRESET: &str = "core:worldgen/river_valley";
 const HANDCART: &str = "core:vehicle/handcart";
@@ -587,6 +588,142 @@ fn a_steep_way_is_eased_only_where_it_pays_and_passed_only_once_it_is() {
     review(&mut cliff);
     assert!(eased(&cliff).is_empty());
     assert_eq!(rate(&mut cliff), foot, "all of it on foot");
+}
+
+/// The numbers of the carts' travel fields and of the ways worth easing, none of which is other
+/// than worked out afresh.
+fn hauls(farm: &mut Farm, when: &str) -> Vec<(u64, u64)> {
+    let (numbers, wrong) = farm
+        .sim
+        .with_ctx_for_tests(|pop, ctx| pop.hauls_against_fresh_for_tests(ctx));
+    assert_eq!(wrong, Vec::<String>::new(), "{when}");
+    assert!(!numbers.is_empty());
+    numbers
+}
+
+/// What carts can go on, and the ways worth easing for them, are kept while the ground they were
+/// worked out on stands, and are the same as worked out afresh whatever befalls it: water over the
+/// fords and a survey that finds nothing new leave them; a way laid, a new trail, and a deck that
+/// opens or falls change them.
+#[test]
+fn what_is_kept_of_a_carts_ground_is_what_it_would_be_afresh() {
+    let mut farm = row(141, 0.17);
+    give_cart(&mut farm);
+    let first = hauls(&mut farm, "at first");
+    let survey = |farm: &mut Farm| {
+        farm.sim.with_ctx_for_tests(|_, ctx| {
+            let day = ctx.now.day_index();
+            ctx.land.wear.survey(day, &ctx.land_params.paths);
+        });
+    };
+
+    // Two metres of water over every river, today: nobody wades, and carts never did.
+    let dry = farm.sim.nav().travel_revision();
+    let rivers: Vec<bool> = farm
+        .sim
+        .map()
+        .water
+        .iter()
+        .map(|&w| w == WATER_RIVER)
+        .collect();
+    let land = farm.sim.land_mut_for_tests();
+    let deep = |river: &bool| if *river { 2.0 } else { 0.0 };
+    land.flood_depths = rivers.iter().map(deep).collect();
+    land.flood_revision = land.flood_revision.wrapping_add(1);
+    farm.sim.lay_decks_for_tests();
+    assert_ne!(farm.sim.nav().travel_revision(), dry, "walkers mind it");
+    assert_eq!(hauls(&mut farm, "in flood"), first, "carts do not");
+    survey(&mut farm);
+    let same = hauls(&mut farm, "surveyed");
+    assert_eq!(same, first, "a survey that finds nothing new");
+
+    // A way eased, worked at until it is done.
+    review(&mut farm);
+    let ways = eased(&farm);
+    assert!(!ways.is_empty(), "a way laid out");
+    let h = farm.household;
+    let who = farm.sim.people().household(h).expect("the family").members[0];
+    let mut laid = same.clone();
+    for hour in 0..400 {
+        let left = farm.sim.with_ctx_for_tests(|pop, ctx| {
+            let f = pop.way_facts_for_tests(ctx, h, who);
+            f.map(|f| pop.way_work_for_tests(ctx, h, f.way, 1.0))
+                .is_some()
+        });
+        if hour % 20 == 0 || !left {
+            laid = hauls(&mut farm, "as a way is laid");
+        }
+        if !left {
+            break;
+        }
+    }
+    assert_ne!(laid, same, "the ground eased");
+
+    // A trail trodden away from the ways, seen at the next survey.
+    let w = farm.sim.map().width;
+    let (x, y) = (farm.hearth % w, farm.hearth / w);
+    let trodden: Vec<u32> = (0..12).map(|k| (y + 3 + k) * w + x + 3 + k).collect();
+    farm.sim.with_ctx_for_tests(|_, ctx| {
+        let day = ctx.now.day_index();
+        for _ in 0..200 {
+            ctx.land.wear.walk(&trodden, day, &ctx.land_params.paths);
+        }
+    });
+    assert_eq!(hauls(&mut farm, "trodden"), laid, "not yet surveyed");
+    survey(&mut farm);
+    let worn = hauls(&mut farm, "worn");
+    let trail = |&c: &u32| farm.sim.land().wear.surveyed_trail(c as usize);
+    assert!(trodden.iter().any(trail), "a trail is found");
+    assert_ne!(worn, laid, "carts go on it");
+
+    // A deck of logs over a river cell near by, and its fall.
+    let near = |&c: &usize| {
+        let c = c as u32;
+        (c % w).abs_diff(x) < 100 && (c / w).abs_diff(y) < 100
+    };
+    let cell = (0..rivers.len()).filter(near).find(|&c| rivers[c]);
+    let cell = cell.expect("a river near by") as u32;
+    let system = farm
+        .sim
+        .rules()
+        .catalog
+        .bridge_index("core:bridge/log_beam");
+    let system = system.expect("the core content has a log footbridge") as u16;
+    let (id, now) = (farm.sim.allocate_id_for_tests(), farm.sim.now());
+    farm.sim.with_ctx_for_tests(|_, ctx| {
+        ctx.land.crossings.list.push(Crossing {
+            id,
+            system,
+            banks: [cell - 1, cell + 1],
+            cells: vec![cell],
+            span_m: 4.0,
+            members: 3,
+            diameter_cm: 40.0,
+            quality: 1.0,
+            loss: 0.0,
+            owner: CrossingOwner::Household(h),
+            labour_h: 0.0,
+            skill_h: 0.0,
+            begun: now,
+            state: CrossingState::Open {
+                since: now.day_index(),
+            },
+            shares: Vec::new(),
+            crew: (0, 0),
+        });
+        ctx.land.crossings.changed();
+    });
+    let decked = hauls(&mut farm, "a deck");
+    assert_ne!(decked, worn, "a deck wide enough");
+    farm.sim.with_ctx_for_tests(|_, ctx| {
+        let c = ctx.land.crossings.list.iter_mut().find(|c| c.id == id);
+        c.expect("the deck").state = CrossingState::Failed {
+            day: now.day_index(),
+            why: Collapse::Scour,
+        };
+        ctx.land.crossings.changed();
+    });
+    assert_ne!(hauls(&mut farm, "fallen"), decked, "and its fall");
 }
 
 /// The wage for reaping counts the harvest's carrying in the hours the work takes: with a cart at

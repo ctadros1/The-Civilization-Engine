@@ -61,10 +61,24 @@ fn households_of(sim: &Sim, s: PermanentId) -> Vec<PermanentId> {
     found.into_iter().map(|x| x.1).collect()
 }
 
+/// Household `h`'s food set to what it keeps to see it to its harvest, in provisions, none to
+/// spare: it wants food, but is not short of it, so it does not trade the sickles it holds to
+/// spare away at home for food (§9, "A hungry buyer is short of the food it keeps"), as
+/// `tests/fetch.rs` and `tests/organization.rs` set their sellers'. With 40 kg it was short of
+/// nearly all it keeps, and whether a sickle was left to offer turned on how its week fell: one
+/// neighbour took 4.5 of the 14 for food, and since people try at any trouble (slice B06) another
+/// took 2.8 more before the day it reviews its offers, leaving 6.5 where it keeps 6.25.
+fn fed_to_its_keep(sim: &mut Sim, h: PermanentId) {
+    let (_, food_keep) = sim.with_ctx_for_tests(|pop, ctx| pop.food_short_for_tests(ctx, h));
+    let provisions = &sim.rules().catalog.goods[good(sim, "core:good/provisions")];
+    let kg = food_keep / provisions.kcal_per_kg;
+    set(sim, h, &[("core:good/provisions", kg)]);
+}
+
 /// Two settlements an hour and three quarters' walk apart (world 10, as `tests/fetch.rs` has
 /// them): a household of the second offers sickles nobody of the first holds or can make, and
-/// the largest household of the first has grain and provisions to pay with and holds a report
-/// of the offer.
+/// the largest household of the first has food, and firewood for weeks to pay with, and holds a
+/// report of the offer.
 struct Scene {
     sim: Sim,
     a: PermanentId,
@@ -98,12 +112,9 @@ fn scene() -> Scene {
     set(
         &mut sim,
         seller,
-        &[
-            ("core:good/sickle", 14.0),
-            ("core:good/grain", 0.0),
-            ("core:good/provisions", 40.0),
-        ],
+        &[("core:good/sickle", 14.0), ("core:good/grain", 0.0)],
     );
+    fed_to_its_keep(&mut sim, seller);
     let offers = |sim: &Sim| {
         sim.people()
             .household(seller)
@@ -128,10 +139,16 @@ fn scene() -> Scene {
         );
     }
     let buyer = households_of(&sim, a)[0];
+    // Firewood is among what the seller takes for a sickle, and the buyer has some to spare on any
+    // day of the trip (as `tests/organization.rs` has it).
     set(
         &mut sim,
         buyer,
-        &[("core:good/grain", 3000.0), ("core:good/provisions", 60.0)],
+        &[
+            ("core:good/grain", 3000.0),
+            ("core:good/provisions", 60.0),
+            ("core:good/firewood", 400.0),
+        ],
     );
     let knapping = sim
         .rules()

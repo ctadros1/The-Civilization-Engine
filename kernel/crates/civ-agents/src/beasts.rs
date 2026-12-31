@@ -43,9 +43,13 @@ pub const ROOF_KEEP_KG: f64 = 200.0;
 
 /// Days of food in hand under which a household whose food will not reach its harvest kills a
 /// beast: the days to its herd's next week, and three to spare.
+///
+/// NUDGE (2026-12-31), supposed: the three to spare. No report says when a family gives up a beast.
 pub const KILL_BELOW_DAYS: f64 = 10.0;
 
 /// The fewest heads a household holds: less is none.
+///
+/// NUDGE (2026-12-31), supposed: a half, so that no beast is killed or handed on as a scrap of one.
 pub const FEWEST: f64 = 0.5;
 
 /// What a founding family's beasts may take off the food it carries in, as a share of that food.

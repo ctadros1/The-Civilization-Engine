@@ -668,8 +668,10 @@ impl Population {
                 .filter(|(_, x)| polity.holds(x.settlement) && !x.members.is_empty())
                 .map(|(_, x)| {
                     let need = x.members.len() as f64 * params.household.daily_kcal_per_person;
-                    let days = stock_kcal(&stores_now(x, now, params, goods), goods) / need;
-                    (x.id, days)
+                    let stores = stores_now(x, now, params, goods);
+                    // Its beasts are food beside it, as the store's keeper reckons too (B20d).
+                    let food = self.food_with_herd(ctx, x, &stores, stock_kcal(&stores, goods));
+                    (x.id, food / need)
                 })
                 .filter(|&(_, days)| days < short)
                 .collect();

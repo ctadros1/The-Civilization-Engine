@@ -13,13 +13,14 @@
 //! Known to be coarse: a week is lived whole at its end, by the month it ends in, so beasts that
 //! came in it (with a founding family, or someone who married in) are lived from its start. The
 //! grass they take is not drawn from what people gather off the same ground, nor the nitrogen in
-//! it from the soil.
+//! it from the soil. Killing a beast and cutting it up takes nobody's time, and all of a week's
+//! meat comes at one midnight, so more of it rots than is counted for the carcasses one by one.
 
 use std::collections::BTreeMap;
 
 use civ_core::PermanentId;
 
-use super::{Ctx, Population, stores_now};
+use super::{Ctx, Population};
 use crate::beasts;
 use crate::decide::HerdFacts;
 use crate::farm;

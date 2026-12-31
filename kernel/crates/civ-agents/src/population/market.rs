@@ -781,6 +781,34 @@ impl Population {
             .map(|d| (d.good, d.units, d.saving_h))
     }
 
+    /// As [`Self::neighbours_deal_for_tests`], every seller a walk of `walk_min` minutes away: for
+    /// tests.
+    #[doc(hidden)]
+    pub fn deal_a_walk_off_for_tests(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        walk_min: f64,
+    ) -> Option<(usize, f64, f64)> {
+        let hh = self.household(household)?;
+        let stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
+        self.find_deal(ctx, hh, &stores, &|_| Some(walk_min), None, None)
+            .map(|d| (d.good, d.units, d.saving_h))
+    }
+
+    /// `who` of household `buyer` stands at the door of `seller` and buys what serves it best there
+    /// now, if anything does ([`Self::settle_trade`]): for tests.
+    #[doc(hidden)]
+    pub fn buy_at_door_for_tests(
+        &mut self,
+        ctx: &mut Ctx,
+        buyer: PermanentId,
+        seller: PermanentId,
+        who: PermanentId,
+    ) {
+        self.settle_trade(ctx, buyer, seller, who);
+    }
+
     /// What household `household` keeps of each good from its stores now ([`Self::holding_of`]),
     /// for tests; nothing for a household that is not there.
     pub fn keep_for_tests(&self, ctx: &Ctx, household: PermanentId) -> Vec<f64> {
@@ -1840,13 +1868,14 @@ impl Population {
                 .then(|| asked(g))
                 .flatten()
         };
-        // Units of `g`, up to `units` of them, that what it holds of payment `p` beyond its keep buys
-        // at `price`: none where that is under a kilogram and less than all it asks for, not worth
-        // the settling.
-        let as_paid = |a: &super::asked::Ask, units: f64, p: usize, price: f64| {
+        // Units of what it asks for, up to `units`, that what it holds of payment `p` beyond its keep
+        // buys at `price`: none where that is under a kilogram, not worth the settling, unless all it
+        // is short of, `short`, is less. What its purse alone makes small is no small want: else one
+        // with little to spare would be at a door for every crumb it could pay for.
+        let as_paid = |short: f64, units: f64, p: usize, price: f64| {
             let spare = held(p) - holding.keep.get(p).copied().unwrap_or(0.0);
             let units = units.min(spare.max(0.0) / price.max(1e-9));
-            if units < a.kg.min(1.0) - 1e-9 {
+            if units < short.min(1.0) - 1e-9 {
                 0.0
             } else {
                 units
@@ -1980,7 +2009,7 @@ impl Population {
                     // of it at most, as much as what it holds of the payment beyond its keep buys,
                     // and worth what it brings over the machine's life (slice B08; ADR-0048 §8).
                     let units = a.kg.min(params.household.carry_kg).min(f64::from(o.units));
-                    let units = as_paid(&a, units, p, f64::from(o.price));
+                    let units = as_paid(a.short_kg, units, p, f64::from(o.price));
                     if units <= 1e-6 {
                         continue;
                     }
@@ -2003,7 +2032,7 @@ impl Population {
                     // honours.
                     let ask = asked(g);
                     let units = match &ask {
-                        Some(a) => as_paid(a, units, p, f64::from(o.price)),
+                        Some(_) => as_paid(short, units, p, f64::from(o.price)),
                         None => units,
                     };
                     if units <= 1e-6 {

@@ -20,6 +20,8 @@ pub(super) struct Ask {
     pub good: usize,
     /// How much of it, no more than its spare goods could pay for beside all else it asks for.
     pub kg: f64,
+    /// How much of it the machines are short of, whatever it could pay for.
+    pub short_kg: f64,
     /// The most it would give for a kilogram, hours of its own work: what a kilogram brings it
     /// over the machine's life.
     pub most_h: f64,
@@ -62,8 +64,14 @@ fn add_ask(asks: &mut Vec<Ask>, good: usize, kg: f64, most_h: f64) {
         Some(a) => {
             a.most_h = (a.kg * a.most_h + kg * most_h) / (a.kg + kg);
             a.kg += kg;
+            a.short_kg += kg;
         }
-        None => asks.push(Ask { good, kg, most_h }),
+        None => asks.push(Ask {
+            good,
+            kg,
+            short_kg: kg,
+            most_h,
+        }),
     }
 }
 
@@ -464,6 +472,7 @@ mod tests {
         let paid: f64 = some.iter().map(|a| a.kg * a.most_h).sum();
         assert!((paid - 100.0).abs() < 1e-9, "{paid}");
         assert_eq!((some[0].kg, some[1].kg), (25.0, 12.5));
+        assert_eq!((some[0].short_kg, some[1].short_kg), (100.0, 50.0));
         assert_eq!(within_means(asks.clone(), 1_000.0), asks);
         assert!(within_means(asks, 0.0).is_empty());
     }
@@ -476,6 +485,7 @@ mod tests {
         let one = Ask {
             good: 4,
             kg: 40.0,
+            short_kg: 40.0,
             most_h: 3.0,
         };
         assert_eq!(asks, [one]);

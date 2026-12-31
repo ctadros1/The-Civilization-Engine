@@ -14674,6 +14674,34 @@ an election in which more than 50 stand.
   them, civ-host's tests, Gate C, the dashboards and the browser's (web and saves untouched). **Not
   merged with the batch**, which has moved since (B17).
 
+**Breadth first, slice B08 "make what is short", metal bought as far as one can pay (2026-12-31;
+`docs/briefs/breadth-first-slices.md` B08; ADR-0048; on `claude/make-what-is-short`):**
+
+- **What was so.** A household that asked its neighbours for a machine's iron or copper bought a whole
+  load of it (20 kg, or all it was short of) or none, though its order said how much it could pay for.
+  One with the means for 5 of 40 kg got nothing, and whoever had made the metal for it found no buyer.
+- **What is so now** (§9, "Metal toward a machine"). It buys as much as what it holds of the
+  payment beyond its keep will buy, a load at most and from a kilogram up; less only where less is all
+  it is short of. What is dug, gathered or burnt for a machine, which was bought by any crumb before,
+  has the same least. Metal for a tool, or for a machine not worth asking toward, is bought as before.
+- **Mended on the way.** As first written the least was set against the *order*, which is cut to what
+  the household can pay. One whose flint was all it had to pay with, enough for half a kilogram, had
+  therefore ordered less than that, and would have gone to a door for it: the kilogram never held for
+  the poor, for whom it was meant. It is now set against what is short.
+- **Can a smith be sold out of the iron for his own work?** *Not by many small purchases, in a scene:*
+  a smith who holds 18 kg more than he keeps for a dynamo of his own was bought from by the kilogram and
+  a half until he would sell no more, and still had all he keeps. An offer is what he holds beyond his keep,
+  and shrinks by every sale. *As before, for every good:* an offer is a week old at most, so what he
+  takes from the offered part, or comes to want, before his next review can be sold from under him.
+- **Can a kilogram send somebody on an errand that costs more than it is worth?** *No:* the walk there
+  and back is taken from what a purchase saves, and nothing is bought that saves nothing; five kilograms
+  are worth five times the walk of one. The quarter of an hour of the bargain is not in that sum, but
+  a purchase that saves under two hours pulls less than rest at its most does.
+- **The trial.** The first trial of this slice, which came out NO-GO (homelab run 52862959774, at
+  `33c76caf`), was lived without this rule. A second will be lived with it. Its go and no-go stay as they
+  were written before the first, at the top of `kernel/crates/civ-sim/examples/m11_world.rs`. The rule
+  changes nothing where no machine is weighed over its life, for then nothing is asked for.
+
 ---
 
 ## 8. Risks and open questions
@@ -21107,3 +21135,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   14. **Tests changed openly.** The discovery and progress scenes, about food spoiling, make it the one trouble there; the scene that an invention nobody knows moves nobody has nobody trying, since one more thing to come on changes what is drawn; and a session kept by a save now holds that everyone is as they were, not that nobody else had tried; the telegraph scene of a household making its own iron has nobody trying, as the hours fell on its days of smelting; the reach test of what waits on a good nobody wants names forging and no longer copper smelting, whose ore can be fetched. *Reason:* each recorded that spoilage alone was tried at, or that a try needed the goods at home.
   15. **Hunger is counted as the rest of the kernel counts it, by the body's reserve drawn, and not by a meal owed; a want of fuel is of every fuel the household can burn; a tool is missed only where work it knows needs it; between troubles that press alike the draw chooses.** *Reason:* a review found fed households trying for a hunger they had not in days lived by household only, a want of wood no one could feel, and content's order choosing between troubles (2026-12-25; §7).
   16. **What the way to metal still needs is a slice of its own, B30 "Doors to metal", and is not built here.** *Reason:* the reading of an ordinary village (§7) shows the quern and the frame tried at and nothing past pots; this slice had grown past its size, and the first batch waits for B05 in any case.
+- **Metal toward a machine is bought as far as one can pay (2026-12-31; breadth-first slice B08; ADR-0048; §7, "slice B08"):** Decided by the owner, asked whether the metal-buying change should be committed and its tests written: yes. A household that asks toward a machine buys as much worked metal as what it holds of the payment beyond its keep will buy, from a kilogram up, or less where that is all it is short of; before, a whole load or nothing. *Reason:* its order says what it could pay for, and whoever answers an order should find a buyer. **With it:**
+  1. **The trial that came out NO-GO (homelab run 52862959774) was lived without this rule; a second trial will be lived with it, and its go and no-go stay as written.** *Reason:* a rule moved after a reading says nothing.
+  2. **`NUDGE:` the least bought is 1 kg.** A guess, the least a purchase of food already had. *Reason:* a crumb is not worth the settling. It is set against what the machine is short of and not against the order, which is cut to the purse (decided by Claude when the scenes were written: as first written, the least never held for one with little to pay with).
+  3. **Metal wanted for no machine worth asking toward goes on being bought by the whole load.** *Reason:* the owner's decision is for what is asked toward a machine.

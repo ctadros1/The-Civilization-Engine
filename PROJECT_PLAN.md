@@ -15445,6 +15445,56 @@ wire **1.128**, the content API **258**.
 - **Owed first:** the rest of `claude/release-mends`, and these six again after it; every other scene module; the other browser
   tests. **Owed after:** the reading of the mill town by the rule of §9, and what 1231b and 1231c owe.
 
+---
+
+**What a mill is worth, read and mended (2026-12-31; slice B29; on `claude/mill-weighing`, from `a4689a8f`).** Homelab run
+52844845393 weighed mills in ten worlds over two years. By the rule of §9 ("What a mill is worth") it is **harm**, on one line: a weighing
+of 71.2 s in world 8 (15.1 in world 7, 8.2 in world 6, about 6 in world 3), where over 2 s is harm. The toll that came was 0.21 of what
+was counted on (3,202 kg of 15,323), which is neither harm nor works. The other lines were good: 0.225 of the settlements had a site, no
+refusal wanted a figure, and those digging went hungry 0.027 more often than the others.
+- **The freeze was one thing: the rivers' low flow.** The first household to ask had ten years of the map's ground water worked out while the world
+  stood still. World 8 has one patch that is nearly all water, which asks **153** steps a day of 16,384 patches; world 3 asks 12. It was
+  known from then on, for floods, buildings and reviews do not touch it, but every load forgot it and the first to ask waited again. Now
+  it is begun on a thread of its own when a world is made or loaded; a day of ground water costs about 0.4 of what it did, with
+  every head and every runoff the same to the bit (261 days of world 8: 45.8 s against 19.0; 360 of world 3: 4.33 against 1.88, both on a
+  busy machine); and a save keeps the figure once somebody has asked. **No household's answer changes by it.** Somebody
+  who asks before it is ready still waits for the rest; a household needs ninety days of tallies before it asks.
+- **One mill traced whole** (world 2, the 0.45 kW mill of household 148: seven homes counted on for 8,323 kg of grain and 520 of toll a
+  year), home by home and trip by trip over 163 days. Why the toll did not come:
+  1. *A stronger mill opened beside it.* Household 122, one of the seven, dug its own of 0.54 kW within a month and took nearly all the
+     custom: 53 kg a year went on coming to the first, 352 to the second. The first goes on being counted on.
+  2. *Pounded grain was counted as custom.* Those homes pound 0.2 to 0.8 hours a day for groats, before the mill and after it, and bring
+     none of that grain.
+  3. *The trip was weighed by the hours it spares and never by the flour.* Out of flour, a family wants to grind at home by up to 12 points and
+     to go to the mill by 2 or 3, so three homes ground 0.5 to 1.4 hours a day at their stones through the first month beside a turning
+     mill. Once their stores were full they came; this fault is the smallest of the three.
+  4. *A neighbour was thought to go to the nearest mill, however weak,* so a weak wheel set nearer was counted for custom that does better
+     elsewhere. In the homelab's world 3 eleven mills were set, several weaker than some that stood there.
+- **Mended, each with a scene that fails without it:** flour from a mill is wanted as flour ground at home is, and the hours it spares come
+  on top; pounded grain is not counted; and people go, and are counted as going, to the mill that has their grain ground in the fewest
+  hours, the walk with it.
+- **World 2 after it** (189 days): the first builder counts on 6,711 kg and 419 of toll, the second on 5,397 and 337. At the second the
+  homes brought, a year, against the count: 545 of 498, 1,070 of 1,046, 1,002 of 1,065, 1,572 of 1,574, 450 of 552, 775 of 772; **its toll came at 347
+  kg a year of the 337 counted on.** The first still loses its custom to it (67 kg a year of 419): that is the world, and no builder can know
+  what a neighbour will build. The two together come to about 0.55 of what was counted on; before, 0.43.
+- **World 10 after it: 0.52 for as long as the mill kept its owner** (22 kg of toll in 49 days, where 313 a year was counted on; before, about
+  0.32), and little after that. There the count and the choice are right and the world is hungry: of the eight homes counted on, two had
+  no grain left when it opened and two more had none within seven weeks (nearly half of the grain counted on was to be theirs). Whoever has none
+  brings none; the builder counted on what they had ground in the season before.
+- **So expect the ten worlds to come out short of one,** and by how much is for the reading to say: a mill passed over by a stronger one, and homes that starve, are
+  both still in it. Nothing in the rule was moved.
+- **Seen, not mended:** an owner's people who do not know the wheel cannot use their own mill, though a customer needs to know nothing: in world 2
+  the owners went on grinding 0.5 and 1.2 hours a day by hand beside their wheels, and in world 10 a household of eight who came by a
+  mill with a merged home ground 3 hours a day by hand beside it. The hours a mill spares its owner are counted too high by that. And
+  families go on pounding groats at an hour a kilogram beside a mill that would spare them most of it.
+- **Run here:** clippy with warnings denied for `civ-land`, `civ-schema`, `civ-agents` and `civ-sim`, all targets; the format; the generated schema code, up to
+  date. Passed: `civ-agents` 442 and `civ-land` 179; scenes `mills` 19 (four of them new), `drives`, `ditches`, `roundtrip` and `old_saves` 135 together, and
+  `resolution`, `best_way` and `mill_town` 62 together. Each new test but the low flow's was seen to fail with its mend switched off. In
+  `neighbours_who_would_not_come_to_a_mill_are_not_counted` the other mill, nearer, is now as strong as the one weighed: a weaker one no longer keeps
+  people from it, which a scene of its own asks.
+- **Owed:** the ten worlds again by the same rule (the script is ready and not sent), with the digests against `a4689a8f`, which are expected to
+  be equal but for `meta` where nobody has a mill.
+
 ## 8. Risks and open questions
 
 ### Technical risks
@@ -22068,9 +22118,9 @@ One line each. Don't re-litigate without a reason written next to the entry.
   2. **A race costs the digging it really asks, in the choice and in the work.** Its brim falls evenly from the intake; each stretch is dug, or banked up, as a ditch so much deeper, and a low weir as high as the race is deep goes across the river at the intake, for its pond. Its people then work those hours. *Reason:* the old rule charged 1,100 hours where the survey found 52,000, and a choice weighed by one figure and worked by another is a false promise.
   3. **Any length of race is weighed, and the one that leaves most is dug.** Half a metre stays only as the least fall a wheel turns by; what decides is the power. *Reason:* the longest race is what power alone picks, and nearly always the wrong one.
   4. **A lake, or the sea, is as high as its water.** Its bed counts only for what is banked up from it. *Reason:* a bed read for water is a fall that is not there.
-  5. **The flour wanted is what its people live on.** The grain their hands have ground and pounded lately, from the hours in their saved tallies, as a year's, and never more than they could eat. *Reason:* what a household had made since its last count began again at every load, which cost it a year's review; and the survey's families ate about half their food as flour, so every calorie would double the mill.
+  5. **The flour wanted is what its people live on.** (Amended 2026-12-31, next entry.) The grain their hands have ground and pounded lately, from the hours in their saved tallies, as a year's, and never more than they could eat. *Reason:* what a household had made since its last count began again at every load, which cost it a year's review; and the survey's families ate about half their food as flour, so every calorie would double the mill.
   6. **What the wheel spares is reckoned by the one cost rule of slice B17,** with the hours a unit waits on the wheel; a wheel no faster than its stones by hand spares nothing. Each thing a wheel makes is weighed apart, and the best of them is what is built for.
-  7. **Neighbours count only as they would come,** by the rule that sends them: the same load, the same pace, the same toll, the same walk there and back and the same tiredness as when one of them weighs the trip. None is counted who has a mill, or has one no farther off, whether it turns or is being dug, or for whom the walk is too long. The owner's own flour comes first, and custom only up to what is left of the wheel's low-water day. *Reason:* no mill is built for tolls nobody pays.
+  7. **Neighbours count only as they would come,** (Amended 2026-12-31, next entry.) by the rule that sends them: the same load, the same pace, the same toll, the same walk there and back and the same tiredness as when one of them weighs the trip. None is counted who has a mill, or has one no farther off, whether it turns or is being dug, or for whom the walk is too long. The owner's own flour comes first, and custom only up to what is left of the wheel's low-water day. *Reason:* no mill is built for tolls nobody pays.
   8. **The toll is worth what flour costs the owner by the wheel:** its grain, and little more. *Reason:* the owner no longer grinds by hand, so toll flour spares it no quern.
   9. **Why a household built none is said on its page,** in words with the figures weighed, and counted for the long readings. Kept from one review to the next and not saved; after a load the page says when a mill was last weighed and that why is not kept.
   10. **No new save, wire or content number.** The saved count of a review now holds the flour wanted a year instead of all ever made; an old save's is written over at the next review, and nothing is decided from it.
@@ -22081,6 +22131,14 @@ One line each. Don't re-litigate without a reason written next to the entry.
   - **It does nothing** if no settlement of the ten worlds builds, while the survey's method finds sites there: then the first reason in the counts is looked into before anything is changed, and no value is moved to bring a mill sooner.
   - **It does harm** if the toll that came is under a fifth of what was counted on; if a household leaves its fields or goes hungry digging (more members hungry in households with a race under way than in the others of their settlement, over the same days, by more than a tenth of them); or if a review takes longer than two seconds. Between works and harm it is read as unproved, kept, and written so.
   - Later, and not in the first step: the arc at pace 1 and 10 on several seeds, for who found each step, who learned it, which sites were weighed and why refused. No mill in most settlements is right, not a fault.
+- **How a mill's neighbours are counted, and its river's low flow is known (2026-12-31; amends points 1, 5 and 7 of "What a mill is worth"; §7 "What a mill is worth, read and mended"; branch `claude/mill-weighing`):** Decided by Claude under standing owner authority (2026-12-31).
+  1. **The low flow is worked out beside the world, from the day it is made or loaded, and a save keeps it once somebody has asked.** *Reason:* it is one figure of the landscape that never changes, and nobody should stand still for it.
+  2. **A save does not say it was worked out while nobody has asked.** *Reason:* a world where nobody weighs a mill then saves the same bytes however fast the thread was. The field is appended within schema 244; an older save has none and works it out again.
+  3. **Flour from a mill is wanted as flour from one's own stones, by the same terms, and the hours the trip spares come on top.** *Reason:* it is the same flour; weighed by the hours alone, a family out of flour ground it at home beside a mill that would have spared it the work.
+  4. **Only what a household grinds is counted as flour wanted, and of all it could eat only the share it ground.** This replaces "ground and pounded" in point 5. *Reason:* groats are another food, which people go on pounding beside a mill; no toll ever came of them.
+  5. **People go to the mill that has their grain ground in the fewest hours, the walk counted, and a builder counts them by that same choice.** This replaces "none ... has one no farther off" in point 7. *Reason:* a weak wheel at the door may take longer than a strong one five minutes on, and a builder who thinks otherwise counts on people who will not come.
+  6. **A mill that loses its custom to a stronger one later is left so.** *Reason:* that is what happens; the first builder could not know.
+  No value was moved or guessed, so there is no NUDGE; the limits of the rule for what a mill is worth stay as they were written.
 - **A household day that may be spread over the clock (2026-12-30; live-scale slice L06.4; §7 "Batch 1231b"; [ADR-0032](decisions/0032-resolution-per-settlement.md), amended the same day; its scenes pass):** Decided by Claude under standing owner authority (2026-12-30). It is off, and nothing turns it on.
   1. **The queue stays, empty, from its last household to the next midnight.** *Reason:* a save made at 23:00 must still say that its places are lived by household.
   2. **A day's approximations are kept with it.** *Reason:* a mode held for the first of a month comes after that day has begun, as in a midnight lived whole.

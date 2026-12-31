@@ -10,7 +10,8 @@ use crate::decide::BandFacts;
 use crate::polity::{LawStatus, PolicyKind};
 use crate::ties::Act;
 use crate::war::{
-    Arms, Band, BandPurpose, BandStage, Clash, Ended, Fighter, Holding, Kit, Side, fight_with, kits,
+    Arms, Band, BandPurpose, BandStage, Clash, Ended, Fighter, Holding, Kit, Side, fight_with,
+    kit_words, kits,
 };
 use crate::word::{Blamed, Claim, ClaimKind};
 

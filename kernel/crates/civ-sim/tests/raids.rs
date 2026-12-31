@@ -2038,3 +2038,168 @@ fn a_household_with_one_metal_axe_fields_one_axe_and_it_lands_no_more_blows() {
         assert_eq!(arms(id), stone, "{id}: an axe, and no better");
     }
 }
+
+#[test]
+fn a_raid_is_fought_by_the_goods_arms_and_what_was_worn_is_told_and_kept() {
+    // No good of the core turns blows aside yet, so a hoe stands in for a shield, and a spear that
+    // never misses beside hands that never land shows whose arms each blow was struck by.
+    use civ_agents::params::GoodArms;
+    use civ_agents::war::{Clash, Side};
+    let good = |id: &str| {
+        let goods = &content().catalog.goods;
+        goods.iter().position(|g| g.id == id).expect("a good")
+    };
+    let (spear, hoe) = (good("core:good/spear"), good("core:good/hoe"));
+    let raid = |protects: f64| -> (Sim, Clash) {
+        let mut sim = two_villages(MET, 30);
+        sim.advance_minutes(DAY + 2 * 60).expect("advances");
+        let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+        let id = a_band(&mut sim, a, b, 5, 10);
+        let rules = sim.rules_mut_for_tests().expect("rules of its own");
+        let bands = &mut rules.people.bands;
+        (bands.fight.land_hands, bands.fight.kill_share) = (0.0, 0.0);
+        (bands.will_band, bands.will_home) = (8.0, 8.0);
+        rules.catalog.goods[spear].arms = Some(GoodArms {
+            lands: 1.0,
+            protects: 0.0,
+        });
+        rules.catalog.goods[hoe].arms = Some(GoodArms {
+            lands: 0.0,
+            protects,
+        });
+        let pop = sim.people_mut_for_tests();
+        for (_, h) in pop.households.iter_mut() {
+            let of_the_band = h.settlement == Some(a);
+            for g in 0..h.stores.len() {
+                if content().catalog.goods[g].tool.is_some() {
+                    h.stores[g] = 0.0;
+                }
+            }
+            h.stores[if of_the_band { spear } else { hoe }] = 9.0;
+        }
+        let clash = meets(&mut sim, id);
+        (sim, clash)
+    };
+    // The blows of the first minute: later ones hang on who gave way at them.
+    let first = |c: &Clash| -> Vec<(PermanentId, PermanentId)> {
+        let at = c.blows.iter().map(|b| b.minute).min();
+        let of = c.blows.iter().filter(|b| Some(b.minute) == at);
+        of.map(|b| (b.harm.by, b.harm.to)).collect()
+    };
+    let (_, bare) = raid(0.0);
+    assert!(bare.kits.iter().all(|k| k.wears.is_none()));
+    let struck = first(&bare);
+    assert!(struck.len() > 1, "{struck:?}");
+    let (mut sim, guarded) = raid(0.9);
+    for c in [&bare, &guarded] {
+        for (f, k) in c.fighters.iter().zip(&c.kits) {
+            let band = f.side == Side::Band;
+            assert_eq!(k.holds, band.then_some(spear as u16));
+            assert!(c.blows.iter().all(|b| band || b.harm.by != f.person));
+        }
+    }
+    for (f, k) in guarded.fighters.iter().zip(&guarded.kits) {
+        let defends = f.side == Side::Defence;
+        assert_eq!(k.wears, defends.then_some(hoe as u16));
+    }
+    let open = bare.blows.iter().map(|b| b.minute).min();
+    let still = guarded.blows.iter().filter(|b| Some(b.minute) == open);
+    let still: Vec<_> = still.map(|b| (b.harm.by, b.harm.to)).collect();
+    assert!(still.len() < struck.len(), "{still:?} of {struck:?}");
+    assert!(still.iter().all(|b| struck.contains(b)), "{still:?}");
+    let mut chronicle = sim.people().chronicle.iter().rev();
+    let told = chronicle.find(|e| e.kind == civ_agents::history::ChronicleKind::Raid);
+    let told = told.expect("the raid is told").name.clone();
+    let worn = guarded.kits.iter().filter(|k| k.wears.is_some()).count();
+    let hoes = match worn {
+        1 => ", 1 with a hoe, stood against them".to_owned(),
+        n => format!(", {n} with hoes, stood against them"),
+    };
+    assert!(told.contains(&hoes), "{told}");
+    let loaded = saved_and_loaded(&mut sim);
+    assert_eq!(loaded.people().order.clashes, [guarded]);
+}
+
+/// TEMPORARY, never committed: raids between two villages, told as digests.
+#[test]
+fn zz_lived_digest() {
+    use civ_agents::war::holdings;
+    let hash = |b: &[u8]| {
+        b.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &x| (h ^ u64::from(x)).wrapping_mul(0x0100_0000_01b3))
+    };
+    let mut sim = two_villages(MET, 30);
+    set_on_taking(&mut sim);
+    sim.rules_mut_for_tests().expect("own").people.bands.fight.will_seen = 0.2;
+    let goods = sim.rules().catalog.goods.clone();
+    let good = |id: &str| goods.iter().position(|g| g.id == id).expect("good");
+    let ids = ["core:good/spear", "core:good/axe", "core:good/copper_axe", "core:good/iron_axe"].map(good);
+    // What is handed out of ten thousand stores.
+    let (mut seed, mut all) = (7_u64, Vec::new());
+    let mut draw = || { seed ^= seed << 13; seed ^= seed >> 7; seed ^= seed << 17; seed };
+    for _ in 0..10_000 {
+        let mut stores = vec![0.0; goods.len()];
+        for g in ids { let x = draw(); stores[g] = if x % 3 == 0 { 0.0 } else { (x >> 8 & 0xffff) as f64 / 26000.0 }; }
+        let n = (draw() % 7) as usize;
+        all.extend(holdings(&goods, &stores, n).iter().map(|h| h.code()));
+        all.push(99);
+    }
+    println!("ZZ handed {:016x} {}", hash(&all), all.len());
+    sim.advance_minutes(DAY + 2 * 60).expect("advances");
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    for round in 0..6 {
+        let pop = sim.people_mut_for_tests();
+        for (i, (_, h)) in pop.households.iter_mut().enumerate() {
+            for (j, g) in ids.iter().enumerate() {
+                h.stores[*g] = [0.0, 0.5, 1.0, 0.3, 1.4][(i * 3 + j * 2 + round) % 5];
+            }
+        }
+        let (from, to) = if round % 2 == 0 { (a, b) } else { (b, a) };
+        let id = a_band(&mut sim, from, to, 6, 10);
+        for _ in 0..(2 * 48) {
+            sim.advance_minutes(30).expect("advances");
+            if zz_stage(&sim, id).over() { break; }
+            if round == 5 && zz_stage(&sim, id) == civ_agents::war::BandStage::Out { break; }
+        }
+    }
+    let id = sim.people().order.bands.last().expect("band").id;
+    println!("ZZ last band {id} {:?}", zz_stage(&sim, id));
+    let dir = std::path::PathBuf::from(std::env::var("ZZ_DIR").expect("ZZ_DIR"));
+    let saves = commons_persist::SaveDir::create(&dir, civ_schema::SAVE_EXTENSION).expect("dir");
+    let saved = persist::save(&mut sim, &saves, commons_persist::SaveKind::Manual, "old").expect("saves");
+    println!("ZZ saved {:?}", saved.path);
+    zz_on(sim, id);
+}
+
+fn zz_stage(sim: &Sim, id: u32) -> civ_agents::war::BandStage {
+    sim.people().order.bands.iter().find(|x| x.id == id).expect("band").stage
+}
+
+/// TEMPORARY: a save the base made in mid-raid, gone on with.
+#[test]
+fn zz_loads_old() {
+    let mut sim = persist::load(Path::new(&std::env::var("ZZ_LOAD").expect("ZZ_LOAD")), content()).expect("loads");
+    set_on_taking(&mut sim);
+    sim.rules_mut_for_tests().expect("own").people.bands.fight.will_seen = 0.2;
+    let id = sim.people().order.bands.last().expect("band").id;
+    println!("ZZ last band {id} {:?}", zz_stage(&sim, id));
+    zz_on(sim, id);
+}
+
+fn zz_on(mut sim: Sim, id: u32) {
+    let hash = |b: &[u8]| {
+        b.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &x| (h ^ u64::from(x)).wrapping_mul(0x0100_0000_01b3))
+    };
+    for _ in 0..(2 * 48) {
+        sim.advance_minutes(30).expect("advances");
+        if zz_stage(&sim, id).over() { break; }
+    }
+    for c in &sim.people().order.clashes {
+        println!("ZZ clash {} at {} minutes {} {:?} blows {}", c.id, c.at, c.minutes, c.ended, c.blows.len());
+        println!("ZZ  fighters {:016x} blows {:016x}", hash(format!("{:?}", c.fighters).as_bytes()), hash(format!("{:?}", c.blows).as_bytes()));
+        println!("ZZ  holds {:?}", c.fighters.iter().map(|f| f.holds.code()).collect::<Vec<_>>());
+    }
+    sim.advance_minutes(10 * DAY).expect("advances");
+    for s in persist::encode_sections(&sim) {
+        println!("ZZ section {} {:016x} {}", s.tag, hash(&s.bytes), s.bytes.len());
+    }
+}

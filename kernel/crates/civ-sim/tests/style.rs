@@ -311,6 +311,10 @@ fn a_front_is_built_to_taste_and_moves_taste_only_as_far_as_its_viewers_could_bu
     use civ_agents::build::{FireDesign, Shape, design_cautious};
     use civ_grammar::frame_params as fp;
     let mut sim = world(3);
+    // Nobody finds how to joint a frame for themselves, by trying or at their building (slice
+    // B06), before the scene teaches it to one household alone.
+    let k = &mut sim.rules_mut_for_tests().expect("rules").people.knowledge;
+    (k.w_try, k.trying.w_least, k.experiment_share) = (0.0, 0.0, 0.0);
     for _ in 0..180 {
         sim.advance_minutes(24 * 60).expect("advances");
         let all = sim.people().households.iter().all(|(_, h)| {

@@ -1256,12 +1256,19 @@ fn a_buyer_who_could_have_bought_cheaper_at_home_is_kept_with_the_deal_it_had_op
         .fold(f32::INFINITY, f32::min);
     assert!(asked.is_finite() && asked > 0.0);
     let home_ask = asked / 10.0;
+    // Once someone has set out, the neighbour's offer stands every minute until they buy: those
+    // who stayed at home may take it themselves meanwhile, and did, seven minutes before the
+    // purchase, once people came to spend an hour of some days trying things (slice B06).
     let (mut set_off, mut bought) = (false, Vec::new());
-    for _ in 0..10 * 48 {
-        if set_off {
+    let until = sim.now().minutes() + 10 * DAY;
+    while sim.now().minutes() < until {
+        let step = if set_off {
             offer_sickle_at_home(&mut sim, neighbour, sickle, grain, 1.0, home_ask);
-        }
-        sim.advance_minutes(30).expect("advances");
+            1
+        } else {
+            30
+        };
+        sim.advance_minutes(step).expect("advances");
         let pop = sim.people();
         set_off |= pop
             .household(buyer)
@@ -4372,6 +4379,10 @@ fn an_errand_goes_in_the_boat_it_names_where_two_are_drawn_up_at_one_bank() {
         ..
     } = sc;
     let bank = sim.land().boats.list[0].at;
+    // The buyer's has all the clay it could want: the clay is dug across the water, and another
+    // of the household would cross for it in the boat the errand leaves, as they may (they did
+    // once people came to spend an hour of some days trying things, slice B06).
+    set(&mut sim, buyer, &[("core:good/clay", 2_000.0)]);
     // The elder is half made when the errand is planned; the younger, made, beside it.
     let boat = sim.allocate_id_for_tests();
     let elder = sim.land().boats.list[0].clone();

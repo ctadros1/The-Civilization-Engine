@@ -15333,7 +15333,7 @@ and was written before the code. Saves, wire and content API keep their numbers.
 - **Run on 2026-12-31:** clippy over the whole workspace, clean; the 445 tests of `civ-agents`; `wants::`, `money::`, `market::`,
   `metal::`, `telegraph::`, `fetch::`, `salvage::`, `spread_day::` and `worth::`, 144 scenes green and none red; `going_on_alike::`, green
   but for its ignored years.
-- **Owed:** the roundtrip; digests of default worlds, each commit against the base;
+- **Owed:** digests of default worlds, each commit against the base;
   three seeds taught weaving for three years with and without, by the rule of §9; then a paired dashboard.
 
 **What is asked for in payment is worth its price (2026-12-31, on `claude/a-payment-weighs`).** The step after the one
@@ -15383,9 +15383,11 @@ above. Its rule stands in §9 under "What is asked for in payment is worth its p
   for food, and the buyer held just the year's food it keeps, so it had none to pay with. The buyer is given food to spare, and
   the ash is sold on the day it goes on offer. What the scene is about, the hours and the walk of the picking, is untouched. Its
   second half, the heap too far off, had been left with a buyer who could not pay, and so could have been green for that alone; it has the same food now.
-- **Run on 2026-12-31:** `wants::`, `money::`, `market::`, `metal::`, `fetch::`, `salvage::` and `worth::` 114 green and one ignored,
-  `resolution::` 47 green, `civ-agents --lib` 446 green, clippy clean of `civ-agents`, `civ-content` and `civ-sim` with every target,
-  format clean. The four worlds above lived the same on this build.
+- **Run on 2026-12-31, on the code as it stands:** `money::`, `salvage::`, `telegraph::`, `wants::`, `worth::`, `fetch::`, `market::`, `metal::`,
+  `resolution::` and `roundtrip::`, none red; `civ-agents --lib` 446 green; clippy over the whole workspace with every target, and the format, clean. Seeds 3 and
+  5 taught lived to the line what is told above, and no garment was put up or sold.
+- **The long run is worth sending, as a check of harm:** hunger, deaths and all other trade over three years in three taught worlds, and each
+  commit's digests. It is not expected to show a garment sold: chances for it hardly occur while every family weaves its own.
 - **Owed:** what the entry above owes, now with this step in it; a rule and a scene for terms that outlive the goods they offer.
 
 ---

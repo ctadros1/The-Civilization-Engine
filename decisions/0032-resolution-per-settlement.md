@@ -556,3 +556,31 @@ at 23:59, never at a midnight: whole, the day beginning is lived by then, and sp
 - **Unchanged:** every world as it runs today; worlds wholly by the minute; Gate C and its
   tolerances. §5 still governs the default. Before the switch is on by default for any world, a paired
   run with one place by the minute, Gate C, and a town's worst hold are to be read (L06's proof).
+
+## Amendment (2026-12-31): a session is lived only while the want it was chosen for stands
+
+Decided by Claude under standing owner authority (2026-12-23), built by Claude (plan §9, "A
+household's day stops making once it has what it wanted", where the rule it is judged by was written
+first). §2's block "whose precondition no longer holds" had been read for field work, water and a
+neighbour's mill only: any other making, and any fetching of materials, was lived for its whole share
+of the part, past what was wanted, past its makings, and beside a batch still burning. §2 gains:
+
+> An option that makes something, or fetches a material, carries the want it was weighed by. Where a
+> part's time is shared out, it is had no more often than the sessions of it still wanted, and the
+> time it leaves is the others'. Before each repetition the want is asked again of the household's
+> stores and books: with none left, or nothing to make it of, or a batch of it burning, the rest of
+> the block goes to the part's next one, or is spent at home; with less than a session left, that much
+> is worked.
+
+- **What is asked is what a day by the minute asks at its next decision:** food as a level of the
+  stores, so that what was eaten is wanted again; everything else by what has been made, used or
+  brought home since the weighing, so that a bar forged and then used for its axe is not wanted twice.
+  Tools and loads walked for come whole. Work is kept in whole minutes, so less than a minute's is none.
+- **Left as they were:** fire wood and wild food, which a day by the minute never refuses and only wants
+  less; what is made to sell; work for hire; the mint; field work, water and mills, bounded already.
+- **Where the two kinds of day still differ:** by the minute the whole choice is weighed again after a
+  session, by household only the want. A second thing wanted because the first was made waits for
+  the next weighing.
+- **Unchanged:** Detailed worlds; saves; the wire; content; Gate C, which still governs the default
+  (§5), and its tolerances. A day spread over the clock asks the same, as each household lives its
+  whole day at once.

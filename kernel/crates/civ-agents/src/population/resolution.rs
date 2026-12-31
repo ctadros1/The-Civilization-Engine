@@ -363,7 +363,7 @@ fn behavior_of(ctx: &Ctx, c: &decide::Candidate) -> Option<Behavior> {
 }
 
 /// Minutes of work an option's steps hold.
-fn work_minutes(c: &decide::Candidate) -> u32 {
+pub(super) fn work_minutes(c: &decide::Candidate) -> u32 {
     c.steps
         .iter()
         .map(|s| match s {
@@ -455,9 +455,15 @@ struct Share {
 /// The minutes of option `c`'s last work step in a repetition shortened to last `minutes` with
 /// its walks (the walks reckoned as [`option_minutes`] reckons them), if one is lived: as a
 /// Detailed session fits the light left (`decide.rs`'s `room`), its work is at least the
-/// activity's shortest session and never cut to nothing. An option lived once a day, or with a
-/// wait, is never shortened.
-fn shortened(ctx: &Ctx, c: &decide::Candidate, minutes: f64, home: (f32, f32)) -> Option<u32> {
+/// activity's shortest session and never cut to nothing; one worked only for what is `left` of a
+/// want is as short as that. An option lived once a day, or with a wait, is never shortened.
+fn shortened(
+    ctx: &Ctx,
+    c: &decide::Candidate,
+    minutes: f64,
+    home: (f32, f32),
+    left: bool,
+) -> Option<u32> {
     if once(ctx, c) || c.steps.iter().any(|s| matches!(s, Step::Wait { .. })) {
         return None;
     }
@@ -469,7 +475,8 @@ fn shortened(ctx: &Ctx, c: &decide::Candidate, minutes: f64, home: (f32, f32)) -
     let full = work_minutes(c);
     let walks = (option_minutes(ctx, c, home) - f64::from(full)).max(0.0);
     let work = (minutes - walks).round();
-    if work < f64::from(def.min_minutes.max(1)) || work >= f64::from(full) {
+    let least = if left { 1 } else { def.min_minutes.max(1) };
+    if work < f64::from(least) || work >= f64::from(full) {
         return None;
     }
     let cut = full - work as u32;
@@ -546,8 +553,10 @@ fn whole_counts(want: &[f64], cap: &[f64], shortened: &[bool]) -> Vec<u32> {
 /// How many times a day each option is lived (ADR-0032 §2): each option is chosen with the
 /// probability [`decide::choose`] would give it, and lasts its work and its walk there and back,
 /// so over `waking` minutes it is chosen `waking · p / Σ p·T` times. Only [`SHARED`] behaviours
-/// count, [`ONCE`] at most once, and an option that lays claim to new ground, a home or a
-/// workshop once, the time it leaves shared among the rest ([`wanted`]). Who has `tried` already
+/// count, [`ONCE`] at most once, an option that lays claim to new ground, a home or a workshop
+/// once, and one that meets a want no more often than the `sessions` of it still wanted
+/// ([`Population::sessions_wanted`], by option), the time they leave shared among the rest
+/// ([`wanted`]). Who has `tried` already
 /// today has no session of trying left to choose, as the gap between them leaves none in a
 /// Detailed day: were it counted and then not held, it would crowd out an evening's gathering or
 /// poll. Each is lived its whole repetitions, and the fraction of one left as a last repetition
@@ -560,6 +569,7 @@ fn shares(
     waking: f64,
     home: (f32, f32),
     tried: bool,
+    sessions: &[f64],
     dealt: &mut Dealt,
 ) -> Vec<Share> {
     dealt.to_share += waking.max(0.0);
@@ -592,7 +602,7 @@ fn shares(
             if once(ctx, &plan.cands[i]) {
                 1.0
             } else {
-                f64::INFINITY
+                sessions.get(i).copied().unwrap_or(f64::INFINITY)
             }
         })
         .collect();
@@ -600,16 +610,19 @@ fn shares(
     let Some(want) = wanted(&probs, &lengths, &caps, waking) else {
         return Vec::new();
     };
-    // The fraction of a repetition each option wants, lived as a shortened one where it can be.
+    // The fraction of a repetition each option wants, lived as a shortened one where it can be;
+    // what is had as often as it is wanted ends in the part of a session that is left to do.
     let parts: Vec<Option<(u32, f64)>> = idx
         .iter()
-        .zip(&want)
-        .map(|(&i, w)| {
+        .zip(want.iter().zip(&caps))
+        .map(|(&i, (w, cap))| {
             let minutes = (w - w.floor()) * length(i);
-            shortened(ctx, &plan.cands[i], minutes, home).map(|work| (work, minutes))
+            shortened(ctx, &plan.cands[i], minutes, home, w >= cap).map(|work| (work, minutes))
         })
         .collect();
     let shortened: Vec<bool> = parts.iter().map(Option::is_some).collect();
+    // One begun for the part of a session still wanted is lived for that part only.
+    let caps: Vec<f64> = caps.iter().map(|c| c.ceil()).collect();
     let counts = whole_counts(&want, &caps, &shortened);
     for (k, &i) in idx.iter().enumerate() {
         let b = behavior_of(ctx, &plan.cands[i]);
@@ -1140,7 +1153,7 @@ impl Population {
                     (part, &hh)
                 };
                 let mut t = from;
-                // Minutes of blocks whose task was done before they were all lived
+                // Minutes of blocks whose task was done, or their want met, before all lived
                 // (ADR-0032 §2): they go to the part's next block, as many whole
                 // repetitions of it as they hold, and what is left at the part's end
                 // to rest at home.
@@ -1148,7 +1161,22 @@ impl Population {
                 // The day's parts are weighed before any of it is lived, so more than one
                 // may offer a session of trying: the first is had.
                 let tried = self.people.get(h).and_then(|p| p.tried) == Some(midnight);
-                let shared = shares(ctx, part, minutes_to_share, hh.home, tried, &mut self.dealt);
+                // What the day has made or fetched since the parts were weighed is counted.
+                let stores = OnceCell::new();
+                let sessions: Vec<f64> = part
+                    .cands
+                    .iter()
+                    .map(|c| self.sessions_wanted(ctx, h, c, &stores))
+                    .collect();
+                let shared = shares(
+                    ctx,
+                    part,
+                    minutes_to_share,
+                    hh.home,
+                    tried,
+                    &sessions,
+                    &mut self.dealt,
+                );
                 for share in shared {
                     let cand = &part.cands[share.i];
                     let one = option_minutes(ctx, cand, hh.home);
@@ -1190,8 +1218,8 @@ impl Population {
                     // one field, from which repetition and where it is worked.
                     let mut doing = cand.clone();
                     let mut runs: Vec<(u32, (f32, f32))> = vec![(0, work_place(cand, hh.home))];
-                    // The block's minutes from repetition `k` on, and minutes a trip to a
-                    // mill was shorter than its repetition.
+                    // The block's minutes from repetition `k` on, and minutes sessions were
+                    // shorter than their repetitions, for want of anything more to do.
                     let rest = |k: u32| {
                         if k < planned {
                             each * f64::from(planned - k) + cut_lasts
@@ -1218,11 +1246,13 @@ impl Population {
                             }
                             doing = next;
                         }
-                        // Grain goes to a neighbour's mill only while its household still
-                        // wants flour and the wheel's day still holds some, and for no
-                        // longer than that (slice B29).
-                        let grinding = self.mill_minutes(ctx, h, &doing);
-                        if grinding == Some(0) {
+                        // A session is worked only while what it was chosen for is wanted
+                        // still, and for no longer than that: flour, and a day left of the
+                        // wheel's, at a neighbour's mill (slice B29); food, a tool or a
+                        // material short of what they were made or fetched for (ADR-0032 §2,
+                        // amended 2026-12-31).
+                        let wanted = self.minutes_wanted(ctx, h, &doing);
+                        if wanted == Some(0) {
                             spare += rest(k);
                             break;
                         }
@@ -1243,7 +1273,7 @@ impl Population {
                         } else {
                             cut.map(|m| m.min(work_minutes(&doing)))
                         };
-                        let work = grinding.map_or(work, |left| {
+                        let work = wanted.map_or(work, |left| {
                             let full = work.unwrap_or_else(|| work_minutes(&doing));
                             unlived += full.saturating_sub(left);
                             Some(full.min(left))
@@ -1534,7 +1564,11 @@ impl Population {
         self.decide(ctx, h, 0);
         self.planning = false;
         ctx.now = at;
-        self.planned.take()
+        let mut plan = self.planned.take();
+        if let Some(plan) = &mut plan {
+            self.note_wants(ctx, h, plan);
+        }
+        plan
     }
 
     /// Person `h`, parked away from home between the blocks of a household-resolved day, walks

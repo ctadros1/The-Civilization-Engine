@@ -23,8 +23,8 @@ use civ_world::{WATER_LAKE, WATER_LAND, WATER_RIVER, WorldMap};
 use crate::build::{self, HomeWork};
 use crate::condition;
 use crate::decide::{
-    self, BuildOption, Facts, FieldOption, GiverOption, Limits, MakeOption, MakeWorth, PatchOption,
-    ProspectWalk, WaterOption,
+    self, BuildOption, Facts, FieldOption, GiverOption, Limits, MakeOption, MakeWorth, Measure,
+    PatchOption, ProspectWalk, WaterOption,
 };
 use crate::farm::{self, FarmView, Site};
 use crate::history::{ChronicleEvent, ChronicleKind, PersonRecord, Reason, Receipt, Union};
@@ -59,6 +59,7 @@ mod duties;
 mod elections;
 mod enclosures;
 mod engines;
+mod enough;
 mod faction;
 mod ferry;
 mod fire;
@@ -199,6 +200,7 @@ mod travelled;
 mod trust;
 
 pub use drive::{DRIVE_HOURS, DriveBy, DriveDay, turning};
+use enough::Want;
 use knowledge::Gate;
 pub use knowledge::{LOST_AWARE, LOST_MADE_REMAIN};
 
@@ -6926,6 +6928,7 @@ impl Population {
                     },
                     firm: None,
                     site: None,
+                    enough: None,
                 });
             }
             // The hearth's days of a fuel are kept from a recipe that makes no food, as they are
@@ -6972,6 +6975,7 @@ impl Population {
                     },
                     firm: None,
                     site: None,
+                    enough: Some(Want::made(out, short_kg, per).enough(r, units)),
                 });
             }
             // A batch runs unattended (M10a slice DP, ADR-0033 §2): while one of this recipe is
@@ -6999,7 +7003,10 @@ impl Population {
                 }
             }
             let mut from_inputs = make::units_from_inputs(r, &have) + waiting;
-            // What making it is worth, and how much of it is wanted.
+            // What making it is worth, and how much of it is wanted. The same want says, of a day
+            // lived by household, when enough is made (ADR-0032 §2, amended 2026-12-31); what is
+            // made to sell has none, and keeps its own bound.
+            let mut want: Option<Want> = None;
             let (worth, wanted) = if let Some(_tool) = &out_good.tool {
                 // Its need is the need of the tool it serves for, made the way the household
                 // makes that one (M7d slice CE).
@@ -7013,6 +7020,19 @@ impl Population {
                     .flatten()
                     .and_then(|w| catalog.recipes.get(w));
                 if need > 0.0 && way.is_some_and(|w| std::ptr::eq(w, r)) {
+                    // Each session makes a whole one. As many as leave less than a whole one
+                    // needed: what is still needed then is the spare's, weighed afresh.
+                    let quality = r
+                        .skill
+                        .and_then(|k| catalog.skills.get(k))
+                        .map_or(1.0, |s| interpolate(&s.quality, level));
+                    let one = r.outputs.first().map_or(0.0, |o| o.1) * quality;
+                    let held: f64 = lookup.serving(served).map(held_of).sum();
+                    let short = wants.get(served).copied().unwrap_or(0.0) + make::SPARE_TOOL - held;
+                    want = Some(Want {
+                        whole: true,
+                        ..Want::made(out, short.floor().max(1.0) * one, one)
+                    });
                     (MakeWorth::Tool { tool: served, need }, 1.0)
                 } else if need > 0.0 && sale <= 0.0 {
                     return Err((Reason::BetterWay, None));
@@ -7041,23 +7061,35 @@ impl Population {
                 {
                     return Err((Reason::NotNeeded, None));
                 }
+                let kcal_per_kg = goods[input].kcal_per_kg.max(1e-9);
+                want = Some(Want {
+                    measure: Measure::Used(input),
+                    wanted: spoil / kcal_per_kg,
+                    least: MIN_PRESERVE_DAYS * params.household.daily_kcal_per_person / kcal_per_kg,
+                    per_unit: per_unit / kcal_per_kg,
+                    whole: false,
+                });
                 (MakeWorth::Preserve { kcal: per_unit }, spoil / per_unit)
             } else if out_good.store.is_some() {
                 // Pots: the food the next would keep, as long as more would keep some (M3b
                 // slice Q).
-                let (want, kcal) = pots.get(out).copied().unwrap_or((0.0, 0.0));
+                let (pots_wanted, kcal) = pots.get(out).copied().unwrap_or((0.0, 0.0));
                 let made = r
                     .outputs
                     .iter()
                     .find(|&&(g, _)| g == out)
                     .map_or(0.0, |&(_, amount)| amount);
-                if want <= 0.0
+                if pots_wanted <= 0.0
                     || made <= 0.0
                     || kcal < MIN_PRESERVE_DAYS * params.household.daily_kcal_per_person
                 {
                     return Err((Reason::NotNeeded, None));
                 }
-                (MakeWorth::Preserve { kcal: kcal * made }, want / made)
+                want = Some(Want::made(out, pots_wanted, made));
+                (
+                    MakeWorth::Preserve { kcal: kcal * made },
+                    pots_wanted / made,
+                )
             } else if building_of.contains(&out) {
                 // A material its building is made of (tile for its roof): as much as it is short
                 // of (slice B27).
@@ -7070,6 +7102,7 @@ impl Population {
                 if per_unit <= 0.0 || short <= 0.0 {
                     return Err((Reason::NotNeeded, None));
                 }
+                want = Some(Want::made(out, short, per_unit));
                 (
                     MakeWorth::Build {
                         share: 1.0,
@@ -7089,6 +7122,7 @@ impl Population {
                 if per_unit <= 0.0 || short <= 0.0 {
                     return Err((Reason::NotNeeded, None));
                 }
+                want = Some(Want::made(out, short, per_unit));
                 (MakeWorth::Tool { tool, need }, short / per_unit)
             } else if out_good.purpose == GoodUse::Food {
                 let per_unit: f64 = r
@@ -7119,6 +7153,16 @@ impl Population {
                     return Err((Reason::NotNeeded, None));
                 }
                 let want_kcal = want_days * kcal_day.max(1.0);
+                // A level of the stores: what is eaten meanwhile is wanted again.
+                want = Some(Want {
+                    measure: Measure::Food {
+                        also: (!out_good.edible()).then_some(out),
+                    },
+                    wanted: target * kcal_day.max(1.0),
+                    least: MIN_BATCH_DAYS * kcal_day.max(1.0),
+                    per_unit,
+                    whole: false,
+                });
                 let toward_meal = out_good.edible() || held_of(out) * out_good.kcal_per_kg < 1.0;
                 (
                     MakeWorth::Food {
@@ -7141,6 +7185,8 @@ impl Population {
                 &curious_good,
             ) {
                 let points = params.knowledge.trying.w_least;
+                let per_unit = r.outputs.first().map_or(0.0, |o| o.1);
+                want = Some(Want::made(out, units * per_unit, per_unit));
                 (MakeWorth::Curious { points }, units)
             } else {
                 return Err((Reason::NotNeeded, None));
@@ -7312,6 +7358,7 @@ impl Population {
                 worth,
                 firm,
                 site,
+                enough: want.map(|w| w.enough(r, units)),
             })
         };
         let makes_tool = |def: usize| {

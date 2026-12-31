@@ -868,6 +868,91 @@ pub struct MakeOption {
     /// Made at the workshop's own building, once it has one with its roof on (slice O): where,
     /// metres, and the one-way walk there, minutes. `None` for work at home.
     pub site: Option<((f32, f32), f64)>,
+    /// When enough of it is made; `None` for what keeps a bound of its own (what is made to sell,
+    /// and the metal brought to a mint).
+    pub enough: Option<Enough>,
+}
+
+/// What an option's want is counted by, in its household's stores or books ([`Enough`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Measure {
+    /// Food ready to eat, kilocalories; with it, for food a step from ready, what is held of that
+    /// good.
+    Food {
+        /// The good a step from ready, by index in the catalog's goods.
+        also: Option<usize>,
+    },
+    /// What has been made of a good, in its own unit.
+    Made(usize),
+    /// What has been put into recipes of a good, kilograms.
+    Used(usize),
+    /// What has been brought home of the good the activity gathers, digs or picks, kilograms.
+    Fetched,
+}
+
+/// When a session of an option has met the want it was weighed by (ADR-0032 §2, amended
+/// 2026-12-31): the same want, kept with the option, so that a day lived by household can ask before
+/// each repetition what a day by the minute asks when it weighs again.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Enough {
+    /// What the want is counted by.
+    pub measure: Measure,
+    /// What had been counted when it was weighed: 0 where a level of the stores is wanted.
+    pub from: f64,
+    /// How much more is wanted, or the level.
+    pub wanted: f64,
+    /// Less still wanted than this is not worth a session.
+    pub least: f64,
+    /// What a whole session brings toward it.
+    pub session: f64,
+    /// Units of its recipe a whole session works; 0 where nothing is made.
+    pub units: f64,
+    /// The share of a whole session's minutes its setting up takes.
+    pub setup: f64,
+    /// Whether it comes only whole: a tool, or a load walked for.
+    pub whole: bool,
+}
+
+impl Enough {
+    /// Sessions of `minutes` of work left to do, a fraction for one worked only in part, where
+    /// `now` is what is counted by now and there are `makings` for so many units more. Less than a
+    /// minute's work is none: a session is worked in whole minutes, so it may fall that short.
+    pub fn sessions(&self, now: f64, makings: f64, minutes: u32) -> f64 {
+        let left = self.wanted - (now - self.from);
+        if left <= 0.0 || left < self.least || self.session <= 0.0 {
+            return 0.0;
+        }
+        let whole = f64::from(minutes.max(1));
+        // The share of a session that is a minute of the work itself, its setting up apart.
+        let work = (1.0 - self.setup).clamp(0.0, 1.0);
+        let minute = (1.0 / (whole * work).max(1e-9)).min(1.0);
+        let mut n = left / self.session;
+        if work <= 0.0 {
+            // Setting up is all its time, however much is made.
+            let n = n.min(if self.units > 0.0 {
+                makings.max(0.0) / self.units
+            } else {
+                f64::INFINITY
+            });
+            return (n - 1e-9).ceil().max(0.0);
+        }
+        if self.whole {
+            n = (n - minute).ceil().max(0.0);
+        }
+        if self.units > 0.0 {
+            n = n.min(makings.max(0.0) / self.units);
+        }
+        // Nor is one within a minute of the whole cut short.
+        let near = n.round();
+        if (n - near).abs() < minute && near >= 1.0 {
+            return near;
+        }
+        let part = n - n.floor();
+        if part < minute {
+            return n.floor();
+        }
+        n.floor() + self.setup + work * part
+    }
 }
 
 /// Least of a tool, in standard tools, that still does the work (the last of a worn one).
@@ -882,6 +967,9 @@ pub struct Candidate {
     pub steps: Vec<Step>,
     /// For work for hire, the pay it is agreed at if taken up, and its kind.
     pub agreed: Option<(crate::person::Agreed, crate::ledger::WageKind)>,
+    /// When it has met the want it was weighed by; `None` for what has no such measure or keeps a
+    /// bound of its own.
+    pub enough: Option<Enough>,
 }
 
 /// Inputs that are not facts about the person: sleep length, meal length, carry limits.
@@ -1097,6 +1185,7 @@ fn finish(def: u16, target: Target, mut terms: Vec<Term>, steps: Vec<Step>) -> C
         },
         steps,
         agreed: None,
+        enough: None,
     }
 }
 
@@ -1105,7 +1194,9 @@ pub fn add_term(c: &mut Candidate, reason: Reason, points: f64) {
     let mut terms = std::mem::take(&mut c.scored.terms);
     term(&mut terms, reason, points);
     let steps = std::mem::take(&mut c.steps);
+    let enough = c.enough;
     *c = finish(c.scored.def, c.scored.target, terms, steps);
+    c.enough = enough;
 }
 
 /// A leisure block (Accelerated mode, ADR-0011 §4): the minutes leisure chosen with probability
@@ -1705,7 +1796,27 @@ pub fn candidates(
                         .deposit
                         .map_or(Target::Patch(patch.patch), Target::Deposit)
                 };
-                out.push(finish(id, target, terms, steps));
+                let mut trip = finish(id, target, terms, steps);
+                // A material is offered while the household is short of it, so a load is enough
+                // once it brings that. Food and fuel are always offered, and only wanted less; and
+                // what is picked to sell keeps the bound of its sale.
+                let selling = patch.picks && patch.sale_kg > 0.0 && patch.sale_share > 0.0;
+                trip.enough = match patch.purpose {
+                    GoodUse::Material | GoodUse::Tool | GoodUse::Store if !selling => {
+                        Some(Enough {
+                            measure: Measure::Fetched,
+                            from: 0.0,
+                            wanted: patch.need_kg.max(patch.tool_need_kg),
+                            least: 0.0,
+                            session: kg,
+                            units: 0.0,
+                            setup: 0.0,
+                            whole: true,
+                        })
+                    }
+                    _ => None,
+                };
+                out.push(trip);
             }
             Behavior::Farm => {
                 let field = match best_field(i) {
@@ -3069,7 +3180,20 @@ pub fn candidates(
                     MakeWorth::Sale { .. } => option.firm.map_or(Target::NewFirm, Target::Firm),
                     _ => Target::Home,
                 };
-                out.push(finish(id, target, terms, steps));
+                let mut making = finish(id, target, terms, steps);
+                // A session the day or the lamp cut short brings its part of a whole one.
+                making.enough = option.enough.map(|e| {
+                    let work = (1.0 - e.setup).max(1e-9);
+                    let part = (minutes / option.minutes.max(1e-9) - e.setup) / work;
+                    let part = part.clamp(1e-9, 1.0);
+                    Enough {
+                        session: e.session * part,
+                        units: e.units * part,
+                        setup: e.setup / (e.setup + (1.0 - e.setup) * part).max(1e-9),
+                        ..e
+                    }
+                });
+                out.push(making);
             }
         }
         // Work that needs a tool the household has none of free is left out, and the tool is one
@@ -3663,6 +3787,7 @@ mod tests {
                 worth: MakeWorth::Tool { tool: 0, need: 0.5 },
                 firm: None,
                 site: None,
+                enough: None,
             })
         };
         let makes = |d: usize| d == 2;
@@ -3967,6 +4092,7 @@ mod tests {
                     worth,
                     firm: None,
                     site: None,
+                    enough: None,
                 })
             };
             let shop = Workshop {
@@ -4046,6 +4172,7 @@ mod tests {
                 worth: MakeWorth::Tool { tool: 0, need: 0.5 },
                 firm: None,
                 site: None,
+                enough: None,
             })
         };
         let shop = Workshop {
@@ -4203,6 +4330,7 @@ mod tests {
                     worth: MakeWorth::Sale { share: 0.5 },
                     firm: Some(firm),
                     site,
+                    enough: None,
                 })
             }
         };
@@ -4240,6 +4368,7 @@ mod tests {
                     },
                     firm: None,
                     site: None,
+                    enough: None,
                 })
             }
         };

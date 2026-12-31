@@ -38,7 +38,8 @@ pub use format::{
 pub use generations::{GenerationFile, SaveDir, SaveKind};
 pub use reader::{SectionChunk, SnapshotReader};
 pub use writer::{
-    Compression, DEFAULT_ZSTD_LEVEL, Finished, Published, SectionData, SnapshotWriter, publish_file,
+    Compression, DEFAULT_ZSTD_LEVEL, Finished, LoadCheck, Published, SectionData, SnapshotWriter,
+    publish_file,
 };
 
 /// A fresh random 16-byte identifier, for world and snapshot ids.

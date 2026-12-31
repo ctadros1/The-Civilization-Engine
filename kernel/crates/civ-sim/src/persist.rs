@@ -44,8 +44,8 @@ use civ_schema::flatbuffers::{self, FlatBufferBuilder, InvalidFlatbuffer};
 use civ_schema::{SAVE_ENGINE_TAG, SAVE_SCHEMA_VERSION, save};
 use civ_world::{Climate, Inflow, Lake, RiverReach, Terminus, WorldMap};
 use commons_persist::{
-    Compression, LABEL_LEN, Limits, PersistError, Published, SaveDir, SaveKind, SectionData,
-    SectionTag, SnapshotInfo, SnapshotReader,
+    Compression, LABEL_LEN, Limits, LoadCheck, PersistError, Published, SaveDir, SaveKind,
+    SectionData, SectionTag, SnapshotInfo, SnapshotReader,
 };
 
 use crate::{
@@ -794,6 +794,16 @@ pub fn save(
     kind: SaveKind,
     label: &str,
 ) -> Result<Published, PersistError> {
+    save_past(sim, dir, kind, label, None)
+}
+
+fn save_past(
+    sim: &mut Sim,
+    dir: &SaveDir,
+    kind: SaveKind,
+    label: &str,
+    loads: Option<LoadCheck<'_>>,
+) -> Result<Published, PersistError> {
     let mut info = SnapshotInfo::new(SAVE_ENGINE_TAG, SAVE_SCHEMA_VERSION, sim.meta.world_id);
     info.snapshot_id = commons_persist::random_id()?;
     info.parent_id = sim.last_snapshot;
@@ -802,11 +812,45 @@ pub fn save(
     info.content_fingerprint = sim.content.fingerprint;
     info.label = clean_label(label);
     let sections = encode_sections(sim);
-    let published = dir.publish(kind, &mut info, &sections)?;
+    let published = match loads {
+        Some(loads) => dir.publish_checked(kind, &mut info, &sections, loads)?,
+        None => dir.publish(kind, &mut info, &sections)?,
+    };
     sim.last_snapshot = Some(info.snapshot_id);
     sim.generation = info.generation;
     sim.dirty = false;
     Ok(published)
+}
+
+/// What of `sim`'s land and people no sound world has ([`Sim::problems`]).
+pub(crate) fn problems(sim: &Sim) -> Vec<String> {
+    let next_id = sim.ids.peek_next();
+    agents::world_problems(&sim.land, &sim.people, &sim.rules, &sim.map, next_id)
+}
+
+/// [`save`], but never one this build could not load back: such a world is refused in words
+/// ([`PersistError::Refused`]), nothing takes a save's name, and those already in `dir` stay as
+/// they are. It is what the host keeps a running world by; `save` itself writes whatever it is
+/// given, for diagnosis and for tests of refusals.
+///
+/// The world is asked every time what a load asks of it last ([`Sim::problems`]), which costs
+/// little. Loading the file back whole, which alone shows that every section decodes, costs a
+/// pause that grows with the world, so it is done when `prove` asks for it or that first question
+/// finds fault; the load's answer is the one that counts.
+pub fn save_loadable(
+    sim: &mut Sim,
+    dir: &SaveDir,
+    kind: SaveKind,
+    label: &str,
+    content: &ContentRegistry,
+    prove: bool,
+) -> Result<Published, PersistError> {
+    let loads = |path: &Path| load(path, content).map(drop).map_err(|e| e.to_string());
+    if prove || !sim.problems().is_empty() {
+        save_past(sim, dir, kind, label, Some(&loads))
+    } else {
+        save_past(sim, dir, kind, label, None)
+    }
 }
 
 /// Every section of a save of `sim`, in file order.
@@ -972,35 +1016,43 @@ pub fn load(path: &Path, content: &ContentRegistry) -> Result<Sim, LoadError> {
     let rules = Arc::new(Rules::started(content, start));
     let now = SimTime::from_minutes(clock_minute);
     let climatology = crate::climatology(&rules, &map, &world_meta.preset_id, world_meta.seed);
-    let (land, people, events, redecide, place_deposits) = if info.schema_version == SCHEMA_V1 {
-        // An M0 world: land as a new world would have it, and nobody yet.
-        let land = Land::create(
-            &map,
-            &rules.land,
-            world_meta.seed,
-            now.day_index(),
-            climatology,
-        );
-        (land, Population::new(), Vec::new(), Vec::new(), true)
-    } else {
-        let d = agents::decode(
-            &mut reader,
-            &rules,
-            &map,
-            next_permanent_id,
-            info.schema_version,
-            now,
-            world_meta.seed,
-            climatology,
-        )?;
-        (d.land, d.people, d.events, d.redecide, d.place_deposits)
-    };
+    let (land, people, events, redecide, place_deposits, mended) =
+        if info.schema_version == SCHEMA_V1 {
+            // An M0 world: land as a new world would have it, and nobody yet.
+            let land = Land::create(
+                &map,
+                &rules.land,
+                world_meta.seed,
+                now.day_index(),
+                climatology,
+            );
+            (land, Population::new(), Vec::new(), Vec::new(), true, 0)
+        } else {
+            let d = agents::decode(
+                &mut reader,
+                &rules,
+                &map,
+                next_permanent_id,
+                info.schema_version,
+                now,
+                world_meta.seed,
+                climatology,
+            )?;
+            (
+                d.land,
+                d.people,
+                d.events,
+                d.redecide,
+                d.place_deposits,
+                d.mended,
+            )
+        };
     let mut scheduler = Scheduler::restore(now, scheduler_seq, tiebreak, events)
         .ok_or_else(|| LoadError::Malformed("the scheduler state is invalid".to_owned()))?;
     // A person whose activity the loaded content no longer has decides again in a minute. Their
     // pending event carries the old version and does nothing.
     let (mut people, mut land) = (people, land);
-    let mut changed = info.schema_version != SAVE_SCHEMA_VERSION;
+    let mut changed = info.schema_version != SAVE_SCHEMA_VERSION || mended > 0;
     for who in redecide {
         // Their plan is given up, and with it any boat they held (the ferry brief §7.5).
         if let Some(i) = land.boats.held_by(who) {
@@ -1052,6 +1104,7 @@ pub fn load(path: &Path, content: &ContentRegistry) -> Result<Sim, LoadError> {
     changed |= sim.gain_new_deposits();
     sim.name_founding(content);
     sim.content_changed = saved_fingerprint != content.fingerprint;
+    sim.banks_mended = mended;
     sim.last_snapshot = Some(info.snapshot_id);
     sim.generation = info.generation;
     sim.dirty = changed;

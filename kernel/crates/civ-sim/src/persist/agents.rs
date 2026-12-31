@@ -384,6 +384,8 @@ pub(super) struct Decoded {
     pub redecide: Vec<PermanentId>,
     /// The save is from before deposits were bodies: they are placed from the seed on load.
     pub place_deposits: bool,
+    /// Flood banks whose records were set right ([`mend_bank_roundings`]).
+    pub mended: usize,
 }
 
 /// What a schema version stores, for the decoders.
@@ -1343,6 +1345,8 @@ pub(super) fn decode<R: Read + Seek>(
         let bytes = single_chunk(reader, SECTION_FIRES)?;
         people.fires = decode_fires(&bytes, schema)?;
     }
+    // Before the banks are read for what water they hold off, and long before the check.
+    let mended = mend_bank_roundings(map, &mut land, &mut people);
     // Floods (schema 93); before, none has flooded or blown.
     if schema >= Schema::V93 {
         let bytes = single_chunk(reader, SECTION_FLOODS)?;
@@ -1591,6 +1595,32 @@ pub(super) fn decode<R: Read + Seek>(
             )));
         }
     }
+    let problems = world_problems(&land, &people, rules, map, next_id);
+    // A field, plot or building may belong to a household that is no more (it died out with no
+    // kin to inherit): it stands abandoned. Its owner's id was allocated, which the land checks.
+    if !problems.is_empty() {
+        return Err(LoadError::Invalid(problems));
+    }
+    Ok(Decoded {
+        land,
+        people,
+        events,
+        redecide,
+        place_deposits: schema < Schema::V19,
+        mended,
+    })
+}
+
+/// What of a world's land and people no sound world has, in words: the last thing a load asks
+/// before it gives the world back, and what a save asks before it is written
+/// ([`super::save_loadable`]).
+pub(super) fn world_problems(
+    land: &Land,
+    people: &Population,
+    rules: &Rules,
+    map: &WorldMap,
+    next_id: u64,
+) -> Vec<String> {
     let mut problems = land.problems(map, rules.land.habitats.len(), next_id);
     problems.extend(land.boats.problems());
     problems.extend(land.wear.problems());
@@ -1679,18 +1709,62 @@ pub(super) fn decode<R: Read + Seek>(
             problems.push(format!("settlement {} has two markets", m.settlement));
         }
     }
-    // A field, plot or building may belong to a household that is no more (it died out with no
-    // kin to inherit): it stands abandoned. Its owner's id was allocated, which the land checks.
-    if !problems.is_empty() {
-        return Err(LoadError::Invalid(problems));
+    problems
+}
+
+/// Sets right what two roundings left in the flood banks of saves written before 2026-12-31, and
+/// nothing else, returning how many banks it touched: ground reserved a hair short of the bank's
+/// foot, in its earthwork and in the site a law keeps for it, begun or not
+/// ([`civ_land::banks::ground_mended_of_rounding`]); and a borrow pit's record short of what its
+/// bank took by its visits' roundings ([`civ_land::banks::borrow_mended_of_roundings`]). The
+/// check that follows refuses a bank short by more, as it does any other fault. The ground itself
+/// was always right and is left alone, and a sound save is not changed.
+fn mend_bank_roundings(map: &WorldMap, land: &mut Land, people: &mut Population) -> usize {
+    use civ_land::{banks, earth::EarthKind};
+    let mut mended = std::collections::BTreeSet::new();
+    // A bank of no whole shape has a worse fault than a rounding, and no ground to work out.
+    for bank in land.banks.iter().filter(|b| b.valid(map)) {
+        let of = |id, kind| {
+            land.earthworks
+                .iter()
+                .position(|w| w.id == id && w.kind == kind)
+        };
+        let Some(work) = of(bank.work, EarthKind::Bank) else {
+            continue;
+        };
+        let borrow = of(bank.borrow, EarthKind::Pit);
+        if let Some(rect) = banks::ground_mended_of_rounding(bank, land.earthworks[work].rect) {
+            land.earthworks[work].rect = rect;
+            mended.insert((bank.work, None));
+        }
+        if let Some(pit) = borrow
+            && let Some(cut_m3) = banks::borrow_mended_of_roundings(
+                bank,
+                &land.earthworks[work],
+                &land.earthworks[pit],
+            )
+        {
+            land.earthworks[pit].cut_m3 = cut_m3;
+            mended.insert((bank.work, None));
+        }
     }
-    Ok(Decoded {
-        land,
-        people,
-        events,
-        redecide,
-        place_deposits: schema < Schema::V19,
-    })
+    for polity in &mut people.polities {
+        for (law, site) in &mut polity.banks {
+            // Only its shape is asked of the segment, so any ids do.
+            let segment = site.segment(*law, *law);
+            if segment.valid(map)
+                && let Some(rect) = banks::ground_mended_of_rounding(&segment, site.envelope)
+            {
+                site.envelope = rect;
+                // A bank begun is one bank, whichever of its records was short.
+                mended.insert(
+                    site.work
+                        .map_or((*law, Some(polity.id)), |work| (work, None)),
+                );
+            }
+        }
+    }
+    mended.len()
 }
 
 // ---- polity ------------------------------------------------------------------------------------

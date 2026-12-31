@@ -77,6 +77,13 @@ impl BankSegment {
             / (2.0 * self.side_run)
     }
 
+    /// Whether its borrow pit `pit` gave the earth in it, laid as `work` and put back since, to
+    /// within the litre the land's check forgives.
+    pub(crate) fn supplied_by(&self, work: &Earthwork, pit: &Earthwork) -> bool {
+        f64::from(work.cut_m3) + self.refill_m3
+            <= f64::from(pit.cut_m3) * self.compacted_per_bank + 1e-3
+    }
+
     /// What mending a finished bank would take (M6b slice BG; research 11-12 §4.1: refill and
     /// compact): compacted earth to bring its crest back to its design height, and compacted
     /// bank to dig out and tamp again where water has seeped through it (its damage's share of
@@ -541,6 +548,63 @@ fn crosses(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
     (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)
 }
 
+/// The least earth, m³ as it lay in the ground, a visit to a bank moves, for
+/// [`roundings_m3`]. A visit is an hour or more (`work_with_others_on_bank`'s `min_minutes`) but
+/// for the last of a job. The least an hour moves is a 14-year-old's, 0.71 of a grown worker's, at
+/// the largest bank people lay out (400 m long and 3 m high, 8,400 m³ from a pit 97 m square, 77 m
+/// off): digging takes 8 h a cubic metre, carrying 4.4 and tamping 2.4, so 0.048 m³. Rounded down
+/// to leave room, a fifth as many visits again, for the short last ones of each mending.
+const LEAST_VISIT_M3: f64 = 0.04;
+
+/// The most a borrow pit's record can fall short by rounding alone when its bank took `took_m3`
+/// from it, m³ as it lay in the ground.
+///
+/// Before `settle_borrow`, a visit's earth was rounded to 32 bits and added to the pit's total,
+/// which was rounded again. Rounding to the nearest loses at most a 2^-24th part of what is
+/// rounded, so `n` visits lose at most `2^-24 × (the earth of all + the sum of the n totals)`.
+/// The totals rise from a visit's earth to `took_m3`; for visits of at least `v` there are at most
+/// `took_m3 / v` of them and their totals add up to at most `took_m3 × (took_m3 / v + 1) / 2`.
+/// That is 0.1 m³ of 355 and, at the largest bank (9,300 m³ over 233,000 visits), 65: all visits
+/// must be alike for the roundings to add up so, and those people pay come nowhere near it.
+fn roundings_m3(took_m3: f64) -> f64 {
+    let last_place = f64::from(f32::EPSILON) / 2.0;
+    last_place * took_m3 * (1.0 + (took_m3 / LEAST_VISIT_M3 + 1.0) / 2.0)
+}
+
+/// The ground bank `bank` should reserve, when `rect`, kept in a save, leaves its foot out by no
+/// more than rounding to whole centimetres did before [`BankSegment::envelope`] allowed for it:
+/// that envelope, at most a centimetre beyond `rect` on any side and nowhere inside it. `None` when
+/// `rect` holds the bank, or misses it by more. `bank` must be whole ([`BankSegment::valid`]).
+pub fn ground_mended_of_rounding(bank: &BankSegment, rect: crate::RectCm) -> Option<crate::RectCm> {
+    if bank.inside_envelope(rect) {
+        return None;
+    }
+    let whole = bank.envelope();
+    let ends = |r: crate::RectCm| {
+        let [x, y, w, h] = [r.x, r.y, r.w, r.h].map(i64::from);
+        [-x, -y, x + w, y + h]
+    };
+    let by_a_rounding = ends(whole)
+        .iter()
+        .zip(ends(rect))
+        .all(|(new, old)| (0..=1).contains(&(new - old)));
+    (by_a_rounding && bank.inside_envelope(whole)).then_some(whole)
+}
+
+/// The earth borrow pit `pit` should say it gave, m³, when its record is short of what `bank`,
+/// built as `work`, took by more than the land's check forgives but no more than the roundings of
+/// its visits can add up to (`roundings_m3`). `None` when nothing is short, or more is.
+pub fn borrow_mended_of_roundings(
+    bank: &BankSegment,
+    work: &Earthwork,
+    pit: &Earthwork,
+) -> Option<f32> {
+    let took = (f64::from(work.cut_m3) + bank.refill_m3) / bank.compacted_per_bank;
+    let rounded =
+        !bank.supplied_by(work, pit) && took - f64::from(pit.cut_m3) <= roundings_m3(took);
+    rounded.then_some(took as f32)
+}
+
 /// How far a borrow pit's record may stand from what its bank's earth took and still be set right,
 /// m³: what the land's own check forgives. More is no rounding, and is left for it to find.
 const ROUNDING_M3: f32 = 1e-3;
@@ -947,6 +1011,44 @@ mod tests {
             "{}",
             short(&bank, &works)
         );
+    }
+
+    #[test]
+    fn no_visits_alike_or_not_round_a_pit_further_off_than_is_forgiven() {
+        // As visits were reckoned before `settle_borrow`: each one's earth rounded to 32 bits and
+        // added to a total of 32 bits, up to the most the largest bank takes.
+        let mut worst = 0.0_f64;
+        for visit_m3 in [
+            LEAST_VISIT_M3,
+            0.0427,
+            0.048,
+            0.0503,
+            0.0611,
+            0.1,
+            0.11,
+            0.37,
+        ] {
+            for spread in [0.0, 0.5] {
+                let (mut took, mut dug, mut n) = (0.0_f64, 0.0_f32, 0_u32);
+                while took < 9_400.0 {
+                    n += 1;
+                    let m3 = visit_m3 * (1.0 + spread * f64::from(n * 7 % 11));
+                    took += m3;
+                    dug += m3 as f32;
+                    let short = took - f64::from(dug);
+                    let most = roundings_m3(took);
+                    assert!(
+                        short <= most,
+                        "{short} of {took} by {visit_m3} m³, over {most}"
+                    );
+                    worst = worst.max(short / most);
+                }
+            }
+        }
+        // And the bound is no idle one: visits all alike come within a few times of it.
+        assert!(worst > 0.2, "{worst}");
+        assert!((0.09..0.10).contains(&roundings_m3(355.0)));
+        assert!(roundings_m3(9_333.0) < 66.0);
     }
 
     #[test]

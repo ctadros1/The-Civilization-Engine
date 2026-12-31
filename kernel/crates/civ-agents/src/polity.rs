@@ -3413,6 +3413,26 @@ impl BankSite {
     pub fn length_m(&self) -> f64 {
         (self.a[0] - self.b[0]).hypot(self.a[1] - self.b[1])
     }
+
+    /// The segment it lays out, before any earth, for earthwork `work` and borrow pit `borrow`.
+    pub fn segment(&self, work: PermanentId, borrow: PermanentId) -> civ_land::banks::BankSegment {
+        civ_land::banks::BankSegment {
+            work,
+            borrow,
+            a: self.a,
+            b: self.b,
+            height_m: self.height_m,
+            crest_width_m: self.crest_width_m,
+            side_run: self.side_run,
+            compacted_per_bank: self.compacted_per_bank,
+            settlement_m: 0.0,
+            erosion_m: 0.0,
+            breached: false,
+            sediment_m3: 0.0,
+            piping: 0.0,
+            refill_m3: 0.0,
+        }
+    }
 }
 
 /// Where a law would dig a well (M6a slice BA, step four): its cell and ground, its well system

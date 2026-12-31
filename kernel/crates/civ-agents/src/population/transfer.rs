@@ -510,7 +510,7 @@ impl Population {
                 return false;
             }
         }
-        for l in legs {
+        for (leg, l) in legs.iter().enumerate() {
             let mut moved = 0.0;
             let (mut from_kg, mut to_kg) = (0.0, 0.0);
             if let Some((stores, flows)) = holder_of(l.from).and_then(|h| self.holder_goods(h)) {
@@ -540,6 +540,9 @@ impl Population {
                 );
             }
             self.transfers.add(channel, l.good, moved);
+            if let Some(w) = self.terms_kept.as_mut() {
+                w.gave(l.from, l.good, moved, (channel, leg));
+            }
             ledger::tell(Heard {
                 channel,
                 from: l.from,

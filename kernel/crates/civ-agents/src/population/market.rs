@@ -11,6 +11,7 @@ use civ_land::LandParams;
 use civ_world::nav::TravelField;
 
 use super::learning::Asking;
+use super::terms_kept::Door;
 use super::payment_weight::{
     MOST_LOADS, Taken, TermsWeighed, Trip, in_their_places, loads_of, one_load, wanted_as_pay,
 };
@@ -1284,6 +1285,7 @@ impl Population {
         if let Some(&h) = self.hh_index.get(&id) {
             self.offers_changed(h);
         }
+        self.watch_posted(id, now);
         self.money_refusals(ctx, id, settlement, &spare_money, &money_wanted);
         if let Some(t) = ask {
             self.reports.telegrams.insert(id, t);
@@ -2420,6 +2422,7 @@ impl Population {
             }
         }
         let Some(d) = deal else {
+            self.watch_door(ctx, (buyer, seller), None, walk_h, Door::Nothing);
             if away {
                 let why =
                     missed.unwrap_or_else(|| self.missed_why(ctx, buyer, market, seller, &stores));
@@ -2470,6 +2473,12 @@ impl Population {
             if consigned.is_some() {
                 self.consignments.pop();
             }
+            let came = if self.holder_kg(seller, d.good) < d.units {
+                Door::SellerShort
+            } else {
+                Door::Otherwise
+            };
+            self.watch_door(ctx, (buyer, seller), Some((d.good, d.units)), walk_h, came);
             // One who came from elsewhere bought nothing and says why (ADR-0019 §2): the seller
             // had less than its terms said, or the buyer less to pay with; and holds what it
             // saw, so that it does not come again for what is not there.
@@ -2509,6 +2518,8 @@ impl Population {
         }
         self.terms_weighed
             .note_sale((d.good, d.units), (d.payment, d.paid), (paid_kg, d.loads));
+        let bought = Some((d.good, d.units));
+        self.watch_door(ctx, (buyer, seller), bought, walk_h, Door::Bought);
         // A payment in a money was taken (M10d slice EF, first part).
         if goods.get(d.payment).is_some_and(|g| g.money.is_some()) {
             self.note_money(ctx, buyer, d.payment, 1.0, 0.0);

@@ -1083,6 +1083,7 @@ impl Population {
             f.wage = wage;
             f.books.month_mut(now).stock_h = worth as f32;
         }
+        self.watch_posted(id, now);
     }
 
     /// The work workshop `f` would hire until its next review, and its wage (ADR-0006 §5;

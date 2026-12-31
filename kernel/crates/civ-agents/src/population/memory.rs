@@ -286,6 +286,7 @@ impl Population {
                 "reports",
                 "convergence",
                 "terms_weighed",
+                "terms_kept",
                 "consignments",
                 "kept",
                 "notes",

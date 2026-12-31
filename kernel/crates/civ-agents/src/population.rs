@@ -168,6 +168,8 @@ mod stewardship;
 mod stubble;
 mod suspicion;
 mod terms;
+mod terms_kept;
+pub use terms_kept::TermsKept;
 mod values;
 pub mod ward;
 mod watch;
@@ -1198,6 +1200,9 @@ pub struct Population {
     /// What reviews of offers posted, and the rows they left out for what the payment weighs:
     /// counters, never saved.
     pub terms_weighed: TermsWeighed,
+    /// Whether posted terms are kept, where an observer asked to have it counted
+    /// ([`Population::watch_terms`]): never saved.
+    pub terms_kept: Option<Box<TermsKept>>,
     /// The buildings of other settlements each person has seen, newest first, until their
     /// household's next taste review (M5b slice AR).
     pub seen_away: BTreeMap<PermanentId, Vec<PermanentId>>,
@@ -7888,6 +7893,15 @@ impl Population {
         };
         if let Some(r) = receipt {
             p.push_receipt(r);
+        }
+        if let Target::Household(seller) | Target::Firm(seller) = target
+            && self.terms_kept.is_some()
+            && catalog
+                .activities
+                .get(usize::from(chosen.scored.def))
+                .is_some_and(|a| a.behavior == Behavior::Trade)
+        {
+            self.watch_set_out(ctx, hh_id, seller, &chosen.steps);
         }
         // A plan that uses the household's boat holds it from now (the ferry brief §7.5).
         self.take_boat_hold(ctx, h);

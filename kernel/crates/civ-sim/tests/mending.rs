@@ -921,10 +921,20 @@ fn a_tied_neighbour_who_could_build_a_first_home_but_refuses_the_asker_is_passed
         "its only kin, asked first"
     );
     // Lived until its first stage is done: the stage built by the one asked when nothing was
-    // begun, which the asker then owes.
+    // begun, which the asker then owes. Word of the taking goes no further than the refuser's
+    // meanwhile: heard by the helper, once its people come to regard the refuser's elder, it
+    // would refuse the asker too, and another neighbour would be asked for the rest (it was from
+    // the sixth day, once people came to spend an hour of some days trying things, slice B06).
+    let of_refuser = sim.people().household(refuser).expect("it").members.clone();
     let mut staged = false;
     for _ in 0..365 {
-        sim.advance_minutes(24 * 60).expect("advances");
+        for _ in 0..24 {
+            sim.people_mut_for_tests()
+                .order
+                .beliefs
+                .retain(|b| of_refuser.contains(&b.holder));
+            sim.advance_minutes(60).expect("advances");
+        }
         if dwellings(&sim, asker).iter().any(|&(_, stage)| stage >= 1) {
             staged = true;
             break;
@@ -970,6 +980,17 @@ fn a_tied_neighbour_who_could_build_a_first_home_but_refuses_the_asker_is_passed
         owed(&sim, me, refuser_elder).is_none_or(|h| h <= 0.0),
         "nothing owed the refuser: {:?}",
         owed(&sim, me, refuser_elder)
+    );
+    assert_eq!(built(&sim, asker), 0.0, "nobody of the asker did the work");
+    // Ground cleared for a hut takes no materials; its frame does, whether that is begun the same
+    // day or the next. Work on the frame uses what the builder's own household holds.
+    let framed = |sim: &Sim| {
+        let b = building(sim, begun[0].0);
+        b.stage > 1 || b.stage == 1 && b.work_h > 0.0
+    };
+    assert!(
+        hour_by_hour(&mut sim, 30 * 24, framed),
+        "its frame begun within the month"
     );
     assert_eq!(built(&sim, asker), 0.0, "nobody of the asker did the work");
     assert!(
@@ -1115,9 +1136,24 @@ fn about_to_lose_its_builder() -> (Sim, PermanentId, PermanentId, PermanentId, P
     let (mut sim, asker, others) = unhoused(2, 67.0, 30.0);
     let kin = others[0];
     make_kin(&mut sim, asker, kin);
+    // The kin are housed from the first day, in a finished hut at their home. Building their own
+    // as the asker built its, they finished the same day as it did once people came to spend an
+    // hour of some days trying things (slice B06), and neither was still at work.
+    let at = sim.people().household(kin).expect("it").home;
+    let spec = build::design_shape(
+        hut_def(),
+        &content().catalog.goods,
+        Shape::Round { radius: 310 },
+        at,
+        None,
+    )
+    .expect("a hut");
+    sim.place_building_for_tests(kin, spec, Stage::ALL.len() as u8)
+        .expect("placed");
+    // Lived until the asker's own is roofed, not finished.
     for _ in 0..365 {
         sim.advance_minutes(24 * 60).expect("advances");
-        if housed(&sim, kin) {
+        if dwellings(&sim, asker).iter().any(|&(_, stage)| stage >= 4) {
             break;
         }
     }
@@ -1202,6 +1238,12 @@ fn a_world_saved_after_an_askers_builders_pass_the_build_ages_mid_day_goes_on_al
         .age_years(sim.now());
     assert!(age > 65.0, "past the build ages now: {age}");
     assert!(sim.people().household(asker).is_some());
+    // The day's asks, worked out afresh now, are those of the morning, when someone of it was of an
+    // age to build: it asks nobody. The save holds the morning's, so that the two worlds go on
+    // alike does not show by itself whose age was read when.
+    let [kept, fresh] = kept_and_fresh(&mut sim);
+    assert_eq!(kept, fresh, "ages read as they were at the day's start");
+    assert_eq!(asked_by(&fresh, asker), None, "{fresh:?}");
     saves_and_goes_on_alike(&mut sim, 48);
 }
 

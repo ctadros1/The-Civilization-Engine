@@ -1342,20 +1342,19 @@ impl Land {
                 w.kind == earth::EarthKind::Pit && w.deposit.is_none() && inside(w.rect)
             });
             let supplied = work.zip(borrow).is_some_and(|(w, p)| {
-                f64::from(w.cut_m3) + bank.refill_m3
-                    <= f64::from(p.cut_m3) * bank.compacted_per_bank + 1e-3
+                bank.supplied_by(w, p)
                     && bank.sediment_m3 <= f64::from(w.cut_m3) + bank.refill_m3 + 1e-6
                     && (f64::from(w.cut_m3) - bank.fill_m3() * f64::from(w.done)).abs() < 1e-3
             });
-            if !bank.valid(map)
-                || !bank_ids.insert(bank.work)
-                || !borrow_ids.insert(bank.borrow)
-                || !linked
-                || !supplied
-            {
+            // Counted as they always were: a bank of no whole shape claims neither of its works.
+            let whole = bank.valid(map);
+            let own = whole && bank_ids.insert(bank.work);
+            let sole = own && borrow_ids.insert(bank.borrow);
+            if !sole || !linked || !supplied {
                 out.push(format!(
-                    "bank {} has invalid geometry, links or earth accounting",
-                    bank.work
+                    "bank {} has invalid geometry, links or earth accounting: {}",
+                    bank.work,
+                    bank_faults(bank, (work, borrow), (w_cm, h_cm), (whole, own, sole))
                 ));
             }
         }
@@ -2235,6 +2234,101 @@ pub fn manning(climatology: &Climatology) -> ManningParams {
         bankfull_factor: climatology.bankfull_flow_factor,
         ..ManningParams::default()
     }
+}
+
+/// Which of a bank's conditions fail, with their numbers, for [`Land::problems`]' own words: its
+/// shape, its earthwork and borrow pit, and the earth in them. `size_cm` is the map's.
+fn bank_faults(
+    bank: &banks::BankSegment,
+    (work, borrow): (Option<&earth::Earthwork>, Option<&earth::Earthwork>),
+    size_cm: (f64, f64),
+    (whole, own, sole): (bool, bool, bool),
+) -> String {
+    let mut why: Vec<String> = Vec::new();
+    if !whole {
+        why.push(format!(
+            "its shape is not whole or leaves the map ({bank:?})"
+        ));
+    } else if !own {
+        why.push("another segment has its earthwork".to_owned());
+    } else if !sole {
+        why.push(format!("another bank has its borrow pit {}", bank.borrow));
+    }
+    let outside = |r: RectCm| {
+        r.x < 0
+            || r.y < 0
+            || r.w <= 0
+            || r.h <= 0
+            || f64::from(r.x) + f64::from(r.w) > size_cm.0
+            || f64::from(r.y) + f64::from(r.h) > size_cm.1
+    };
+    match work {
+        None => why.push("its earthwork is missing".to_owned()),
+        Some(w) => {
+            if w.kind != earth::EarthKind::Bank {
+                why.push(format!("its earthwork is a {:?}", w.kind));
+            }
+            if outside(w.rect) {
+                why.push(format!("its earthwork leaves the map ({:?})", w.rect));
+            }
+            if !bank.inside_envelope(w.rect) {
+                why.push(format!(
+                    "its foot leaves its earthwork's ground ({:?}; from {:?} to {:?}, {} m high)",
+                    w.rect, bank.a, bank.b, bank.height_m
+                ));
+            }
+            let (placed, done) = (f64::from(w.cut_m3), f64::from(w.done));
+            let share = bank.fill_m3() * done;
+            if (placed - share).abs() >= 1e-3 {
+                why.push(format!(
+                    "{placed:.6} m³ were placed where its share done, {done:.8} of {:.6}, is \
+                     {share:.6}",
+                    bank.fill_m3()
+                ));
+            }
+            if bank.sediment_m3 > placed + bank.refill_m3 + 1e-6 {
+                why.push(format!(
+                    "{:.6} m³ were washed off it, of {placed:.6} placed and {:.6} put back",
+                    bank.sediment_m3, bank.refill_m3
+                ));
+            }
+        }
+    }
+    match borrow {
+        None => why.push(format!("its borrow pit {} is missing", bank.borrow)),
+        Some(p) => {
+            if p.kind != earth::EarthKind::Pit || p.deposit.is_some() {
+                why.push(format!(
+                    "its borrow pit {} is a {:?} of deposit {:?}",
+                    p.id, p.kind, p.deposit
+                ));
+            }
+            if outside(p.rect) {
+                why.push(format!("its borrow pit leaves the map ({:?})", p.rect));
+            }
+        }
+    }
+    if let (Some(w), Some(p)) = (work, borrow) {
+        let laid = f64::from(w.cut_m3) + bank.refill_m3;
+        let dug = f64::from(p.cut_m3) * bank.compacted_per_bank;
+        if laid > dug + 1e-3 {
+            why.push(format!(
+                "{laid:.6} m³ lie in it, {:.6} of them put back, and its pit gave {dug:.6} \
+                 ({:.6} m³ dug at {}): {:.6} m³ from nowhere",
+                bank.refill_m3,
+                p.cut_m3,
+                bank.compacted_per_bank,
+                laid - dug
+            ));
+        }
+    }
+    if why.is_empty() {
+        // A number that is no number answers no comparison.
+        why.push(format!(
+            "a number of it is no number ({bank:?}, {work:?}, {borrow:?})"
+        ));
+    }
+    why.join("; ")
 }
 
 #[cfg(test)]

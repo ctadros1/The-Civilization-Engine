@@ -450,6 +450,8 @@ pub struct Sim {
     stuck: bool,
     content: ContentStamp,
     content_changed: bool,
+    /// Flood banks whose records were set right as the world was loaded.
+    banks_mended: usize,
     /// What the people and land run by (from the loaded content).
     rules: Arc<Rules>,
     /// The world's property regime, from the loaded content by the id the world keeps.
@@ -1429,6 +1431,7 @@ impl Sim {
             stuck: false,
             content,
             content_changed: false,
+            banks_mended: 0,
             rules,
             regime,
             nav,
@@ -1708,6 +1711,18 @@ impl Sim {
     /// The world was saved with different content than it runs with now.
     pub fn content_changed(&self) -> bool {
         self.content_changed
+    }
+
+    /// How many of its flood banks had a record set right as the world was loaded: a save written
+    /// before 2026-12-31 could hold roundings its own check refused. None for a sound save.
+    pub fn banks_mended(&self) -> usize {
+        self.banks_mended
+    }
+
+    /// What of its land and people no sound world has, in words, as a load of its save would
+    /// find it: nothing, unless the kernel is at fault.
+    pub fn problems(&self) -> Vec<String> {
+        persist::problems(self)
     }
 
     /// What the people and land run by.

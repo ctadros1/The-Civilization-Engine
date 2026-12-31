@@ -15042,6 +15042,26 @@ siting and its words (steps 3 and 4) are **not** built.
   one unnamed type mended since in batch 1231a. *Making what is short, B08*: 555 scenes green and 8 red: two mended here,
   two of B05's, and four of its own, not traced yet (three of a gas engine's fuel over years, one of a
   neighbour's help with a first home).
+- **The chain on 8ee68be6 was red, and why (2026-12-31; `claude/release-mends`).** 28 scenes of 1,428 failed:
+  loans 14, duties and collectors 6, mending 3, buying elsewhere 2, wells 2, style 1. All 28 come from one
+  purposeful change, B06's trying (173cfef4): people now spend an hour of some days on it, so who sows first,
+  who crosses the river and where a home stands shift. With nobody trying the same build holds the old premises.
+  Nothing between f4cd1f99 and 8ee68be6 changed how families borrow or `days_to_harvest`. Each scene's premise
+  is set up again, no check loosened; two premises are now given and not lived for (kin already housed; what a
+  well is worth).
+  - *Do families still lend and offer spare tools?* Read on ordinary default villages of 40, nothing given, 550
+    days, the same thirteen worlds on f4cd1f99 and on the mended head: loans asked 44 and 43, refused none,
+    2,869 and 2,847 kg lent, most of the loans in August and September on both (35 and 33); homes with a tool on
+    offer 59.4 and 58.5 % (standard error of the difference 2.8); tools that changed hands 126 and 115 a world
+    (difference 11, standard error 11); food held a head the same within 1 %. So no rule stopped them. Not
+    shown: later years, larger towns and days lived by household.
+  - *Asked again by breaking the rules.* Twenty breaks of the kernel, at least one for each of the 28 scenes: 27
+    turned red (two, the refusal of help and the end of a closing, already at the checks of what the scene sets
+    up). The scene of builders who pass the build ages at noon stayed green with their ages read as of now,
+    since a save holds the morning's asks; it now works the asks out afresh and turns red.
+  - *Why one well saves so little.* With nobody trying, a household 195 m from the hearth begins it, for 3,170 h
+    of walking saved. Now that household lives 26 m from the hearth, where a well is not worth its work, and
+    another begins one, for 314 h. Homes moved, not the reckoning of a well.
 - **Owed before promotion:** the chain, the paired dashboard against 1224d, Gate C and the fifty-year pair by
   household for what a day has once.
 
@@ -15075,6 +15095,71 @@ siting and its words (steps 3 and 4) are **not** built.
   the crates green, and the exact half lives the test village to the same digests as its base but for the
   content's name. Clippy refused two neighbouring branches that both said false (joined in 81fcf17f). Its scenes
   did not compile, for a line mended since in 490da040; they are sent again.
+- **Fault, CLOSED 2026-12-31: a flood bank that fails the land's own check** (found by the fifty-year pair
+  52825392835, read, then run in 52889556703; mended on `claude/bank-check`). World 5, lived by household on 1f97108d, said "bank 929 has invalid geometry, links or earth
+  accounting" at every year's end from the thirteenth to the fiftieth. The check is the kernel's own, so the fault is
+  too, and any world with a flood bank may meet it; it is not of living by household, though it was seen there. **What
+  it costs:** loading runs the same check, so while it fails *no save of that world loads*, autosaves
+  included, though each is written without a word. Two causes were found by reading, and each was shown by working
+  the same sums outside the engine; it was the first that met bank 929 (the run below):
+  - *The ground a bank reserves can leave its foot out.* `BankSegment::envelope` rounds to centimetres, and a foot on a
+    whole centimetre can come out a hair beyond it. Of banks laid along the grid at the least height (0.3 m) nearly a
+    third did, of banks whose height is of whole centimetres about 4 in 100, of any other none in 600,000. Such a bank
+    is begun and refuses all earth: it stays at nothing, its people go on being called to it and lose the hours, and
+    its polity, which builds one bank at a time, never builds another. It keeps out no water it was built for.
+  - *Earth in the bank that no pit gave.* Each visit's earth was rounded into the pit's 32-bit total. Over the
+    thousands of visits of a large bank the roundings can pass the litre the check forgives: with working hours that
+    vary, seldom under 500 m³ and mostly over 1,700; with every visit alike, from some 150. **While the bank is being
+    laid the shortage comes and goes**, so its first failing day may be years before the first failing year's end; once
+    built it stays as it is until mended. The ground lost and gained the right earth; only the record is short, and
+    that is enough to stop a load.
+  - *Read and not found able to break it:* wear and washed soil (held to what is there), seepage (0 to 1), settling,
+    mending's own sums, two banks of one pit, a pit another digger digs, a bank removed (none ever is), a share done
+    against the earth laid (sound to 16,000 m³, twice the largest design), saved numbers (kept in 64 bits).
+  - *A third cause, found by the second reader and mended (2026-12-31).* What a bank takes in mending is without end, and
+    from 32,768 m³ on 32 bits go by four litres: the nearest record of the pit can then be short by more than the check
+    forgives, whatever is set right. The largest bank (3 m high, 400 m long), mended each time it settles a tenth of a
+    metre, comes there in some fifty years. The record is now the next above where the nearest falls short. And a bank
+    of an old save whose pit was short by nearly all the check forgives passed the check, but was a hair too far off to
+    be set right at its next visit, and could fail later: the two now forgive the same.
+  - *Mended on `claude/bank-check` (94a79b90; civ-land's tests pass with it):* the ground is a centimetre wider
+    where it must be; the pit's record
+    is set to what its bank took, when they stand a rounding apart and no more. Three scenes in `banks.rs`. No other
+    bank's ground changes. The check now says which condition failed and by what numbers; it forgives no more.
+  - *Saves written before the mend load again (2026-12-31).* `mend_bank_roundings` runs once in every load, before the
+    check, and sets right these two records and nothing else: the ground of a bank, begun or still a plan of its polity,
+    when the ground kept misses the foot and is the right ground less at most a centimetre on each side; and a pit's
+    record when it is short of what its bank took by no more than roundings can add up to. That bound is worked out at
+    `roundings_m3` in `banks.rs`: each visit rounds twice, by a 2^-24th part at most, and no visit moves under 0.04 m³
+    at the largest bank people lay out, so 0.1 m³ of 355 and 65 of 9,300. Past either it is a real fault and still
+    refused, as is every other. The ground itself is not touched, a sound save comes back the same to the bit, and the
+    player is told in one line how many banks were set right. No save number: what is set right is what the format
+    always held, so an older version reads such a world saved again rightly.
+  - *A world that would not load no longer pushes out its last good save (2026-12-31; §9 "A save that would not load is not
+    kept").* L03a's check reads the file back, but only to see that its bytes are the ones meant; whether the kernel
+    would take the world was never asked, so five such autosaves pushed out every good one. Now a save the host finds
+    would not load again is refused, nothing is pushed out for it, the world runs on, and the observer and the log say
+    so with the cause. A fault this check finds is refused at once; one that only a decoder finds is met at the next
+    whole load. Until then autosaves with it may stand beside the last good one, which is never pushed out by one not
+    itself loaded back. *The second reader mended four things:* at Max, where each month's end is saved, a whole load
+    would have come every fifth month, seconds apart; a world known not to load was tried, with a whole load, every
+    month; a loader that panicked on the file would have ended the running world; and closing the host waited for a whole
+    load, longer than Windows gives a closing console, so the last save could be lost.
+  - *To read:* `bank_watch` (civ-sim's examples) lives world 5 as that run did and looks every midnight
+    to the first failure, then every year's end to the first that fails. **The rule, written before the run:** the
+    world is that one if it holds 92 people at year 10 and the first year's end with a failed bank is the
+    thirteenth's, and names bank 929 (first written as "bank 929 fails in year 13", which would have refused the very
+    same world, had the shortage come and gone before; changed before any run); the cause is the condition the check
+    names, at the first failing midnight and at that year's end, and if either names another than these two the fault
+    stays open; the mend may go in if no bank fails at any midnight in fifty years of worlds 1 to 5, some bank is
+    built in them, each last save loads, its scenes pass with it and those two fail without it and no other. The
+    fault is closed only then.
+  - *Read (52889556703; 1f97108d with and without 94a79b90's mend):* **every line holds, and the fault is closed.** The
+    same world: 92 people at year 10, and the thirteenth year's end the first to fail, naming bank 929. The cause, both
+    times: its foot left its earthwork's ground, by a centimetre's rounding, from the day it was begun (13-10-27). With
+    the mend no bank fails at any midnight of fifty years in any of the five worlds, 15 banks are begun and 14 built, and
+    each last save loads; without it world 5 alone fails, and worlds 1 to 4 live alike either way. The scenes pass with
+    the mend, and the two and no other fail without it. No bank there was large enough for the second cause.
 - **Pots of the first year, read not run** (the log of 52759311277 and older ones). About four pots a head answer
   food really held: founders bring some 380 kg each and nothing to keep it in. No fault that multiplies the want was
   found, and a village without sacks goes on replacing its pots. That sacks take the pots' place later is likely, and
@@ -22147,3 +22232,11 @@ One line each. Don't re-litigate without a reason written next to the entry.
   1. **The start's own description says that in many worlds no river has a place for a mill, and that world seed 1 has one for all three groups, in the river valley at the default size.** *Reason:* 5 of 12 worlds have none, and whoever wants to watch a mill should not have to guess. The page shows a start's description and knows no start by name, so the words belong to the content.
   2. **Nothing is typed for the observer.** *Reason:* the person chooses; the seed drawn when the dialog opens stays.
   3. **A scene makes that world as the page does and asks for three mills.** *Reason:* a change to the land or to how a site is chosen may make the words untrue, which was the case against naming a seed (the entry above, 10); now it cannot happen unseen.
+- **A save that would not load is not kept (2026-12-31; ADR-0002 §3, amended; §7 "a flood bank that fails the land's own check"):** Decided by Claude under standing owner authority (2026-12-31). Built on `claude/bank-check`; no save, wire or life changes.
+  1. **Every save the host makes first asks the world in memory the last questions a load would ask; the finished file is loaded back whole, before it has its name, only when that finds fault, for a save the player asks for, on leaving a world for another, and for an autosave when the last one known to load is the oldest kept.** *Reason:* on 2,048 cells the questions took 3 ms of CPU with 2,000 people and 16 with 10,000, a whole load 4.3 and 4.7 s, and the save itself 0.25 and 0.66 (`bench_live --workload places`, one run each on a busy machine; five times the people add little, so most of the load is likely the map). Every autosave loaded back would stop the clock for seconds each five minutes. Of the five autosaves kept one has then always been loaded whole, and the pause comes once in five. *Amended the same day by the second reader:* at Max a world is saved at every month's end, seconds apart, so there the one known to load is kept, and the next oldest goes in its place, until four autosave intervals (20 minutes) have passed; and a world whose last autosave was refused is tried again at the interval, not at each month.
+  2. **The whole load has the last word.** *Reason:* the first question finds what the check finds, but not what a decoder refuses; and a fault that loading sets right is no reason to refuse a save.
+  3. **A save the player asks for is refused too, with the cause.** *Reason:* a save that says "saved" and cannot be opened is the loss this is for.
+  4. **On leaving a world that cannot be saved, what it had become is written as a crash snapshot.** *Reason:* it is never offered, counted or pushed out, and a later version may be able to mend it, as this one does.
+  5. **Closing the host does not wait for a whole load, unless the last autosave was refused.** *Reason:* Windows gives a closing console some five seconds and a whole load takes most of them; a save killed half-way is lost. The save asked only the quick questions pushes out none known to load.
+  6. **Old saves are set right only within bounds worked out beforehand** (a centimetre; the roundings of the largest bank's visits). *Reason:* anything wider would hide the next real fault.
+  7. **`persist::save` itself still asks nothing.** *Reason:* crash snapshots must be written whatever the world is, and tests write bad worlds with it to see them refused. The host's tools that save once and push nothing out (`--save-at`, the dashboards) go on using it.

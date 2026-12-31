@@ -508,6 +508,10 @@ fn a_clock_stopped_after_the_days_step_settles_its_month_and_year_at_that_midnig
         let saves = SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("save dir");
         let refused = persist::save(&mut cut, &saves, SaveKind::Manual, "part way");
         assert!(refused.is_err() && cut.is_dirty());
+        // As is one the host makes, which first asks the world whether it would load.
+        let kind = SaveKind::Autosave;
+        let refused = persist::save_loadable(&mut cut, &saves, kind, "part way", content(), false);
+        assert!(refused.is_err() && cut.is_dirty());
         // A change of mode waits for a midnight whose day is still to come.
         cut.set_speed(SPEED_MAX).expect("Max");
         assert_eq!(cut.mode(), Mode::Detailed);

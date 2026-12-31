@@ -134,6 +134,12 @@ pub enum PersistError {
         /// What the check found.
         cause: Box<PersistError>,
     },
+    /// A snapshot was written whole, but the engine that wrote it would not load it back
+    /// ([`crate::SaveDir::publish_checked`]). It was removed without ever having its final name.
+    Refused {
+        /// Why the engine would not load it, in its own words.
+        why: String,
+    },
     /// The snapshot belongs to a different engine.
     WrongEngine {
         /// Engine tag in the file.
@@ -222,6 +228,11 @@ impl fmt::Display for PersistError {
                 f,
                 "the snapshot just written failed its check and was not kept; those already there \
                  are untouched ({cause})"
+            ),
+            PersistError::Refused { why } => write!(
+                f,
+                "the snapshot just written would not load again and was not kept; those already \
+                 there are untouched ({why})"
             ),
             PersistError::WrongEngine { found, expected } => write!(
                 f,

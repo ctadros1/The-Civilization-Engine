@@ -1,5 +1,6 @@
 //! Linear banks retain explicit borrow earth and their sub-grid crest through snapshots.
 use civ_content::ContentRegistry;
+use civ_core::PermanentId;
 use civ_land::{
     RectCm,
     banks::{self, BankSegment},
@@ -481,4 +482,316 @@ fn a_one_day_flood_charges_its_elapsed_erosion_before_the_forcing_expires() {
         land.banks[0], bank,
         "the expired override must not charge a further day"
     );
+}
+
+/// The ground a bank reserved before 2026-12-31: rounded out to whole centimetres with no thought
+/// for a foot that lies on one.
+fn ground_as_it_was(bank: &BankSegment) -> RectCm {
+    let length = bank.length_m();
+    let reach = bank.crest_width_m / 2.0 + bank.side_run * bank.height_m;
+    let normal = [
+        (bank.b[1] - bank.a[1]) / length,
+        (bank.a[0] - bank.b[0]) / length,
+    ];
+    let ends = |axis: usize| {
+        let feet = [bank.a, bank.b]
+            .iter()
+            .flat_map(|p| [-1.0, 1.0].map(|sign| p[axis] + sign * normal[axis] * reach))
+            .collect::<Vec<_>>();
+        let lo = feet.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = feet.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        ((lo * 100.0).floor() as i32, (hi * 100.0).ceil() as i32)
+    };
+    let ((x0, x1), (y0, y1)) = (ends(0), ends(1));
+    RectCm {
+        x: x0,
+        y: y0,
+        w: (x1 - x0).max(1),
+        h: (y1 - y0).max(1),
+    }
+}
+
+/// `bank` laid out where the fixture's stood, on `ground`, with a borrow pit 19 m square and no
+/// earth moved yet.
+fn lay_out(sim: &mut Sim, bank: BankSegment, ground: RectCm) {
+    let map = sim.map().clone();
+    let land = sim.land_mut_for_tests();
+    land.ground = earth::GroundDelta::new(map.width, map.height, map.cell_size_m);
+    land.banks[0] = bank;
+    let pit = RectCm {
+        x: 23_000,
+        y: 20_000,
+        w: 1_900,
+        h: 1_900,
+    };
+    for (work, rect) in land.earthworks.iter_mut().zip([ground, pit]) {
+        (work.rect, work.cut_m3, work.done) = (rect, 0.0, 0.0);
+    }
+}
+
+/// The banks of 0.3 m along the grid whose foot the ground reserved before 2026-12-31 left out.
+fn banks_left_out(like: BankSegment) -> impl Iterator<Item = BankSegment> {
+    (2_000..2_200)
+        .map(move |k| {
+            let x = f64::from(k) / 10.0;
+            BankSegment {
+                a: [x, 200.0],
+                b: [x, 224.0],
+                height_m: 0.3,
+                settlement_m: 0.0,
+                ..like
+            }
+        })
+        .filter(|b| !b.inside_envelope(ground_as_it_was(b)))
+}
+
+/// A bank of 320 m³ laid 0.11 m³ dug at a time, its pit's earth reckoned as before 2026-12-31:
+/// each visit's rounded into the pit's 32 bits. Litres lie in it that no pit gave.
+fn lay_by_visits_as_it_was(sim: &mut Sim) {
+    let bank = BankSegment {
+        a: [200.0, 200.0],
+        b: [200.0, 232.0],
+        height_m: 2.0,
+        settlement_m: 0.0,
+        ..sim.land().banks[0]
+    };
+    lay_out(sim, bank, bank.envelope());
+    let map = sim.map().clone();
+    let land = sim.land_mut_for_tests();
+    let mut dug_as_it_was = 0.0_f32;
+    while land.earthworks[0].done < 1.0 {
+        let works = &mut land.earthworks;
+        let dug =
+            banks::place_from_borrow(&bank, works, &map, &mut land.ground, 0.11).expect("lays it");
+        dug_as_it_was += dug as f32;
+    }
+    land.earthworks[1].cut_m3 = dug_as_it_was;
+}
+
+fn saved(sim: &mut Sim) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().expect("dir");
+    let saves = SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("saves");
+    let file = persist::save(sim, &saves, SaveKind::Manual, "bank").expect("written");
+    (dir, file.path)
+}
+
+/// The sections in which two worlds' saves differ.
+fn differing(a: &Sim, b: &Sim) -> Vec<String> {
+    let (a, b) = (persist::encode_sections(a), persist::encode_sections(b));
+    assert_eq!(a.len(), b.len());
+    a.iter()
+        .zip(&b)
+        .filter(|(x, y)| x.bytes != y.bytes)
+        .map(|(x, _)| x.tag.to_string())
+        .collect()
+}
+
+/// A world set right as it was loaded is sound, wants saving, and lives on; saved again it loads
+/// with nothing left to set right and not a bit changed.
+fn sound_and_lives_on(mut sim: Sim) {
+    assert_eq!(sim.problems(), Vec::<String>::new());
+    assert!(sim.is_dirty(), "what was set right is not in its save");
+    for _ in 0..2 {
+        let (_dir, path) = saved(&mut sim);
+        let again = persist::load(&path, content()).expect("loads again");
+        assert_eq!(again.banks_mended(), 0);
+        assert!(!again.is_dirty());
+        assert_eq!(differing(&sim, &again), Vec::<String>::new());
+        sim.advance_minutes(1_440).expect("lives on");
+        assert_eq!(sim.problems(), Vec::<String>::new());
+    }
+}
+
+/// A law in force of polity `pi`'s, to build a bank at `site`.
+fn law_for(sim: &mut Sim, pi: usize, site: civ_agents::polity::BankSite) -> PermanentId {
+    use civ_agents::polity::{IssueKind, Law, LawStatus, Outcome, PolicyKind};
+    let policy = sim
+        .rules()
+        .catalog
+        .policies
+        .iter()
+        .position(|d| d.kind == PolicyKind::BuildBank)
+        .expect("a policy to build banks");
+    let id = sim.allocate_id_for_tests();
+    let now = sim.now();
+    let pop = sim.people_mut_for_tests();
+    let sponsor = pop.people.iter().next().expect("somebody").1.id;
+    pop.polities[pi].laws.push(Law {
+        id,
+        policy: policy as u16,
+        kind: PolicyKind::BuildBank,
+        levy_share: 0.0,
+        holder: None,
+        relief_days: 0.0,
+        sanction: Default::default(),
+        hours: (0, 0),
+        status: LawStatus::InForce,
+        sponsor,
+        proposed: now,
+        issue: IssueKind::Flooded,
+        meets_day: now.day_index(),
+        decided: Some(now),
+        outcome: Some(Outcome::Passed),
+        eligible: 1,
+        stances: Vec::new(),
+        known: Vec::new(),
+        compliance: Default::default(),
+        watch: Default::default(),
+        body: None,
+        ends: None,
+        let_go: Default::default(),
+        agreement: None,
+        target: None,
+    });
+    pop.polities[pi].banks.push((id, site));
+    id
+}
+
+#[test]
+fn a_save_whose_bank_was_reserved_a_hair_too_little_ground_loads_set_right() {
+    let mut sim = fixture();
+    // A polity is founded at the first midnight.
+    sim.advance_minutes(1_440).expect("lives");
+    let mut left_out = banks_left_out(sim.land().banks[0]);
+    let begun = left_out.next().expect("one the old rounding left out");
+    let planned = left_out.next().expect("another");
+    lay_out(&mut sim, begun, ground_as_it_was(&begun));
+    let site = |bank: &BankSegment, work| civ_agents::polity::BankSite {
+        reach: 0,
+        a: bank.a,
+        b: bank.b,
+        height_m: bank.height_m,
+        crest_width_m: bank.crest_width_m,
+        side_run: bank.side_run,
+        compacted_per_bank: bank.compacted_per_bank,
+        envelope: ground_as_it_was(bank),
+        pit: RectCm {
+            x: 23_000,
+            y: 20_000,
+            w: 1_900,
+            h: 1_900,
+        },
+        labour_h: 100.0,
+        upkeep_h: 0.0,
+        mending: false,
+        work,
+    };
+    let laws = [
+        law_for(&mut sim, 0, site(&begun, Some(begun.work))),
+        law_for(&mut sim, 0, site(&planned, None)),
+    ];
+    let problems = sim.problems();
+    assert!(
+        problems.len() == 1 && problems[0].contains("its foot leaves its earthwork's ground"),
+        "{problems:?}"
+    );
+
+    let (_dir, path) = saved(&mut sim);
+    let mut loaded = persist::load(&path, content()).expect("loads set right");
+    assert_eq!(loaded.banks_mended(), 2, "one begun and one yet to be");
+    assert_eq!(loaded.land().earthworks[0].rect, begun.envelope());
+    for (law, bank) in laws.iter().zip([begun, planned]) {
+        let site = loaded.people().polities[0].bank_site_of(*law);
+        let ground = site.expect("its site").envelope;
+        assert_eq!(ground, bank.envelope());
+        assert!(bank.inside_envelope(ground));
+    }
+    // Nothing else is touched.
+    assert_eq!(differing(&sim, &loaded), ["earth", "polity"]);
+    assert_eq!(loaded.land().ground, sim.land().ground);
+    // It takes earth now, as it never could.
+    let map = loaded.map().clone();
+    let land = loaded.land_mut_for_tests();
+    let dug = banks::place_from_borrow(&begun, &mut land.earthworks, &map, &mut land.ground, 0.11)
+        .expect("takes earth");
+    assert!(dug > 0.0);
+    sound_and_lives_on(loaded);
+}
+
+#[test]
+fn a_save_whose_pit_fell_short_by_its_visits_roundings_loads_set_right() {
+    let mut sim = fixture();
+    lay_by_visits_as_it_was(&mut sim);
+    let problems = sim.problems();
+    assert!(
+        problems.len() == 1 && problems[0].contains("its pit gave"),
+        "{problems:?}"
+    );
+    let (_dir, path) = saved(&mut sim);
+    let loaded = persist::load(&path, content()).expect("loads set right");
+    assert_eq!(loaded.banks_mended(), 1);
+    assert_eq!(differing(&sim, &loaded), ["earth"]);
+    let (was, is) = (sim.land(), loaded.land());
+    assert_eq!((&was.ground, &was.banks), (&is.ground, &is.banks));
+    assert_eq!(was.earthworks[0], is.earthworks[0], "the bank's own record");
+    let took = f64::from(is.earthworks[0].cut_m3) / is.banks[0].compacted_per_bank;
+    assert_eq!(is.earthworks[1].cut_m3, took as f32);
+    let short = took - f64::from(was.earthworks[1].cut_m3);
+    assert!((1e-3..0.05).contains(&short), "{short} m³");
+    sound_and_lives_on(loaded);
+}
+
+#[test]
+fn a_bank_out_by_more_than_roundings_is_still_refused() {
+    let mut like = fixture();
+    lay_by_visits_as_it_was(&mut like);
+    let whole = like.land().earthworks[0].rect;
+    let took =
+        f64::from(like.land().earthworks[0].cut_m3) / like.land().banks[0].compacted_per_bank;
+    type Spoil = fn(&mut civ_land::Land, RectCm, f64);
+    let spoils: [(&str, Spoil); 7] = [
+        ("two centimetres short on one side", |land, whole, _| {
+            land.earthworks[0].rect.w = whole.w - 2;
+        }),
+        ("laid two centimetres aside", |land, whole, _| {
+            land.earthworks[0].rect.x = whole.x + 2;
+        }),
+        // No rounding made it wider on one side while it left the foot out on the other.
+        ("laid one centimetre aside", |land, whole, _| {
+            land.earthworks[0].rect.x = whole.x + 1;
+        }),
+        // Roundings can add up to 0.1 m³ of this bank's 355.
+        ("short by a fifth of a cubic metre", |land, _, took| {
+            land.earthworks[1].cut_m3 = (took - 0.2) as f32;
+        }),
+        ("no earth from its pit", |land, _, _| {
+            land.earthworks[1].cut_m3 = 0.0;
+        }),
+        ("a pit that is a spoil heap", |land, _, _| {
+            land.earthworks[1].kind = EarthKind::Spoil;
+        }),
+        // Roundings, and a true fault beside them.
+        ("more washed off than was laid", |land, _, _| {
+            land.banks[0].sediment_m3 = 10_000.0;
+        }),
+    ];
+    let (_dir, path) = saved(&mut like);
+    for (what, spoil) in spoils {
+        let mut sim = persist::load(&path, content()).expect("loads set right");
+        spoil(sim.land_mut_for_tests(), whole, took);
+        let (_dir, path) = saved(&mut sim);
+        match persist::load(&path, content()) {
+            Err(persist::LoadError::Invalid(problems)) => {
+                assert!(problems[0].contains("invalid geometry, links"), "{what}");
+            }
+            Err(e) => panic!("{what}: refused for something else: {e}"),
+            Ok(_) => panic!("{what}: loaded"),
+        }
+    }
+}
+
+#[test]
+fn a_sound_bank_is_not_changed_by_loading() {
+    // As the fixture's; and with its pit's record half a litre short, which the check always
+    // forgave: it was sound, so it is as it was to the bit.
+    for short in [0.0_f32, 5e-4] {
+        let mut sim = fixture();
+        sim.land_mut_for_tests().earthworks[1].cut_m3 -= short;
+        assert_eq!(sim.problems(), Vec::<String>::new());
+        let (_dir, path) = saved(&mut sim);
+        let loaded = persist::load(&path, content()).expect("loads");
+        assert_eq!(loaded.banks_mended(), 0);
+        assert!(!loaded.is_dirty());
+        assert_eq!(differing(&sim, &loaded), Vec::<String>::new());
+    }
 }

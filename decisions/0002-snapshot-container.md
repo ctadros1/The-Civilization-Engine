@@ -59,6 +59,10 @@ The persistence research's main points:
    *Amended 2026-12-24:* the writer holds to the reader's limits and refuses what they do not allow
    before making any file; and the synced temp file is read back and checked in full **before** the
    rename, so a file that fails never has a generation's name (plan §9).
+   *Amended 2026-12-31:* the engine may add its own check there (`SaveDir::publish_checked`). The host
+   refuses a generation to a world that fails the kernel's own check, and of the autosaves kept one
+   has always been loaded back whole: `SaveDir::prune_sparing` never deletes the last such one for
+   one that was not (plan §9).
 
 4. **Section payloads (TCE-specific): FlatBuffers tables**, from `civ-schema/schema/tce_save.fbs`,
    with the same evolution rules as ADR-0001. Large rasters are split into tiles so that every

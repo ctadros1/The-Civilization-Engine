@@ -44,6 +44,7 @@ classed! {
         last_snapshot: own!(ReadByAll),
         generation: own!(ReadByAll),
         dirty: own!(ReadByAll),
+        banks_mended: own!(ReadByAll),
     }
 }
 

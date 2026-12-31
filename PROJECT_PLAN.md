@@ -14965,6 +14965,26 @@ siting and its words (steps 3 and 4) are **not** built.
   one unnamed type mended since in batch 1231a. *Making what is short, B08*: 555 scenes green and 8 red: two mended here,
   two of B05's, and four of its own, not traced yet (three of a gas engine's fuel over years, one of a
   neighbour's help with a first home).
+- **The chain on 8ee68be6 was red, and why (2026-12-31; `claude/release-mends`).** 28 scenes of 1,428 failed:
+  loans 14, duties and collectors 6, mending 3, buying elsewhere 2, wells 2, style 1. All 28 come from one
+  purposeful change, B06's trying (173cfef4): people now spend an hour of some days on it, so who sows first,
+  who crosses the river and where a home stands shift. With nobody trying the same build holds the old premises.
+  Nothing between f4cd1f99 and 8ee68be6 changed how families borrow or `days_to_harvest`. Each scene's premise
+  is set up again, no check loosened; two premises are now given and not lived for (kin already housed; what a
+  well is worth).
+  - *Do families still lend and offer spare tools?* Read on ordinary default villages of 40, nothing given, 550
+    days, the same thirteen worlds on f4cd1f99 and on the mended head: loans asked 44 and 43, refused none,
+    2,869 and 2,847 kg lent, most of the loans in August and September on both (35 and 33); homes with a tool on
+    offer 59.4 and 58.5 % (standard error of the difference 2.8); tools that changed hands 126 and 115 a world
+    (difference 11, standard error 11); food held a head the same within 1 %. So no rule stopped them. Not
+    shown: later years, larger towns and days lived by household.
+  - *Asked again by breaking the rules.* Twenty breaks of the kernel, at least one for each of the 28 scenes: 27
+    turned red (two, the refusal of help and the end of a closing, already at the checks of what the scene sets
+    up). The scene of builders who pass the build ages at noon stayed green with their ages read as of now,
+    since a save holds the morning's asks; it now works the asks out afresh and turns red.
+  - *Why one well saves so little.* With nobody trying, a household 195 m from the hearth begins it, for 3,170 h
+    of walking saved. Now that household lives 26 m from the hearth, where a well is not worth its work, and
+    another begins one, for 314 h. Homes moved, not the reckoning of a well.
 - **Owed before promotion:** the chain, the paired dashboard against 1224d, Gate C and the fifty-year pair by
   household for what a day has once.
 

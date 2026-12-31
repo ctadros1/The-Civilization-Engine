@@ -267,7 +267,7 @@ impl Population {
         }
         let need = x.members.len() as f64 * h.daily_kcal_per_person;
         let stores = stores_now(x, now, params, goods);
-        let food = stock_kcal(&stores, goods);
+        let food = self.food_with_herd(ctx, x, &stores, stock_kcal(&stores, goods));
         let seed = reserve_food_kcal(&stores, goods);
         let worn = || {
             x.members

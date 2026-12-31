@@ -753,6 +753,29 @@ fn add_family(
             *kg += want;
         }
     }
+    // And the beasts a founding family drives in, where its world's start brings some (slice
+    // B20d), and as much less other food as they would be, killed. Those who come later bring
+    // none.
+    if matches!(origin, Origin::Founder) {
+        let goods = &ctx.catalog.goods;
+        let mut kcal = 0.0;
+        for (g, heads) in crate::beasts::brought_by(ctx.seed, hh_id.get(), &params.band.beasts) {
+            let meat = goods.get(g).and_then(|d| d.beast).map(|b| b.meat);
+            let (Some(meat), Some(held)) = (meat, stores.get_mut(g)) else {
+                continue;
+            };
+            *held += f64::from(heads);
+            let of = meat.good.and_then(|m| goods.get(m));
+            kcal += f64::from(heads) * meat.kg * of.map_or(0.0, |d| d.kcal_per_kg);
+        }
+        if let (Some(d), Some(food)) = (
+            goods.get(params.band.provisions_good),
+            stores.get_mut(params.band.provisions_good),
+        ) && d.kcal_per_kg > 0.0
+        {
+            *food -= (kcal / d.kcal_per_kg).min(*food * crate::beasts::MOST_OFF_PROVISIONS);
+        }
+    }
     let mut flows = crate::person::Flows::default();
     for (g, kg) in stores.iter().enumerate() {
         flows.add(crate::person::Flow::Brought, g, *kg);
@@ -1815,6 +1838,7 @@ pub(crate) mod tests {
                 site_w_slope_per_pct: 0.5,
                 site_w_flood: 3.0,
                 site_flood_hand_m: 1.5,
+                beasts: Vec::new(),
             },
             mortality: crate::demography::tests::mortality(),
             fertility: crate::demography::tests::fertility(),

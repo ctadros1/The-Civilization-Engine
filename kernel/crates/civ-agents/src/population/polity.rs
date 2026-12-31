@@ -2232,7 +2232,8 @@ impl Population {
                     })
                     .sum()
             });
-        let held = stock_kcal(&stores_now(x, now, params, goods), goods) + kept;
+        let stores = stores_now(x, now, params, goods);
+        let held = self.food_with_herd(ctx, x, &stores, stock_kcal(&stores, goods)) + kept;
         let harvest = farm::Crops::of(ctx.catalog, params).map_or(0.0, |crops| {
             let fields = self.fields_of(ctx.land, household);
             farm::expected_harvest_kcal(&crops, fields, now.day_index())
@@ -2281,7 +2282,8 @@ impl Population {
             return false;
         };
         let need = x.members.len() as f64 * params.household.daily_kcal_per_person;
-        let days = stock_kcal(&stores_now(x, now, params, goods), goods) / need.max(1.0);
+        let stores = stores_now(x, now, params, goods);
+        let days = self.food_with_herd(ctx, x, &stores, stock_kcal(&stores, goods)) / need.max(1.0);
         let to_harvest = farm::Crops::of(ctx.catalog, params).map_or(0.0, |crops| {
             farm::days_to_harvest(&crops, self.fields_of(ctx.land, household), now.day_index())
         });
@@ -7254,7 +7256,8 @@ impl Population {
             return;
         };
         let need = t.members.len() as f64 * params.household.daily_kcal_per_person;
-        let held = stock_kcal(&stores_now(t, now, params, goods), goods);
+        let stores = stores_now(t, now, params, goods);
+        let held = self.food_with_herd(ctx, t, &stores, stock_kcal(&stores, goods));
         // Relief by favour (M7c slice BY): a low store's keeper passes over one they regard too
         // little, who holds it against them.
         match self.keeper_favours(ctx, pi, to) {

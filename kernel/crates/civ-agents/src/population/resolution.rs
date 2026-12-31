@@ -252,7 +252,7 @@ fn work_place(c: &decide::Candidate, home: (f32, f32)) -> (f32, f32) {
 
 /// Behaviours a household-resolved day shares hours among (slice DG): the rest wait for slice DH
 /// or are not taken while household-resolved (ADR-0032 §2).
-const SHARED: [Behavior; 37] = [
+const SHARED: [Behavior; 38] = [
     Behavior::Gather,
     Behavior::Farm,
     Behavior::Build,
@@ -281,6 +281,7 @@ const SHARED: [Behavior; 37] = [
     Behavior::Rounds,
     Behavior::Midden,
     Behavior::Tend,
+    Behavior::Herd,
     Behavior::Call,
     Behavior::Teach,
     Behavior::Study,
@@ -313,7 +314,7 @@ pub const NOT_TAKEN: [Behavior; 9] = [
 
 /// Behaviours taken at most once a day: a claim on someone else's goods or work, a round of the
 /// watch, coming to a gathering, poll or petition, or a session of trying.
-const ONCE: [Behavior; 17] = [
+const ONCE: [Behavior; 18] = [
     Behavior::Ask,
     Behavior::Trade,
     Behavior::Hire,
@@ -322,6 +323,7 @@ const ONCE: [Behavior; 17] = [
     Behavior::Light,
     Behavior::Rounds,
     Behavior::Midden,
+    Behavior::Herd,
     Behavior::Call,
     Behavior::Teach,
     Behavior::Study,
@@ -348,6 +350,7 @@ fn kept_among(b: Behavior) -> Option<bool> {
         | Behavior::Make
         | Behavior::Try
         | Behavior::Tend
+        | Behavior::Herd
         | Behavior::Teach
         | Behavior::Write
         | Behavior::Read => Some(false),
@@ -1783,6 +1786,7 @@ mod tests {
             Behavior::Make,
             Behavior::Try,
             Behavior::Tend,
+            Behavior::Herd,
             Behavior::Teach,
             Behavior::Write,
             Behavior::Read,

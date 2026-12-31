@@ -257,12 +257,15 @@ fn stock_anchor(anchor: f64, spare_years: f64, response: f64) -> f64 {
 /// Whether a household offers what it holds of good `d` beyond what it keeps: a tool that can be
 /// carried away, food not kept back for sowing, materials and stores (pots), and fuel beyond its
 /// hearth's days (§8 17, fifth; research 08-16 §1.4: fuel is a household necessity and an input,
-/// bought as food is).
+/// bought as food is). Beasts are not sold yet (slice B20d): a market deals in loads a person
+/// carries, by the kilogram, and a beast is neither, so a family without any gets one only by
+/// marriage, by being taken in, or as an heir.
 pub(crate) fn can_offer(d: &GoodDef) -> bool {
     match d.purpose {
         GoodUse::Tool => !d.tool.as_ref().is_some_and(|t| t.fixed),
         GoodUse::Food => !d.kept_back(),
         GoodUse::Material | GoodUse::Store | GoodUse::Fuel => true,
+        GoodUse::Beast => false,
     }
 }
 
@@ -748,6 +751,7 @@ impl Population {
         };
         let mut costs = value::own_costs_turned(catalog, &pace, &by, &gathered, &grown);
         self.price_food_by_energy((catalog, params, land_params), hh, &mut costs);
+        self.price_beasts((catalog, params), hh, &mut costs);
         costs
     }
 
@@ -958,7 +962,11 @@ impl Population {
             }
             // And what its workshops burn (§8 18, eighth).
             keep[g] += works[g];
-            if d.purpose != GoodUse::Food || d.kept_back() {
+            // Its beasts it keeps, all of them, and asks for none: they are not traded (slice
+            // B20d).
+            if d.purpose == GoodUse::Beast {
+                keep[g] = held(g);
+            } else if d.purpose != GoodUse::Food || d.kept_back() {
                 want[g] = if keep[g] <= 0.0 {
                     0.0
                 } else if held(g) < keep[g] {

@@ -255,6 +255,7 @@ impl Population {
                 "wants",
                 "want_banks",
                 "mill_weighed",
+                "pasture",
             ],
         ),
         (
@@ -358,6 +359,7 @@ impl Population {
             "the day's drives and what is only measured",
             &[
                 "drive_days",
+                "beasts",
                 "ovens",
                 "vehicles_left",
                 "practice",

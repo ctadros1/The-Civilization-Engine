@@ -167,6 +167,9 @@ struct Holding {
     /// Water it holds, litres.
     water_l: f64,
     members: usize,
+    /// What its beasts would feed it killed, kcal (slice B20d): food it has wherever it goes, as
+    /// they walk with it, but none on the way, as they are killed only where they are kept.
+    herd_kcal: f64,
 }
 
 /// What a household believes of a settlement it weighs, beyond the share fed: what its hosts
@@ -637,7 +640,8 @@ impl Population {
                     .count(),
             )
         });
-        let own_short = stock_kcal(&holding.stores, &ctx.catalog.goods) < need_day;
+        let own_short =
+            stock_kcal(&holding.stores, &ctx.catalog.goods) + holding.herd_kcal < need_day;
         let mut heard_here: Vec<PermanentId> = going
             .iter()
             .filter(|g| g.from_here)
@@ -1060,7 +1064,7 @@ impl Population {
         // motor cart's fuel; then food in hand, densest first, up to the walk's and the horizon's
         // need; then everything else, seed among it, by worth a kilogram, dearest first.
         let stores = &holding.stores;
-        let mut kept = vec![0.0; stores.len()];
+        let mut kept = beasts_walk(&ctx.catalog.goods, stores);
         for (g, kg) in pulling.iter().filter_map(|p| p.2) {
             if let Some(&held) = stores.get(g) {
                 kept[g] += kg.min(held - kept[g]).max(0.0);
@@ -1142,7 +1146,7 @@ impl Population {
         // Coverage, at the belief's mean and at its pessimistic reading, each times the room
         // believed there for its gap (the destination-crowding calculation §2.2); the walk's food
         // is charged once, here (brief §3.3).
-        let own = (carried_kcal + walk_seed - walk_kcal) / need;
+        let own = (carried_kcal + walk_seed + holding.herd_kcal - walk_kcal) / need;
         let r_d = crowding.map_or(1.0, |(spare, claimants)| {
             crate::giving_up::room(spare, claimants, (1.0 - own).max(0.0) * need)
         });
@@ -1295,6 +1299,7 @@ impl Population {
                 kcal_per_h: 0.0,
                 water_l: 0.0,
                 members: 0,
+                herd_kcal: 0.0,
             };
         };
         let members = x.members.len();
@@ -1329,7 +1334,9 @@ impl Population {
             })
             .fold(0.0, f64::max);
         let water_day = members as f64 * x.water_use(&params.household);
+        let herd_kcal = self.herd_kcal(ctx.catalog, params, x, &stores);
         Holding {
+            herd_kcal,
             food,
             stores,
             in_hand,
@@ -1633,7 +1640,7 @@ impl Population {
         };
         let costs = self.own_costs_of(ctx, x);
         let stores: Vec<f64> = x.stores.iter().map(|&kg| kg.max(0.0)).collect();
-        let mut kept = vec![0.0; stores.len()];
+        let mut kept = beasts_walk(goods, &stores);
         // A driven motor cart's fuel for the trip first: it goes in the cart and is burnt there.
         for &(g, kg) in fuel {
             if let Some(&held) = stores.get(g) {
@@ -2159,7 +2166,7 @@ fn seed_variants(
         if collapses {
             return Err(ScreenFail::Collapse);
         }
-        let own = (carried - walk_kcal + crop) / need;
+        let own = (carried - walk_kcal + crop + holding.herd_kcal) / need;
         let r_d = crowding.map_or(1.0, |(spare, claimants)| {
             crate::giving_up::room(spare, claimants, (1.0 - own).max(0.0) * need)
         });
@@ -2186,6 +2193,21 @@ fn seed_variants(
         plan(carried_kcal, crop_kcal, left, night.stay[1]),
         plan(carried_kcal + walk_seed, 0.0, left, night.stay[2]),
     ]
+}
+
+/// What a move keeps of `stores` before anything is loaded: its beasts, all of them, as they walk
+/// and take no room in any load (slice B20d); nothing of any other good.
+fn beasts_walk(goods: &[crate::params::GoodDef], stores: &[f64]) -> Vec<f64> {
+    let walks = |g: usize| {
+        goods
+            .get(g)
+            .is_some_and(|d| d.purpose == crate::params::GoodUse::Beast)
+    };
+    stores
+        .iter()
+        .enumerate()
+        .map(|(g, &heads)| if walks(g) { heads } else { 0.0 })
+        .collect()
 }
 
 /// Whether good `d` is seed: of purpose food and kept back.

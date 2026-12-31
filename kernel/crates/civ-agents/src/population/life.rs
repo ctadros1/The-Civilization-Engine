@@ -794,7 +794,8 @@ impl Population {
                 continue;
             }
             let need = x.members.len() as f64 * h.daily_kcal_per_person;
-            let food = stock_kcal(&stores_now(x, now, params, goods), goods);
+            let stores = stores_now(x, now, params, goods);
+            let food = self.food_with_herd(ctx, x, &stores, stock_kcal(&stores, goods));
             // The hazard's door: out of food, and its members worn into their reserve.
             let hungry = food < need && {
                 let worn: f64 = x
@@ -928,7 +929,8 @@ impl Population {
         for x in homes {
             out.0 += self.spare_food_of(ctx, x);
             let need = x.members.len() as f64 * params.household.daily_kcal_per_person;
-            if stock_kcal(&stores_now(x, now, params, goods), goods) < need {
+            let stores = stores_now(x, now, params, goods);
+            if self.food_with_herd(ctx, x, &stores, stock_kcal(&stores, goods)) < need {
                 out.1 += 1;
             }
         }
@@ -1556,7 +1558,9 @@ impl Population {
         }
         let x = self.household(w.household)?;
         let eaten = x.members.len().max(1) as f64 * params.household.daily_kcal_per_person;
-        let held = stock_kcal(&stores_now(x, now, params, &catalog.goods), &catalog.goods);
+        let stores = stores_now(x, now, params, &catalog.goods);
+        let held =
+            stock_kcal(&stores, &catalog.goods) + self.herd_kcal(catalog, params, x, &stores);
         let food_days = held / eaten.max(1.0);
         // Where nothing is grown, food is wanted for the year round.
         let wait_days = farm::Crops::of(catalog, params)
@@ -2020,8 +2024,14 @@ impl Population {
                         from,
                         to,
                         good: g,
-                        amount: kg * share,
+                        // Beasts go whole, as near their share as whole ones come (slice B20d).
+                        amount: if goods[g].purpose == GoodUse::Beast {
+                            crate::beasts::share_of(kg, share)
+                        } else {
+                            kg * share
+                        },
                     })
+                    .filter(|leg| leg.amount > 0.0)
                     .collect()
             })
             .unwrap_or_default();

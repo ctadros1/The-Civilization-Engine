@@ -140,6 +140,16 @@ impl Tallies {
             .sum()
     }
 
+    /// The days looked at so far in the season day `day` lies in, and the hours of activity `def`
+    /// given in it: nought of both before its first look and its first hour (slice B20d).
+    pub fn this_season(&self, day: i64, def: u16) -> (i64, f64) {
+        if season_of(day) != self.season {
+            return (0, 0.0);
+        }
+        let hours = get(&self.now.hours, def).map_or(0.0, f64::from);
+        (LOOK_DAYS * i64::from(self.now.looks), hours)
+    }
+
     /// Hours of work of every kind.
     pub fn hours(&self, day: i64) -> f64 {
         self.read(day)

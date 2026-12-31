@@ -16,13 +16,15 @@ function isTool(good: GoodInfo | undefined): boolean {
   return good?.purpose === "tool";
 }
 
-/** An amount of a good: "1 sickle", "0.8 hoes", "12 kg grain". */
+/** An amount of a good: "1 sickle", "0.8 hoes", "3.4 cattle" (beasts are counted in heads), "12 kg
+ * grain". */
 export function amountText(good: GoodInfo | undefined, units: number): string {
   const name = good ? good.name.toLowerCase() : "a good no longer known";
   if (isTool(good)) {
     if (Math.abs(units - 1) < 0.05) return `1 ${name}`;
     return `${units.toFixed(1)} ${name}s`;
   }
+  if (good?.purpose === "beast") return `${units.toFixed(1)} ${name}`;
   return `${formatKg(units)} ${name}`;
 }
 

@@ -144,7 +144,8 @@ impl Population {
             };
             let settlement = x.settlement;
             let need_day = x.members.len() as f64 * params.household.daily_kcal_per_person;
-            let held = stock_kcal(&stores_now(x, now, params, goods), goods);
+            let stores = stores_now(x, now, params, goods);
+            let held = self.food_with_herd(ctx, x, &stores, stock_kcal(&stores, goods));
             // A household with no field brings in no harvest to repay from.
             let mut fields = self.fields_of(ctx.land, id).peekable();
             if fields.peek().is_none() {
@@ -476,7 +477,8 @@ impl Population {
             );
             if c.answer.is_none() {
                 let held = self.household(c.debtor).map_or(0.0, |x| {
-                    stock_kcal(&stores_now(x, now, params, goods), goods)
+                    let stores = stores_now(x, now, params, goods);
+                    self.food_with_herd(ctx, x, &stores, stock_kcal(&stores, goods))
                 });
                 let regard = match elders {
                     (Some(a), Some(b)) => self.ties.regard(b, a, day, &params.ties),

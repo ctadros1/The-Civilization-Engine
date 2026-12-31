@@ -105,6 +105,8 @@ pub struct Facts {
     /// Where they would carry their household's midden from the water, if a law they know asks
     /// it and it was not carried lately (M10c slice EE, third part).
     pub midden: Option<WatchFacts>,
+    /// The care their household's beasts are still owed, if it has any (slice B20d).
+    pub herd: Option<HerdFacts>,
     /// A payment an agreement owes that they are to carry, set aside and waiting, if they can
     /// walk it there and back in the day (M5c slice AV).
     pub carry: Option<CarryFacts>,
@@ -188,6 +190,14 @@ pub struct TendFacts {
     pub walk_min: f64,
     /// The sickhouse, where it is there they would tend (M10c slice EE, fourth part).
     pub sickhouse: Option<PermanentId>,
+}
+
+/// Care owed to a household's beasts (slice B20d): how much, as a share of the most that is ever
+/// owed, a week's; and the hours of it one of the household gives at a turn.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HerdFacts {
+    pub owed: f64,
+    pub turn_h: f64,
 }
 
 /// A carer a household short of care would call (M10c slice DZ, second part; ADR-0035 §2): the
@@ -1337,6 +1347,10 @@ pub fn candidates(
         if def.behavior == Behavior::Midden && f.midden.is_none() {
             continue;
         }
+        // And seeing to beasts to those whose household has some that are owed care (slice B20d).
+        if def.behavior == Behavior::Herd && f.herd.is_none() {
+            continue;
+        }
         if f.age < def.min_age_years {
             excluded.push((id, Reason::TooYoung));
             continue;
@@ -1636,7 +1650,9 @@ pub fn candidates(
                             }
                         }
                     }
-                    GoodUse::Material | GoodUse::Tool | GoodUse::Store => {
+                    // No land gives beasts (slice B20d): gathered, they would be wanted as a
+                    // material is, for what needs them, which nothing does.
+                    GoodUse::Material | GoodUse::Tool | GoodUse::Store | GoodUse::Beast => {
                         let selling = patch.picks && patch.sale_kg > 0.0 && patch.sale_share > 0.0;
                         if patch.need_kg <= 0.0 && patch.tool_need_kg <= 0.0 && !selling {
                             excluded.push((id, Reason::NotNeeded));
@@ -2852,6 +2868,30 @@ pub fn candidates(
                 steps.push(work);
                 out.push(finish(id, Target::Home, terms, steps));
             }
+            Behavior::Herd => {
+                // A turn at the household's beasts, at home (slice B20d): work that keeps the
+                // household fed, as field work is, the more of it is owed; less its effort.
+                let Some(h) = f.herd else {
+                    continue;
+                };
+                let minutes =
+                    session_minutes(def, f64::from(def.max_minutes), h.turn_h * 60.0).round();
+                term(
+                    &mut terms,
+                    Reason::UsefulWork,
+                    w.w_farm * h.owed.clamp(0.0, 1.0),
+                );
+                term(
+                    &mut terms,
+                    Reason::Effort,
+                    -w.w_effort * (def.par - 1.0).max(0.0) * (minutes / 60.0) * f.sleep_pressure,
+                );
+                let mut steps = walk_home_first(f);
+                steps.push(Step::Work {
+                    minutes: minutes.max(1.0) as u32,
+                });
+                out.push(finish(id, Target::Home, terms, steps));
+            }
             Behavior::Teach => {
                 // A session at home for those enrolled (M10c slice EB, second part).
                 let Some(t) = f.teach else {
@@ -3408,6 +3448,7 @@ mod tests {
             light: None,
             rounds: None,
             midden: None,
+            herd: None,
             carry: None,
             crossing: None,
             well: None,

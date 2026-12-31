@@ -797,7 +797,8 @@ impl Population {
             return;
         }
         let need = t.members.len() as f64 * params.household.daily_kcal_per_person;
-        let held = stock_kcal(&stores_now(t, now, params, goods), goods);
+        let stores = stores_now(t, now, params, goods);
+        let held = self.food_with_herd(ctx, t, &stores, stock_kcal(&stores, goods));
         let mut want = (params.faction.aid_days * need)
             .min(params.household.food_target_days * need - held)
             .max(0.0);

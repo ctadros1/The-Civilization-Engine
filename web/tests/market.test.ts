@@ -37,6 +37,7 @@ describe("market words", () => {
     expect(amountText(GOODS[2], 1)).toBe("1 sickle");
     expect(amountText(GOODS[3], 0.8)).toBe("0.8 hoes");
     expect(amountText(GOODS[0], 12.4)).toBe("12 kg grain");
+    expect(amountText(good("Sheep and goats", "beast"), 3.44)).toBe("3.4 sheep and goats");
     expect(amountText(undefined, 2)).toContain("no longer known");
   });
 

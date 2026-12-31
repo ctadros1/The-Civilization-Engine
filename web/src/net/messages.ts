@@ -24,7 +24,7 @@ export interface GoodInfo {
   id: string;
   /** "Meat" */
   name: string;
-  /** "food", "fuel", "material" or "tool" */
+  /** "food", "fuel", "material", "tool", "store" or "beast" (counted in heads) */
   purpose: string;
   /** Food energy, kcal per kilogram (0 for fuel). */
   kcalPerKg: number;

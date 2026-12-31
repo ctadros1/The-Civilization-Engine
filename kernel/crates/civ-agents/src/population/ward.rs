@@ -128,6 +128,8 @@ classed! {
         practice: own!(Count),
         levels: own!(Place, "the hours of a craft; a move joins two places' at midnight"),
         mill_weighed: own!(Household, "told on its page; not saved"),
+        beasts: own!(Count),
+        pasture: own!(Derived),
         ovens: own!(Count),
         vehicles_left: own!(Count),
         handled_probe: own!(Count),

@@ -41,6 +41,7 @@ use crate::person::{
 };
 
 mod apart;
+pub mod beasts;
 mod better;
 mod boating;
 mod bottlenecks;
@@ -1037,6 +1038,11 @@ pub struct Population {
     /// What came of each household's last weighing of a mill of its own, for its page and the
     /// readings (not saved, read by no decision; slice B29).
     pub mill_weighed: BTreeMap<PermanentId, MillWeighed>,
+    /// What beasts have eaten, given and asked (counters, not saved; slice B20d).
+    pub beasts: beasts::HerdCount,
+    /// Which settlement's herds graze which ground, derived from the settlements lived in (not
+    /// saved; slice B20d).
+    pub(crate) pasture: beasts::Pasture,
     /// Households' waits for an oven and the keep holding back its fuel (counters, not saved;
     /// `docs/briefs/cooking-fuel.md` §3.6 (a)'s count).
     pub ovens: OvenCount,
@@ -5932,6 +5938,7 @@ impl Population {
             light: self.light_facts(ctx, p.id, &hh, dark),
             rounds: self.rounds_facts(ctx, p.id, &hh, dark),
             midden: self.midden_facts(ctx, p.id, &hh, dark),
+            herd: self.herd_facts(ctx, &hh),
             carry: self.carry_facts(ctx, p.id, field_key, dark),
             crossing: self.crossing_facts(ctx, &hh, p.id, field_key, dark),
             well: self.well_facts(ctx, &hh, p.id, dark),
@@ -6633,12 +6640,12 @@ impl Population {
                 GoodUse::Fuel => {
                     held * crate::params::fuel_ratio(goods, res.good) / household_fuel_day.max(1e-6)
                 }
-                GoodUse::Material | GoodUse::Tool | GoodUse::Store => 0.0,
+                GoodUse::Material | GoodUse::Tool | GoodUse::Store | GoodUse::Beast => 0.0,
             };
             // A material is worth bringing only toward what the household is building, or the
             // tools it lacks.
             let (need_kg, urgency) = match good.purpose {
-                GoodUse::Material | GoodUse::Tool | GoodUse::Store => (
+                GoodUse::Material | GoodUse::Tool | GoodUse::Store | GoodUse::Beast => (
                     build_need.get(res.good).copied().unwrap_or(0.0),
                     build_urgency,
                 ),
@@ -8449,6 +8456,7 @@ impl Population {
                 | Behavior::Make
                 | Behavior::Try
                 | Behavior::Tend
+                | Behavior::Herd
                 | Behavior::Teach
                 | Behavior::Write
                 | Behavior::Read,
@@ -11159,6 +11167,9 @@ impl Population {
         laps::lap("index_fields");
         self.look_at_households(ctx);
         laps::lap("look_at_households");
+        // The beasts of the households looked at live the week that ends tonight (slice B20d).
+        self.beasts_day(ctx);
+        laps::lap("beasts_day");
         // Those out for hire on a field, found afresh, letting go of those no longer.
         self.hired_hands = None;
         self.index_hired(ctx);
@@ -12200,6 +12211,7 @@ mod tests {
             holder: None,
             telegraph: None,
             lift: None,
+            beast: None,
             money: None,
             id: id.into(),
             name: id.into(),

@@ -1742,10 +1742,17 @@ export function bindUi(store: Store, actions: Actions): void {
       );
       const goods = welcome?.goods ?? [];
       const stored = p.stores
-        .filter((s) => goods[s.good]?.purpose !== "tool" && s.kg >= 0.5)
+        .filter((s) => !["tool", "beast"].includes(goods[s.good]?.purpose ?? "") && s.kg >= 0.5)
         .map((s) => `${goods[s.good]?.name ?? "?"} ${formatKg(s.kg)}`);
       if (stored.length > 0) {
         needs.append(el("dt", { text: "Stores" }), el("dd", { text: stored.join(" · ") }));
+      }
+      // Beasts are counted in heads (slice B20d).
+      const beasts = p.stores
+        .filter((s) => goods[s.good]?.purpose === "beast" && s.kg > 0)
+        .map((s) => amountText(goods[s.good], s.kg));
+      if (beasts.length > 0) {
+        needs.append(el("dt", { text: "Beasts" }), el("dd", { text: beasts.join(" · ") }));
       }
       const tools = p.stores
         .filter((s) => goods[s.good]?.purpose === "tool" && s.kg >= 0.01)

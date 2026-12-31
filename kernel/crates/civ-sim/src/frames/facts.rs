@@ -576,7 +576,41 @@ fn household_rows(sim: &Sim, h: &Household) -> Vec<Row> {
     rows.extend(machines_row(&look::machines_of(sim, h.id)));
     rows.extend(drive_rows(sim, h.id));
     rows.extend(mill_row(sim, h));
+    rows.extend(beasts_row(sim, &[h]));
     rows
+}
+
+/// The beasts households `homes` keep, as a row, and whether they are looked after (slice B20d);
+/// nothing for homes with none.
+fn beasts_row(sim: &Sim, homes: &[&Household]) -> Option<Row> {
+    let goods = &sim.rules.catalog.goods;
+    // Beasts neither spoil nor burn, so a store not brought up to now counts them right.
+    let heads: Vec<String> = goods
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| d.beast.is_some())
+        .filter_map(|(g, d)| {
+            let n: f64 = homes.iter().filter_map(|h| h.stores.get(g)).sum();
+            (n > 0.0).then(|| format!("{n:.1} {}", d.name.to_lowercase()))
+        })
+        .collect();
+    if heads.is_empty() {
+        return None;
+    }
+    let day = sim.now().day_index();
+    let hours: f64 = homes
+        .iter()
+        .map(|h| sim.people.herd_hours(&sim.rules.catalog, h, day))
+        .sum();
+    Some(Row {
+        key: "beasts".to_owned(),
+        label: "Beasts".to_owned(),
+        value: and_list(&heads.iter().map(String::as_str).collect::<Vec<_>>()),
+        unit: String::new(),
+        why: format!(
+            "heads of a herd of all ages, so a part of one is a young one; about {hours:.0} hours of care this season and last"
+        ),
+    })
 }
 
 /// What settlement `s` has become quicker at by practice (slice B14a), a row for each craft of
@@ -661,6 +695,7 @@ fn settlement_rows(sim: &Sim, s: PermanentId) -> Vec<Row> {
     ];
     rows.extend(want_rows(sim, &homes));
     rows.extend(craft_rows(sim, s));
+    rows.extend(beasts_row(sim, &homes));
     rows
 }
 

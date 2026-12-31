@@ -45,7 +45,8 @@ impl Population {
             return 0.0;
         };
         let need = x.members.len().max(1) as f64 * params.household.daily_kcal_per_person;
-        let held = stock_kcal(&stores_now(x, now, params, goods), goods);
+        let stores = stores_now(x, now, params, goods);
+        let held = self.food_with_herd(ctx, x, &stores, stock_kcal(&stores, goods));
         let sheltered = self.polity_sheltered(pi);
         self.polities[pi].settle_stores(now, goods, sheltered);
         let store = stock_kcal(&self.polities[pi].stores, goods);

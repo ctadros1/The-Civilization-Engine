@@ -2001,3 +2001,36 @@ fn a_save_of_before_what_each_held_was_kept_loads_mid_raid_and_ends_as_it_would_
     let again = saved_and_loaded(&mut loaded);
     assert_eq!(clashes(&again), met);
 }
+
+#[test]
+fn a_household_with_one_metal_axe_fields_one_axe_and_it_lands_no_more_blows() {
+    use civ_agents::war::{Arms, Holding, kits};
+    let rules = content();
+    let (goods, fight) = (&rules.catalog.goods, &rules.people.params.bands.fight);
+    let good = |id: &str| goods.iter().position(|g| g.id == id).expect("a good");
+    let one = |id: &str| {
+        let mut stores = vec![0.0; goods.len()];
+        stores[good(id)] = 1.0;
+        kits(goods, &stores, 3)
+    };
+    let arms = |id: &str| -> Vec<Arms> {
+        let took = one(id);
+        took.iter().map(|&k| Arms::of(goods, k, fight)).collect()
+    };
+    let stone = arms("core:good/axe");
+    assert_eq!(
+        stone.iter().map(|a| a.lands).collect::<Vec<_>>(),
+        [0.06, 0.03, 0.03]
+    );
+    for id in ["core:good/copper_axe", "core:good/iron_axe"] {
+        let took = one(id);
+        let held: Vec<Option<usize>> = took.iter().map(|k| k.holds.map(usize::from)).collect();
+        assert_eq!(
+            held,
+            [Some(good(id)), None, None],
+            "{id}: one axe, one each"
+        );
+        assert_eq!(Holding::of(goods, held[0]), Holding::Axe, "{id}");
+        assert_eq!(arms(id), stone, "{id}: an axe, and no better");
+    }
+}

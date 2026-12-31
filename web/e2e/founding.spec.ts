@@ -182,9 +182,9 @@ test("a labelled scenario fills in its bands and its world says what it is where
     await start.selectOption("");
     await expect(page.locator("#nw-start-mark")).toBeHidden();
     await expect(groups).toHaveValue("");
-    await groups.fill("20, 20");
+    await groups.fill("30, 30");
     await start.selectOption({ label: "Mill town" });
-    await expect(groups).toHaveValue("20, 20");
+    await expect(groups).toHaveValue("30, 30");
     if (shots) await page.locator("#new-world-dialog").screenshot({ path: `${shots}/scenario-dialog.png` });
     await page.getByLabel("Name").fill("Mill Valley");
     await page.getByLabel("Size").selectOption("512");

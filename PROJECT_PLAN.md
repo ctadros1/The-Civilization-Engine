@@ -15154,7 +15154,9 @@ refused), the wire **1.126**, the content API **257** (256 is other work's).
 [mill-and-scale-prep.md](docs/briefs/mill-and-scale-prep.md) was followed). Compiled, run and doubted on 2026-12-31:
 it compiled as written but for two lints; clippy, the lib tests and the slice's own scenes are green, each scene seen red with its rule broken.** Of 162 scenes
 that touch it two are red, both the base's own and already mended in batch 1231b (`78a771bd`, `a08e1c70`). The page type-checks
-and its 345 unit tests pass. Numbers taken: save **244**, wire **1.128** (1.127 is other work's), content API **258**.
+and its 345 unit tests pass, as do the four browser tests of founding (one typed groups of 20 where a group has at least 30;
+the test was mended, not the page). One host test is red, `a_run_to_a_time_passed_by_an_accelerated_day`, on batch 1231b at the
+same line too, and mended there (`9b43dfb6`). Numbers taken: save **244**, wire **1.128** (1.127 is other work's), content API **258**.
 - **A start may have an `[equipped]` table**, which makes it a labelled scenario: homes by program, a household's water mill,
   food in store, days of ready food, and which bands have what. The validator takes only what exists, what somebody the
   start brings can build or work, what the kernel can stand, and no more days of food than any founders bring.

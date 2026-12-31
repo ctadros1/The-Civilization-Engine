@@ -15152,9 +15152,8 @@ refused), the wire **1.126**, the content API **257** (256 is other work's).
 ---
 
 **Live scale, slice L08, the people in view asked for (2026-12-30, on `claude/people-in-view`, from
-`b01b70af`; [live-scale-slices.md](docs/briefs/live-scale-slices.md), L08). Written; nothing was run: not
-compiled, no test, no scene, no page opened. Only `rustfmt --check` and the schema check were.** Wire 1.126
-→ 1.127, additive. No save or content change, and lives should not change: nothing here is read by the
+`b01b70af`; [live-scale-slices.md](docs/briefs/live-scale-slices.md), L08). Compiled and tested here on small worlds; never
+yet run with more than 5,000 people, and no time measured.** Wire 1.126 → 1.127, additive. No save or content change, and lives should not change: nothing here is read by the
 simulation (§9, "The people in view are asked for").
 
 - **What a viewer sees:** up to 5,000 people, what it saw before. Beyond, the page asks for the people of
@@ -15172,7 +15171,7 @@ simulation (§9, "The people in view are asked for").
   takes; an answer for a view left behind or another world is dropped and the present view asked for. While it
   has not been told of a person or a household it says nothing of them, never that they are gone. A host that
   knows no such question is not asked again.
-- **Tests written:** `view::` (scenes: a rectangle's people equal the full list cut to it, in detail, by
+- **Tests:** `view::` (scenes: a rectangle's people equal the full list cut to it, in detail, by
   household and at Max, and the list is byte for byte the old one; a world looked at saves the same as one not),
   unit tests of the sample, the counts and the named; in the host, a view asked for during a midnight, two
   viewers and one walk, the list cut only above 5,000 and only when asked; an older client and a spectator over
@@ -15180,7 +15179,23 @@ simulation (§9, "The people in view are asked for").
 - **The bench:** `bench_live` ends with a line `VIEW`: the walk's time and its rows' bytes, a snapshot's list
   whole and cut, and an answer of 10,000. The publish times it tells no longer hold the encoding of the
   people, which is the connections' now: compare them with older ones knowing that.
-- **Owed first:** a compile, clippy, the tests above; then `VIEW` at 20,000 people, base and head side by side.
+- **Run by the second reader (2026-12-31):** clippy with warnings denied; the tests above; `ws`, the C interface,
+  `snapshots::`, `observation::` and `roundtrip::` (all but the count of a save's sections, which batch 1231b mends);
+  thirteen of `resolution::`, stopped for time; the page's own tests, and the browser tests `in-view`, `people`,
+  `observer` and `viewers`. The host's other tests of its engine pass; its dashboard and report tests were not run to
+  their end. With the sample set to five for one run, a page left to itself asked, was then sent five, still drew
+  everybody in view and opened somebody outside the five.
+- **Found and mended:** it did not compile, for a payload's builder cannot be copied: a snapshot's facts are kept as
+  the bytes written and laid at the end of each payload. Households asked after were each looked for among everybody;
+  now all in one pass. In a world that stands still a view zoomed into kept the count of the wide one; it is now asked
+  for by itself. Nothing tested which list a connection is sent above 5,000. And one test of the batch was red without
+  this slice's doing: a speed chosen during an Accelerated day now waits for all of its midnight's work, the month's too
+  (`3c58eb67`), so the test's premise is stated as it now is.
+- **Broken on purpose, each red and taken out again:** an old client sent the cut list; two walks a publish; an answer
+  read from the present and not the last rows; a count of those sent for all who are there; people of a place lived by
+  household drawn where they were, not where their day puts them; on the page, a late answer kept, another world's
+  answer kept, a person said to be gone before the host said so. Not broken on its own: drawing a sample by order.
+- **Owed first:** `VIEW` at 20,000 people and the digests of two lived worlds, base and head side by side.
 - **Left:** a real world of 50,000 watched in a browser through a midnight, by which the slice is judged; the
   proof at a million rows, and a walk settlement by settlement if it is needed; the Unreal observer, which still
   asks for nobody and so is sent everybody; a boat or cart whose holder is not in the answer is drawn at its own
@@ -21838,7 +21853,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
 
   *Later:* a note on a person's page that they are shown yesterday's day (a wire field); a switch in the host for the bench and the paired runs; scenes with gas, current, trains, a gate, a crossing and a flood against the ADR's table.
 
-- **The people in view are asked for (2026-12-30; live-scale slice L08, `docs/briefs/live-scale-slices.md`):** Decided by Claude under standing owner authority (2026-12-30). Written on `claude/people-in-view`; nothing was run. As built, §7, "slice L08".
+- **The people in view are asked for (2026-12-30; live-scale slice L08, `docs/briefs/live-scale-slices.md`):** Decided by Claude under standing owner authority (2026-12-30). On `claude/people-in-view`; what was run is in §7. As built, §7, "slice L08".
   1. **A viewer asks for a rectangle; nothing is pushed.** *Reason:* a push would need the engine's hand for each viewer and each pan, and would stop in a long midnight.
   2. **The answer comes from the last snapshot's rows and says their minute.** *Reason:* it is then the same moment as the snapshot on the page, whatever the engine is doing.
   3. **Everybody is walked once a publish, by a plain loop, and not settlement by settlement.** *Reason:* it is simple and enough for the tens of thousands of today; the bench now tells its cost, and that decides.
@@ -21848,6 +21863,6 @@ One line each. Don't re-litigate without a reason written next to the entry.
   7. **A sample is drawn by a hash of the permanent id.** *Reason:* it favours no place, age or order, and the same people stay drawn from one snapshot to the next.
   8. **The selected and followed, a band's people and up to 256 in all are asked for by id and come wherever they are; they are not counted in the rectangle unless they stand in it.** *Reason:* a followed person must not vanish because a sample left them out. **`NUDGE:` 256 (`view::MAX_NAMED`), as many as trips in one query.**
   9. **An ask may name households, and is told how many of each live and their eldest.** *Reason:* a page that holds only a sample would else say that nobody of a house lives.
-  10. **The page asks only where more than 5,000 live, with a margin of a quarter of the view on each side, at most ten times a second.** *Reason:* a smaller world then works exactly as it did. **`NUDGE:` a quarter (`MARGIN`) and 100 ms (`LEAST_MS`), `web/src/inview.ts`.**
+  10. **The page asks only where more than 5,000 live, with a margin of a quarter of the view on each side, at most ten times a second.** *Reason:* a smaller world then works exactly as it did. **`NUDGE:` a quarter (`MARGIN`) and 100 ms (`LEAST_MS`), `web/src/inview.ts`; and a view is asked for anew once what was asked for is more than three times as wide (`LOOSE`), so the count told is of about what is on screen.**
   11. **A spectator may ask.** *Reason:* it is a question and changes nothing.
   12. **ADR-0028 §5 is amended in place; no new ADR is opened.** *Reason:* the message is additive and the decision the same, but for who begins.

@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::sync::OnceLock;
 
-use civ_agents::history::ChronicleKind;
+use civ_agents::history::{ChronicleKind, Reason};
 use civ_agents::person::{Flow, Flows};
 use civ_agents::population::unaccounted;
 use civ_content::{Bands, ContentRegistry};
@@ -418,4 +418,76 @@ fn a_scenario_that_names_homes_stands_the_ones_its_people_would_lay_out() {
     // They live on from there.
     sim.advance_minutes(2 * DAY).expect("lives");
     assert_eq!(problems(&sim), Vec::<String>::new());
+}
+
+/// Points a harvest adds to breaking ground, summed over the weighings people keep in which they
+/// chose it or had it next, and how many those are.
+fn worth_of_ground(sim: &Sim) -> (f64, f64) {
+    let mut activities = sim.rules().catalog.activities.iter();
+    let ground = activities.position(|a| a.id == "core:activity/prepare_field");
+    let ground = ground.expect("breaking ground");
+    let weighed = (sim.people().people.iter())
+        .flat_map(|(_, p)| &p.receipts)
+        .flat_map(|r| std::iter::once(&r.chosen).chain(&r.runner_up))
+        .filter(|s| usize::from(s.def) == ground)
+        .filter_map(|s| s.terms.iter().find(|t| t.reason == Reason::Harvest))
+        .map(|t| f64::from(t.points));
+    weighed.fold((0.0, 0.0), |(sum, n), points| (sum + points, n + 1.0))
+}
+
+/// What a band brings to live on carries it to dependable harvests, whatever good it is: grain
+/// brought makes the first fields worth no less than provisions do, and pays for no bigger home.
+/// It did both, and towns that lived on it sowed an eighth of the ground in their first spring and
+/// starved in their second winter (PROJECT_PLAN §9, 2026-12-31). Grain beyond it is a harvest in
+/// hand, and weighs as in any world.
+#[test]
+fn grain_brought_to_live_on_is_no_harvest_already_in() {
+    let equipped = |grain: bool| {
+        let mut other = content().clone();
+        let start = other.starts.iter_mut().find(|s| s.id == START);
+        let e = start.and_then(|s| s.equipped.as_mut()).expect("a scenario");
+        e.machines.clear();
+        if !grain {
+            e.stores.clear();
+            e.provisions_days = None;
+        }
+        create(&other, 3, START).expect("generates")
+    };
+    let homes = |sim: &mut Sim| -> Vec<(String, f64)> {
+        let households = sim.people().households.iter();
+        let households: Vec<PermanentId> = households.map(|(_, x)| x.id).take(3).collect();
+        let home = |of: PermanentId| {
+            let id = sim.with_ctx_for_tests(|pop, ctx| pop.begin_home_for_tests(ctx, of));
+            let b = sim.land().building(id.expect("a home")).expect("begun");
+            (b.spec.program.clone(), civ_agents::build::floor_m2(&b.spec))
+        };
+        households.into_iter().map(home).collect()
+    };
+    // At each of the first three mornings, of the day before.
+    let field = |mut sim: Sim| {
+        (0..3).fold((0.0, 0.0), |(sum, n), _| {
+            sim.advance_minutes(DAY).expect("lives");
+            let (points, times) = worth_of_ground(&sim);
+            (sum + points, n + times)
+        })
+    };
+    let (mut by_grain, mut by_provisions) = (equipped(true), equipped(false));
+    let mut richer = equipped(true);
+    let grain = good(&richer, "grain");
+    for (_, x) in richer.people_mut_for_tests().households.iter_mut() {
+        x.stores[grain] *= 2.0;
+    }
+    let (theirs, usual) = (homes(&mut by_grain), homes(&mut by_provisions));
+    println!("homes: {theirs:?} with grain, {usual:?} with provisions");
+    let (grain_f, ready_f, more_f) = (field(by_grain), field(by_provisions), field(richer));
+    println!(
+        "fields, points and times: {grain_f:?} with grain, {ready_f:?} with provisions, {more_f:?} with twice the grain"
+    );
+    let mean = |(points, times): (f64, f64)| points / times.max(1.0);
+    assert!(ready_f.1 >= 10.0, "few weigh a field in the first days");
+    let share = mean(grain_f) / mean(ready_f);
+    assert!((share - 1.0).abs() < 0.1, "a field is worth {share}");
+    // Of twice the grain, the half beyond what they brought is their own.
+    assert!(more_f.0 < 0.5 * ready_f.0, "{more_f:?} against {ready_f:?}");
+    assert_eq!(theirs, usual, "what they would build");
 }

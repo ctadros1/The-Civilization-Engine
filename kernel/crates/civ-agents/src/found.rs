@@ -1835,6 +1835,7 @@ pub(crate) mod tests {
                 site_radius_m: 2000.0,
                 provisions_days: 30.0,
                 provisions_good: 0,
+                brought: Default::default(),
                 seed_kg_per_person: 22.0,
                 elder_chance: 0.3,
                 young_adult_chance: 0.35,

@@ -1891,6 +1891,16 @@ pub struct DecisionParams {
     pub w_read: f64,
 }
 
+/// Food a labelled scenario's bands bring other than as provisions, and the ready food beside it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Brought {
+    /// By good, the days of its people's food each household brings, and the founding bands that
+    /// have it, the first being 1: all of them when none is named.
+    pub stores: Vec<(usize, f64, Vec<u32>)>,
+    /// Days of provisions they bring beside it.
+    pub ready_days: f64,
+}
+
 /// The first people of a new world (research 05-01 §4.5).
 #[derive(Clone, Debug, PartialEq)]
 pub struct BandParams {
@@ -1910,6 +1920,9 @@ pub struct BandParams {
     pub provisions_days: f64,
     /// The good they carry it as, by index in the catalog's goods.
     pub provisions_good: usize,
+    /// What the bands of a labelled scenario bring to live on in place of most of their provisions
+    /// (slice B10); nothing in any other world.
+    pub brought: Brought,
     /// Seed each person brings, kilograms of the crop's seed good.
     pub seed_kg_per_person: f64,
     /// Chance that a family brings an elder.

@@ -32,7 +32,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 pub use civ_agents::Approximations;
-use civ_agents::params::{Catalog, PeopleParams, RegimeDef};
+use civ_agents::params::{Brought, Catalog, PeopleParams, RegimeDef};
 use civ_agents::{AgentEvent, Ctx, Founded, Population, Spawned};
 use civ_content::ContentRegistry;
 use civ_core::laps;
@@ -251,6 +251,14 @@ impl Rules {
                 .extend(start.founders.iter().copied());
             people.knowledge.start_skills.clone_from(&start.skills);
             people.farm.second.clone_from(&start.crops);
+            if let Some(e) = &start.equipped {
+                people.band.brought = Brought {
+                    stores: (e.stores.iter())
+                        .map(|(good, days, bands)| (*good, *days, bands.0.clone()))
+                        .collect(),
+                    ready_days: e.provisions_days.unwrap_or(people.band.provisions_days),
+                };
+            }
         }
         Rules {
             people,

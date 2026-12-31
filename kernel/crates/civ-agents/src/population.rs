@@ -5249,11 +5249,18 @@ impl Population {
     }
 
     /// What household `hh` holds now as [`Self::home_means`] reckons it: without its provisions,
-    /// which neither count nor cover what it keeps.
+    /// nor what else a scenario's founders brought to live on ([`Self::brought_left_kcal`]), which
+    /// neither count nor cover what it keeps.
     fn home_stores(&self, ctx: &Ctx, hh: &Household) -> Vec<f64> {
-        let mut stores = stores_now(hh, ctx.now, ctx.params, &ctx.catalog.goods);
+        let goods = &ctx.catalog.goods;
+        let mut stores = stores_now(hh, ctx.now, ctx.params, goods);
         if let Some(p) = stores.get_mut(ctx.params.band.provisions_good) {
             *p = 0.0;
+        }
+        for &(g, ..) in &ctx.params.band.brought.stores {
+            if let (Some(kg), Some(d)) = (stores.get_mut(g), goods.get(g)) {
+                *kg = (*kg - self.brought_left_kcal(ctx, hh, g) / d.kcal_per_kg.max(1.0)).max(0.0);
+            }
         }
         stores
     }
@@ -5997,7 +6004,11 @@ impl Population {
                 .max(0.0)
         };
         let seed_kg = held(crop.map(|c| c.seed_good));
-        let grain_days = held(crop.map(|c| c.good)) * grain_kcal / kcal_day.max(1.0);
+        // The grain a scenario's founders brought to live on is no harvest already in, as
+        // founders' provisions are none ([`Self::brought_left_kcal`]).
+        let brought = crop.map_or(0.0, |c| self.brought_left_kcal(ctx, &hh, c.good));
+        let grain_days =
+            (held(crop.map(|c| c.good)) * grain_kcal - brought).max(0.0) / kcal_day.max(1.0);
         let target_days = params.farm.grain_target_days.max(1e-6);
         let labour_per_day = self.labour_per_day(&hh.members, now, params);
         // Its fields beyond the farthest walk to a field, read from the walking field its

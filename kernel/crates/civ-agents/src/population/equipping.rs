@@ -8,6 +8,8 @@
 //! What standing homes leave out, and says so here: nobody dug their daub, so there is no pit
 //! beside them, and nobody learnt by building them.
 
+use civ_core::time::DEFAULT_WORLD_START;
+
 use super::*;
 
 /// Why a household was given no home.
@@ -77,6 +79,32 @@ impl Population {
         for &(g, days) in stores {
             self.bring(household, g, kg(g, days));
         }
+    }
+
+    /// What household `hh` would still have of good `g` of what a labelled scenario's bands
+    /// brought to live on ([`crate::params::Brought`]), kilocalories, had it eaten since its needs
+    /// and nothing but what it brought, the ready food first. Such food is what carries a band to
+    /// dependable harvests, as any founders' provisions do (research 05-06 §5.4), whatever good it
+    /// is: it is no harvest already in, and not to spend. Nothing in any other world.
+    ///
+    /// Reckoned from the day the bands came and not counted in the store, where one sack is like
+    /// another: a household that lives on less or grows more has the rest as its own.
+    pub(super) fn brought_left_kcal(&self, ctx: &Ctx, hh: &Household, g: usize) -> f64 {
+        let brought = &ctx.params.band.brought;
+        if brought.stores.is_empty() {
+            return 0.0;
+        }
+        let place = (ctx.land.settlements.iter()).position(|s| Some(s.id) == hh.settlement);
+        let has = |bands: &[u32]| {
+            bands.is_empty() || place.is_some_and(|n| bands.iter().any(|&b| b as usize == n + 1))
+        };
+        let given = || (brought.stores.iter()).filter(|(_, _, bands)| has(bands));
+        let days: f64 = given().filter(|s| s.0 == g).map(|s| s.1).sum();
+        let all = brought.ready_days + given().map(|s| s.1).sum::<f64>();
+        let since =
+            (ctx.now.minutes() - DEFAULT_WORLD_START.minutes()) as f64 / MINUTES_PER_DAY as f64;
+        let kcal_day = hh.members.len() as f64 * ctx.params.household.daily_kcal_per_person;
+        (all - since).clamp(0.0, days) * kcal_day
     }
 
     /// Stands the home household `household`, newly founded, would lay out and moves its people

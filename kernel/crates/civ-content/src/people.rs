@@ -2779,6 +2779,8 @@ impl PeopleFile {
                 site_radius_m: b.site_radius_m,
                 provisions_days: b.provisions_days,
                 provisions_good,
+                // A start brings it ([`crate::Equipped`]), never the people profile.
+                brought: Default::default(),
                 seed_kg_per_person: b.seed_kg_per_person,
                 elder_chance: b.elder_chance,
                 young_adult_chance: b.young_adult_chance,

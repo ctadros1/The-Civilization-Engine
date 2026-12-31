@@ -14691,7 +14691,8 @@ What the months say:
   household, 269 kg). The new pull of this slice was never felt: what was built was built by the want
   there was before it.
 - **Thorndale and Stonefield never wanted a dynamo:** neither has a fall of water made ready (0
-  installations in every year), and nobody held an engine. No gas engine was wanted anywhere.
+  installations in every year), and nobody held an engine. No gas engine was wanted in any month told of,
+  though .007 of one stood in Sedgehollow from day 1380 to day 2400, and went with the dynamo.
 - **Sedgehollow built one, and it went from the page.** One household owns a fall with its race dug. Its
   dynamo stood at 0.004 on day 1590 and 0.418 on day 2400, and on day 2430 nobody there held any of one.
   From day 2790 another begins, 0.038 built at the end.
@@ -14703,14 +14704,16 @@ What the months say:
 followed, and what a household reckons was read in two small scene worlds. Read there, not in the trial's
 own world, are the hours below.
 
-- **Where the .418 of a dynamo went: nowhere; its household moved.** The household that owned the fall went
-  from Sedgehollow between days 2400 and 2430, and with it in the seventh year's line the telegraph office,
-  the installation, 114 kg of copper, 5.5 t of ore and six of the seventeen who knew any of the craft. By
-  then Birchstead stands, founded by 15 people, nine of whom know it, with one telegraph office. A household
-  that goes to found a place or to live in another carries all its stores, a part-built machine among them.
-  The trial lost sight of it, not the world: its months follow the taught settlements only, and its yearly
-  line counts whole machines. (An inference: the log has no line that says so, and the world was not kept.)
-  At the new place it owns no fall, so it no longer wants a dynamo, and the .418 stands idle.
+- **Where the .418 of a dynamo went: most likely nowhere, its household having moved.** The household that
+  owned the fall went from Sedgehollow between days 2400 and 2430, and with it in the seventh year's line
+  the telegraph office, the installation, 114 kg of copper, 5.5 t of ore and six of the seventeen who knew
+  any of the craft. By then Birchstead stands, founded by 15 people, nine of whom know it, with one
+  telegraph office. An office is a household that holds a whole instrument, and only Thorndale and
+  Sedgehollow had one: Thorndale has its own still. A household that goes to found a place or to live in
+  another carries all its stores, a part-built machine among them. The trial lost sight of it, not the
+  world: its months follow the taught settlements only, and its yearly line counts whole machines. (An
+  inference: the log has no line that says so, and the world was not kept.) At the new place it owns no
+  fall, so it no longer wants a dynamo, and the .418 stands idle.
 - **What else can end one.** Dying out with no heir and leaving the map take it out of the world, booked as
   departed; giving up on a place leaves what cannot be carried, booked as abandoned; only goods that burn
   are lost to fire; a thief takes food only. A division leaves it at the old hearth, and marriage or being
@@ -14718,19 +14721,20 @@ own world, are the hours below.
   *in the fire* (bloom, charcoal, coke, clinker) was dropped when it moved, was taken in, left or died out,
   and when its workshop closed: the ore and wood were used and nothing was ever made. Now neighbours who
   take a household in go on with its fires; one going elsewhere takes what is burnt out, and what still
-  burns is booked as left behind; a closed workshop's fires are its owners'. No proof that it cost
-  Sedgehollow iron; at a smelt a day, no more than 8 kg of bloom at once.
+  burns is booked as left behind; a closed workshop's fires burn on for owners who live by it. No proof that
+  it cost Sedgehollow iron; at a smelt a day, no more than 8 kg of bloom at once.
 - **Why ore by the ton does not become iron.** It does, slowly, and goes into the machine at once, so little
-  is ever seen lying: .418 of a dynamo is 84 kg of it in 27 months, 3 kg a month. Nothing is lacking that can
-  be named: it takes no bellows and no tool, only ore, charcoal and the craft. It takes work: a kilogram of
-  bar is 9.75 hours at the fires of a middling smith, twice that of a beginner, and 23 kg of charcoal, which
-  is 115 kg of firewood. All told 46 hours a kilogram for the one and 56 for the other. The 200 kg of one
-  dynamo ask 4.6 t of charcoal, from 23 t of wood. And what is made toward a machine nobody weighs over its
-  life is made by the activity's shortest session: an hour at the forge (0.08 to 0.17 kg) or two at the
-  bloomery (0.3 to 0.7 kg, and one smelt a day).
+  is ever seen lying: .418 of a dynamo is 84 kg of it in 27 months, 3 kg a month, or twice that if beginners
+  made it. Nothing is lacking that can be named: it takes no bellows and no tool, only ore, charcoal and the
+  craft. It takes work: a kilogram of bar is 9.75 hours at the fires of a middling smith, twice that of a
+  beginner, and 23 kg of charcoal, which is 115 kg of firewood. All told 46 hours a kilogram for the one and
+  56 for the other. The 200 kg of one dynamo ask 4.6 t of charcoal, from 23 t of wood. And what is made
+  toward a machine nobody weighs over its life is made by the activity's shortest session: an hour at the
+  forge (0.08 to 0.17 kg) or two at the bloomery (0.3 to 0.7 kg, and one smelt a day).
 - **Why it says "short: nothing".** As ADR-0048 decides, only what a machine *weighed* over its life lacks is
   asked for. None was weighed, so 200 kg of missing iron was asked of nobody. That is the rule, not a fault.
-- **Why nobody weighed one.** It is weighed, and falls short:
+- **Why nobody weighed one.** In 12 of the 35 months a dynamo was wanted, it was not weighed for want of
+  food put by. In the rest it is weighed, and falls short:
 
   | What a household reckons of a dynamo | Hours |
   |---|---|
@@ -14778,6 +14782,19 @@ own world, are the hours below.
   fleeing hunger. They are left to that line. What the trial says of a part-built machine that moves was seen
   in a made world of 80 people: .400 of one moved by hand from Willowbank was told of at Hazelbrook that day.
   **Not run here:** the second trial, civ-host's tests, Gate C, the dashboards.
+- **Doubted by a second reader (2026-12-31).** The no-go, the older want, the costs and the choice not to tune
+  stand. Changed: a workshop whose owners live in another settlement sent them its lit fires, and now sends
+  what is burnt out; what such fires made is in the workshop's books, which showed it lost and never made;
+  a needless second opening of a leaving household's fires is gone. Scenes stood only for moving and for
+  being taken in: there are now three more (a workshop that closes, a household that dies out, one that
+  gives up and carries what it can). In the second trial a machine carried to a new place was told as built
+  there that month, and is now told by what its people made; its yearly reading picked months by the
+  calendar and not by the trial's years. Each rule was broken once on purpose, ten in
+  all, and its scene seen to fail. **Checked:** clippy on the two crates with every target; their 421 and 41
+  library tests; 274 scenes (every one of batches, firms, works, iron, roundtrip, giving_up and over_years),
+  of which 272 pass and two are red as they are without the mend (the cart whose way does not reach the new
+  home, and the tally of vehicles). The scenes were run from a build that held the ten breaks switched off.
+  The .400 of a dynamo moved by hand is now told of at Hazelbrook with .0000 of it built there.
 
 ---
 
@@ -21214,7 +21231,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   16. **What the way to metal still needs is a slice of its own, B30 "Doors to metal", and is not built here.** *Reason:* the reading of an ordinary village (§7) shows the quern and the frame tried at and nothing past pots; this slice had grown past its size, and the first batch waits for B05 in any case.
 - **Why no machine was finished in eight years, and what is done about it (2026-12-31, slice B08, ADR-0048; §7, "Slice B08, "make what is short": its first trial read"; branch `claude/machine-work`):** Decided by Claude under standing owner authority (2026-12-31).
   1. **The first trial is a no-go, and nothing that waits on a machine is built.** *Reason:* the rule was written before the run, and no taught settlement finished one.
-  2. **What a household has in the fire goes with it, stays with those who take it in, or is booked as left behind; a closed workshop's fires are its owners'.** *Reason:* a fault, not tuning: ore and wood were used and nothing in the world took what they would have made.
+  2. **What a household has in the fire goes with it, stays with those who take it in, or is booked as left behind; a closed workshop's fires are its owners', who are brought only what is burnt out where they live elsewhere.** *Reason:* a fault, not tuning: ore and wood were used and nothing in the world took what they would have made.
   3. **What still burns cannot be carried; what is burnt out can, within what a household giving up can carry.** *Reason:* nobody walks off with a lit bloomery, and a load has its limit already.
   4. **No number is tuned, and the one pass the rule allows stays unspent; so there is no `NUDGE:` here.** *Reason:* a dynamo costs a household 13,100 to 32,700 hours by its own reckoning and saves one with a lamp 1,450. A price of current three times as high, tried and taken out, added 3,700 from seven homes. The months of the second trial name the slowest link; to guess it now would waste the pass.
   5. **The second trial changes nothing in the world but the mend, and its rule is the first's.** *Reason:* a rule moved after a reading says nothing. A no-go there does not close the matter: the pass is spent then, or found useless.

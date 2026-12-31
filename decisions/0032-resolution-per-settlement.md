@@ -575,7 +575,9 @@ of the part, past what was wanted, past its makings, and beside a batch still bu
 - **What is asked is what a day by the minute asks at its next decision:** food as a level of the
   stores, so that what was eaten is wanted again; everything else by what has been made, used or
   brought home since the weighing, so that a bar forged and then used for its axe is not wanted twice.
-  Tools and loads walked for come whole. Work is kept in whole minutes, so less than a minute's is none.
+  Tools and loads walked for come whole, and a tool of many sessions is worked at until it stands. Work
+  is kept in whole minutes, so less than a minute's is none; but a load or tool of which nothing has
+  come since the weighing is gone for however little is wanted.
 - **Left as they were:** fire wood and wild food, which a day by the minute never refuses and only wants
   less; what is made to sell; work for hire; the mint; field work, water and mills, bounded already.
 - **Where the two kinds of day still differ:** by the minute the whole choice is weighed again after a

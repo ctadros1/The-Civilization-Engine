@@ -229,12 +229,21 @@ fn a_household_resolved_day_bakes_by_the_same_rule() {
             .filter(|d| d.purpose == GoodUse::Food)
             .filter_map(|d| Some((d.id.strip_prefix("core:good/")?, 0.0)))
             .collect();
-        held.extend([("flour", flour), ("firewood", 800.0), ("oven", 1.0)]);
-        set(&mut sim, h, &held);
-        // Their neighbours have ten days of ready food and so none to sell: a household that bought
-        // what it eats would want no bread of its own (ADR-0032 §2, amended 2026-12-31).
+        // Half a day's bread is in the house: with nothing there one of them goes hunting, and on the
+        // meat brought home the others want no bread of their own that day.
         let goods = &content().catalog.goods;
         let day_kcal = sim.rules().people.household.daily_kcal_per_person;
+        let of_them = sim.people().household(h).expect("household").members.len() as f64;
+        let bread = 0.5 * of_them * day_kcal / goods[good("bread")].kcal_per_kg;
+        held.extend([
+            ("bread", bread),
+            ("flour", flour),
+            ("firewood", 800.0),
+            ("oven", 1.0),
+        ]);
+        set(&mut sim, h, &held);
+        // Their neighbours have ten days of ready food and so none to sell: a household that bought
+        // what it eats would want no bread of its own that day (ADR-0032 §2, amended 2026-12-31).
         for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
             let mut left = 10.0 * day_kcal * x.members.len() as f64;
             for (kg, d) in x.stores.iter_mut().zip(goods) {

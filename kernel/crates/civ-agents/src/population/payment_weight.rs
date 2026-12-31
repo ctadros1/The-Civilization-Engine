@@ -8,10 +8,10 @@ use civ_core::PermanentId;
 
 use super::market::{Holding, MIN_OFFER_KG, MIN_OFFER_TOOL};
 use super::{Ctx, Population, cell_of, stores_now};
-use crate::make;
 use crate::market::Offer;
-use crate::params::GoodDef;
-use crate::person::Household;
+use crate::params::{Behavior, GoodDef};
+use crate::person::{Household, Person, Step};
+use crate::{decide, make};
 
 /// What was sold of a good for one payment good.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -322,6 +322,20 @@ impl Population {
         held.or_else(struck)
             .or_else(by_law)
             .map_or(1.0, |g| g / 1000.0)
+    }
+
+    /// Whether `q` is on the way with a payment of several loads, or trading with it: the trade
+    /// is still to come among the steps of what they do.
+    pub(super) fn carries_loads(&self, ctx: &Ctx, q: &Person) -> bool {
+        let trading = ctx
+            .catalog
+            .activities
+            .get(usize::from(q.act.def))
+            .is_some_and(|a| a.behavior == Behavior::Trade);
+        let mut to_come = q.act.steps.iter().skip(usize::from(q.act.step));
+        trading
+            && to_come.any(|s| matches!(s, Step::Work { .. }))
+            && decide::loads_carried(&q.act.steps) > 1
     }
 
     /// What each household of the world has of good `p` beyond its keep and how much more of it it

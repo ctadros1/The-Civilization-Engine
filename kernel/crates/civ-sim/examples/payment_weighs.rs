@@ -179,6 +179,7 @@ fn run(seed: u64, people: u32, months: u64, taught: bool, budget: Duration) {
         println!("  {line}");
     }
 
+    let unsold = spare(&means(&mut sim, garment, None));
     let counted = &sim.people().terms_weighed;
     let sold = counted.sold_of(garment);
     let of_garment = |g: &(u16, u16)| usize::from(g.0) == garment;
@@ -200,8 +201,6 @@ fn run(seed: u64, people: u32, months: u64, taught: bool, budget: Duration) {
         .filter(|x| of_garment(x.0))
         .map(|x| x.1)
         .sum();
-    let unsold = spare(&means(&mut sim, garment, None));
-    let pop = sim.people();
     let weavers = families.iter().filter(|f| f.knows);
     let accept = sim.rules().people.market.accept_want;
     let sums = [

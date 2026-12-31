@@ -475,14 +475,19 @@ fn a_family_buys_a_garment_for_more_grain_than_one_person_carries() {
                 put_up(&mut sim, seller, row);
                 (0..24 * 6 - 1).any(|_| {
                     sim.advance_minutes(10).expect("advances");
+                    let mut out = 0;
                     for (_, p) in sim.people().people.iter() {
                         if p.household == buyer
                             && usize::from(p.act.def) == trade
                             && p.act.target == Target::Household(seller)
                         {
                             walked.insert(loads_carried(&p.act.steps));
+                            let to_come = &p.act.steps[usize::from(p.act.step)..];
+                            out +=
+                                u32::from(to_come.iter().any(|s| matches!(s, Step::Work { .. })));
                         }
                     }
+                    assert!(out <= 1, "{out} of them carry the same payment at once");
                     held(&sim, buyer, garment) > 0.0
                 })
             })

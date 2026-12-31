@@ -6766,7 +6766,9 @@ impl Population {
         // A purchase that costs the household fewer hours than getting the good itself. The
         // household's is weighed by the whole day's light; one whose payment goes in several loads
         // is had by whoever has the light left for its walks, from home, and the trading. Whoever
-        // has not weighs what else the light they have allows.
+        // has not weighs what else the light they have allows. One of a household goes with such a
+        // payment at a time: two would each walk all its loads for the same thing, and the second
+        // find it bought; the others weigh what goes in one load.
         let trade = || {
             let trading = catalog
                 .activities
@@ -6780,6 +6782,15 @@ impl Population {
                 .get_or_init(|| purchase((sun.1 - sun.0) as f64 - trading)))?;
             if best.loads <= 1 {
                 return Some(best);
+            }
+            let another = hh
+                .members
+                .iter()
+                .filter(|&&m| Some(m) != me)
+                .filter_map(|&m| self.person(m))
+                .any(|q| self.carries_loads(ctx, q));
+            if another {
+                return purchase(f64::NEG_INFINITY);
             }
             let home_min = if at_home {
                 0.0

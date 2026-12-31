@@ -117,6 +117,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
 
       - name: Attach local Rust build directories
         if: runner.environment == 'self-hosted'
@@ -128,11 +129,85 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          # Diagnostic (scratch, never merged): slice B12, first batch (goods and word between places in skipped time), written
+          # without a compiler, then compiled, doubted and mended; its worlds read for the first time.
+          # The rule was written before any run: PROJECT_PLAN section 9 (2026-12-30, "Goods and word between places in skipped
+          # time"). In short:
+          # 1. Digests with the switch off against the commit it was made from: equal but for `meta`, or stop there.
+          # 2. Clippy with warnings denied, the crates' own tests, the scenes the slice touches.
+          # 3. links_between: ten bands of 60, 60 days by the minute, then 120 days four ways (by the minute; again, with the events
+          #    of an instant in another order; by household; by household with journeys). `table` says of each line of the rule
+          #    HOLDS, FAILS, FAULT or UNREAD. Visits and purchases with journeys must be between half and twice the mean of the two
+          #    lived by the minute; fewer than 30 in either, or the two over 1.5 times apart, and nothing is said of that kind;
+          #    beyond a quarter or four times it is a fault. No weight of a decision is moved to bring it nearer. The switch may
+          #    be proposed on only if every line HOLDS, and then only with Gate C read with it on.
+          # Read the EXIT lines, never the job's colour.
+          set +e; export CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0; SECONDS=0; all=20400
+          A="$RUNNER_TEMP/arc"; mkdir -p "$A"; W=$(mktemp -d "$RUNNER_TEMP/links.XXXXXX")
+          base=78a771bd80290836b1950cd57a2316ec737cc978
+          head=55f9dd71e95c1a3af734612e4a6dd8da83d17a80
+          nproc; free -g | sed -n 2p; df -h "$RUNNER_TEMP" | tail -1; uptime
+          keep=0 # seconds of the limit kept back from the steps, for the reading after them
+          run() { # NAME COMMAND: its whole output kept, its end and its failures in the results
+            local name=$1 code=0 left=$(( all - keep - SECONDS )); shift
+            if (( left < 120 )); then echo "EXIT $name not begun: no time left" | tee -a "$A/exits.txt"; return 0; fi
+            timeout -k 30 "$left" "$@" > "$W/$name.log" 2>&1 || code=$?
+            echo "EXIT $name $code; $SECONDS s in all; $(grep -h '^test result' "$W/$name.log" | tr '\n' ' ')" | tee -a "$A/exits.txt"
+            if (( code )); then { echo "##### $name"; grep -nE -A14 '^(error|warning)' "$W/$name.log" | head -400
+              grep -nE '\.\.\. FAILED|panicked at' -A6 "$W/$name.log" | head -300; tail -15 "$W/$name.log"; } > "$A/fail-$name.txt"; fi
+            return 0
+          }
+          tree() { # NAME REF: a checkout of its own, every file newer than any build
+            git worktree add --detach "$W/$1" "$2" && echo "$1 is $2" | tee -a "$A/exits.txt"
+            find "$W/$1" -type f -not -name .git -exec touch {} +
+          }
+          # The two sides, each with a build folder of its own.
+          pair() { # NAME
+            run "build-$1" env CARGO_TARGET_DIR="$W/t-$1" cargo build --release --locked --manifest-path "$W/$1/kernel/Cargo.toml" -p civ-sim --example bench_village
+            local B="$W/t-$1/release/examples/bench_village"; ( cd "$W/$1/kernel" || exit 0
+            timeout 1500 "$B" --people 500 --days 60 --digest > "$W/d-$1-village.txt" 2>&1; echo "EXIT digest-$1-village $?" >> "$A/exits.txt"
+            timeout 1500 "$B" --seed 1 --people 60 --groups 10 --size 2048 --known --max --days 40 --digest > "$W/d-$1-ten.txt" 2>&1; echo "EXIT digest-$1-ten $?" >> "$A/exits.txt"
+            timeout 1500 "$B" --seed 1 --people 60 --groups 10 --size 2048 --known --household 1 --days 40 --digest > "$W/d-$1-house.txt" 2>&1; echo "EXIT digest-$1-house $?" >> "$A/exits.txt" )
+          }
+          against() { # BASE SIDE
+            local x; for x in village ten house; do { echo "## $x, $1 against $2: $(grep -c "^digest" "$W/d-$1-$x.txt") and $(grep -c "^digest" "$W/d-$2-$x.txt") digest lines"
+              diff <(grep "^digest" "$W/d-$1-$x.txt") <(grep "^digest" "$W/d-$2-$x.txt"); tail -4 "$W/d-$2-$x.txt"; } >> "$A/pairs.txt"; done
+          }
+          tree base "$base"; tree links "$head"
+          pair base; pair links; against base links; cat "$A/pairs.txt"
+          rm -rf "$W/t-base"
+
+          # The reading is what the rule is about: the checks may not eat its time (three hours, its build with it).
+          keep=10800
+          pushd "$W/links/kernel" > /dev/null; export CARGO_TARGET_DIR="$W/target"
+          run links-clippy cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
+          run links-lib cargo test --locked --profile simcheck --no-fail-fast -p civ-schema -p civ-agents -p civ-sim --lib
+          run links-scenes cargo test --locked --profile simcheck --no-fail-fast -p civ-sim --test scenes -- journeys:: spread_day:: fetch::
+          run links-near cargo test --locked --profile simcheck --no-fail-fast -p civ-sim --test scenes -- resolution:: roundtrip:: old_saves:: going_on_alike:: start:: culture:: deposits:: market:: settlements::
+          popd > /dev/null; df -h "$RUNNER_TEMP" | tail -1
+          rm -rf "$W/target"; keep=0
+
+          # The reading: release, in the folder the slice's side of the pair was built in. One world one way in each program, as
+          # many at once as cores and memory allow (3 GB each). Seed by seed, so that whatever time is left holds whole seeds:
+          # only those lived all four ways count.
+          export CARGO_TARGET_DIR="$W/t-links"
+          run build-reading cargo build --release --locked --manifest-path "$W/links/kernel/Cargo.toml" -p civ-sim --example links_between
+          L="$W/t-links/release/examples/links_between"
+          if [ -x "$L" ]; then
+            many=$(nproc); fit=$(( $(free -g | awk 'NR==2 {print $7}') / 3 ))
+            if (( fit < many )); then many=$fit; fi; if (( many < 1 )); then many=1; fi
+            mkdir -p "$A/links"; stop=$(( $(date +%s) + all - SECONDS - 300 ))
+            echo "$many at once, $(( all - SECONDS - 300 )) s for them all" | tee -a "$A/exits.txt"
+            ( cd "$W/links/kernel" || exit 0; export A L stop
+            for seed in $(seq 1 10); do for arm in minute again off on; do echo "$seed $arm"; done; done |
+              xargs -P "$many" -L 1 sh -c \
+              'left=$((stop - $(date +%s))); if [ "$left" -lt 60 ]; then echo "EXIT links-$0-$1 not begun: no time left" >> "$A/exits.txt"; exit 0; fi
+               timeout -k 30 "$left" "$L" "$0" "$1" 60 10 60 120 > "$A/links/$0-$1.txt" 2>&1; echo "EXIT links-$0-$1 $?" >> "$A/exits.txt"' )
+            "$L" table "$A"/links/*.txt > "$A/links/table.out" 2>&1; echo "EXIT links-table $?" | tee -a "$A/exits.txt"
+            cat "$A/links/table.out"
+          fi
+          cat "$A/exits.txt"; git worktree prune; echo "$SECONDS s in all"
+          for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -142,6 +217,9 @@ jobs:
             ${{ runner.temp }}/consistency.json
             ${{ runner.temp }}/notables.json
             ${{ runner.temp }}/dashboard.json
+            ${{ runner.temp }}/saves
+            ${{ runner.temp }}/arc
+            ${{ runner.temp }}/year.txt
           if-no-files-found: ignore
           retention-days: 14
   # A milestone demo's long run (M10 slice EL; M11d), dispatched by the owner: the example's record is

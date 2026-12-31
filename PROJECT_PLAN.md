@@ -15330,7 +15330,10 @@ and was written before the code. Saves, wire and content API keep their numbers.
   as they carried.
 - **Inferred, not shown:** that the two kinds of day agree beyond the scenes that live both, and that a world with
   nothing over a load and no coin has equal digests but for `meta`.
-- **Owed:** `resolution::`, `going_on_alike::` and the roundtrip; digests of default worlds, each commit against the base;
+- **Run on 2026-12-31:** clippy over the whole workspace, clean; the 445 tests of `civ-agents`; `wants::`, `money::`, `market::`,
+  `metal::`, `telegraph::`, `fetch::`, `salvage::`, `spread_day::` and `worth::`, 144 scenes green and none red; `going_on_alike::`, green
+  but for its ignored years.
+- **Owed:** `resolution::` (begun, cut off by the clock) and the roundtrip; digests of default worlds, each commit against the base;
   three seeds taught weaving for three years with and without, by the rule of §9; then a paired dashboard.
 
 ---

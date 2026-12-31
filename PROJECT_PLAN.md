@@ -15357,21 +15357,32 @@ above. Its rule stands in §9 under "What is asked for in payment is worth its p
   beyond its keep but at the end of the sixth month. Where one was up (seed 5, a third taught) four could have paid, and to none was it
   worth it. No number is moved for it.
 - **What it costs. The wider run must read this:** everything else was bought 58 times before and 27 after in seed 3, 30 and 31 in
-  seed 5. The rule calls it harmful only if both fall by more than half. In the two villages it does not ask for both did: 83 to 25,
-  70 to 29. What went is tools for firewood (63 to 12 purchases, 55 to 3). A family keeps three days of firewood, 12 to 30 kg, so
+  seed 5; in two more taught villages, seeds 7 and 11, 129 and 30, 40 and 25. The rule calls it harmful only if both fall by more than
+  half. In the two villages with a third taught both did: 83 to 25, 70 to 29. What went is tools for firewood (63 to 12 purchases, 55 to 3). A family keeps three days of firewood, 12 to 30 kg, so
   the 10 to 17 kg a tool costs often takes it past twice that. Before, enough was taken for firewood to become the village's
   money within two to four months, and a money is wanted without end; after, that did not happen (in seed 5 grain
-  became the money in the sixth month, and yarn where all were taught). Inferred from the counts and the terms, not traced
-  sale by sale. Whether a good may become a money while hardly anyone takes more of it than they use is a question for the
+  became the money in the sixth month, and yarn where all were taught). **Shown by taking each part out alone, seed 7:** without
+  the falling worth 126 were bought and without the asking whether it is still wanted 137, firewood the money in both; with both
+  parts 30, and no money. In seed 3 it is 50, 31 and 27. Tools paid for in *tools* did not fall but rose in all four: 1 to 5, 4 to 6, 2 to 4, 1 to 2. Whether a family
+  goes longer without a tool for it was not measured. Whether a good may become a money while hardly anyone takes more of it than they use is a question for the
   slice that has families take what others would take.
-- **Shown by breaking each part once:** with the worth of a payment and the want for it both taken out,
-  `wants::a_family_asks_for_no_more_of_a_tool_than_it_would_still_want` is red (9.4 axes, 7.0 querns); with either alone taken out it stays green,
-  as each holds the amount by itself, and the arithmetic of the worth is held by the unit tests of `payment_weight.rs`.
-  `a_tool_weighs_what_goes_into_it` was red while the charcoal burned for an iron tool was counted in its weight.
+- **Of the two causes, the first is what moved these villages. Shown:** with the weight of tools alone taken out, seeds 3 and 7 lived the
+  same, trade for trade. That a tool weighs nothing was a fault, and mattered only while the first let 49 spears be asked.
+- **Doubted by another the same day. One fault found and mended:** a material sold by the load was offered for a tool of which
+  one load is under half (copper for a rotary quern of 42 kg), as the half was asked of five kilograms' price and not of the load. Nobody could ever have met
+  such terms, and they took one of the four places.
+- **Shown by breaking each part once, each red alone:** the falling worth and the want left after it
+  (`wants::a_family_asks_for_no_more_of_a_tool_than_it_would_still_want`, which told them apart only once it also sold the other tools and summed the worth itself);
+  the charcoal burned (`wants::a_tool_weighs_what_goes_into_it`); a weight of nothing, the half of a tool in a load, and the buyer's cut to a load
+  (`money::copper_is_sold_for_no_more_of_a_tool_than_a_person_carries`); what is taken to pass on
+  (`money::what_is_taken_to_pass_on_is_worth_as_much_however_much_there_is`); food reckoned by the energy of all of it (`wants::a_seller_short_of_much_...`).
+- **What it costs in time:** in taught villages of 125 by household, two months, 25, 27 and 35 s of the processor before and 23, 21 and 37 after
+  (seeds 3, 5, 7), the lives not the same. A settlement of 500 was not timed here.
 - **A second scene whose buyer could not pay. Shown by printing its choices:** `salvage::picking_to_sell_...` was green because its buyer paid
   for the ash in firewood, a good its seller held 200 to 300 kg of and keeps 16. Now a seller with that much takes no more, asks
   for food, and the buyer held just the year's food it keeps, so it had none to pay with. The buyer is given food to spare, and
-  the ash is sold on the day it goes on offer. What the scene is about, the hours and the walk of the picking, is untouched.
+  the ash is sold on the day it goes on offer. What the scene is about, the hours and the walk of the picking, is untouched. Its
+  second half, the heap too far off, had been left with a buyer who could not pay, and so could have been green for that alone; it has the same food now.
 - **Run on 2026-12-31:** `wants::`, `money::`, `market::`, `metal::`, `fetch::`, `salvage::` and `worth::` 114 green and one ignored,
   `resolution::` 47 green, `civ-agents --lib` 446 green, clippy clean of `civ-agents`, `civ-content` and `civ-sim` with every target,
   format clean. The four worlds above lived the same on this build.

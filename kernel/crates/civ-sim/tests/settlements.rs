@@ -1382,14 +1382,44 @@ fn a_household_out_of_food_goes_where_its_kin_are_and_its_kin_follow() {
     // chain migration); none is drawn beyond the map while kin are a walk away (M5a slice AN,
     // ADR-0018 §3, §5).
     // World 10: its two camps are on one bank of the trunk river, which nobody can wade. The
-    // second is believed to have room for them (`room_for_all`): by the prior of what a home spares
-    // alone, going is worth 0.03 more than staying to the household with kin there, so near that it
-    // stays four times in ten, and the scene turned on one draw.
+    // household with kin in the second saw yesterday that they are fed and have food to spare: by
+    // the prior of what a home spares alone, going is worth 0.03 more than staying to it, so near
+    // that it stays four times in ten, and the scene turned on one draw. The others, each with kin
+    // in that household, weigh the place by that prior: those who went before draw them there.
     let mut sim = world_knowing(10, 50, &[50], true).expect("generates");
-    room_for_all(&mut sim);
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
     let (household, parent) = household_of(&sim, a);
     kin_in(&mut sim, parent, b, 5);
+    let of_it = |x: &Sim, p| {
+        x.people()
+            .household(household)
+            .expect("lives")
+            .members
+            .contains(&p)
+    };
+    let (other, sex) = adults_of(&sim, a)
+        .into_iter()
+        .find(|&(p, _)| p != parent && of_it(&sim, p))
+        .expect("a second adult");
+    let heads: Vec<_> = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(a) && x.id != household)
+        .filter_map(|(_, x)| x.members.first().copied())
+        .collect();
+    for head in heads {
+        let r = sim
+            .people_mut_for_tests()
+            .records
+            .get_mut(&head)
+            .expect("on record");
+        if sex == civ_agents::Sex::Female {
+            r.mother = Some(other);
+        } else {
+            r.father = Some(other);
+        }
+    }
     let to_midnight = 24 * 60 - sim.now().minutes().rem_euclid(24 * 60) - 10;
     sim.advance_minutes(to_midnight).expect("lives");
     let now = sim.now();
@@ -1426,7 +1456,29 @@ fn a_household_out_of_food_goes_where_its_kin_are_and_its_kin_follow() {
             }
         }
     }
-    // They decide at midnight and walk the next day (the giving-up brief §3.4): a day on.
+    kin_s_food_seen(&mut sim, &[household], b);
+    let before = worth_of_going(&mut sim, a, b, true);
+    // They decide at midnight and walk the next day (the giving-up brief §3.4): a day on. Those
+    // left hold going there worth more than they did, whatever they have seen or heard since of
+    // the food there, for their kin live there now; the next night too they have food for the walk.
+    sim.advance_minutes(24 * 60).expect("lives");
+    let after = worth_of_going(&mut sim, a, b, true);
+    assert!(!after.is_empty(), "some are left");
+    for (h, worth) in &after {
+        let was = before.iter().find(|x| x.0 == *h).expect("weighed before").1;
+        assert!(
+            *worth > was + 0.01,
+            "household {h}: {was} before its kin went, {worth} after"
+        );
+    }
+    let now = sim.now();
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.settlement == Some(a) {
+            x.stores.iter_mut().for_each(|kg| *kg = 0.0);
+            x.stores[grain] = per * x.members.len() as f64;
+            x.stores_at = now;
+        }
+    }
     sim.advance_minutes(23 * 60).expect("lives");
 
     let pop = sim.people();
@@ -1585,16 +1637,22 @@ fn households_fleeing_hunger_do_not_flee_back_to_the_hungry_place_they_left() {
     // household back whatever it had seen: in this scene 227 moves in 30 days among 91 people
     // (373 in 60, one of them moving nine times), each leaving its fields and home behind, as
     // the dashboard's worlds that died out moved 23-42 people per 100 a year. Now each moves at
-    // most once, and a household drawn nowhere goes beyond the map, as one always has. Each place is
-    // believed to have room for all until its hunger is seen (`room_for_all`), so that they go.
+    // most once, and a household drawn nowhere goes beyond the map, as one always has. Every
+    // household has kin in the other place and gives up at the first chance, so that some go by the
+    // core's rules, whichever draw one of them makes. Once there they have no food for the walk
+    // back, so that none goes, whatever it remembers; what the memory of the hunger does is read
+    // from what they would weigh with that food in hand.
     let mut sim = world_knowing(10, 50, &[50], true).expect("generates");
-    room_for_all(&mut sim);
     let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
-    let (_, parent) = household_of(&sim, a);
-    kin_in(&mut sim, parent, b, 5);
+    kin_for_each_household(&mut sim, a, b);
     let to_midnight = 24 * 60 - sim.now().minutes().rem_euclid(24 * 60) - 10;
     sim.advance_minutes(to_midnight).expect("lives");
     let start = sim.now();
+    sim.rules_mut_for_tests()
+        .expect("the rules are held once")
+        .people
+        .household
+        .leave_per_day = 1.0;
     let params = sim.rules().people.clone();
     let (grain, per) = half_a_day_of_grain(&sim);
     {
@@ -1611,7 +1669,28 @@ fn households_fleeing_hunger_do_not_flee_back_to_the_hungry_place_they_left() {
             p.needs_at = start;
         }
     }
-    sim.advance_minutes(30 * 24 * 60).expect("lives");
+    sim.advance_minutes(24 * 60).expect("lives");
+    // Those who went remember that they left hunger, and hold going back worth less for it.
+    let mut came = 0;
+    for (here, left) in [(a, b), (b, a)] {
+        let back = worth_of_going(&mut sim, here, left, false);
+        let unseen = worth_of_going(&mut sim, here, left, true);
+        for ((h, worth), (_, forgetting)) in back.iter().zip(&unseen) {
+            let known = sim.people().known_places.of(*h);
+            let k = known.iter().find(|k| k.settlement == left).expect("known");
+            if k.how != civ_agents::places::PlaceHow::Lived {
+                continue;
+            }
+            came += 1;
+            assert_eq!(k.seen_food(), Some(0.0), "household {h} saw its hunger");
+            assert!(
+                worth + 1e-3 < *forgetting,
+                "household {h}: going back is worth {worth}, and {forgetting} had it seen nothing"
+            );
+        }
+    }
+    assert!(came > 0, "some who went could weigh going back");
+    sim.advance_minutes(29 * 24 * 60).expect("lives");
 
     let pop = sim.people();
     let mut moved = 0;
@@ -1642,11 +1721,11 @@ fn households_fleeing_hunger_do_not_flee_back_to_the_hungry_place_they_left() {
 #[test]
 fn hungry_families_go_to_the_kin_whose_food_they_have_seen_by_the_core_s_own_rules() {
     // Every household of one settlement is out of food and worn down, and each has kin in the
-    // other, where its people saw yesterday that all are fed and a year's food for as many as they
-    // are lies to spare (less than there is). Nothing of the core's rules is changed but the hazard,
-    // at its fullest: what a home is believed to spare unseen, and the crowding of those who might
-    // go too, are as built. Each weighs going above staying, they go the next day, nobody goes
-    // beyond the map, and their kin feed them (research 05-06 §1.4: famine migration follows
+    // other, where its people saw yesterday that all are fed and a year's food for as many as live
+    // there lies to spare (half of what there is). Nothing of the core's rules is changed but the
+    // hazard, at its fullest: what a home is believed to spare unseen, and the crowding of those
+    // who might go too, are as built. Each weighs going above staying, they go the next day, nobody
+    // goes beyond the map, and their kin feed them (research 05-06 §1.4: famine migration follows
     // expected access to food, and households seek relatives). In world 1 the first settlement
     // hungers, in world 10 the second.
     for (seed, hungry, fed) in [(1, 0, 1), (10, 1, 0)] {
@@ -1655,30 +1734,7 @@ fn hungry_families_go_to_the_kin_whose_food_they_have_seen_by_the_core_s_own_rul
         let (from, to) = (place(&sim, hungry), place(&sim, fed));
         assert!(walk_joins(&sim, from.hearth_m, to.hearth_m), "world {seed}");
         let (a, b) = (from.id, to.id);
-        let mut homes: Vec<(civ_core::PermanentId, Vec<civ_core::PermanentId>)> = sim
-            .people()
-            .households
-            .iter()
-            .filter(|(_, x)| x.settlement == Some(a) && !x.members.is_empty())
-            .map(|(_, x)| (x.id, x.members.clone()))
-            .collect();
-        homes.sort();
-        let kids: Vec<_> = adults_of(&sim, b).into_iter().map(|x| x.0).collect();
-        assert!(kids.len() >= homes.len(), "kin for every household");
-        for (i, c) in kids.iter().enumerate() {
-            let parent = homes[i % homes.len()].1[0];
-            let female = sim
-                .people()
-                .person(parent)
-                .is_some_and(|p| p.sex == civ_agents::Sex::Female);
-            let pop = sim.people_mut_for_tests();
-            let r = pop.records.get_mut(c).expect("on record");
-            if female {
-                r.mother = Some(parent);
-            } else {
-                r.father = Some(parent);
-            }
-        }
+        let homes = kin_for_each_household(&mut sim, a, b);
         let to_midnight = 24 * 60 - sim.now().minutes().rem_euclid(24 * 60) - 10;
         sim.advance_minutes(to_midnight).expect("lives");
         let start = sim.now();
@@ -1696,10 +1752,8 @@ fn hungry_families_go_to_the_kin_whose_food_they_have_seen_by_the_core_s_own_rul
                 if x.settlement == Some(a) {
                     x.stores.iter_mut().for_each(|kg| *kg = 0.0);
                     x.stores[grain] = half_day * people;
-                } else {
-                    x.stores[grain] = half_day * 2.0 * 730.0 * people;
+                    x.stores_at = start;
                 }
-                x.stores_at = start;
             }
             let members: Vec<_> = homes.iter().flat_map(|h| h.1.iter().copied()).collect();
             for (_, p) in pop
@@ -1712,17 +1766,9 @@ fn hungry_families_go_to_the_kin_whose_food_they_have_seen_by_the_core_s_own_rul
                 p.burn_kcal_min = 0.0;
                 p.needs_at = start;
             }
-            for (h, _) in &homes {
-                let known = pop.known_places.known.get_mut(h).expect("knows places");
-                let k = known.iter_mut().find(|k| k.settlement == b).expect("known");
-                k.food = Some(1.0);
-                k.food_day = Some(start.day_index() - 1);
-                k.food_how = civ_agents::places::FoodHow::Seen;
-                k.spare = Some(members.len() as f32 * 365.0);
-                k.homes = homes.len() as u32;
-            }
-            pop.forget_views();
         }
+        let ids: Vec<_> = homes.iter().map(|h| h.0).collect();
+        kin_s_food_seen(&mut sim, &ids, b);
         for (h, _) in &homes {
             let plans = sim
                 .with_ctx_for_tests(|pop, ctx| pop.give_up_plans_for_tests(ctx, *h, 0.0, 0.0, 0));
@@ -1780,6 +1826,121 @@ fn hungry_families_go_to_the_kin_whose_food_they_have_seen_by_the_core_s_own_rul
             pop.residence_problems()
         );
     }
+}
+
+type Homes = Vec<(civ_core::PermanentId, Vec<civ_core::PermanentId>)>;
+
+/// Every household of settlement `a` given kin in `b`: each adult there is made a child of the
+/// first member of one of them, in turn. The households, by id, and their members.
+fn kin_for_each_household(
+    sim: &mut Sim,
+    a: civ_core::PermanentId,
+    b: civ_core::PermanentId,
+) -> Homes {
+    let mut homes: Homes = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(a) && !x.members.is_empty())
+        .map(|(_, x)| (x.id, x.members.clone()))
+        .collect();
+    homes.sort();
+    let kids: Vec<_> = adults_of(sim, b).into_iter().map(|x| x.0).collect();
+    assert!(kids.len() >= homes.len(), "kin for every household");
+    for (i, c) in kids.iter().enumerate() {
+        let parent = homes[i % homes.len()].1[0];
+        let female = sim
+            .people()
+            .person(parent)
+            .is_some_and(|p| p.sex == civ_agents::Sex::Female);
+        let pop = sim.people_mut_for_tests();
+        let r = pop.records.get_mut(c).expect("on record");
+        if female {
+            r.mother = Some(parent);
+        } else {
+            r.father = Some(parent);
+        }
+    }
+    homes
+}
+
+/// Two years' food held by every household of settlement `b`, and the households `by` having seen
+/// yesterday that all there are fed and half of that lies to spare.
+fn kin_s_food_seen(sim: &mut Sim, by: &[civ_core::PermanentId], b: civ_core::PermanentId) {
+    let (grain, half_day) = half_a_day_of_grain(sim);
+    let now = sim.now();
+    let pop = sim.people_mut_for_tests();
+    let (mut people, mut homes) = (0, 0);
+    for (_, x) in pop.households.iter_mut() {
+        if x.settlement == Some(b) && !x.members.is_empty() {
+            x.stores[grain] = half_day * 2.0 * 730.0 * x.members.len() as f64;
+            x.stores_at = now;
+            people += x.members.len();
+            homes += 1;
+        }
+    }
+    for h in by {
+        let known = pop.known_places.known.get_mut(h).expect("knows places");
+        let k = known.iter_mut().find(|k| k.settlement == b).expect("known");
+        k.food = Some(1.0);
+        k.food_day = Some(now.day_index() - 1);
+        k.food_how = civ_agents::places::FoodHow::Seen;
+        k.spare = Some(people as f32 * 365.0);
+        k.homes = homes;
+    }
+    pop.forget_views();
+}
+
+/// What each household of settlement `from` holds going to `to` to be worth above staying, by
+/// household, were half a day's food in hand for the walk, and if `forgetting` had it neither seen
+/// nor heard of the food there. Asked only: what it holds and knows is put back.
+fn worth_of_going(
+    sim: &mut Sim,
+    from: civ_core::PermanentId,
+    to: civ_core::PermanentId,
+    forgetting: bool,
+) -> Vec<(civ_core::PermanentId, f64)> {
+    let (grain, half_day) = half_a_day_of_grain(sim);
+    let now = sim.now();
+    let mut homes: Vec<_> = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.settlement == Some(from) && !x.members.is_empty())
+        .map(|(at, x)| (x.id, at))
+        .collect();
+    homes.sort_by_key(|h| h.0);
+    let there = Some(civ_agents::giving_up::MoveTo::Settlement(to));
+    let mut out = Vec::new();
+    for (id, at) in homes {
+        let pop = sim.people_mut_for_tests();
+        let known = pop.known_places.known.get(&id).cloned();
+        if let Some(k) = pop
+            .known_places
+            .known
+            .get_mut(&id)
+            .and_then(|l| l.iter_mut().find(|k| k.settlement == to))
+            .filter(|_| forgetting)
+        {
+            (k.food, k.food_day, k.spare, k.homes) = (None, None, None, 0);
+            (k.told_food, k.told_day, k.told_spare, k.told_homes) = (None, None, None, 0);
+        }
+        let x = pop.households.get_mut(at).expect("lives");
+        let held = (x.stores.clone(), x.stores_at);
+        x.stores.iter_mut().for_each(|kg| *kg = 0.0);
+        x.stores[grain] = half_day * x.members.len() as f64;
+        x.stores_at = now;
+        let plans =
+            sim.with_ctx_for_tests(|pop, ctx| pop.give_up_plans_for_tests(ctx, id, 0.0, 0.0, 0));
+        out.extend(plans.iter().find(|p| p.to == there).map(|p| (id, p.value)));
+        let pop = sim.people_mut_for_tests();
+        let x = pop.households.get_mut(at).expect("lives");
+        (x.stores, x.stores_at) = held;
+        if let Some(known) = known {
+            pop.known_places.known.insert(id, known);
+        }
+    }
+    out
 }
 
 /// Sowing late costs `sim`'s crops nothing (for scenes whose crops are sown out of season).

@@ -15391,22 +15391,38 @@ none of more than 5,000 people.** The wire is now **1.127**; saves stay **243** 
   chance to 0.33, under the same draw. Going to kin was worth 0.032 both ways.
 - **Shown by switching off:** without the wants in `eased_by` both scenes turn green, and nine other changes of these batches
   switched off one at a time change nothing. The release was not built here: that it behaves as the batch without the wants is inferred.
-- **Set up again:** both scenes believe their places have room (`room_for_all`), as the scenes about hunger written since crowding do. The
-  chance of staying is then under 1 in 100. No check is changed.
-- **Hungry families still go:** a new scene keeps the core's crowding, with only the hazard at its fullest. In worlds 1 and 10, the
-  first and the second settlement hungry, families set to have seen their kin's food the day before weigh going above staying; at
-  least three in four go, nobody leaves the map, and nobody who went dies in ten days.
+- **Set up again, twice.** First both scenes were made to believe there is room for all (`room_for_all`). A second reader broke
+  the rules under them, and that premise did not hold: with kin and ties drawing nobody at all the kin scene stayed green, where on its old
+  premise (the wants off) it had failed; and with no memory of the hunger left behind the other stayed green too. In that one going back was worth
+  0.27 *above* staying to the household that had just fled, for a belief in endless room outweighs a hunger seen. So neither has it now,
+  the checks they had stand unchanged, and each has a new one:
+  - *Kin and followers:* the first household saw yesterday that its kin have food to spare (it goes with a chance of 0.95), and the others have
+    kin in it. Once it has gone, going is worth more to every one of them, whatever they have heard of the food (new check), and the
+    next night, with food for the walk again, the seven that weigh it go, each with a chance of 0.99. The scene lives one night more.
+  - *Not fleeing back:* every household has kin in the other place, by the core's crowding, and gives up at the first chance; six of 21 go.
+    Each remembers nobody fed where it left, and holds going back worth less for it (new check). **That none goes back is, and was before
+    these batches, because none has food for the walk:** of 62 later weighings on the old premise not one had a place to weigh.
+- **Hungry families still go:** a third scene keeps the core's crowding, with only the hazard at its fullest. In worlds 1 and 10, the
+  first and the second settlement hungry, families that saw their kin's food the day before weigh going above staying; at
+  least three in four go, nobody leaves the map, and nobody who went dies in ten days. Tried in all twelve set-ups of the six worlds below
+  (the food to spare then sized by the hungry, not by the hosts, about as many): at least nine in ten went in each, and eleven passed whole. In world 6, the second hungry, one family had not gone the first night, had
+  no food for the walk for the nights after, and left the map on the tenth.
+- **Each broken on purpose:** without kin and ties all three scenes fail; without the memory of the place left, the second; with
+  what was seen to spare unread, or with twenty times the unheard claimants, the third.
 - **Looked at in six worlds whose places a walk joins** (1, 5, 6, 7, 8, 10; one family with kin, one midnight each): by the core's prior it
   goes to kin with a chance of 0.38 to 0.84, and went in two of the six. With the wants off, 0.38 to 0.92, and three of six: world 10 is the
   one that differs. In world 8 the chance falls from 0.92 to 0.58, for with the wants on nobody of the family saw its kin's stores on the
   first day, and with them off somebody did (food for 0.39 of the need, not 0.02). What is weighed is weighed alike; what was seen differs.
   Six draws are too few to say whether the new wants make people see less of other places in general: **not measured**.
+- **Do families flee back when they can walk?** Asked in four worlds with both villages kept hungry and half a day's food given to every household
+  each night for 30 nights, by the core's rules: of 79, 49, 12 and 30 moves of a person, 5, 9, 0 and 7 were back to the place they fled, and nobody
+  moved more than three times. Staying and going back are then about even, and the draw decides. An extreme set-up; nothing was changed.
 - **Left open, and older than these batches:** a family that only knows of kin by word, not having seen their food, is close to
   indifferent between going and starving where it is, for the prior of 25 person-days a home gives the kin's place so little room.
   Whether that is right was not asked here and nothing was changed.
-- **Run here:** (`simcheck`) `settlements::`, `giving_up::`, `households::` and `spread_day::` whole: 184 passed, none failed, and one ignored as it was
-  (a year of life twice over). The first 182 ran in one go that the machine's restart cut short, the last two after it, from the same
-  sources. `civ-agents` lib: 440 passed. No dashboard and no long world was run, for no rule changed.
+- **Run here** (`simcheck`), on the scenes as they now stand: `settlements::`, `giving_up::`, `households::` and `spread_day::` whole, 184 passed and
+  1 ignored, as before (in two runs of one binary: a time limit stopped the first after 153); clippy over the workspace and all targets, and the
+  format check, clean. The library tests of `civ-agents` (440) passed before the scenes were set up the second time, which touched no kernel source.
 
 ## 8. Risks and open questions
 
@@ -22086,7 +22102,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   10. **The page asks only where more than 5,000 live, with a margin of a quarter of the view on each side, at most ten times a second.** *Reason:* a smaller world then works exactly as it did. **`NUDGE:` a quarter (`MARGIN`) and 100 ms (`LEAST_MS`), `web/src/inview.ts`; and a view is asked for anew once what was asked for is more than three times as wide (`LOOSE`), so the count told is of about what is on screen.**
   11. **A spectator may ask.** *Reason:* it is a question and changes nothing.
   12. **ADR-0028 §5 is amended in place; no new ADR is opened.** *Reason:* the message is additive and the decision the same, but for who begins.
-- **Scenes of families fleeing hunger believe there is room where they flee (2026-12-31):** Decided by Claude under standing owner authority (2026-12-31). On `claude/hunger-moves`; the trace is in §7.
-  1. **The two red scenes get `room_for_all`; no rule is changed.** *Reason:* they ask where families go and whether they come back, not how crowding is weighed, and they hung on one draw at about even odds.
+- **Scenes of families fleeing hunger keep the core's crowding (2026-12-31):** Decided by Claude under standing owner authority (2026-12-31). On `claude/hunger-moves`; the trace is in §7.
+  1. **The two red scenes get a premise that does not hang on one draw at about even odds, and no rule is changed; it is not `room_for_all`.** *Reason:* under a belief in endless room both stayed green with the rule they are about switched off. The first household has seen its kin's food instead, and every household has kin where it might go.
   2. **A third scene holds the core's crowding, with the kin's food seen.** *Reason:* else no scene of settlements would show a whole hungry village going to its kin by the rules as they are.
   3. **The prior of 25 person-days a home is left alone.** *Reason:* it is a rule of its own with its own readings, and nothing here shows that it moved.

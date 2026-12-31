@@ -2258,8 +2258,8 @@ impl Engine {
             } else if by_day || mark.is_some() {
                 world.sim.minutes_to_midnight()
             } else {
-                // None are left at a midnight past the time asked, where a Detailed speed took
-                // effect: its month's work may still be due, and is done with no minute lived.
+                // None are left at the midnight asked for with its month's work still due, which
+                // is done with no minute lived; nor are there ever less than none.
                 (until.minutes() - world.sim.now().minutes()).clamp(0, 60)
             };
             match world.sim.advance_minutes_or_stop(minutes, &mut stop) {
@@ -3217,15 +3217,16 @@ mod tests {
         });
         assert!(matches!(reply, Reply::Response(_)), "{reply:?}");
         // The day is lived past the noon asked for, to its midnight, and stopped there before its
-        // month's work, at a Detailed speed by now.
+        // month's work. The speed chosen waits for the new day, which begins behind that work.
         h.tick_until(|e| e.world.as_ref().is_some_and(|w| w.sim.now() == first));
         assert!(h.sim().part_way() && h.engine.run_ahead.is_some());
-        assert_eq!(h.sim().mode(), Mode::Detailed);
-        // One more slice does the month's work and arrives.
+        assert_eq!(h.sim().mode(), Mode::Accelerated);
+        // One more slice does the month's work and arrives, at a Detailed speed by now.
         h.engine.tick(Duration::from_millis(100));
         h.engine.tick(Duration::from_millis(100));
         assert!(h.engine.run_ahead.is_none());
         assert_eq!(h.sim().now(), first);
+        assert_eq!(h.sim().mode(), Mode::Detailed);
         assert!(h.sim().rests_at_midnight() && h.sim().paused());
     }
 

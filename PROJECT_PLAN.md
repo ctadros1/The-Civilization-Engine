@@ -15292,7 +15292,7 @@ other work's).
   real viewer; for the batch the chain, Gate C and a paired dashboard. L06's long proof waits for a switch in the host.
 
 **Beasts for families, slice B20d (2026-12-31, on `claude/beasts`, from `a81c6fe7`; [wave-d-prep.md](docs/briefs/wave-d-prep.md)
-"B20"). Written without compiling: nothing was built, no test and no world was run.** Content API 257 → **260** (258 and 259 are
+"B20"). Written without compiling, then built, doubted and mended by another the same day; its reading is not run.** Content API 257 → **260** (258 and 259 are
 other work's). No save number (nothing new is saved: a herd is a count in a store, its care is read from the tallies)
 and no wire number.
 - **What it is:** a good may be of the purpose `beast`, counted in heads. Two are: sheep and goats, and cattle. What one eats,
@@ -15329,12 +15329,15 @@ and no wire number.
 - **Coarse, and declared:** counts are of a herd of all ages at mean rates, with no draw, so a lone cow bears its third of a calf;
   a week is lived whole at its end; the grass is not taken from what people gather there, nor its nitrogen from the soil; the
   ground is that within a field's walk of the hearth, each patch its nearest settlement's; meat comes on one day of the week.
+  Killing a beast and cutting it up takes nobody's time. A hungry family may kill several on one midnight and lose about
+  half their meat (hand sum: of the 60 kg of six sheep, about 31 are eaten), though each was counted singly. Who takes in
+  an orphan, what is stolen and who is asked for food look at stored food only, not at the herd.
 - **Shown** (research 08-02 §5, herds kept by hand south of the Sahara, 1973 to 2000, not first farmers'): live weights, births, deaths,
   milk drawn, carcasses, feed by weight. **Inferred:** rates a head of a mixed herd; that a field's walk of ground is hundreds of hectares, so
   the grazing limit will seldom bite early. **Only supposed:** every number under NUDGE in §9.
-- **Scenes** (`beasts::`, 12, none run): what founders bring against the same founders without; the default start holds, counts and
+- **Scenes** (`beasts::`, 13): what founders bring against the same founders without; the default start holds, counts and
   tends none; grass, straw and neither; the limit of a settlement's ground; killing for hunger; no leaving beside a herd; what a
-  carcass counts as; a move; a year's dung; both kinds of day; a year's goods; a save in the middle. Seven unit tests
+  carcass counts as; a move; a split and a family taken in; a year's dung; both kinds of day; a year's goods; a save in the middle. Seven unit tests
   of the arithmetic, two of the loader, one line of the web's.
 - **The reading** (`civ-sim --example herds`), **by a rule written before any run.** Seeds 1, 2 and 3, five years, by household, two bands
   of 60, each lived three ways: the default start; the herds start; and that start with the food it cut given back, which keeps what
@@ -15349,10 +15352,40 @@ and no wire number.
   4. *A part of what is eaten:* milk, and meat beyond the plain worlds', above nothing and at most half of the food eaten.
   5. *Hours:* a keeper's care above nothing and at most a quarter of its hours of work.
   6. *The grazing limit:* told as reached or not reached. Neither is a failure.
+  What the example reads as "hungry" in line 3 and as care in line 5 is the households' tallies at each year's end, which hold
+  its last two seasons, not the whole year (said after the rule, and no line of it moved). With no keeper left at a year's end
+  line 5 reads nought and so fails with line 2, saying nothing of its own.
   No number is moved to bring a line nearer. Three seeds are few: a line that fails asks for more seeds first. Nothing here can
   propose beasts for the default start; that is the owner's.
-- **Must be run first:** clippy on everything; the lib tests of civ-agents, civ-content and civ-sim; `beasts::`, `resolution::`, `roundtrip::`, `giving_up::`,
-  `second_crop::`, `start::`, `discovery::`, `market::`; the digests; the web's build and unit tests.
+- **Run here (2026-12-31, four cores shared with others):** `cargo check` and clippy with warnings
+  refused, on everything; fmt; civ-agents 447 lib tests, civ-content all (14, 106 and 9), civ-sim 44 lib tests; `beasts::` 13 of 13; and
+  `roundtrip::`, `old_saves::`, `start::`, `giving_up::`, `second_crop::`, `settlements::`, `spread_day::`: 310 of 313, one is ignored as before (a
+  year lived twice over) and **two are red, as they are at `a81c6fe7` without this slice, on the same lines**:
+  `settlements::a_household_out_of_food_goes_where_its_kin_are_and_its_kin_follow` and
+  `settlements::households_fleeing_hunger_do_not_flee_back_to_the_hungry_place_they_left`. They are the batch's to trace.
+  Eleven breaks were put in one at a time and taken out again: whole shares at a split, winter, the ground's limit, killing for
+  hunger, what a herd is worth (two scenes), walking on a move, dung, the cut in provisions, hours of care, a load, the books. Each
+  turned its scene red, walking only after its scene was mended.
+- **Mended:** relief of empty stores by grieving kin counted food alone, where a store's keeper already counted the herd too
+  (`word.rs`); the scene of a move passed with the walking of beasts taken out, and now sets a family with a herd beside one
+  without; the table of what no hours of work reach named none of the six new goods; an import nobody used.
+- **The default start's lives, shown:** against `a81c6fe7`, a village of 200 for 30 days by the clock and four places of 60 for 40 days
+  by household have the same people, fields, buildings, searches for a way and cells searched, and the same digests of land,
+  fields, ties, opinions, knowledge, wealth, levels and the rest. Those that differ (`meta`, `content`, `people`, `houses`, `receipts`, `market`, `firms`,
+  `deposits`, `polity`, `order`, `factions`, `drives`, `places`) are written by the list of goods or of activities, which are longer; that nothing
+  else in them differs is inferred, not shown.
+- **Found, and not mended: in the one world looked at, no herd outlived its first winter.** Seed 1 of the herds start, 60
+  people, one year (a look at whether the example runs, not the reading): ten families kept some 33 heads (21 sheep and goats, 12 cattle) into October,
+  and by the end of February none had any: 31 were killed unfed, none for food. **Shown:** in winter they asked 90 to 95 kg of feed a
+  day, grass gave none from December to February, and the families held 3.2 t of straw between them in early October, of which
+  200 kg each is kept for the roof; they ate 1.0 t of it. A cow asks about 560 kg over those three months. Straw does
+  come home, a kilogram with each of grain. **Inferred:** the guessed months of grass, the straw kept and the
+  want of any other winter feed do this together, not a fault in the sums. **So line 2 of the rule will likely fail as the
+  numbers stand,** and by it feed is what is looked at then, not the count brought. Nothing was moved for it here. **Only
+  supposed,** from no report read here, what people did for winter feed and this has not: browse in open woods, stubble after the harvest, leaves and hay cut and
+  dried in summer, fewer beasts kept into winter. One of these wants its own source and its own entry before the reading
+  is worth its two and a half hours.
+- **Still to run:** the reading; `resolution::`, `discovery::`, `market::`, `credit::`; the web's build and unit tests (no packages are installed there).
 - **Left:** buying and selling whole beasts; oxen, ploughs, lent teams, breeds, disease, pasture on the map (not in this slice);
   yarn of wool (the recipe that spins takes bast, and wool would be a second one); any use of hides; beasts for those who come later.
 
@@ -22023,7 +22056,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   12. **Crafts wanted alike are asked for in the order of a draw for each, by household, day and the craft's content id.** *Reason:* a review found content's order choosing which answer to a trouble every household learnt, the fault mended for trying in B06 (15); the key by content id lets a technique be added without moving another's draw.
   13. **Letters for a paid office come after the crafts a household wants, beside one where it could send a second learner, and else only where no craft was to be had.** *Reason:* they came after a craft before too, but only a good bought twice asked for one; now many things do, and each would have put letters off for a year. A household that can send but one learner still sends them for the craft it needs.
   14. **A fee is weighed when the lesson is asked for, and owed whole at midnight, even out of the days of food the household tries to keep.** *Reason:* the day's meals come between, and the teacher has given the hours; at most it eats into those days by one day's lessons, and the next lesson waits.
-- **Beasts for families (2026-12-31; slice B20d, §7; [wave-d-prep.md](docs/briefs/wave-d-prep.md) "B20"; ADR-0029 §2, amended):** Decided by Claude under standing owner authority (2026-12-31). Written, not compiled and not run.
+- **Beasts for families (2026-12-31; slice B20d, §7; [wave-d-prep.md](docs/briefs/wave-d-prep.md) "B20"; ADR-0029 §2, amended):** Decided by Claude under standing owner authority (2026-12-31). Built and its scenes run the same day; the reading is not run (§7).
   1. **A herd is a count of heads in a household's stores, of a purpose of its own.** *Reason:* it is then booked, inherited, moved and saved as every good is, and each rule that asks a good's purpose can be answered for it.
   2. **Counts may be fractions, at mean rates with no draw, but none under half a head; kills and shares go whole.** *Reason:* a herd of three has no yearly births to count, a draw would move others, and a rule that asks "has it any" must come to no.
   3. **Beasts come only with `core:start/herds`, unevenly, and a world without it does nothing for beasts.** *Reason:* what the default founders bring is the owner's to say, and lives there stay as they are.
@@ -22037,5 +22070,5 @@ One line each. Don't re-litigate without a reason written next to the entry.
   11. **Straw is the roof's first.** *Reason:* a family would else feed its thatch to a cow in January.
   12. **Milk is kept as curds and eaten raw.** *Reason:* fresh milk lasts a day, and no dairy work is modelled.
   13. **No recipe for yarn of wool.** *Reason:* the spinning recipe takes bast; a second input would be a second recipe in the later pack and move what is tried there.
-  14. **`NUDGE:` what no report gives,** each beside its number: the months of grass (all of it April to October, half in March and November); 500 kg of dry matter a hectare a year; straw worth 0.6 of grass; wasting under half fed, two months to starve for small beasts and three for cattle; 200 kg of straw kept; care 0.1 h a day for a sheep or goat and 0.5 for a cow; dung of 0.6 and 5 kg of nitrogen a year reaching the heap; hides of 1.5 and 15 kg; 1 kg of wool and 10 kg of milk a head of sheep and goats; milk at 650 kcal and half gone in a week; the turns at tending and their effort. *Reason:* a first guess each, in one pass.
+  14. **`NUDGE:` what no report gives,** each beside its number: the months of grass (all of it April to October, half in March and November); 500 kg of dry matter a hectare a year; straw worth 0.6 of grass; wasting under half fed, two months to starve for small beasts and three for cattle; 200 kg of straw kept; care 0.1 h a day for a sheep or goat and 0.5 for a cow; dung of 0.6 and 5 kg of nitrogen a year reaching the heap; hides of 1.5 and 15 kg; 1 kg of wool and 10 kg of milk a head of sheep and goats; milk at 650 kcal and half gone in a week; the turns at tending, two days' care at a time, and their effort; three days to spare over the week before a beast is killed for food; no herd under half a head. *Reason:* a first guess each, in one pass.
   15. **`NUDGE:` half the founding families bring one to four sheep or goats and a fifth one or two cattle; what they take off the food is at most half of it.** *Reason:* research 08-02 §5.5 gives a scenario of up to 10 and 3 and asks that some have none; people on the move bring fewer.

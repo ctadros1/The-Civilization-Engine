@@ -22283,3 +22283,5 @@ One line each. Don't re-litigate without a reason written next to the entry.
   - *None of them:* then it is said so, and what was seen is told.
 
   Three seeds are few and lives are chance; a cause is called shown only where the deaths **and** the chain before them (ground, harvest, food in store by month) agree. Seeds not lived for want of time are told. No number is moved to make people live, and the hunger of plain foundings is not mended here.
+  *Added the same day, after the lives of `grain` and `known` on seed 2 were seen to 690 days, and before the switch it names was lived:*
+  - *(g) Grain brought is means for a home, and provisions are not:* `home_stores` leaves founders' provisions out of what a household can put into a home ("they are not to spend"), and counts the 531 days of grain. It would show as at least a tenth more hours at the home and its poles and reeds in the first two months, and its switch, `homes` (all 545 days brought as grain, and grain no means for a home), would bring back a part of the ground sown, alone or beside `room`. Refuted if the ground sown is the same with it and without, both alone and beside `room`.

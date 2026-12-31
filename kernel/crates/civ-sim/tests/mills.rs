@@ -406,7 +406,7 @@ fn a_household_builds_a_mill_since_its_neighbours_would_come() {
 }
 
 /// Slice B29: no mill is built for tolls nobody pays. Neighbours who would not come are not counted:
-/// where another's mill is nearer them, though its race is still to dig; where the walk is too long;
+/// where another's mill as strong is nearer them, though its race is still to dig; where the walk is too long;
 /// and where the toll and the wait at a weak wheel leave them no better off than their own stones,
 /// though its owner, who pays no toll, still would be.
 #[test]
@@ -439,7 +439,8 @@ fn neighbours_who_would_not_come_to_a_mill_are_not_counted() {
     let s = s.expect("a village");
     let mut others = grown(&sim).into_iter().map(|(o, _)| o);
     let other = others.find(|&o| o != h).expect("a neighbour");
-    wheel_of(&mut sim, other, 0.5);
+    // One that grinds as quickly: a weaker one would not keep them (slice B29, 2026-12-31).
+    wheel_of(&mut sim, other, all.kw);
     let at = hearth(&sim, s);
     let mills = &mut sim.land_mut_for_tests().installations;
     mills.last_mut().expect("it").at = [f64::from(at.0), f64::from(at.1)];
@@ -489,6 +490,121 @@ fn neighbours_who_would_not_come_to_a_mill_are_not_counted() {
     };
     assert!(weak.kw > 0.0 && weak.kw < all.kw, "{weak}");
     nobody(weak, "a toll and a wait above their own grinding");
+}
+
+/// Slice B29, the reading of 2026-12-31: whoever grinds and pounds goes on pounding beside a mill, so
+/// only what they ground is counted on: of all they could eat, the share they had as flour. Pounded
+/// grain was counted with it, and the toll that came fell short by it.
+#[test]
+fn grain_a_household_pounds_is_not_counted_on_at_a_mill() {
+    let ByAFall {
+        mut sim,
+        household: h,
+        ..
+    } = by_a_fall();
+    let kinds = |sim: &Sim| {
+        let all = &sim.rules().catalog.activities;
+        let of = |id: &str| all.iter().position(|a| a.id == id).expect(id) as u16;
+        (
+            of("core:activity/grind_grain"),
+            of("core:activity/pound_grain"),
+        )
+    };
+    let (grind, pound) = kinds(&sim);
+    let work = |sim: &mut Sim, all: bool, hours: [f32; 2]| {
+        for (o, _) in grown(sim) {
+            if all || o == h {
+                ground(sim, o, 0.0, LOOKS);
+                let mut homes = sim.people_mut_for_tests().households.iter_mut();
+                let (_, x) = homes.find(|(_, x)| x.id == o).expect("it");
+                x.tallies.now.hours = vec![(grind, hours[0]), (pound, hours[1])];
+            }
+        }
+    };
+    // A little of each: what they pounded adds nothing.
+    work(&mut sim, true, [20.0, 0.0]);
+    let r = reckoned(&mut sim, h);
+    assert!(r.own_kg > 0.0 && r.custom_kg > 0.0, "{r}");
+    work(&mut sim, true, [20.0, 20.0]);
+    let same = reckoned(&mut sim, h);
+    assert_eq!((same.own_kg, same.custom_kg), (r.own_kg, r.custom_kg));
+    // More of both than they could eat: their share of flour of it.
+    work(&mut sim, true, [ALL_THEY_EAT, 0.0]);
+    let all = reckoned(&mut sim, h);
+    work(&mut sim, true, [ALL_THEY_EAT, 2.0 * ALL_THEY_EAT]);
+    let some = reckoned(&mut sim, h);
+    // An hour pounds one kilogram and grinds two, at a pace each that a wheel's reckoning allows for.
+    let share = |now: f64, was: f64| now / was;
+    assert!(
+        (0.4..0.6).contains(&share(some.own_kg, all.own_kg)),
+        "{some}, not {all}"
+    );
+    assert!(
+        (0.4..0.6).contains(&share(some.custom_kg, all.custom_kg)),
+        "{some}, not {all}"
+    );
+    // One who only pounds has no flour to grind.
+    work(&mut sim, false, [0.0, ALL_THEY_EAT]);
+    let why = weighs(&mut sim, h);
+    assert!(matches!(why, MillWeighed::NothingGround), "{why}");
+}
+
+/// Slice B29, the reading of 2026-12-31: of two mills people go to the one that has their grain
+/// ground in the fewest hours, the walk counted, not to the nearest however weak its wheel; and
+/// whoever weighs a mill counts on them by the same choice: a weak wheel at their hearth does not
+/// keep them, and one as strong does.
+#[test]
+fn people_take_their_grain_where_it_is_ground_in_the_fewest_hours() {
+    let ByAFall {
+        mut sim,
+        household: h,
+        ..
+    } = by_a_fall();
+    others_ground(&mut sim, h, ALL_THEY_EAT);
+    let all = reckoned(&mut sim, h);
+    assert!(all.homes > 1, "{all}");
+    let s = sim.people().household(h).expect("one").settlement;
+    let at = hearth(&sim, s.expect("a village"));
+    let homes: Vec<(PermanentId, PermanentId)> =
+        grown(&sim).into_iter().filter(|&(o, _)| o != h).collect();
+    let (first, second, customer) = (homes[0].0, homes[1].0, homes[2]);
+    let stand = |sim: &mut Sim, owner, kw: f64, at: [f64; 2]| {
+        let id = wheel_of(sim, owner, kw);
+        let mills = &mut sim.land_mut_for_tests().installations;
+        mills.last_mut().expect("it").at = at;
+        id
+    };
+    let hearth = [f64::from(at.0), f64::from(at.1)];
+
+    // As a builder counts: but for the owner of the other mill, all of them or none.
+    let weak = 0.3 * all.kw;
+    stand(&mut sim, first, weak, hearth);
+    let beside = reckoned(&mut sim, h);
+    assert_eq!(beside.homes, all.homes - 1, "a weak wheel: {beside}");
+    sim.land_mut_for_tests().installations.clear();
+    stand(&mut sim, first, all.kw, hearth);
+    let beside = reckoned(&mut sim, h);
+    assert_eq!(beside.homes, 0, "as strong, and nearer: {beside}");
+    sim.land_mut_for_tests().installations.clear();
+
+    // As its neighbours choose.
+    let near = stand(&mut sim, first, 0.25, hearth);
+    let cell = f64::from(sim.map().cell_size_m);
+    let strong = stand(&mut sim, second, 1.0, [hearth[0] + 3.0 * cell, hearth[1]]);
+    for owner in [first, second] {
+        put(&mut sim, owner, &[("water_wheel", 1.0)]);
+    }
+    put(&mut sim, customer.0, &[("grain", 60.0), ("flour", 0.0)]);
+    let goes = |sim: &mut Sim| {
+        let seen = sim.with_ctx_for_tests(|pop, ctx| pop.mill_facts_for_tests(ctx, customer.1));
+        seen.expect("a mill to grind at")
+    };
+    let to = goes(&mut sim);
+    assert_eq!(to.mill, strong, "a little farther and four times as quick");
+    let mills = &mut sim.land_mut_for_tests().installations;
+    mills.last_mut().expect("the strong one").rated_kw = 0.25;
+    let to = goes(&mut sim);
+    assert_eq!(to.mill, near, "no quicker, the nearer");
 }
 
 /// Slice B29: a site is weighed by the water its wheel is lived with. By a stream that runs alike
@@ -1170,6 +1286,61 @@ fn given(sim: &Sim, owner: PermanentId, mill: PermanentId) -> f64 {
         .and_then(|d| d.given.get(&DriveBy::Site(mill)))
         .copied()
         .unwrap_or(0.0)
+}
+
+/// Slice B29, the reading of 2026-12-31: by day, people out of flour, with a day's food ready and with
+/// grain and stones of their own, take it to a neighbour's mill that spares them hours of grinding
+/// rather than grind it at home. The trip was weighed by the hours it spares alone and never by the
+/// flour, so for weeks they went on at their stones beside a mill.
+#[test]
+fn people_out_of_flour_go_to_the_mill_by_day_and_not_to_their_own_stones() {
+    let (mut sim, owner, _) = beside_a_wheel(1.0, false);
+    let catalog = &sim.rules().catalog;
+    let mut acts = catalog.activities.iter();
+    let grind = acts.position(|a| a.id == "core:activity/grind_grain");
+    let grind = grind.expect("the way") as u16;
+    let ready = catalog.goods.iter().enumerate();
+    let ready: Vec<usize> = ready.filter(|(_, g)| g.edible()).map(|(g, _)| g).collect();
+    let goods = catalog.goods.len();
+    let bread = good(&sim, "bread");
+    let (grain, flour, quern) = (
+        good(&sim, "grain"),
+        good(&sim, "flour"),
+        good(&sim, "quern"),
+    );
+    let by_hand = |sim: &Sim| -> f64 {
+        let day = sim.now().day_index();
+        let homes = sim.people().households.iter();
+        let others = homes.filter(|(_, x)| x.id != owner);
+        others.map(|(_, x)| x.tallies.hours_at(day, grind)).sum()
+    };
+    let (mut there_kg, mut home_kg) = (0.0, 0.0);
+    for _ in 0..3 {
+        sim.advance_minutes(9 * 60).expect("lives the morning");
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            x.stores.resize(goods.max(x.stores.len()), 0.0);
+            for &g in &ready {
+                x.stores[g] = 0.0;
+            }
+            // Its keeper grinds nothing of its own.
+            let own = x.id == owner;
+            x.stores[bread] = if own { 9.0 } else { 0.9 } * x.members.len() as f64;
+            x.stores[grain] = if own { 0.0 } else { 400.0 };
+            x.stores[flour] = if own { 50.0 } else { 0.0 };
+            x.stores[quern] = 1.0;
+        }
+        put(&mut sim, owner, &[("water_wheel", 1.0)]);
+        let (hand, trips) = (by_hand(&sim), sim.people().mill_trips[0]);
+        sim.advance_minutes(5 * 60).expect("lives the day");
+        // Two kilograms an hour at the stones, more or less by their skill.
+        home_kg += 2.0 * (by_hand(&sim) - hand);
+        there_kg += sim.people().mill_trips[0].since(&trips).grain_kg;
+        sim.advance_to_midnight().expect("lives the evening");
+    }
+    assert!(
+        there_kg > 20.0 && there_kg > 3.0 * home_kg,
+        "{there_kg} kg to the mill and {home_kg} at home"
+    );
 }
 
 /// Breadth first, slice B29: where days are lived by household, families take their grain to a

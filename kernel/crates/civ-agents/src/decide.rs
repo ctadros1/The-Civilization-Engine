@@ -408,7 +408,10 @@ pub struct DitchFacts {
 /// A neighbour's water mill someone's household could grind at (M10a slice DR, fourth part): its
 /// installation, where its wheel stands, the walk there from home, the hours the grain they would
 /// carry takes to grind there, and the hours of grinding at home each hour there spares the
-/// household beyond itself, its toll paid.
+/// household beyond itself, its toll paid; and the flour it would bring home of it all, kcal, with
+/// how short the household is of food a step from ready, how much more of it is worth, and whether
+/// it is the step toward a meal, as grinding at home is weighed ([`MakeWorth::Food`]): `None` while
+/// it wants none made ready.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MillFacts {
     pub mill: PermanentId,
@@ -416,6 +419,7 @@ pub struct MillFacts {
     pub walk_min: f64,
     pub left_h: f64,
     pub saves_per_hour: f64,
+    pub flour: Option<(f64, f64, f64, bool)>,
 }
 
 /// A band someone joined that musters within the day (M6c slice BJ, ADR-0023 §3): what going is
@@ -995,11 +999,11 @@ fn site_points(
     ]
 }
 
-/// What a trip to a neighbour's mill leaves whoever takes it, hours of work, and the hours they
-/// sit there, by the very rule their decision weighs it by ([`Behavior::Mill`]) with the whole of
-/// a day's light before them: a mill `walk_min` minutes away, `left_h` hours of grinding wanted
-/// there, each worth `saves_per_hour`, for one of `sleep_pressure`. `None` where nobody would walk
-/// so far (slice B29).
+/// What a trip to a neighbour's mill leaves whoever takes it beyond the flour itself, which they
+/// would else grind at home, hours of work, and the hours they sit there, by the very rule their
+/// decision weighs it by ([`Behavior::Mill`]) with the whole of a day's light before them: a mill
+/// `walk_min` minutes away, `left_h` hours of grinding wanted there, each worth `saves_per_hour`,
+/// for one of `sleep_pressure`. `None` where nobody would walk so far (slice B29).
 pub(crate) fn mill_trip_h(
     def: &ActivityDef,
     w: &DecisionParams,
@@ -1020,6 +1024,25 @@ pub(crate) fn mill_trip_h(
         sleep_pressure,
     );
     Some((points.iter().sum::<f64>() / w.w_walk_hour, hours))
+}
+
+/// What `kcal` of food made ready, or a step nearer it, is worth to a household so `short` of it,
+/// with so much `room` for more, and whether it is the step `toward_meal` that can be taken now
+/// ([`MakeWorth::Food`]): the same whoever's stones it comes from.
+fn food_terms(
+    w: &DecisionParams,
+    f: &Facts,
+    kcal: f64,
+    (short, room, toward_meal): (f64, f64, bool),
+    terms: &mut Vec<Term>,
+) {
+    let half = w.trip_half_worth_days * f.household_kcal_day.max(1.0);
+    let worth = kcal / (kcal + half.max(1.0));
+    term(terms, Reason::ReadyFood, w.w_food * short * worth);
+    term(terms, Reason::UsefulWork, w.w_work * worth * room);
+    if toward_meal && !f.has_food {
+        term(terms, Reason::Hunger, w.w_hunger * f.hunger * worth);
+    }
 }
 
 /// A session of work at `site` for activity `def` (M5c slice AW, M6a slice AY): as long as
@@ -2681,7 +2704,21 @@ pub fn candidates(
                     full: false,
                 };
                 match session_at_site(def, w, f, light, &site, Reason::Mill, &mut terms) {
-                    Ok(steps) => out.push(finish(id, Target::Mill(c.mill), terms, steps)),
+                    Ok(steps) => {
+                        // The flour is wanted as flour ground at home is, and the hours it spares
+                        // are over that: weighed by them alone, a household out of flour ground
+                        // at home beside a mill that would have spared it the work (slice B29).
+                        if let Some((kcal, short, room, toward_meal)) = c.flour {
+                            let sat = steps.iter().map(|s| match *s {
+                                Step::Work { minutes } => f64::from(minutes),
+                                _ => 0.0,
+                            });
+                            let ground = sat.sum::<f64>() / (c.left_h * 60.0).max(1e-9);
+                            let brought = kcal * ground.min(1.0);
+                            food_terms(w, f, brought, (short, room, toward_meal), &mut terms);
+                        }
+                        out.push(finish(id, Target::Mill(c.mill), terms, steps));
+                    }
                     Err(why) => excluded.push((id, why)),
                 }
             }
@@ -2986,13 +3023,7 @@ pub fn candidates(
                         room,
                         toward_meal,
                     } => {
-                        let half = w.trip_half_worth_days * f.household_kcal_day.max(1.0);
-                        let worth = kcal / (kcal + half.max(1.0));
-                        term(&mut terms, Reason::ReadyFood, w.w_food * short * worth);
-                        term(&mut terms, Reason::UsefulWork, w.w_work * worth * room);
-                        if toward_meal && !f.has_food {
-                            term(&mut terms, Reason::Hunger, w.w_hunger * f.hunger * worth);
-                        }
+                        food_terms(w, f, kcal, (short, room, toward_meal), &mut terms);
                     }
                     // Worth what a load brought home toward the building is: two thirds for a full
                     // session, the winter pressing on it.
@@ -3481,6 +3512,16 @@ mod tests {
         make: BestMake,
         makes_tool: &dyn Fn(usize) -> bool,
     ) -> (Vec<Candidate>, Vec<(u16, Reason)>) {
+        score_with(&facts(), defs, free, make, makes_tool)
+    }
+
+    fn score_with(
+        facts: &Facts,
+        defs: &[ActivityDef],
+        free: &[f64],
+        make: BestMake,
+        makes_tool: &dyn Fn(usize) -> bool,
+    ) -> (Vec<Candidate>, Vec<(u16, Reason)>) {
         let shop = Workshop {
             free_tools: free,
             held_tools: free,
@@ -3492,7 +3533,7 @@ mod tests {
         candidates(
             defs,
             &weights(),
-            &facts(),
+            facts,
             &limits(),
             &|_| None,
             &|_| Ok(field()),
@@ -4222,6 +4263,50 @@ mod tests {
         // Without one, at home.
         let (cands, _) = score(&defs, &[], &sell(None), &none);
         assert_eq!(cands[0].steps, vec![Step::Work { minutes: 180 }]);
+    }
+
+    /// Slice B29, the reading of 2026-12-31: a household out of flour that a neighbour's mill would
+    /// spare hours of grinding takes its grain there and does not grind it at home, for the flour
+    /// is as good; and grinds at home where the walk costs more than the mill spares.
+    #[test]
+    fn a_household_short_of_flour_grinds_where_it_costs_it_least() {
+        let mut to_mill = activity("to_mill", Behavior::Mill, Vec::new(), 1.0);
+        to_mill.max_walk_minutes = 120;
+        let defs = vec![activity("grind", Behavior::Make, Vec::new(), 1.0), to_mill];
+        // Eight kilograms wanted, half an hour each by hand and eight minutes by the wheel.
+        let (kcal, short, room) = (27_000.0, 1.0, 1.0);
+        let grind = |_: usize, _: &[usize]| {
+            Ok(MakeOption {
+                units: 6.0,
+                minutes: 180.0,
+                worth: MakeWorth::Food {
+                    kcal: kcal * 6.0 / 8.0,
+                    short,
+                    room,
+                    toward_meal: true,
+                },
+                firm: None,
+                site: None,
+            })
+        };
+        let none = |_: usize| false;
+        let best = |walk_min: f64| {
+            let mut f = facts();
+            f.mill = Some(MillFacts {
+                mill: PermanentId::from_raw(9).expect("id"),
+                at: (50.0, 60.0),
+                walk_min,
+                left_h: 8.0 * 0.13,
+                saves_per_hour: 0.3 / 0.13,
+                flour: Some((kcal * 15.0 / 16.0, short, room, true)),
+            });
+            let (cands, _) = score_with(&f, &defs, &[], &grind, &none);
+            let by = |a: &Candidate, b: &Candidate| a.scored.total.total_cmp(&b.scored.total);
+            assert_eq!(cands.len(), 2, "both ways are open");
+            cands.into_iter().max_by(by).expect("some").scored.def
+        };
+        assert_eq!(best(10.0), 1, "a mill near by");
+        assert_eq!(best(118.0), 0, "a mill too far to spare them anything");
     }
 
     #[test]

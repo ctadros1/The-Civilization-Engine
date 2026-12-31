@@ -255,6 +255,16 @@ const FIRST_HOME_SHIFT_M: f64 = 120.0;
 /// Least food a household makes ready in one go, in days of its needs: below this it waits until
 /// it needs more (a tuning value).
 const MIN_BATCH_DAYS: f64 = 0.25;
+
+/// How short a household is of food it keeps `target` days of and has `pool_days` of, 0-1, and how
+/// much more of it is worth; `None` while it wants none made ready.
+fn food_wanted(pool_days: f64, target: f64) -> Option<(f64, f64)> {
+    let short = (1.0 - pool_days / target).clamp(0.0, 1.0);
+    let room = target / (target + pool_days.max(0.0));
+    // As the choice has always asked it, a figure that is no number included.
+    let little = target - pool_days < MIN_BATCH_DAYS;
+    (!little).then_some((short, room))
+}
 /// Hours of light a household holding a lamp keeps fuel for (M10b slice DU; a design prior: a
 /// week of evenings).
 const LAMP_FUEL_HOURS: f64 = 30.0;
@@ -7118,14 +7128,11 @@ impl Population {
                         processed_target.max(ready_target),
                     )
                 };
-                let short = (1.0 - pool_days / target).clamp(0.0, 1.0);
-                let room = target / (target + pool_days.max(0.0));
                 // Enough to bring what it makes up to its days and no more: what is made ahead
                 // of need spoils (bread in days).
                 let want_days = target - pool_days;
-                if want_days < MIN_BATCH_DAYS {
-                    return Err((Reason::NotNeeded, None));
-                }
+                let (short, room) =
+                    food_wanted(pool_days, target).ok_or((Reason::NotNeeded, None))?;
                 let want_kcal = want_days * kcal_day.max(1.0);
                 let toward_meal = out_good.edible() || held_of(out) * out_good.kcal_per_kg < 1.0;
                 (

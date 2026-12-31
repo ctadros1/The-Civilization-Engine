@@ -15019,10 +15019,25 @@ siting and its words (steps 3 and 4) are **not** built.
   - *Read and not found able to break it:* wear and washed soil (held to what is there), seepage (0 to 1), settling,
     mending's own sums, two banks of one pit, a pit another digger digs, a bank removed (none ever is), a share done
     against the earth laid (sound to 16,000 m³, twice the largest design), saved numbers (kept in 64 bits).
-  - *Mended on `claude/bank-check`, not compiled:* the ground is a centimetre wider where it must be; the pit's record
+  - *Mended on `claude/bank-check` (94a79b90; civ-land's tests pass with it):* the ground is a centimetre wider
+    where it must be; the pit's record
     is set to what its bank took, when they stand a rounding apart and no more. Three scenes in `banks.rs`. No other
-    bank's ground changes. A world saved with bank 929's fault still will not load, and a site already proposed with
-    ground too small keeps it. The check now says which condition failed and by what numbers; it forgives no more.
+    bank's ground changes. The check now says which condition failed and by what numbers; it forgives no more.
+  - *Saves written before the mend load again (2026-12-31).* `mend_bank_roundings` runs once in every load, before the
+    check, and sets right these two records and nothing else: the ground of a bank, begun or still a plan of its polity,
+    when the ground kept misses the foot and is the right ground less at most a centimetre on each side; and a pit's
+    record when it is short of what its bank took by no more than roundings can add up to. That bound is worked out at
+    `roundings_m3` in `banks.rs`: each visit rounds twice, by a 2^-24th part at most, and no visit moves under 0.04 m³
+    at the largest bank people lay out, so 0.1 m³ of 355 and 65 of 9,300. Past either it is a real fault and still
+    refused, as is every other. The ground itself is not touched, a sound save comes back the same to the bit, and the
+    player is told in one line how many banks were set right. No save number: what is set right is what the format
+    always held, so an older version reads such a world saved again rightly.
+  - *A world that would not load no longer pushes out its last good save (2026-12-31; §9 "A save that would not load is not
+    kept").* L03a's check reads the file back, but only to see that its bytes are the ones meant; whether the kernel
+    would take the world was never asked, so five such autosaves pushed out every good one. Now a save the host would
+    not load again is refused, nothing is pushed out for it, the world runs on, and the observer and the log say so with
+    the cause. A fault this check finds is refused at once; one that only a decoder finds is met at the next whole
+    load, so up to four autosaves with it may stand beside the last good one until then.
   - *To read:* `bank_watch` (civ-sim's examples) lives world 5 as that run did and looks every midnight
     to the first failure, then every year's end to the first that fails. **The rule, written before the run:** the
     world is that one if it holds 92 people at year 10 and the first year's end with a failed bank is the
@@ -21545,3 +21560,10 @@ One line each. Don't re-litigate without a reason written next to the entry.
   2. **The founding hunger stays open.** *Reason:* more ground in the first spring is not fewer deaths until deaths are read. The late summer, where the household day still prepares a quarter less than the minute day, is where the next design looks.
   3. **Batches 1225a and 1230a take one chain and one paired dashboard between them.** *Reason:* the homelab's queue is what everything waits for, and either half can still be told apart by the digests of its own slices.
   4. **LAWS2 and the short lists stay as built.** *Reason:* both are the same world for less time, now shown with a build folder for each side.
+- **A save that would not load is not kept (2026-12-31; ADR-0002 §3, amended; §7 "a flood bank that fails the land's own check"):** Decided by Claude under standing owner authority (2026-12-31). Built on `claude/bank-check`; no save, wire or life changes.
+  1. **Every save the host makes first asks the world in memory the last questions a load would ask; the finished file is loaded back whole, before it has its name, only when that finds fault, for a save the player asks for, on leaving a world, and for an autosave that would push out the last one known to load.** *Reason:* on 2,048 cells the questions took 3 ms of CPU with 2,000 people and 16 with 10,000, a whole load 4.3 and 4.7 s, and the save itself 0.25 and 0.66 (`bench_live --workload places`, one run each on a busy machine; five times the people add little, so most of the load is likely the map). Every autosave loaded back would stop the clock for seconds each five minutes. Of the five autosaves kept one has then always been loaded whole, and the pause comes once in five.
+  2. **The whole load has the last word.** *Reason:* the first question finds what the check finds, but not what a decoder refuses; and a fault that loading sets right is no reason to refuse a save.
+  3. **A save the player asks for is refused too, with the cause.** *Reason:* a save that says "saved" and cannot be opened is the loss this is for.
+  4. **On leaving a world that cannot be saved, what it had become is written as a crash snapshot.** *Reason:* it is never offered, counted or pushed out, and a later version may be able to mend it, as this one does.
+  5. **Old saves are set right only within bounds worked out beforehand** (a centimetre; the roundings of the largest bank's visits). *Reason:* anything wider would hide the next real fault.
+  6. **`persist::save` itself still asks nothing.** *Reason:* crash snapshots must be written whatever the world is, and tests write bad worlds with it to see them refused. The host's tools that save once and push nothing out (`--save-at`, the dashboards) go on using it.

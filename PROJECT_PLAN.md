@@ -15375,6 +15375,34 @@ none of more than 5,000 people.** The wire is now **1.127**; saves stay **243** 
 - **Owed first:** `VIEW` at 20,000 people (`bench_live`), and the digests of two lived worlds against `a81c6fe7`, which are
   expected to be equal. Then what 1231b owes, its long runs and every other scene module; and the other browser tests.
 
+**Two scenes of the later buildings (B21), red since they were first run (2026-12-31, on `claude/homes-scenes` from
+`e806f2b8`).** Neither was ever green, so no slice joined since moved them. `f16e8282` to `5c742b9e` were written without
+being compiled; from `27c6e35e` on they could not compile (two functions named `places_in`); the clash was mended in the
+join `5ef191fa`, and from there to `e806f2b8` the sums, the tastes, the frame grammar and the three programs do not differ.
+Two causes, and neither is a rule gone wrong.
+- **The rooms did not stand: a fault of the slice's own sizes,** in `content/core/building/yard_rooms.toml` as `e9f8ae42`
+  wrote it. The scene stopped at the first fall and hid the others; it now tells them all. At the widest windows, steepest
+  roof and deepest eaves the program allows:
+  1. *Mass walls 70 cm thick.* Windows half a storey high over 0.45 of a wall leave a tenth of its length to bear. Untied,
+     two bays by four storeys: 0.995 in rubble and 0.694 in mud brick under thatch, 0.924 and 0.643 under tile. At the
+     plainest taste the same walls keep 2.8 or more. At 80 cm mud brick still falls
+     (0.988 and 0.917); at 85 it stands. **They are now 85 to 110 cm,** the same room to thicken after a fall as before.
+  2. *Rafters 10 cm thick.* Under tile 0.967 whatever the walls, and no wall mends that. **They are now 11 cm.**
+  The hall and the power house stood throughout (least 1.04 and 1.20). What the scene asks is not changed.
+- **The power house: the premise was wrong and the rule stands.** A household keeps all it builds with until what it is
+  building is finished (`Population::housed`, October). The scene put only the roof on the power house and asked for a
+  workshop at once: 397,840 kg of timber held, all of it kept, 0 h of means. Finished, 15,862 h, and the workshop is
+  begun. *Shown by a scratch switch* that counted a roofed building as finished: the scene passed that step and stopped at
+  the next of the same kind, the second power house while the workshop was unfinished. The scene now finishes each
+  building before the next is asked for, asserts that nothing is begun while the house is only roofed, and lives a second
+  set-up: another world, the engine the household's and the dynamo its firm's. Every older check is kept.
+- **Found beside it, on the release too, and not mended here:** the same sums on older programs, at the showiest taste.
+  A longhouse of eight bays, two storeys and lofts throughout keeps 0.42 under thatch on posts, one of two storeys on
+  mass walls of 30 cm 0.17 to 0.51, a one-bay workshop under tile 0.86. At its usual design that largest longhouse keeps
+  1.07 under thatch and 0.96 under tile. How near lived tastes come to that was not read; it may bear on buildings
+  giving way more often in the later batches.
+- *Run:* `homes::`, `drives::` and `public_buildings::` whole and green, and all of `civ-content`. `letting::rooms_to_let_are_built_where_rooms_let_and_lived_in_by_their_landlord` is red and was red before too, with the old sizes: it is being read.
+
 ## 8. Risks and open questions
 
 ### Technical risks
@@ -21918,7 +21946,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
     14. *A power house is asked for by the kilowatts of a household and its firms, water's apart, and belongs to no firm.* *Reason:* it is raised for drives, not hands.
     15. *The shop waits.* *Reason:* a sale costs the seller no hours, so it would have nothing to save.
     16. **`NUDGE:` the hall: 5 to 12 bays of 2 m, pitch 57, eave 2.8 m, posts 18 cm, beams 20 cm, masonry of 40 cm or more, 6 m² a place; a quarter more places before a move.** *Reason:* the widest that stands with margin at its joints; the second is the rule for a new home's extra floor.
-    17. **`NUDGE:` rooms: 4.5 m wide, 2 to 5 bays of 2.5 m, 3 to 4 storeys, eave 2.2 m, posts, beams and joists 20 cm, joists every 50 cm, mass walls 70 to 90 cm.** *Reason:* what stands at four storeys.
+    17. **`NUDGE:` rooms: 4.5 m wide, 2 to 5 bays of 2.5 m, 3 to 4 storeys, eave 2.2 m, posts, beams and joists 20 cm, joists every 50 cm, mass walls 70 to 90 cm (85 to 110, and rafters 11 cm for 10, since 2026-12-31).** *Reason:* what stands at four storeys.
     18. **`NUDGE:` the power house: asked for from 12 kW (`drive_kw`); 6 m wide, 2 to 6 bays of 3 m, eave 3 m, rafters 12 cm, 12 m² a drive, mass walls 40 to 90 cm.** *Reason:* past one dynamo of 10 kW beside a wheel, short of one with its 3 kW engine; no source for the sizes.
   - **The harvest by cart (B23a).**
     19. *One figure for carrying is read by work, choice, offers and wages.* *Reason:* two would let a wage and the work it pays for part.
@@ -22053,3 +22081,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   10. **The page asks only where more than 5,000 live, with a margin of a quarter of the view on each side, at most ten times a second.** *Reason:* a smaller world then works exactly as it did. **`NUDGE:` a quarter (`MARGIN`) and 100 ms (`LEAST_MS`), `web/src/inview.ts`; and a view is asked for anew once what was asked for is more than three times as wide (`LOOSE`), so the count told is of about what is on screen.**
   11. **A spectator may ask.** *Reason:* it is a question and changes nothing.
   12. **ADR-0028 §5 is amended in place; no new ADR is opened.** *Reason:* the message is additive and the decision the same, but for who begins.
+- **What the later buildings must stand (2026-12-31; slice B21; §7 "Two scenes of the later buildings"; `claude/homes-scenes`):** Decided by Claude under standing owner authority (2026-12-31).
+  1. *A program's least sizes are set by the worst its own ranges allow (widest windows, steepest roof, deepest eaves, heaviest covering), not by its usual design.* *Reason:* taste may ask for any of them, and nothing later in the design refuses one that would fall.
+  2. **`NUDGE:` rooms: mass walls 85 to 110 cm for 70 to 90, rafters 11 cm for 10.** *Reason:* the least, in steps of 5 cm and 1 cm, that stand in every shape, wall and covering; no source for the sizes.
+  3. *A household still keeps what it builds with until a building is finished, and begins no other meanwhile.* *Reason:* the rule is older than the slice and does what it says; the scene had asked against it.

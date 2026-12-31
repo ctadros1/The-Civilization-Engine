@@ -1840,6 +1840,18 @@ impl Population {
                 .then(|| asked(g))
                 .flatten()
         };
+        // Units of `g`, up to `units` of them, that what it holds of payment `p` beyond its keep buys
+        // at `price`: none where that is under a kilogram and less than all it asks for, not worth
+        // the settling.
+        let as_paid = |a: &super::asked::Ask, units: f64, p: usize, price: f64| {
+            let spare = held(p) - holding.keep.get(p).copied().unwrap_or(0.0);
+            let units = units.min(spare.max(0.0) / price.max(1e-9));
+            if units < a.kg.min(1.0) - 1e-9 {
+                0.0
+            } else {
+                units
+            }
+        };
         // How much of each tool it needs, reckoned at its first offer: many sellers offer the same.
         let mut tool_needs: Vec<Option<f64>> = vec![None; goods.len()];
         let reckon_need = |g: usize| {
@@ -1967,11 +1979,8 @@ impl Population {
                     // What it asked for toward a machine, dug, gathered or made by others: a load
                     // of it at most, as much as what it holds of the payment beyond its keep buys,
                     // and worth what it brings over the machine's life (slice B08; ADR-0048 §8).
-                    let spare = held(p) - holding.keep.get(p).copied().unwrap_or(0.0);
-                    let units =
-                        a.kg.min(params.household.carry_kg)
-                            .min(f64::from(o.units))
-                            .min(spare.max(0.0) / f64::from(o.price).max(1e-9));
+                    let units = a.kg.min(params.household.carry_kg).min(f64::from(o.units));
+                    let units = as_paid(&a, units, p, f64::from(o.price));
                     if units <= 1e-6 {
                         continue;
                     }
@@ -1990,17 +1999,24 @@ impl Population {
                     // salvage toward a tool is.
                     let short = (holding.keep.get(g).copied().unwrap_or(0.0) - held(g)).max(0.0);
                     let units = short.min(params.household.carry_kg).min(f64::from(o.units));
+                    // Toward a machine, as far as it can pay: every order it put on record it
+                    // honours.
+                    let ask = asked(g);
+                    let units = match &ask {
+                        Some(a) => as_paid(a, units, p, f64::from(o.price)),
+                        None => units,
+                    };
                     if units <= 1e-6 {
                         continue;
                     }
-                    // Toward a machine, as much as it asked it for; what it cannot make itself is
-                    // worth no more than that to it.
-                    let own = match (costs()[g], asked(g)) {
+                    // At what it asked it for; what it cannot make itself is worth no more than
+                    // that to it.
+                    let own = match (costs()[g], ask) {
                         (Some(c), Some(a)) => c.max(a.most_h),
-                        (Some(h), None) => h,
-                        (None, a) => a.map_or(f64::INFINITY, |a| a.most_h),
-                    };
-                    let own = own * units;
+                        (Some(c), None) => c,
+                        (None, Some(a)) => a.most_h,
+                        (None, None) => f64::INFINITY,
+                    } * units;
                     (units, TradeWorth::Goods { hours: 0.0 }, own)
                 } else if (d.purpose == GoodUse::Fuel
                     && d.fuel.and_then(|f| f.technique).is_none_or(knows))

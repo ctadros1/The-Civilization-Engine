@@ -477,6 +477,12 @@ impl Population {
         if ways.is_empty() {
             return;
         }
+        // From the first night somebody could weigh one, not from the first review, which may be a
+        // year on: a save made between says how low the rivers fall, and its world does not stand
+        // still for it once loaded.
+        if ctx.land.water.low_flow_asked().is_none() && self.may_weigh_a_mill(ctx.catalog, day) {
+            ctx.land.low_flow_share(ctx.land_params);
+        }
         let due: Vec<PermanentId> = self
             .households
             .iter()
@@ -500,6 +506,21 @@ impl Population {
         }
         let there = &self.hh_index;
         self.mill_weighed.retain(|h, _| there.contains_key(h));
+    }
+
+    /// Whether any household could weigh a mill on day `day`: one of its people knows a way of making
+    /// by falling water, and its tallies reach back far enough to say what it wants.
+    pub fn may_weigh_a_mill(&self, catalog: &crate::params::Catalog, day: i64) -> bool {
+        let ways = powered_ways(catalog);
+        let mut known = ways
+            .iter()
+            .filter_map(|w| catalog.recipes[w.recipe].technique)
+            .peekable();
+        let ready = |x: &Household| !x.members.is_empty() && x.tallies.days(day) >= MIN_SEEN_DAYS;
+        known.peek().is_some()
+            && self.households.iter().any(|(_, x)| {
+                ready(x) && known.clone().any(|t| self.household_knows(&x.members, t))
+            })
     }
 
     /// Household `household` weighs a mill now, whatever its day of the year: for tests.
@@ -968,9 +989,9 @@ impl Population {
         };
         let day = ctx.now.day_index();
         let share = ctx.land_params.ditches.max_share;
+        let low = ctx.land.low_flow_share(ctx.land_params);
         let wheels = ctx.land.installations.iter().map(|m| {
             let reach = ctx.map.reaches.get(m.reach as usize);
-            let low = ctx.land.low_flow_share(ctx.land_params);
             let flow = reach.map_or(0.0, |r| f64::from(r.discharge_m3s)) * low;
             let at = (m.at[0] as f32, m.at[1] as f32);
             (m.owner, m.power_kw(flow, share), at)
@@ -1531,6 +1552,7 @@ fn mill_site(
         ]
     };
     let near = |p: [f64; 2]| (p[0] - home[0]).hypot(p[1] - home[1]) <= dp.max_length_m;
+    let low = ctx.land.low_flow_share(ctx.land_params);
     let taken = |p: [f64; 2]| {
         ctx.land
             .installations
@@ -1544,11 +1566,7 @@ fn mill_site(
     let mut served: Option<MillReckoning> = None;
     let mut crossed = false;
     for (ri, reach) in map.reaches.iter().enumerate() {
-        // Years of the ground's water, asked only where there is a river to weigh by them.
-        if !reach.cells.iter().any(|&c| near(centre(c))) {
-            continue;
-        }
-        let flow = f64::from(reach.discharge_m3s) * ctx.land.low_flow_share(ctx.land_params);
+        let flow = f64::from(reach.discharge_m3s) * low;
         let river_m = f64::from(reach.width_m);
         for (i, &a) in reach.cells.iter().enumerate() {
             let intake = centre(a);

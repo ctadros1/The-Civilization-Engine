@@ -15489,11 +15489,29 @@ refusal wanted a figure, and those digging went hungry 0.027 more often than the
   families go on pounding groats at an hour a kilogram beside a mill that would spare them most of it.
 - **Run here:** clippy with warnings denied for `civ-land`, `civ-schema`, `civ-agents` and `civ-sim`, all targets; the format; the generated schema code, up to
   date. Passed: `civ-agents` 442 and `civ-land` 179; scenes `mills` 19 (four of them new), `drives`, `ditches`, `roundtrip` and `old_saves` 135 together, and
-  `resolution`, `best_way` and `mill_town` 62 together. Each new test but the low flow's was seen to fail with its mend switched off. In
+  `resolution`, `best_way` and `mill_town` 62 together. Each new test but the low flow's was seen to fail with its mend switched off (the low flow's too since, below). In
   `neighbours_who_would_not_come_to_a_mill_are_not_counted` the other mill, nearer, is now as strong as the one weighed: a weaker one no longer keeps
   people from it, which a scene of its own asks.
 - **Owed:** the ten worlds again by the same rule (the script is ready and not sent), with the digests against `a4689a8f`, which are expected to
-  be equal but for `meta` where nobody has a mill.
+  be equal but for `meta` where nobody could weigh a mill (from ninety days on, a world where somebody could keeps its low flow in its save).
+
+- **Doubted the same day by a second reader; five things found and mended,** the first four each with a scene seen to fail without it:
+  1. *The freeze could still come after a load.* World 8's low flow takes 45.6 s of processor here with the faster day of ground water, and only a
+     household's yearly review asked for it, so a save made before the first review, and every older save, left the wait to whoever watched. Now it is
+     asked for on the first night any household could weigh a mill (it knows a water way and has ninety days of tallies), and a world loaded without the figure
+     where that holds is not handed over until it is there: loading waits, once. **What is left:** a household that comes to know the way in the
+     first seconds of a world just made or loaded; and that one longer loading, about 28 s for world 8 on the homelab (its 71.2 s, by the 0.4 measured here).
+  2. *A save's low flow was kept under changed content,* though the ground and weather it came from may be others. It is worked out again, as before.
+  3. *A strong mill beyond anyone's walk (45 minutes) was chosen over a weak one near by,* and then nobody went to either; a builder took it for a rival too.
+  4. *The walk was shared over a full load by a household with a kilogram of grain,* which so passed by the near mill.
+  5. *The ten worlds' reading could no longer show the freeze,* for its weighings come two years after the world's own work is done. `mill_worth` now
+     says for each world how long the low flow takes by itself. That line is not judged by the rule, and is to be read beside "the longest weighing".
+- **Not a freeze:** a large town. 102 homes put in one settlement by a good river: each of 7 weighings took under a hundredth of a second of processor.
+- **A third world, not looked at before** (world 1, 730 days and then 365 with mills): **606 kg of toll came of 665 counted on, 0.91.** Two mills turned; three
+  more were still being dug at the end, so a second year may bring it down. The homelab had 0.24 there over two years with six mills. The longest of 33 weighings: 0.003 s.
+  This was run on the first four mends of the second reader's five, before the asking on the first night, which changes no answer.
+- **Run for this:** clippy with warnings denied for the four crates, all targets; the format; `civ-agents`, `civ-land` and `civ-sim` libraries; scenes
+  `mills`, `works`, `mill_town`, `roundtrip` and `old_saves`: all pass. Every rule of both rounds, the low flow's with them, was switched off once in a temporary build and its test failed.
 
 ## 8. Risks and open questions
 
@@ -22138,6 +22156,9 @@ One line each. Don't re-litigate without a reason written next to the entry.
   4. **Only what a household grinds is counted as flour wanted, and of all it could eat only the share it ground.** This replaces "ground and pounded" in point 5. *Reason:* groats are another food, which people go on pounding beside a mill; no toll ever came of them.
   5. **People go to the mill that has their grain ground in the fewest hours, the walk counted, and a builder counts them by that same choice.** This replaces "none ... has one no farther off" in point 7. *Reason:* a weak wheel at the door may take longer than a strong one five minutes on, and a builder who thinks otherwise counts on people who will not come.
   6. **A mill that loses its custom to a stronger one later is left so.** *Reason:* that is what happens; the first builder could not know.
+  7. **The low flow is asked for from the first night a household could weigh a mill, and a load without it waits for it then.** *Reason:* a review comes once a year, and a save made between left the wait to whoever watched the loaded world; a wait while loading stops nothing.
+  8. **A save loaded with other content forgets the figure.** *Reason:* it follows from the ground and the weather, which content may change.
+  9. **No mill beyond the walk people would take is chosen or taken for a rival, and nobody shares the walk over more grain than they hold.** *Reason:* otherwise a far strong wheel empties a near one and gets nobody itself.
   No value was moved or guessed, so there is no NUDGE; the limits of the rule for what a mill is worth stay as they were written.
 - **A household day that may be spread over the clock (2026-12-30; live-scale slice L06.4; §7 "Batch 1231b"; [ADR-0032](decisions/0032-resolution-per-settlement.md), amended the same day; its scenes pass):** Decided by Claude under standing owner authority (2026-12-30). It is off, and nothing turns it on.
   1. **The queue stays, empty, from its last household to the next midnight.** *Reason:* a save made at 23:00 must still say that its places are lived by household.

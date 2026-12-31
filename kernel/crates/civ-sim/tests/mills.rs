@@ -325,30 +325,46 @@ fn the_rivers_low_flow_is_worked_out_before_a_household_asks_and_kept_once_it_ha
     assert!(water.low_flow_begun(), "and begun again");
 }
 
-/// Slice B29, the reading of 2026-12-31: how low the rivers fall is asked only where a river is near
-/// enough to weigh: a household far from any finds no fall and waits for nothing.
+/// Slice B29, the reading of 2026-12-31: a world somebody watches does not stand still for how low its
+/// rivers fall. It is asked for from the first night a household could weigh a mill, though none is
+/// to review one for months, so that every save made after says it; and a world loaded without it,
+/// where any night may ask, is not handed over before it is there.
 #[test]
-fn a_household_with_no_river_near_does_not_ask_how_low_the_rivers_fall() {
+fn from_the_night_a_mill_could_be_weighed_no_loaded_world_waits_for_its_rivers() {
+    let reloaded = |sim: &mut Sim| {
+        let d = tempfile::tempdir().expect("dir");
+        let saves = SaveDir::create(d.path(), civ_schema::SAVE_EXTENSION).expect("saves");
+        let saved = persist::save(sim, &saves, SaveKind::Manual, "low flow").expect("saves");
+        persist::load(&saved.path, content()).expect("loads")
+    };
     let mut sim = founded();
     let (h, who) = grown(&sim)[0];
     learn(&mut sim, who, &MILL_WAYS);
-    for (o, _) in grown(&sim) {
-        ground(&mut sim, o, ALL_THEY_EAT, LOOKS);
-    }
-    let rivers: Vec<Vec<u32>> = {
-        let reaches = &mut sim.map_mut_for_tests().reaches;
-        let cells = |r: &mut civ_world::RiverReach| std::mem::take(&mut r.cells);
-        reaches.iter_mut().map(cells).collect()
-    };
-    let why = weighs(&mut sim, h);
-    assert!(matches!(why, MillWeighed::NoFall), "{why}");
-    assert_eq!(sim.land().water.low_flow_asked(), None);
-    let reaches = &mut sim.map_mut_for_tests().reaches;
-    for (r, cells) in reaches.iter_mut().zip(rivers) {
-        r.cells = cells;
-    }
-    weighs(&mut sim, h);
-    assert!(sim.land().water.low_flow_asked().is_some(), "by its river");
+    sim.advance_to_midnight().expect("lives");
+    let water = &sim.land().water;
+    assert_eq!(water.low_flow_asked(), None, "nobody could weigh one yet");
+    let young = reloaded(&mut sim);
+    let water = &young.land().water;
+    assert!(
+        water.low_flow_begun() && !water.low_flow_at_hand(),
+        "nor soon"
+    );
+
+    ground(&mut sim, h, 20.0, LOOKS);
+    let loaded = reloaded(&mut sim);
+    let water = &loaded.land().water;
+    assert!(water.low_flow_at_hand(), "loading waits for it");
+    assert_eq!(water.low_flow_asked(), None, "and says nothing of it");
+    sim.advance_to_midnight().expect("lives");
+    let seen = sim
+        .people()
+        .households
+        .iter()
+        .any(|(_, x)| x.mill_seen.is_some());
+    assert!(!seen, "nobody has weighed one");
+    let asked = sim.land().water.low_flow_asked();
+    assert!(asked.is_some(), "known for whoever does");
+    assert_eq!(reloaded(&mut sim).land().water.low_flow_asked(), asked);
 }
 
 /// Slice B29: a household whose neighbours grind nothing builds for its own flour alone, where that

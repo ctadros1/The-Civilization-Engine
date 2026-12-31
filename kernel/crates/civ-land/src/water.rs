@@ -544,20 +544,24 @@ struct Ahead {
     surpluses: Arc<[f64]>,
     stop: Arc<AtomicBool>,
     work: Mutex<Option<JoinHandle<Option<f64>>>>,
+    /// What came of it, once somebody has waited for it.
+    done: OnceLock<Option<f64>>,
 }
 
 impl Ahead {
-    /// What came of it, once: `None` if somebody has had it, or it could not be worked out.
-    fn take(&self) -> Option<f64> {
-        let mut work = self.work.lock().unwrap_or_else(PoisonError::into_inner);
-        work.take()?.join().ok()?
+    /// What came of it, waited for: `None` if it could not be worked out.
+    fn found(&self) -> Option<f64> {
+        *self.done.get_or_init(|| {
+            let mut work = self.work.lock().unwrap_or_else(PoisonError::into_inner);
+            work.take()?.join().ok()?
+        })
     }
 }
 
 impl Drop for Ahead {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        self.take();
+        self.found();
     }
 }
 
@@ -765,7 +769,7 @@ impl Water {
                 .ahead
                 .as_ref()
                 .filter(|a| a.mean_surplus_mm == mean_surplus_mm && a.surpluses[..] == *surpluses);
-            ahead.and_then(|a| a.take()).unwrap_or_else(|| {
+            ahead.and_then(|a| a.found()).unwrap_or_else(|| {
                 let aquifer = self.aquifer.clone();
                 low_flow(aquifer, params, mean_surplus_mm, surpluses, &|| true).unwrap_or(1.0)
             })
@@ -800,8 +804,25 @@ impl Water {
                 surpluses,
                 stop,
                 work: Mutex::new(Some(work)),
+                done: OnceLock::new(),
             })
         });
+    }
+
+    /// Waits for what [`Water::work_low_flow_ahead`] began, and asks nothing: a save says no more for
+    /// it.
+    pub fn wait_for_low_flow(&self) {
+        if let Some(ahead) = &self.ahead {
+            ahead.found();
+        }
+    }
+
+    /// Whether the rivers' low flow is known, or has been waited for, so that whoever asks waits for
+    /// nothing: for tests.
+    #[doc(hidden)]
+    pub fn low_flow_at_hand(&self) -> bool {
+        let done = |a: &Arc<Ahead>| a.done.get().is_some();
+        self.low.get().is_some() || self.ahead.as_ref().is_some_and(done)
     }
 
     /// The rivers' low flow, if somebody has asked for it: what a save keeps, so that a world loaded

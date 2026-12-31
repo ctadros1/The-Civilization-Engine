@@ -1091,6 +1091,12 @@ pub fn load(path: &Path, content: &ContentRegistry) -> Result<Sim, LoadError> {
         sim.land.water.forget_low_flow();
     }
     sim.work_ahead();
+    // An older save, or one made the day somebody learnt the way, does not say how low its rivers
+    // fall, and any night may ask: loading waits for it, not whoever watches.
+    let day = sim.now().day_index();
+    if sim.people.may_weigh_a_mill(&sim.rules.catalog, day) {
+        sim.land.water.wait_for_low_flow();
+    }
     Ok(sim)
 }
 

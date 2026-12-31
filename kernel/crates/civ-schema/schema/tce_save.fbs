@@ -197,7 +197,7 @@ table Groundwater {
   heads: [double] (id: 0);
   runoff_mm: double (id: 1);
   // Within schema 244, appended: the rivers' flow in the leanest month of a middling year against
-  // their mean, once somebody has weighed a mill by it; less than nothing while nobody has. It
+  // their mean, once somebody has weighed a mill by it or could have; less than nothing before. It
   // follows from the map and the seed, and is kept only so that a world loaded need not work it out
   // again.
   low_flow_share: double = -1 (id: 2);

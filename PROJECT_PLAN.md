@@ -15500,8 +15500,8 @@ none of more than 5,000 people.** The wire is now **1.127**; saves stay **243** 
 ---
 
 **Batch 1231d: the mill town start and the release line's mended scenes joined on 1231c (2026-12-31, on
-`claude/batch-1231d`, from `e806f2b8`). It compiles; of what is named below six scenes are red, all of them known on the
-release line and mended there, and the rest passes. No long world of it has been lived.** Saves are now **244**, the
+`claude/batch-1231d`, from `e806f2b8`), and after a second reading the rest of the release line with them (`f30211dd`). It
+compiles, and all that is named below passes. No long world of it has been lived.** Saves are now **244**, the
 wire **1.128**, the content API **258**.
 - **Joined, in this order:** `claude/mill-town-start` (`a6f29b8f`, slice B10's first landing; its own entry is above and in
   §9), and `claude/release-mends` at `286de067`: what the credit, trade law and collector scenes set up, moved by people's trying (B06).
@@ -15523,12 +15523,36 @@ wire **1.128**, the content API **258**.
   collector 2, fetch 37; and of mending 16 of 19, style 3 of 4, wells 12 of 14. The web: built, its types checked, 360
   tests of its own, and eight browser tests in three files, `founding` (4), `progress` (2) and `observer` (2), on the browser installed
   here and with the test build of the host.
-- **Red, and left:** `mending::` a tied neighbour who refuses the asker, a world saved after an asker's builders pass the build ages,
-  and one saved the hour its last builder dies; `style::` a front built to taste; `wells::` a closing nobody suspects any longer, and a world
-  saved as a household finishes its well. They are the six that `claude/release-mends` has mended since (`5c0592b9`,
-  `5c1b53c7`, `63d140ed`, `2d31a994`). The two of `fetch::` mended there too (`116a129d`) pass here without it.
-- **Owed first:** the rest of `claude/release-mends`, and these six again after it; every other scene module; the other browser
-  tests. **Owed after:** the reading of the mill town by the rule of §9, and what 1231b and 1231c owe.
+- **Red at first, and mended by the rest of `claude/release-mends`:** three scenes of `mending::`, one of `style::`, two of `wells::`.
+  Its head `f30211dd` is joined too, with its mend and repair of flood banks' records and its rule that a save that would not
+  load is not kept (their entries stand under the release's). No save, wire or content number came with it. Four files conflicted:
+  - *How the host saves* was changed on both sides. Joined: any way of saving a world that stands part way through a
+    minute is refused, the host's new one too; a world whose clock stopped is still saved as it stands; a world known not to load
+    is tried again at the interval and not at each month's end, which is now asked in `save_due`. A test holds the last, which
+    neither side had, and the scene of `modes::` that stops at a midnight now asks the host's way of saving as well.
+  - *Two scenes of `fetch::`* were mended on both sides. This line's mends are kept, the release's are not taken over: they
+    set up the same thing another way.
+  - *A bank scene* did not compile: a law here also has a `let_go`.
+  - Counted again by the script: no other line of either side is missing or doubled.
+- **The second reading of the mill town (2026-12-31).** Fourteen faults were put into the kernel on purpose. Twelve turned a scene red at
+  once: the goods brought not in the accounts, ready food not taken off, homes for nothing, a race not dug, a mill to people who do
+  not know it, the people of a world with no scenario left undecided, nothing said where there is no mill, the mark missing from the wire, the Progress page, the list of saves or the save,
+  save 243 refused. **Two passed every scene:** a mill given where it spares less than its keeping takes, and
+  the neighbours' grain read from tallies founders do not have. The first scene now asks that one of its six bands be refused for
+  that, and one be given a mill; a new one, `a_band_s_mill_is_weighed_by_the_flour_all_its_people_would_eat`, asks that some neighbour be counted.
+  Both faults turn them red now. So does each of three put into the second join: a save part way through a minute let through
+  the host's way, a world known not to load tried at every month's end, flood banks not set right as a save loads.
+  - *World seed 1* has its three mills whatever id the world is given (three tried), and whether or not the bands know where the others
+    camped, which the page lets the observer choose. The page's own defaults are those the scene makes its world with.
+  - *The premises joined with `286de067`* (a borrower with ground enough, a seller fed to its keep, a buyer with firewood) change
+    nothing on this line: the credit, trade law and collector scenes pass without each of them too. They are kept, as the release
+    line needs them.
+- **Run after the second join:** clippy as above and the format; the crates `civ-land` 182, `civ-agents` 441, `civ-sim` 53, `civ-host` 183 (one of
+  them, the new one, set up wrongly at first and mended) and its socket 9, `civ-ffi` 10, `commons-persist` 22; scenes, all
+  passed: mill_town 8, roundtrip 115, trade_law 4, collector 2, banks 12, levees 8, credit 32, fetch 37, mending 19, style 4, wells 14,
+  old_saves 2, and six of the fifteen of `modes::` (the others stopped for time); the same eight browser tests, with the joined host.
+- **Owed first:** every other scene module; the other browser tests. **Owed after:** the reading of the mill town by the rule of §9, and what
+  1231b and 1231c owe. How long a mill takes to weigh, and its toll, are being mended on `claude/mill-weighing`.
 
 ## 8. Risks and open questions
 

@@ -15563,6 +15563,10 @@ branches, `claude/autumn-ground`, `claude/skipped-links` and `claude/enough-is-m
   (786; the promoted batch 1224d had 156, 168, 141, 146, 140, 751, in run 51702589537). Structural failures 21 in 12,167
   building-years, 1.73 per 1,000, against 1.31. Amber: vital rates (world 3's year 50, 9.8 % dying; world 4's year 31, 8.0 %), land,
   harvest margins and neighbours among them.
+- **The release's chain (run 52945012941, `f30211dd`: `8ee68be6`, main in it, 28 scenes staged anew and the repair of saves that would not load) is green:**
+  2,560 kernel tests passed and 10 ignored, the smoke seeds, the content, the commons, the web's 338 unit tests and 44 browser tests.
+  `claude/claude-verification` was moved up to it (2026-12-31). It is not promoted yet: the wide reading of Gate C and the second
+  reading of why lived-in buildings give way come first.
 - **Batch 1231b's dashboard (run 52871563449, `a81c6fe7`) failed on one line:** structural failures 33 in 11,418 building-years,
   2.89 per 1,000 against a limit of 2. People at year 50: 176, 191, 144, 114, 119 (744). It also took 41 to 78 % longer than
   the release on the same machine. Both are traced on branches of their own, `claude/why-posts-fall` and `claude/why-slower`.

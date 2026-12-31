@@ -846,7 +846,7 @@ impl Toward {
         }
         for (&(h, t), was) in &self.begun {
             let left = now.get(&(h, t)).map_or(0.0, |x| x.amount);
-            if was.amount >= FINISHED || left > was.amount - 1e-6 {
+            if was.amount >= FINISHED || left > was.amount - 1e-3 {
                 continue;
             }
             let mut living = was.people.iter().filter_map(|&p| pop.person(p));

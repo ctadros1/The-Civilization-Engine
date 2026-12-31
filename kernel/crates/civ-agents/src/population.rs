@@ -7020,18 +7020,25 @@ impl Population {
                     .flatten()
                     .and_then(|w| catalog.recipes.get(w));
                 if need > 0.0 && way.is_some_and(|w| std::ptr::eq(w, r)) {
-                    // Each session makes a whole one. As many as leave less than a whole one
-                    // needed: what is still needed then is the spare's, weighed afresh.
+                    // Of one a session makes whole, as many as leave less than a whole one needed:
+                    // what is still needed then is the spare's, weighed afresh. One that takes many
+                    // sessions (an oven, a wheel) is worked at until it stands, and no longer.
                     let quality = r
                         .skill
                         .and_then(|k| catalog.skills.get(k))
                         .map_or(1.0, |s| interpolate(&s.quality, level));
                     let one = r.outputs.first().map_or(0.0, |o| o.1) * quality;
+                    let session = make::units_in(r, f64::from(a.max_minutes), speed) * one;
                     let held: f64 = lookup.serving(served).map(held_of).sum();
-                    let short = wants.get(served).copied().unwrap_or(0.0) + make::SPARE_TOOL - held;
+                    let short = wants.get(served).copied().unwrap_or(0.0) - held;
+                    let wanted = if session < one {
+                        short.max(session)
+                    } else {
+                        (short + make::SPARE_TOOL).floor().max(1.0) * one
+                    };
                     want = Some(Want {
                         whole: true,
-                        ..Want::made(out, short.floor().max(1.0) * one, one)
+                        ..Want::made(out, wanted, one)
                     });
                     (MakeWorth::Tool { tool: served, need }, 1.0)
                 } else if need > 0.0 && sale <= 0.0 {

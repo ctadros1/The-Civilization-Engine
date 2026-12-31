@@ -916,7 +916,9 @@ pub struct Enough {
 impl Enough {
     /// Sessions of `minutes` of work left to do, a fraction for one worked only in part, where
     /// `now` is what is counted by now and there are `makings` for so many units more. Less than a
-    /// minute's work is none: a session is worked in whole minutes, so it may fall that short.
+    /// minute's work is none: a session is worked in whole minutes, so it may fall that short. But a
+    /// load or a tool of which nothing has come since it was weighed is gone for however little is
+    /// wanted, as by the minute.
     pub fn sessions(&self, now: f64, makings: f64, minutes: u32) -> f64 {
         let left = self.wanted - (now - self.from);
         if left <= 0.0 || left < self.least || self.session <= 0.0 {
@@ -937,7 +939,8 @@ impl Enough {
             return (n - 1e-9).ceil().max(0.0);
         }
         if self.whole {
-            n = (n - minute).ceil().max(0.0);
+            let least = if now <= self.from { 1.0 } else { 0.0 };
+            n = (n - minute).ceil().max(least);
         }
         if self.units > 0.0 {
             n = n.min(makings.max(0.0) / self.units);

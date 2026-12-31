@@ -80,9 +80,11 @@ fn alone(resolved: bool, days: f64, longest: Option<u32>) -> (Sim, PermanentId, 
         let p = sim.people().person(m).expect("lives");
         (20.0..50.0).contains(&p.age_years(now))
     };
-    let mut homes = sim.people().households.iter().map(|(_, x)| x);
-    let (home, who, others) = homes
-        .find_map(|x| {
+    let (home, who, others) = sim
+        .people()
+        .households
+        .iter()
+        .find_map(|(_, x)| {
             let who = x.members.iter().copied().find(|&m| grown(&sim, m))?;
             let others = x.members.iter().copied().filter(|&m| m != who);
             Some((x.id, who, others.collect::<Vec<_>>()))

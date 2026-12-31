@@ -245,6 +245,26 @@ mod tests {
     }
 
     #[test]
+    fn a_load_of_which_nothing_has_come_is_gone_for_however_little_is_wanted() {
+        let many = f64::INFINITY;
+        // Less than a minute's work of it, as fifty grams of what is dug by the basket.
+        let little = Enough {
+            whole: true,
+            ..want(0.05)
+        };
+        assert_eq!(little.sessions(5.0, many, 100), 1.0);
+        assert_eq!(little.sessions(5.01, many, 100), 0.0);
+        assert_eq!(little.sessions(15.0, many, 100), 0.0);
+        // A session that is all of a minute long is still one.
+        let short = Enough {
+            whole: true,
+            ..want(10.0)
+        };
+        assert_eq!(short.sessions(5.0, many, 1), 1.0);
+        assert_eq!(short.sessions(5.0, 0.0, 1), 0.0);
+    }
+
+    #[test]
     fn nothing_is_worked_beyond_its_makings() {
         assert_eq!(want(50.0).sessions(5.0, 20.0, 100), 2.0);
         assert_eq!(want(50.0).sessions(5.0, 3.0, 100), 0.3);

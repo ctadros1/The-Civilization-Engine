@@ -27,6 +27,14 @@
 //! chose work for a machine, or to meet what the market is short of, and what of its makings was
 //! bought.
 //!
+//! The second trial says two things more, in any settlement: day by day, what became of a machine
+//! part built when the household that had it no longer has as much of it (where its people live
+//! now and what is held there, or how much has been left behind, taken off the map or burnt in
+//! all); and each month, household by household, who builds one or wants one: their people and how
+//! many know the craft, how much stands built and how much of that is the month's, what they hold
+//! of what it is made of and of what that is made of, what they made of it in the month, what is
+//! still wanting, and what they reckon one would save them and take.
+//!
 //! What it is to show, written before it was run. **Go**: within the years lived, some taught
 //! settlement has finished a whole dynamo or gas engine. **No-go**: none has. The months then say
 //! what held each household back (food, no way to a makings, nothing to turn it or not worth its
@@ -56,6 +64,7 @@ use std::time::Instant;
 use civ_agents::history::Reason;
 use civ_agents::ledger::Channel;
 use civ_agents::params::PowerSource;
+use civ_agents::person::{Flow, Household};
 use civ_agents::polity::{LawStatus, PolicyKind};
 use civ_core::PermanentId;
 use civ_core::time::{DAYS_PER_YEAR, SimTime};
@@ -78,6 +87,8 @@ const MONTH: i64 = 30;
 const MACHINES: [&str; 2] = ["core:good/dynamo", "core:good/gas_engine"];
 /// A machine at least this much of one has been finished: it wears from the day it is.
 const FINISHED: f64 = 0.95;
+/// The most households told of as building one kind of machine or wanting it, a month.
+const MOST_BUILDERS: usize = 6;
 
 /// What M11 stands on (M10's power, metals and the charcoal they are smelted and forged with, gas
 /// and letters) and M11's own vocabulary (plan §7, M11; ADR-0036): the dynamo, the gas engine, the
@@ -583,6 +594,7 @@ fn make(saves: &Path, groups: u32, people: u32, years: i64, size: u32) -> Result
         walls.push(t.elapsed().as_secs_f64());
         leaks.count(&sim);
         toward.count(&sim, &taught);
+        toward.follow(&sim);
         if sim.people().living() == 0 {
             say(format!("day {}: the land is empty", sim.now().day_index()));
             break;
@@ -705,6 +717,19 @@ struct Toward {
     bought: BTreeMap<(PermanentId, usize), f64>,
     /// By settlement and machine: the day the first was finished.
     finished: BTreeMap<(PermanentId, usize), i64>,
+    /// By household and machine, in any settlement: what it has of one part built.
+    begun: BTreeMap<(PermanentId, usize), Begun>,
+    /// By household and good: what it had made of the makings when the month began.
+    made: BTreeMap<(PermanentId, usize), f64>,
+}
+
+/// A machine part built, as last seen.
+struct Begun {
+    amount: f64,
+    /// How much of it stood when the month began.
+    at_month: f64,
+    people: Vec<PermanentId>,
+    settlement: Option<PermanentId>,
 }
 
 /// What is short of one good in a settlement, over its households.
@@ -747,6 +772,8 @@ impl Toward {
             choices: BTreeMap::new(),
             bought: BTreeMap::new(),
             finished: BTreeMap::new(),
+            begun: BTreeMap::new(),
+            made: BTreeMap::new(),
         }
     }
 
@@ -795,6 +822,200 @@ impl Toward {
         self.since = sim.now();
     }
 
+    /// Follows every machine part built, wherever it is, and says at once where one went that the
+    /// household which had it has less of.
+    fn follow(&mut self, sim: &Sim) {
+        let pop = sim.people();
+        let mut now: BTreeMap<(PermanentId, usize), Begun> = BTreeMap::new();
+        for (_, h) in pop.households.iter() {
+            for &(t, _) in &self.machines {
+                let amount = h.stores.get(t).copied().unwrap_or(0.0);
+                if amount > 0.0 {
+                    let was = self.begun.get(&(h.id, t));
+                    now.insert(
+                        (h.id, t),
+                        Begun {
+                            amount,
+                            at_month: was.map_or(0.0, |w| w.at_month),
+                            people: h.members.clone(),
+                            settlement: h.settlement,
+                        },
+                    );
+                }
+            }
+        }
+        for (&(h, t), was) in &self.begun {
+            let left = now.get(&(h, t)).map_or(0.0, |x| x.amount);
+            if was.amount >= FINISHED || left > was.amount - 1e-6 {
+                continue;
+            }
+            let mut living = was.people.iter().filter_map(|&p| pop.person(p));
+            let where_now = living.next().map_or_else(
+                || "none of them lives here now".to_owned(),
+                |p| {
+                    let x = pop.household(p.household);
+                    let place = x.and_then(|x| x.settlement);
+                    format!(
+                        "{} lives in household {} of {}, which holds {:.3}",
+                        pop.name_of(p.id),
+                        p.household,
+                        place.map_or("no settlement".to_owned(), |s| settlement_name(sim, s)),
+                        x.and_then(|x| x.stores.get(t).copied()).unwrap_or(0.0)
+                    )
+                },
+            );
+            let flows = pop.flows();
+            say(format!(
+                "  day {}: household {h} of {} had {:.3} of a {} and has {left:.3}: {where_now}; in \
+                 all, {:.3} of them left behind, {:.3} gone from the map, {:.3} lost to fire",
+                sim.now().day_index(),
+                was.settlement
+                    .map_or("no settlement".to_owned(), |s| settlement_name(sim, s)),
+                was.amount,
+                short_id(&sim.rules().catalog.goods[t].id),
+                flows.get(Flow::Abandoned, t),
+                flows.get(Flow::Departed, t),
+                flows.get(Flow::Lost, t),
+            ));
+        }
+        self.begun = now;
+    }
+
+    /// Tells who builds a machine or wants one, household by household, in any settlement: those
+    /// with the most of one first, and no more than `MOST_BUILDERS` of each machine.
+    fn say_builders(&mut self, sim: &mut Sim) {
+        for (t, parts) in &self.machines {
+            let homes: Vec<PermanentId> = {
+                let all = sim.people().households.iter();
+                all.map(|(_, h)| h)
+                    .filter(|h| h.settlement.is_some() && !h.members.is_empty())
+                    .map(|h| h.id)
+                    .collect()
+            };
+            let mut builders: Vec<(f64, PermanentId, Vec<f64>)> = Vec::new();
+            for h in homes {
+                let held = (sim.people().household(h))
+                    .and_then(|x| x.stores.get(*t).copied())
+                    .unwrap_or(0.0);
+                let keeps = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, h));
+                if held < FINISHED && (held > 0.0 || keeps.get(*t).is_some_and(|&k| k > 0.0)) {
+                    builders.push((held, h, keeps));
+                }
+            }
+            builders.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+            for (held, h, keeps) in builders.into_iter().take(MOST_BUILDERS) {
+                let was = self.begun.get(&(h, *t)).map_or(0.0, |b| b.at_month);
+                let words = self.builder_words(sim, (h, *t), (held, was), parts, &keeps);
+                say(format!("    {words}"));
+            }
+        }
+        for b in self.begun.values_mut() {
+            b.at_month = b.amount;
+        }
+        self.made.clear();
+        for (_, h) in sim.people().households.iter() {
+            for &g in &self.makings {
+                let kg = h.flows.get(Flow::Made, g);
+                if kg > 0.0 {
+                    self.made.insert((h.id, g), kg);
+                }
+            }
+        }
+    }
+
+    /// Household `h`, which has `held` of machine `t`, `was` of it when the month began, and would
+    /// keep `keeps` of each good, in words.
+    fn builder_words(
+        &self,
+        sim: &mut Sim,
+        (h, t): (PermanentId, usize),
+        (held, was): (f64, f64),
+        parts: &[usize],
+        keeps: &[f64],
+    ) -> String {
+        let m = sim.with_ctx_for_tests(|pop, ctx| pop.machine_weighed_for_tests(ctx, h, t));
+        let catalog = &sim.rules().catalog;
+        let name = |g: usize| short_id(&catalog.goods[g].id);
+        let Some(x) = sim.people().household(h) else {
+            return String::new();
+        };
+        let of = |x: &Household, g: usize| x.stores.get(g).copied().unwrap_or(0.0);
+        let craft = catalog
+            .recipes
+            .iter()
+            .filter(|r| r.outputs.iter().any(|o| o.0 == t));
+        let craft: Vec<usize> = craft.filter_map(|r| r.technique).collect();
+        let people = x.members.iter().filter_map(|&p| sim.people().person(p));
+        let know = people.filter(|p| craft.iter().any(|&c| p.knows(c))).count();
+        let held_of: Vec<String> = (self.makings.iter())
+            .filter(|&&g| of(x, g) >= 0.05)
+            .map(|&g| format!("{} {:.1}", name(g), of(x, g)))
+            .collect();
+        let made: Vec<String> = (self.makings.iter())
+            .filter_map(|&g| {
+                let now = x.flows.get(Flow::Made, g);
+                let was = self.made.get(&(h, g)).copied().unwrap_or(0.0);
+                let kg = now - was;
+                (kg >= 0.01).then(|| format!("{} {kg:.2}", name(g)))
+            })
+            .collect();
+        let wanting: Vec<String> = parts
+            .iter()
+            .filter_map(|&g| {
+                let kg = keeps.get(g).copied().unwrap_or(0.0) - of(x, g);
+                (kg > 0.05).then(|| format!("{} {kg:.1}", name(g)))
+            })
+            .collect();
+        let lamp = catalog.goods.iter().enumerate();
+        let lamp = lamp
+            .filter(|(_, d)| d.light.is_some())
+            .any(|(g, _)| of(x, g) >= FINISHED);
+        let land = sim.land();
+        let mut own = land
+            .buildings
+            .iter()
+            .filter(|b| b.household == h && b.finished());
+        let home = own.any(|b| b.standing() && catalog.is_dwelling(&b.spec.program));
+        let falls: Vec<String> = (land.installations.iter().enumerate())
+            .filter(|(_, i)| i.owner == h)
+            .map(|(i, x)| {
+                let dug = if land.installation_ready(i) {
+                    ""
+                } else {
+                    " not dug"
+                };
+                format!("{:.1} kW{dug}", x.power_kw(f64::INFINITY, 1.0))
+            })
+            .collect();
+        format!(
+            "{} {}: household {h}, {} people, {know} knowing the craft, {}, {}, falls of its own: \
+             {}; {held:.4} built ({:+.4} this \
+             month); holds {}; made this month: {}; wants yet: {}; one would save {:.0} h a year for \
+             {:.0} years, {:.0} h in all, times {:.2} for its food, and take {}",
+            name(t),
+            x.settlement
+                .map_or(String::new(), |s| settlement_name(sim, s)),
+            x.members.len(),
+            if home {
+                "a finished home"
+            } else {
+                "no finished home"
+            },
+            if lamp { "a lamp" } else { "no lamp" },
+            or_nothing(&falls),
+            held - was,
+            or_nothing(&held_of),
+            or_nothing(&made),
+            or_nothing(&wanting),
+            m.year_h,
+            m.years,
+            m.whole_h,
+            m.food,
+            m.cost_h
+                .map_or("what it cannot say".to_owned(), |c| format!("{c:.0} h")),
+        )
+    }
+
     /// Tells the month of each taught settlement, and begins the next.
     fn say_month(&mut self, sim: &mut Sim, taught: &BTreeSet<PermanentId>) {
         let day = sim.now().day_index();
@@ -819,6 +1040,10 @@ impl Toward {
             say(format!("    {}", short_words(sim, s, &homes)));
             say(format!("    {}", self.work_words(sim, s)));
         }
+        say(format!(
+            "  day {day}: who builds one or wants one, anywhere:"
+        ));
+        self.say_builders(sim);
         self.who.clear();
         self.choices.clear();
         self.bought.clear();

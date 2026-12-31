@@ -20,6 +20,23 @@ use crate::valuation::ValuationParams;
 /// The hours a year a home's light burns.
 const LIT_H_A_YEAR: f64 = gas::GAS_EVENING_H * DAYS_PER_YEAR as f64;
 
+/// What a household reckons a machine would bring it, against what it would take, for tests and the
+/// demos ([`Population::machine_weighed_for_tests`]).
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct MachineWeighed {
+    /// Hours of its own work it would save a year, and for how many years.
+    pub year_h: f64,
+    pub years: f64,
+    /// Those hours over its life, each year to come counting for less.
+    pub whole_h: f64,
+    /// All the hours it takes from the ground up, with what must stand beside it: `None` where
+    /// nothing says what some part would cost.
+    pub cost_h: Option<f64>,
+    /// How safe the household's food is, 0-1, which the worth is taken times.
+    pub food: f64,
+}
+
 /// The household that asks what a machine would bring it, and what its decision has worked out.
 pub(super) struct Asking<'a, 'c> {
     pub hh: &'a Household,
@@ -152,9 +169,48 @@ impl Population {
     /// [`Self::times_over`] of tool `t` for household `household` by what it holds now, for tests.
     #[doc(hidden)]
     pub fn times_over_for_tests(&self, ctx: &Ctx, household: PermanentId, t: usize) -> f64 {
-        let Some(hh) = self.household(household) else {
-            return 0.0;
-        };
+        self.asking_for_tests(ctx, household, |a| self.times_over(ctx, a, t))
+            .unwrap_or(0.0)
+    }
+
+    /// What household `household` reckons of machine `t` by what it holds now, whether or not it
+    /// would repay its hours, for tests and the demos.
+    #[doc(hidden)]
+    pub fn machine_weighed_for_tests(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        t: usize,
+    ) -> MachineWeighed {
+        self.asking_for_tests(ctx, household, |a| {
+            let saves = self.machine_saves(ctx, a, t);
+            let best = saves.into_iter().max_by(|x, y| {
+                let of = |(s, _): &(Saves, f64)| {
+                    ValuationParams::PRIORS.durable_years(s.years) * s.year_h
+                };
+                of(x).total_cmp(&of(y))
+            });
+            let (year_h, years, beside_h) =
+                best.map_or((0.0, 0.0, 0.0), |(s, b)| (s.year_h, s.years, b));
+            MachineWeighed {
+                year_h,
+                years,
+                whole_h: ValuationParams::PRIORS.durable_years(years) * year_h,
+                cost_h: a.whole_h(t).map(|h| h + beside_h),
+                food: self.food_security(ctx, a.hh, a.stores),
+            }
+        })
+        .unwrap_or_default()
+    }
+
+    /// `of` what household `household` has worked out for a decision by what it holds now.
+    fn asking_for_tests<R>(
+        &self,
+        ctx: &Ctx,
+        household: PermanentId,
+        of: impl Fn(&Asking<'_, '_>) -> R,
+    ) -> Option<R> {
+        let hh = self.household(household)?;
         let knows = |x: usize| self.household_knows(&hh.members, x);
         let costs = || self.own_costs_of(ctx, hh);
         let own = costs();
@@ -168,7 +224,7 @@ impl Population {
             weigh: &weigh,
             way: &|x| make::way_to_tool(ctx.catalog, &lookup, x, &weigh),
         };
-        self.times_over(ctx, &asking, t)
+        Some(of(&asking))
     }
 
     /// What wheel `t` of power `p` would save at the household's best installation whose headrace is

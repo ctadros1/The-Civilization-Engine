@@ -318,6 +318,11 @@ fn a_dynamo_is_worth_the_light_of_its_years_to_a_household_sure_of_its_food() {
     give_fall(&mut sim, h, 2.0);
     let whole = times(&mut sim, h, "dynamo");
     assert!(whole > 1.0, "{whole}");
+    // What it reckons, told in hours, is what it is weighed by.
+    let m =
+        sim.with_ctx_for_tests(|pop, ctx| pop.machine_weighed_for_tests(ctx, h, good("dynamo")));
+    let told = m.whole_h * m.food / m.cost_h.expect("a cost");
+    assert!((told - whole).abs() < 1e-9, "{told}, not {whole}: {m:?}");
     // Twice the work is worth half as much of it, and one of more work than it saves, nothing.
     costs(&mut sim, "dynamo", 1_200.0);
     let half = times(&mut sim, h, "dynamo");

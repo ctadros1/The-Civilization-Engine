@@ -259,7 +259,7 @@ their meanings), an expansion yields:
     longer or bears more is thicker, by the square root of its length and the fourth root of its
     load (`post_in_proportion`), so that every shape stands as surely as the usual one and shows
     its rot before it is too weak. Before, a house of two storeys had the posts of a house of
-    one, at about a seventh of its margin. The shape's cost counts the thicker posts. Buildings
+    one, at a quarter of its margin or less. The shape's cost counts the thicker posts. Buildings
     already standing keep their design.
 
 ### 7. Other uses, plots and style

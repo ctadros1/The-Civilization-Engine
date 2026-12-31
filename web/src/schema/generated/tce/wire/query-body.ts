@@ -24,6 +24,7 @@ import { GetMarkets } from '../../tce/wire/get-markets.js';
 import { GetOrder } from '../../tce/wire/get-order.js';
 import { GetOutbreak } from '../../tce/wire/get-outbreak.js';
 import { GetPaths } from '../../tce/wire/get-paths.js';
+import { GetPeople } from '../../tce/wire/get-people.js';
 import { GetPerson } from '../../tce/wire/get-person.js';
 import { GetPlans } from '../../tce/wire/get-plans.js';
 import { GetProgress } from '../../tce/wire/get-progress.js';
@@ -77,13 +78,14 @@ export enum QueryBody {
   GetLand = 33,
   GetQuake = 34,
   GetFacts = 35,
-  GetProgress = 36
+  GetProgress = 36,
+  GetPeople = 37
 }
 
 export function unionToQueryBody(
   type: QueryBody,
-  accessor: (obj:GetBuildings|GetChronicle|GetConflagration|GetCoverage|GetCrossings|GetDeposits|GetEarthworks|GetFacts|GetFields|GetFirm|GetFirms|GetFlood|GetGovernment|GetHydrography|GetIncident|GetIncidents|GetKnowledge|GetLand|GetMarkets|GetOrder|GetOutbreak|GetPaths|GetPerson|GetPlans|GetProgress|GetQuake|GetRaster|GetStanding|GetStorm|GetTrips|GetVehicles|GetWater|GetWays|GetWealth|GetWeather|ListSaves) => GetBuildings|GetChronicle|GetConflagration|GetCoverage|GetCrossings|GetDeposits|GetEarthworks|GetFacts|GetFields|GetFirm|GetFirms|GetFlood|GetGovernment|GetHydrography|GetIncident|GetIncidents|GetKnowledge|GetLand|GetMarkets|GetOrder|GetOutbreak|GetPaths|GetPerson|GetPlans|GetProgress|GetQuake|GetRaster|GetStanding|GetStorm|GetTrips|GetVehicles|GetWater|GetWays|GetWealth|GetWeather|ListSaves|null
-): GetBuildings|GetChronicle|GetConflagration|GetCoverage|GetCrossings|GetDeposits|GetEarthworks|GetFacts|GetFields|GetFirm|GetFirms|GetFlood|GetGovernment|GetHydrography|GetIncident|GetIncidents|GetKnowledge|GetLand|GetMarkets|GetOrder|GetOutbreak|GetPaths|GetPerson|GetPlans|GetProgress|GetQuake|GetRaster|GetStanding|GetStorm|GetTrips|GetVehicles|GetWater|GetWays|GetWealth|GetWeather|ListSaves|null {
+  accessor: (obj:GetBuildings|GetChronicle|GetConflagration|GetCoverage|GetCrossings|GetDeposits|GetEarthworks|GetFacts|GetFields|GetFirm|GetFirms|GetFlood|GetGovernment|GetHydrography|GetIncident|GetIncidents|GetKnowledge|GetLand|GetMarkets|GetOrder|GetOutbreak|GetPaths|GetPeople|GetPerson|GetPlans|GetProgress|GetQuake|GetRaster|GetStanding|GetStorm|GetTrips|GetVehicles|GetWater|GetWays|GetWealth|GetWeather|ListSaves) => GetBuildings|GetChronicle|GetConflagration|GetCoverage|GetCrossings|GetDeposits|GetEarthworks|GetFacts|GetFields|GetFirm|GetFirms|GetFlood|GetGovernment|GetHydrography|GetIncident|GetIncidents|GetKnowledge|GetLand|GetMarkets|GetOrder|GetOutbreak|GetPaths|GetPeople|GetPerson|GetPlans|GetProgress|GetQuake|GetRaster|GetStanding|GetStorm|GetTrips|GetVehicles|GetWater|GetWays|GetWealth|GetWeather|ListSaves|null
+): GetBuildings|GetChronicle|GetConflagration|GetCoverage|GetCrossings|GetDeposits|GetEarthworks|GetFacts|GetFields|GetFirm|GetFirms|GetFlood|GetGovernment|GetHydrography|GetIncident|GetIncidents|GetKnowledge|GetLand|GetMarkets|GetOrder|GetOutbreak|GetPaths|GetPeople|GetPerson|GetPlans|GetProgress|GetQuake|GetRaster|GetStanding|GetStorm|GetTrips|GetVehicles|GetWater|GetWays|GetWealth|GetWeather|ListSaves|null {
   switch(QueryBody[type]) {
     case 'NONE': return null;
     case 'GetRaster': return accessor(new GetRaster())! as GetRaster;
@@ -122,15 +124,16 @@ export function unionToQueryBody(
     case 'GetQuake': return accessor(new GetQuake())! as GetQuake;
     case 'GetFacts': return accessor(new GetFacts())! as GetFacts;
     case 'GetProgress': return accessor(new GetProgress())! as GetProgress;
+    case 'GetPeople': return accessor(new GetPeople())! as GetPeople;
     default: return null;
   }
 }
 
 export function unionListToQueryBody(
   type: QueryBody,
-  accessor: (index: number, obj:GetBuildings|GetChronicle|GetConflagration|GetCoverage|GetCrossings|GetDeposits|GetEarthworks|GetFacts|GetFields|GetFirm|GetFirms|GetFlood|GetGovernment|GetHydrography|GetIncident|GetIncidents|GetKnowledge|GetLand|GetMarkets|GetOrder|GetOutbreak|GetPaths|GetPerson|GetPlans|GetProgress|GetQuake|GetRaster|GetStanding|GetStorm|GetTrips|GetVehicles|GetWater|GetWays|GetWealth|GetWeather|ListSaves) => GetBuildings|GetChronicle|GetConflagration|GetCoverage|GetCrossings|GetDeposits|GetEarthworks|GetFacts|GetFields|GetFirm|GetFirms|GetFlood|GetGovernment|GetHydrography|GetIncident|GetIncidents|GetKnowledge|GetLand|GetMarkets|GetOrder|GetOutbreak|GetPaths|GetPerson|GetPlans|GetProgress|GetQuake|GetRaster|GetStanding|GetStorm|GetTrips|GetVehicles|GetWater|GetWays|GetWealth|GetWeather|ListSaves|null,
+  accessor: (index: number, obj:GetBuildings|GetChronicle|GetConflagration|GetCoverage|GetCrossings|GetDeposits|GetEarthworks|GetFacts|GetFields|GetFirm|GetFirms|GetFlood|GetGovernment|GetHydrography|GetIncident|GetIncidents|GetKnowledge|GetLand|GetMarkets|GetOrder|GetOutbreak|GetPaths|GetPeople|GetPerson|GetPlans|GetProgress|GetQuake|GetRaster|GetStanding|GetStorm|GetTrips|GetVehicles|GetWater|GetWays|GetWealth|GetWeather|ListSaves) => GetBuildings|GetChronicle|GetConflagration|GetCoverage|GetCrossings|GetDeposits|GetEarthworks|GetFacts|GetFields|GetFirm|GetFirms|GetFlood|GetGovernment|GetHydrography|GetIncident|GetIncidents|GetKnowledge|GetLand|GetMarkets|GetOrder|GetOutbreak|GetPaths|GetPeople|GetPerson|GetPlans|GetProgress|GetQuake|GetRaster|GetStanding|GetStorm|GetTrips|GetVehicles|GetWater|GetWays|GetWealth|GetWeather|ListSaves|null,
   index: number
-): GetBuildings|GetChronicle|GetConflagration|GetCoverage|GetCrossings|GetDeposits|GetEarthworks|GetFacts|GetFields|GetFirm|GetFirms|GetFlood|GetGovernment|GetHydrography|GetIncident|GetIncidents|GetKnowledge|GetLand|GetMarkets|GetOrder|GetOutbreak|GetPaths|GetPerson|GetPlans|GetProgress|GetQuake|GetRaster|GetStanding|GetStorm|GetTrips|GetVehicles|GetWater|GetWays|GetWealth|GetWeather|ListSaves|null {
+): GetBuildings|GetChronicle|GetConflagration|GetCoverage|GetCrossings|GetDeposits|GetEarthworks|GetFacts|GetFields|GetFirm|GetFirms|GetFlood|GetGovernment|GetHydrography|GetIncident|GetIncidents|GetKnowledge|GetLand|GetMarkets|GetOrder|GetOutbreak|GetPaths|GetPeople|GetPerson|GetPlans|GetProgress|GetQuake|GetRaster|GetStanding|GetStorm|GetTrips|GetVehicles|GetWater|GetWays|GetWealth|GetWeather|ListSaves|null {
   switch(QueryBody[type]) {
     case 'NONE': return null;
     case 'GetRaster': return accessor(index, new GetRaster())! as GetRaster;
@@ -169,6 +172,7 @@ export function unionListToQueryBody(
     case 'GetQuake': return accessor(index, new GetQuake())! as GetQuake;
     case 'GetFacts': return accessor(index, new GetFacts())! as GetFacts;
     case 'GetProgress': return accessor(index, new GetProgress())! as GetProgress;
+    case 'GetPeople': return accessor(index, new GetPeople())! as GetPeople;
     default: return null;
   }
 }

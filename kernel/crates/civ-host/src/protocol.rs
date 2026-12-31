@@ -3,6 +3,8 @@
 //! snapshot, events, save lists, acknowledgements and errors). World payloads come from
 //! `civ_sim::frames`.
 
+use std::fmt;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use civ_agents::knowledge::Pace;
@@ -11,6 +13,7 @@ use civ_schema::flatbuffers::{self, FlatBufferBuilder, WIPOffset};
 use civ_schema::{WIRE_SCHEMA, wire};
 use civ_sim::frames::RasterQuery;
 use civ_sim::frames::kept::Kept;
+use civ_sim::frames::view::{self, PeopleQuery, PeopleRows, Rect};
 use civ_sim::{NewWorld, Sim};
 use commons_wire::{FrameKind, FrameMeta, Sequencer, WireError};
 
@@ -327,6 +330,9 @@ pub enum Request {
     GetStorm { id: u32 },
     /// A shaking's page (wire 1.91).
     GetQuake { id: u32 },
+    /// The people of a rectangle, and those named (wire 1.127): answered from the last snapshot's
+    /// rows by whoever holds the connection, and only by the engine if it is asked itself.
+    GetPeople(PeopleQuery),
 }
 
 impl Request {
@@ -371,6 +377,7 @@ impl Request {
                 | Request::GetFlood { .. }
                 | Request::GetStorm { .. }
                 | Request::GetQuake { .. }
+                | Request::GetPeople(_)
         )
     }
 
@@ -976,6 +983,22 @@ pub fn decode_request(kind: FrameKind, payload: &[u8]) -> Result<Request, String
                     let b = query.body_as_get_quake().ok_or_else(|| missing("query"))?;
                     Ok(Request::GetQuake { id: b.id() })
                 }
+                wire::QueryBody::GetPeople => {
+                    let b = query.body_as_get_people().ok_or_else(|| missing("query"))?;
+                    let at = |v: &wire::Vec2| (v.x(), v.y());
+                    Ok(Request::GetPeople(PeopleQuery {
+                        view: b.from().zip(b.to()).map(|(from, to)| Rect {
+                            from: at(from),
+                            to: at(to),
+                        }),
+                        ids: b.ids().map(|v| v.iter().collect()).unwrap_or_default(),
+                        households: b
+                            .households()
+                            .map(|v| v.iter().collect())
+                            .unwrap_or_default(),
+                        limit: b.limit(),
+                    }))
+                }
                 other => Err(format!("unknown query {}", other.0)),
             }
         }
@@ -1206,16 +1229,80 @@ pub struct SnapshotParts<'a> {
     pub pace: Option<PaceView>,
 }
 
-/// A `Snapshot` payload, made with what `kept` holds from the world's last one.
-pub fn snapshot_payload(parts: &SnapshotParts<'_>, kept: &mut Kept) -> Vec<u8> {
+/// A snapshot but for its list of people, with everybody living as plain rows beside it. The
+/// engine makes this much. The payload is made of it by whoever first needs one, off the engine's
+/// thread and once for all who watch: with everybody listed, or with a sample of them for those
+/// who ask for the people in their view (live-scale slice L08).
+pub struct SnapshotBody {
+    /// Everything of the payload but the people and the root, as it was written from the end back,
+    /// eight bytes to a number.
+    rest: Vec<u64>,
+    /// The root's fields, each but what is told of the people.
+    args: wire::SnapshotArgs<'static>,
+    people: Option<PeopleRows>,
+    whole: OnceLock<Vec<u8>>,
+    sampled: OnceLock<Vec<u8>>,
+}
+
+impl fmt::Debug for SnapshotBody {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SnapshotBody")
+            .field("people", &self.people.as_ref().map(|p| p.rows.len()))
+            .finish_non_exhaustive()
+    }
+}
+
+impl SnapshotBody {
+    /// Everybody living; `None` without a world.
+    pub fn people(&self) -> Option<&PeopleRows> {
+        self.people.as_ref()
+    }
+
+    /// The payload with everybody listed.
+    pub fn whole(&self) -> &[u8] {
+        self.whole.get_or_init(|| self.listing(usize::MAX))
+    }
+
+    /// The payload with at most [`view::SAMPLE`] people listed: the same as [`Self::whole`] where
+    /// no more live.
+    pub fn sampled(&self) -> &[u8] {
+        let many = |p: &PeopleRows| p.rows.len() > view::SAMPLE;
+        if !self.people.as_ref().is_some_and(many) {
+            return self.whole();
+        }
+        self.sampled.get_or_init(|| self.listing(view::SAMPLE))
+    }
+
+    fn listing(&self, most: usize) -> Vec<u8> {
+        // A builder cannot be copied, so what it wrote is laid at the very end of another: every
+        // place told in `args` is counted from the end, and so still holds.
+        let mut fbb = FlatBufferBuilder::with_capacity(self.rest.len() * 8 + 1024);
+        fbb.create_vector(&self.rest);
+        let living = self.people.as_ref().map_or(0, |p| p.rows.len());
+        let people = self
+            .people
+            .as_ref()
+            .map(|p| view::briefs(&mut fbb, p.sampled(most)));
+        let root = wire::Snapshot::create(
+            &mut fbb,
+            &wire::SnapshotArgs {
+                people,
+                living: living as u32,
+                people_sampled: living > most,
+                ..self.args
+            },
+        );
+        finish(fbb, root)
+    }
+}
+
+/// A snapshot, made with what `kept` holds from the world's last one.
+pub fn snapshot_body(parts: &SnapshotParts<'_>, kept: &mut Kept) -> SnapshotBody {
     let mut fbb = FlatBufferBuilder::new();
     let world = parts
         .sim
         .map(|sim| civ_sim::frames::world_info(&mut fbb, sim));
     let clock = parts.sim.map(|sim| civ_sim::frames::clock(&mut fbb, sim));
-    let people = parts
-        .sim
-        .map(|sim| civ_sim::frames::people::person_briefs(&mut fbb, sim));
     let settlements = parts
         .sim
         .map(|sim| civ_sim::frames::people::settlement_briefs_from(&mut fbb, sim, kept));
@@ -1289,16 +1376,22 @@ pub fn snapshot_payload(parts: &SnapshotParts<'_>, kept: &mut Kept) -> Vec<u8> {
             },
         )
     });
-    let root = wire::Snapshot::create(
-        &mut fbb,
-        &wire::SnapshotArgs {
+    // Filled up to eight bytes, by which every part of a payload is aligned at most.
+    fbb.push(0u64);
+    let rest = fbb
+        .unfinished_data()
+        .chunks_exact(8)
+        .map(|b| u64::from_le_bytes(b.try_into().expect("eight bytes")))
+        .collect();
+    SnapshotBody {
+        rest,
+        args: wire::SnapshotArgs {
             world,
             clock,
             task,
             recovery,
             last_error,
             last_autosave_unix_ms: parts.last_autosave_unix_ms,
-            people,
             settlements,
             chronicle_head,
             fields_rev,
@@ -1320,9 +1413,15 @@ pub fn snapshot_payload(parts: &SnapshotParts<'_>, kept: &mut Kept) -> Vec<u8> {
             plans_rev,
             land_rev,
             pace,
+            // Told when the people are listed.
+            people: None,
+            living: 0,
+            people_sampled: false,
         },
-    );
-    finish(fbb, root)
+        people: parts.sim.map(|sim| kept.people(sim)),
+        whole: OnceLock::new(),
+        sampled: OnceLock::new(),
+    }
 }
 
 /// An `Events` payload.
@@ -2242,14 +2341,111 @@ mod tests {
     }
 
     #[test]
+    fn the_people_of_a_view_are_asked_for_with_or_without_a_rectangle() {
+        let ask = |from: Option<&wire::Vec2>, to: Option<&wire::Vec2>, ids: Option<&[u64]>| {
+            let mut fbb = FlatBufferBuilder::new();
+            let ids = ids.map(|ids| fbb.create_vector(ids));
+            let body = wire::GetPeople::create(
+                &mut fbb,
+                &wire::GetPeopleArgs {
+                    from,
+                    to,
+                    ids,
+                    households: ids,
+                    limit: 9,
+                },
+            );
+            let root = wire::Query::create(
+                &mut fbb,
+                &wire::QueryArgs {
+                    body_type: wire::QueryBody::GetPeople,
+                    body: Some(body.as_union_value()),
+                },
+            );
+            decode_request(FrameKind::Query, &finish(fbb, root)).expect("decodes")
+        };
+        let (from, to) = (wire::Vec2::new(1.0, 2.0), wire::Vec2::new(3.0, 4.0));
+        let whole = Request::GetPeople(PeopleQuery {
+            view: Some(Rect {
+                from: (1.0, 2.0),
+                to: (3.0, 4.0),
+            }),
+            ids: vec![7, 8],
+            households: vec![7, 8],
+            limit: 9,
+        });
+        assert_eq!(ask(Some(&from), Some(&to), Some(&[7, 8])), whole);
+        assert!(whole.only_reads() && !whole.changes_the_world());
+        let none = Request::GetPeople(PeopleQuery {
+            limit: 9,
+            ..PeopleQuery::default()
+        });
+        assert_eq!(ask(None, None, None), none);
+        assert_eq!(ask(Some(&from), None, None), none, "half a rectangle");
+    }
+
+    /// A body with `n` people and nothing else of a world.
+    fn crowded(n: u64) -> SnapshotBody {
+        let mut body = snapshot_body(&SnapshotParts::default(), &mut Kept::default());
+        let row = |id| view::PersonRow {
+            id,
+            at: (id as f32, 1.0),
+            activity: 0,
+            trip: 0,
+            trip_rev: 0,
+            sex: wire::Sex::Male,
+            age_years: 30.0,
+            household: id,
+            asleep: false,
+            block_until_minute: 0,
+        };
+        body.people = Some(PeopleRows {
+            minute: 5,
+            world_id: "ab".to_owned(),
+            rows: (1..=n).map(row).collect(),
+        });
+        body
+    }
+
+    #[test]
+    fn the_list_is_cut_to_a_sample_only_where_many_live_and_only_when_asked() {
+        let told = |payload: &[u8]| {
+            let s = flatbuffers::root::<wire::Snapshot>(payload).expect("decodes");
+            let ids: Vec<u64> = s.people().iter().flatten().map(|p| p.id()).collect();
+            (ids, s.living(), s.people_sampled())
+        };
+        let most = view::SAMPLE as u64;
+        let few = crowded(most);
+        let everybody: Vec<u64> = (1..=most).collect();
+        assert_eq!(told(few.whole()), (everybody, most as u32, false));
+        assert_eq!(few.sampled(), few.whole(), "nobody to leave out");
+        let many = crowded(most + 1);
+        let (ids, living, sampled) = told(many.whole());
+        assert_eq!((ids.len() as u64, living), (most + 1, most as u32 + 1));
+        assert!(!sampled, "whoever does not ask is told of everybody");
+        let (ids, living, sampled) = told(many.sampled());
+        assert_eq!((ids.len() as u64, living), (most, most as u32 + 1));
+        assert!(sampled);
+        assert!(ids.is_sorted_by(|a, b| a < b));
+        // What a connection sends: the cut list only where it has asked for a view.
+        let out = crate::engine::SnapshotOut {
+            epoch: 1,
+            sim_time: 5,
+            body: many,
+        };
+        assert_eq!(told(out.payload(false)).0.len() as u64, most + 1);
+        assert_eq!(told(out.payload(true)).0.len() as u64, most);
+    }
+
+    #[test]
     fn a_snapshot_says_how_the_world_keeps_up_only_when_told() {
         let said = |pace: Option<PaceView>| {
             let parts = SnapshotParts {
                 pace,
                 ..SnapshotParts::default()
             };
-            let bytes = snapshot_payload(&parts, &mut Kept::default());
-            flatbuffers::root::<wire::Snapshot>(&bytes)
+            let body = snapshot_body(&parts, &mut Kept::default());
+            flatbuffers::root::<wire::Snapshot>(body.whole())
                 .expect("decodes")
                 .pace()
                 .map(|p| {

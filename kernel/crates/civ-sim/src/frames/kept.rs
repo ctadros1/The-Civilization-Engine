@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 
 use civ_core::PermanentId;
 
+use super::view::PeopleRows;
 use super::{knowledge, markets, people, wealth};
 use crate::Sim;
 
@@ -52,6 +53,8 @@ pub struct Kept {
     /// The simulated hour the pages' numbers were hashed in, and what they were.
     revs: Option<(i64, PageRevs)>,
     years: Option<YearWords>,
+    /// See [`Kept::walks`].
+    walks: u64,
 }
 
 impl Kept {
@@ -59,6 +62,17 @@ impl Kept {
     /// the world is newly loaded, and a page open on it asks again only when its number moves.
     pub fn renew(&mut self) {
         self.revs = None;
+    }
+
+    /// Everybody living as plain rows, for one snapshot and every answer given from it.
+    pub fn people(&mut self, sim: &Sim) -> PeopleRows {
+        self.walks += 1;
+        PeopleRows::of(sim)
+    }
+
+    /// How often everybody has been walked for a snapshot: once each, however many look at it.
+    pub fn walks(&self) -> u64 {
+        self.walks
     }
 
     /// The pages' numbers, hashed at most once a simulated hour while the clock runs. A paused

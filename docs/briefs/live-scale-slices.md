@@ -1,6 +1,6 @@
 # Live scale: the slices and the rules, in full
 
-Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **L03a, a save checked before it takes its name, L04, who owns what, L01, a live bench and cheaper snapshots, L08a, crowds on screen, in the web alone, L05a but for its helper thread, landmarks no flood makes wrong** (2026-12-24 and 25), **and L02, a clock that can stop and says its pace** (2026-12-30; L01's full measurements still to run). Of L05b and L06.1 only the exact parts are built (2026-12-24, noted under each); neither slice is. The specs an agent builds from, for
+Status: **design; built so far: L03's first part, a loaded world that goes on alike** (2026-12-23), **L03a, a save checked before it takes its name, L04, who owns what, L01, a live bench and cheaper snapshots, L08a, crowds on screen, in the web alone, L05a but for its helper thread, landmarks no flood makes wrong** (2026-12-24 and 25), **L02, a clock that can stop and says its pace** (2026-12-30; L01's full measurements still to run), **and L08, the people in view asked for** (2026-12-30; run on small worlds only). Of L05b and L06.1 only the exact parts are built (2026-12-24, noted under each); neither slice is. The specs an agent builds from, for
 [live-scale.md](live-scale.md), which gives the measurements, the reasons and the order beside the
 breadth-first waves. Save and wire numbers are taken at landing.
 
@@ -179,6 +179,8 @@ During wave C. Split persist::save into a capture on the engine thread and one w
 ## L08. The viewer gets what it looks at
 
 **Changed 2026-12-24** (`wave-d-prep.md`; its sceptic's verdict wins over the text below): people in view are asked for, not pushed. At each publish the engine walks everybody once and makes a small plain row each, sent with the snapshot inside the host; a new query, answered from those rows outside the engine, gives the people of a rectangle with the true count, the minute and the world. So panning works through a midnight and a second viewer costs the engine nothing. The snapshot's sample of 5,000 comes only after the web asks for its view. The proof at a million rows waits. **L08a, in the web alone, built 2026-12-24 (`claude/crowds-on-screen`; `PROJECT_PLAN.md` §7, "slice L08a"):** people drawn by a grid, cut to the view, in pooled sprites, and buildings asked for again only after four times what an answer takes. The snapshot still sends everybody, so this alone does not make 50,000 watchable. Then a pure reader in the kernel, then the query, after L01, B06 and L02. A landing is judged on one real world of 50,000 watched in a browser.
+
+**As built 2026-12-30 (`claude/people-in-view`; wire 1.127; `PROJECT_PLAN.md` §7, "slice L08"), run on small worlds only:** the walk is `civ-sim/src/frames/view.rs`, once a publish; the answers and the snapshot's list, whole or a sample, are made by the connections. `GetPeople` and `PeopleInView` as above, with people asked for by id and households asked after. Left: the proof at a million rows and a walk settlement by settlement; blocks with set-off and arrival; the Unreal observer; the watched world of 50,000.
 
 - **When:** between breadth waves. **Size:** L. **Waits for:** L01, L02, B04, B06.
 - **Saves and wire:** Wire: next free minor, additive, after B06.

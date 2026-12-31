@@ -113,6 +113,7 @@ mod transit;
 mod trying;
 mod upkeep;
 mod values;
+mod view;
 mod wages;
 mod wants;
 mod water;

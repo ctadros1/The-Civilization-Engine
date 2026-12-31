@@ -604,6 +604,55 @@ async fn an_observer_creates_saves_and_loads_a_world() {
         assert!(t.points().is_some_and(|p| p.len() >= 2));
     }
 
+    // The people of the whole map, of a corner of it, and one of them by name (wire 1.127),
+    // answered from the snapshot last shown.
+    let people_of = |from: (f32, f32), to: (f32, f32), named: Vec<u64>| {
+        query(wire::QueryBody::GetPeople, move |fbb| {
+            let ids = fbb.create_vector(&named);
+            wire::GetPeople::create(
+                fbb,
+                &wire::GetPeopleArgs {
+                    from: Some(&wire::Vec2::new(from.0, from.1)),
+                    to: Some(&wire::Vec2::new(to.0, to.1)),
+                    ids: Some(ids),
+                    ..Default::default()
+                },
+            )
+            .as_union_value()
+        })
+    };
+    let everybody = client
+        .request(
+            FrameKind::Query,
+            people_of((0.0, 0.0), (1e6, 1e6), Vec::new()),
+        )
+        .await;
+    let response = flatbuffers::root::<wire::Response>(&everybody.payload).expect("decodes");
+    let all = response.body_as_people_in_view().expect("people");
+    let someone = all.people().expect("a list").get(0).id();
+    assert!(all.in_view() >= 1);
+    assert_eq!(all.in_view(), all.living(), "everybody is on the map");
+    assert_eq!(all.shown(), all.in_view());
+    assert_eq!(all.epoch(), everybody.meta.epoch);
+    assert_eq!(all.minute(), everybody.meta.sim_time);
+    let nowhere = client
+        .request(
+            FrameKind::Query,
+            people_of((-9.0, -9.0), (-8.0, -8.0), vec![someone]),
+        )
+        .await;
+    let response = flatbuffers::root::<wire::Response>(&nowhere.payload).expect("decodes");
+    let one = response.body_as_people_in_view().expect("people");
+    let ids: Vec<u64> = one.people().iter().flatten().map(|p| p.id()).collect();
+    assert_eq!((ids, one.in_view()), (vec![someone], 0));
+    let too_many = client
+        .request(
+            FrameKind::Query,
+            people_of((0.0, 0.0), (1.0, 1.0), (0..300).collect()),
+        )
+        .await;
+    assert_eq!(error_code(&too_many), Some(wire::ErrorCode::BadRequest));
+
     // The wealth measures: one settlement, its households as they stand, no year ended yet.
     let wealth = client
         .request(
@@ -1086,18 +1135,43 @@ async fn a_page_opened_after_nobody_watched_shows_the_present_minute() {
         "none was made in that hour"
     );
 
-    // An observer from before the pace was told is served as well.
+    // An observer from before the pace was told is served as well, and told of everybody: it
+    // never asks for the people in its view.
     let older = SchemaId::new(*b"TCE\0", WIRE_SCHEMA.major, 124);
     let (mut bo, welcome) = Client::connect(host.addr, older).await;
     assert_eq!(welcome.meta.kind, FrameKind::Welcome);
     assert_eq!(welcome.meta.epoch, 1, "the epoch as it is now");
     bo.wait_snapshot(|_| true).await;
     let first = bo.snapshot.as_ref().expect("a snapshot");
-    let shown = flatbuffers::root::<wire::Snapshot>(&first.payload)
-        .expect("decodes")
-        .clock()
-        .expect("a clock")
-        .minute();
+    let snapshot = flatbuffers::root::<wire::Snapshot>(&first.payload).expect("decodes");
+    let shown = snapshot.clock().expect("a clock").minute();
     assert!(shown >= present, "{shown}, not {present} or later");
+    let listed = snapshot.people().expect("everybody").len();
+    assert_eq!(listed, snapshot.living() as usize);
+    assert!(listed > 0 && !snapshot.people_sampled());
+
+    // One who only watches may ask, before it is shown anything: it is answered after its first
+    // snapshot, from that one.
+    let (mut cy, welcome) = Client::connect(host.addr, WIRE_SCHEMA).await;
+    assert_eq!(welcome.meta.kind, FrameKind::Welcome);
+    let asked = query(wire::QueryBody::GetPeople, |fbb| {
+        wire::GetPeople::create(
+            fbb,
+            &wire::GetPeopleArgs {
+                from: Some(&wire::Vec2::new(0.0, 0.0)),
+                to: Some(&wire::Vec2::new(1e6, 1e6)),
+                limit: 1,
+                ..Default::default()
+            },
+        )
+        .as_union_value()
+    });
+    let answer = cy.request(FrameKind::Query, asked).await;
+    let response = flatbuffers::root::<wire::Response>(&answer.payload).expect("decodes");
+    let answer = response.body_as_people_in_view().expect("people");
+    assert_eq!(answer.shown(), 1);
+    assert!(answer.in_view() > 1, "with the true count");
+    assert!(answer.minute() >= shown);
+    assert!(cy.snapshot.is_some(), "it was shown the world first");
     stop(host).await;
 }

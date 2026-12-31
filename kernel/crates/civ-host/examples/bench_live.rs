@@ -18,7 +18,9 @@
 //! the night, weighing, living, the household's water, closing a place), with work outside
 //! household days as its own row. At the end: a publish by its parts, its bytes, a save split into
 //! encoding, compressing, writing and checking, and memory by structure with bytes a cell. Lines
-//! beginning `LIVE` are the same figures by tab, for `tools/ci/bench-compare.sh`.
+//! beginning `LIVE` are the same figures by tab, for `tools/ci/bench-compare.sh`. The line beginning
+//! `VIEW` is the people in view (slice L08): the engine's walk of everybody at a publish and the
+//! bytes of its rows, then what the connections make of them, which is not in the publish's time.
 //!
 //! Autosaves go to a temporary directory (`TMPDIR` says where; the host keeps the last five), and
 //! are counted from the first measured day on, through every day and speed of the run. They leave
@@ -61,8 +63,9 @@ use civ_core::laps;
 use civ_core::time::MINUTES_PER_DAY;
 use civ_host::engine::{EngineConfig, LIVING_SHARE, MAX_STEP, SNAPSHOT_INTERVAL};
 use civ_host::pace::Pace as Account;
-use civ_host::protocol::{SnapshotParts, snapshot_payload};
+use civ_host::protocol::{SnapshotParts, snapshot_body};
 use civ_schema::flatbuffers::FlatBufferBuilder;
+use civ_sim::frames::view::{self, PeopleQuery, PeopleRows};
 use civ_sim::frames::{self, kept::Kept};
 use civ_sim::{Advance, Mode, NewWorld, Sim, persist};
 use commons_persist::{Limits, SaveDir, SaveKind, SnapshotInfo, SnapshotReader, SnapshotWriter};
@@ -497,8 +500,9 @@ fn paced_day(
                 sim: Some(sim),
                 ..SnapshotParts::default()
             };
-            let (payload, took) = timed(|| snapshot_payload(&parts, kept));
-            bytes += payload.len();
+            let (body, took) = timed(|| snapshot_body(&parts, kept));
+            // Encoded by the connection that sends it, off the engine's thread (slice L08).
+            bytes += body.whole().len();
             more(&mut publish, took);
             more(&mut hold, took);
             publishes.push(took.cpu);
@@ -676,11 +680,8 @@ type Part = (&'static str, fn(&Sim));
 const PARTS: [Part; 21] = {
     use std::hint::black_box as hide;
     [
-        ("person briefs", |s| {
-            hide(frames::people::person_briefs(
-                &mut FlatBufferBuilder::new(),
-                s,
-            ));
+        ("everybody walked, a row each", |s| {
+            hide(PeopleRows::of(s));
         }),
         ("settlement briefs, nothing kept", |s| {
             hide(frames::people::settlement_briefs(
@@ -766,9 +767,9 @@ fn snapshot_report(sim: &mut Sim, kept: &mut Kept) {
                 sim: Some(sim),
                 ..SnapshotParts::default()
             };
-            let (payload, s) = timed(|| snapshot_payload(&parts, kept));
+            let (body, s) = timed(|| snapshot_body(&parts, kept));
             took.push(s.cpu * 1e3);
-            len = payload.len();
+            len = body.whole().len();
         }
         (percentile(&took, 0.5), percentile(&took, 1.0), len)
     };
@@ -797,6 +798,67 @@ fn snapshot_report(sim: &mut Sim, kept: &mut Kept) {
     for (ms, name) in rows.iter().filter(|r| r.0 >= 0.01) {
         println!("    {ms:9.2} {name}");
     }
+}
+
+/// The people in view (live-scale slice L08): what the engine's walk takes a publish and the bytes
+/// of its rows, and what is made of them off its thread: a snapshot's list, whole and cut, and the
+/// answer to a view of everybody, 10,000 at most.
+fn view_report(sim: &Sim) {
+    const TIMES: usize = 15;
+    let median = |f: &mut dyn FnMut() -> usize| {
+        let mut bytes = 0;
+        let took: Vec<f64> = (0..TIMES)
+            .map(|_| {
+                let (n, s) = timed(&mut *f);
+                bytes = n;
+                s.cpu * 1e3
+            })
+            .collect();
+        (percentile(&took, 0.5), percentile(&took, 1.0), bytes)
+    };
+    let (walk, longest, table) =
+        median(&mut || PeopleRows::of(sim).rows.len() * size_of::<view::PersonRow>());
+    let parts = SnapshotParts {
+        sim: Some(sim),
+        ..SnapshotParts::default()
+    };
+    // Encoding alone: each body encodes each of its two payloads once, so a new one each time.
+    let listed = |cut: bool| {
+        let mut bodies: Vec<_> = (0..TIMES)
+            .map(|_| snapshot_body(&parts, &mut Kept::default()))
+            .collect();
+        median(&mut || {
+            let body = bodies.pop().expect("one each time");
+            if cut {
+                body.sampled().len()
+            } else {
+                body.whole().len()
+            }
+        })
+    };
+    let (whole, _, whole_bytes) = listed(false);
+    let (cut, _, cut_bytes) = listed(true);
+    let rows = PeopleRows::of(sim);
+    let (width, height) = sim.map().extent_m();
+    let query = PeopleQuery {
+        view: Some(view::Rect {
+            from: (0.0, 0.0),
+            to: (width as f32, height as f32),
+        }),
+        ..PeopleQuery::default()
+    };
+    let (answer, _, answer_bytes) = median(&mut || {
+        view::people_in_view(&rows, 1, &query)
+            .expect("answers")
+            .len()
+    });
+    println!(
+        "VIEW\tpeople {}\twalk ms {walk:.2} (longest {longest:.2})\trows bytes {table}\tsnapshot \
+         whole ms {whole:.2} bytes {whole_bytes}\tsnapshot cut ms {cut:.2} bytes {cut_bytes}\t\
+         answer ms {answer:.2} bytes {answer_bytes}\tload {}",
+        rows.rows.len(),
+        load()
+    );
 }
 
 /// A save as the host makes one, and apart: what each of its four parts takes.
@@ -1342,6 +1404,7 @@ fn main() {
         steady.1 * 1e3 / steady.2.max(1.0)
     );
     snapshot_report(&mut sim, &mut kept);
+    view_report(&sim);
     memory_report(&sim);
     save_report(&mut sim);
     if o.digest {

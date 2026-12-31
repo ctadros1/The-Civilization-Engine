@@ -191,6 +191,12 @@ from the list beside it; when the driver leaves, the oldest page left on the hos
 its address (or `--token`); pages elsewhere on the network open the host's address with that same
 `?token=` and watch.
 
+## The people in view
+
+Where more than 5,000 people live, the page asks the host for the people in its view (wire 1.127) and
+says under the map how many of how many it draws; a snapshot then lists a sample. `?people=asked` in the
+page URL makes it ask in a smaller world too, for tests.
+
 ## The panels alone
 
 `?view=panels` shows the panels without the map, for a host that draws the world itself: Unreal's

@@ -11,7 +11,7 @@ use std::time::Duration;
 use civ_host::engine::{
     self, Channels, EngineConfig, EngineHandle, EventsOut, Msg, Reply, SnapshotOut, Viewer,
 };
-use civ_host::protocol::{self, EventRecord, Incoming};
+use civ_host::protocol::{self, EventRecord, Incoming, Request};
 use civ_host::server;
 use civ_host::session::SessionMarker;
 use civ_schema::wire;
@@ -319,6 +319,9 @@ struct Link {
     /// The latest snapshot frame and its number.
     snapshot: Option<(u64, Vec<u8>)>,
     snapshots_taken: u64,
+    /// The host has asked for the people in its view: its snapshots then list a sample of the
+    /// people, where many live (wire 1.127).
+    asks_for_views: bool,
 }
 
 impl Link {
@@ -342,6 +345,7 @@ impl Link {
             snapshots,
             snapshot: None,
             snapshots_taken: 0,
+            asks_for_views: false,
         };
         let welcome = protocol::frame(&mut link.seq, FrameKind::Welcome, 0, 0, welcome)?;
         link.ordered.push_back(welcome);
@@ -359,7 +363,7 @@ impl Link {
             FrameKind::Snapshot,
             0,
             snapshot.sim_time,
-            &snapshot.payload,
+            snapshot.payload(self.asks_for_views),
         )?;
         self.snapshots_taken += 1;
         self.snapshot = Some((self.snapshots_taken, frame));
@@ -458,6 +462,23 @@ impl Link {
     fn submit(&mut self, bytes: &[u8]) -> Result<(), Refused> {
         match protocol::read_request(bytes) {
             Ok(Incoming::Nothing) => Ok(()),
+            // From the latest snapshot's rows, whatever the engine is doing.
+            Ok(Incoming::Request(correlation, Request::GetPeople(query))) => {
+                self.asks_for_views = true;
+                let latest = Arc::clone(&self.snapshots.borrow());
+                let frame = match latest.people_in_view(&query) {
+                    Reply::Response(payload) => protocol::frame(
+                        &mut self.seq,
+                        FrameKind::Response,
+                        correlation,
+                        latest.sim_time,
+                        &payload,
+                    )?,
+                    Reply::Error(code, message) => self.error_frame(correlation, code, &message)?,
+                };
+                self.ordered.push_back(frame);
+                Ok(())
+            }
             Ok(Incoming::Request(correlation, request)) => {
                 let (tx, rx) = oneshot::channel();
                 self.channels

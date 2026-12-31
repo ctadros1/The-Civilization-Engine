@@ -102,6 +102,7 @@ import {
   type PathsInfo,
   type Reach,
   type BandBrief,
+  type Box,
   type PersonBrief,
   type SettlementBrief,
   type SpringInfo,
@@ -512,20 +513,39 @@ export class MapView {
     bands: BandBrief[] = [],
     achievedSpeed: number | null = null,
   ): void {
-    this.people = people;
-    this.places = null;
     this.bands = bands;
     this.clockAt = minuteArrivedAt(this.clock, this.clockAt, clock, performance.now());
     this.clock = clock;
     this.achievedSpeed = achievedSpeed;
-    pruneTrips(people, this.trips);
-    void this.fetchTrips();
+    this.showPeople(people);
     const key = JSON.stringify(settlements.map((s) => [s.id, s.name, s.population]));
     if (key !== this.settlementsKey) {
       this.settlementsKey = key;
       this.settlements = settlements;
       this.drawSettlements();
     }
+  }
+
+  /** The people alone, where the viewer's own ask brings them between two snapshots. */
+  showPeople(people: PersonBrief[]): void {
+    this.people = people;
+    this.places = null;
+    pruneTrips(people, this.trips);
+    void this.fetchTrips();
+  }
+
+  /** The rectangle of the map on screen, metres; null while no map is shown. */
+  viewBox(): Box | null {
+    const { app, scale } = this;
+    if (!app || !this.info || !(scale > 0)) return null;
+    const { x, y } = this.camera();
+    const [x0, y0] = [-x / scale, -y / scale];
+    return { x0, y0, x1: x0 + app.screen.width / scale, y1: y0 + app.screen.height / scale };
+  }
+
+  /** Tells again what is under the pointer, if it is on the map. */
+  readPointer(): void {
+    if (this.lastPointer) this.onPointer(this.pointerInfo(this.lastPointer.x, this.lastPointer.y));
   }
 
   /** The fields, as the host last listed them. */

@@ -189,8 +189,18 @@ pace(obj?:Pace):Pace|null {
   return offset ? (obj || new Pace()).__init(this.bb!.__indirect(this.bb_pos + offset), this.bb!) : null;
 }
 
+living():number {
+  const offset = this.bb!.__offset(this.bb_pos, 60);
+  return offset ? this.bb!.readUint32(this.bb_pos + offset) : 0;
+}
+
+peopleSampled():boolean {
+  const offset = this.bb!.__offset(this.bb_pos, 62);
+  return offset ? !!this.bb!.readInt8(this.bb_pos + offset) : false;
+}
+
 static startSnapshot(builder:flatbuffers.Builder) {
-  builder.startObject(28);
+  builder.startObject(30);
 }
 
 static addWorld(builder:flatbuffers.Builder, worldOffset:flatbuffers.Offset) {
@@ -339,6 +349,14 @@ static addLandRev(builder:flatbuffers.Builder, landRev:bigint) {
 
 static addPace(builder:flatbuffers.Builder, paceOffset:flatbuffers.Offset) {
   builder.addFieldOffset(27, paceOffset, 0);
+}
+
+static addLiving(builder:flatbuffers.Builder, living:number) {
+  builder.addFieldInt32(28, living, 0);
+}
+
+static addPeopleSampled(builder:flatbuffers.Builder, peopleSampled:boolean) {
+  builder.addFieldInt8(29, +peopleSampled, +false);
 }
 
 static endSnapshot(builder:flatbuffers.Builder):flatbuffers.Offset {

@@ -1,5 +1,5 @@
-//! People on the boundary (ADR-0003 §2–3): the snapshot's per-person briefs and settlements, and
-//! the responses to trip, person and chronicle queries.
+//! People on the boundary (ADR-0003 §2–3): the snapshot's settlements and bands, and the responses
+//! to trip, person and chronicle queries. The snapshot's list of people is [`super::view`]'s.
 //!
 //! Every piece of text here is rendered by the kernel: what someone is doing, where a target is,
 //! the chronicle. Observers show it; they never compose explanations of their own.
@@ -29,59 +29,15 @@ pub const MAX_DECISIONS_PER_QUERY: u32 = 64;
 
 type Offsets<'a, T> = WIPOffset<Vector<'a, ForwardsUOffset<T>>>;
 
-fn vec2((x, y): (f32, f32)) -> wire::Vec2 {
+pub(super) fn vec2((x, y): (f32, f32)) -> wire::Vec2 {
     wire::Vec2::new(x, y)
 }
 
-fn sex(s: Sex) -> wire::Sex {
+pub(super) fn sex(s: Sex) -> wire::Sex {
     match s {
         Sex::Female => wire::Sex::Female,
         Sex::Male => wire::Sex::Male,
     }
-}
-
-/// The snapshot's entry for every living person, in permanent-id order, placed where they are at
-/// the current minute. In Accelerated mode nobody is shown on a trip: the next frame is a day on,
-/// so a walker is not to be carried along (ADR-0011 §6).
-pub fn person_briefs<'a>(
-    fbb: &mut FlatBufferBuilder<'a>,
-    sim: &Sim,
-) -> Offsets<'a, wire::PersonBrief<'a>> {
-    let now = sim.now();
-    let t = now.minutes() as f64;
-    let trips = sim.mode() == crate::Mode::Detailed;
-    let mut people: Vec<&Person> = sim.people.people.iter().map(|(_, p)| p).collect();
-    people.sort_by_key(|p| p.id);
-    let briefs: Vec<_> = people
-        .into_iter()
-        .map(|p| {
-            let (trip, trip_rev) = p
-                .trip
-                .as_ref()
-                .filter(|_| trips)
-                .map_or((0, 0), |t| (t.id, t.rev));
-            // Someone of a household-resolved settlement is drawn where their day's block by the
-            // clock puts them (ADR-0032 §6).
-            let block = sim.people.day_block(p.id, now);
-            let midnight = now.day_index() * civ_core::time::MINUTES_PER_DAY;
-            wire::PersonBrief::create(
-                fbb,
-                &wire::PersonBriefArgs {
-                    id: p.id.get(),
-                    pos: Some(&vec2(block.map_or_else(|| p.position_at(t), |b| b.at))),
-                    activity: block.map_or(p.act.def, |b| b.def),
-                    trip,
-                    trip_rev,
-                    sex: sex(p.sex),
-                    age_years: p.age_years(now) as f32,
-                    household: p.household.get(),
-                    asleep: block.map_or(p.asleep, |b| b.asleep),
-                    block_until_minute: block.map_or(0, |b| midnight + i64::from(b.until)),
-                },
-            )
-        })
-        .collect();
-    fbb.create_vector(&briefs)
 }
 
 /// The bands not yet home or dispersed (wire 1.74, M6c slice BJ), oldest first: each one's

@@ -249,6 +249,29 @@ fn set_clock_command(speed: f32) -> Vec<u8> {
     fbb.finished_data().to_vec()
 }
 
+/// Everybody on the map, asked for by where they are.
+fn people_query() -> Vec<u8> {
+    let mut fbb = FlatBufferBuilder::new();
+    let body = wire::GetPeople::create(
+        &mut fbb,
+        &wire::GetPeopleArgs {
+            from: Some(&wire::Vec2::new(0.0, 0.0)),
+            to: Some(&wire::Vec2::new(1e6, 1e6)),
+            ..Default::default()
+        },
+    )
+    .as_union_value();
+    let root = wire::Query::create(
+        &mut fbb,
+        &wire::QueryArgs {
+            body_type: wire::QueryBody::GetPeople,
+            body: Some(body),
+        },
+    );
+    fbb.finish(root, None);
+    fbb.finished_data().to_vec()
+}
+
 #[test]
 fn the_library_says_which_versions_it_speaks() {
     let api = api();
@@ -403,6 +426,24 @@ fn a_host_creates_a_world_through_the_library_and_it_is_saved_on_destroy() {
     };
     assert_eq!(name, "Library Valley");
     assert_eq!(epoch, 1, "a new world is a new epoch");
+
+    // The people in view are answered from the snapshot last made (wire 1.127).
+    let (correlation, ask) = host.request(FrameKind::Query, &people_query());
+    assert_eq!(host.submit(&ask), TCE_OK);
+    let reply = host.reply(correlation, &mut passed);
+    assert_eq!(header(&reply).kind, FrameKind::Response);
+    {
+        let bytes = payload(&reply);
+        let response = flatbuffers::root::<wire::Response>(&bytes).expect("decodes");
+        let answer = response.body_as_people_in_view().expect("people");
+        assert_eq!(answer.epoch(), 1);
+        assert_eq!(answer.minute(), header(&reply).sim_time);
+        assert!(answer.in_view() > 0 && answer.in_view() == answer.living());
+        assert_eq!(
+            answer.people().map(|p| p.len()),
+            Some(answer.shown() as usize)
+        );
+    }
 
     // The host watches by being linked, with no panel open: the clock runs and snapshots come.
     let (correlation, command) = host.request(

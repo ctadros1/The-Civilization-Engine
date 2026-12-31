@@ -28,7 +28,6 @@ import {
   WORKS_MARK,
   buildingRows,
   buildingTitle,
-  householdMember,
   householdName,
   shapeWords,
 } from "./buildings.js";
@@ -45,6 +44,7 @@ import {
   worthText,
 } from "./market.js";
 import { FIELD_LEGEND } from "./fields.js";
+import { briefOf, eldestOf } from "./inview.js";
 import {
   ENTRIES_SHOWN,
   atWorkText,
@@ -1711,7 +1711,7 @@ export function bindUi(store: Store, actions: Actions): void {
       }
       // Someone whose settlement is lived by household is in a block of their day (wire 1.94,
       // ADR-0032 §6), not a step of a decision.
-      const brief = state.snapshot?.people.find((b) => b.id === p.id);
+      const brief = briefOf(state.snapshot, state.inView, p.id);
       const block = brief && brief.blockUntilMinute > 0 ? brief : null;
       nodes.push(
         el(
@@ -2170,7 +2170,7 @@ export function bindUi(store: Store, actions: Actions): void {
       household: {
         id: b.household,
         name: householdName(households, b.household),
-        member: householdMember(state.snapshot?.people ?? [], b.household),
+        member: eldestOf(state.snapshot, state.inView, b.household),
       },
       settlement: settlement ? { id: settlement.id, name: settlement.name } : null,
       firm: b.firm,
@@ -2203,7 +2203,8 @@ export function bindUi(store: Store, actions: Actions): void {
     const name = view.household.name ?? "Its household";
     const member = view.household.member;
     const whose: (Node | string)[] = [
-      member !== null ? link(name, () => actions.focusPerson(member)) : name,
+      // Neither while the page cannot know: where many live it asks after the household.
+      typeof member === "number" ? link(name, () => actions.focusPerson(member)) : name,
       member === null ? " (nobody of it lives now)" : "",
     ];
     if (view.settlement) {

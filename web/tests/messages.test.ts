@@ -446,6 +446,8 @@ describe("decoders", () => {
       lastError: null,
       lastAutosaveUnixMs: 0,
       people: [],
+      living: 0,
+      peopleSampled: false,
       settlements: [],
       chronicleHead: 0,
       fieldsRev: 0,
@@ -467,6 +469,67 @@ describe("decoders", () => {
       incidentsRev: 0,
       bands: [],
     });
+  });
+
+  it("asks for the people of a rectangle, or for some by name alone (wire 1.127)", () => {
+    const asked = (ask: M.PeopleAsk) => {
+      const q = W.Query.getRootAsQuery(bb(M.getPeople(ask)));
+      expect(q.bodyType()).toBe(W.QueryBody.GetPeople);
+      return q.body(new W.GetPeople()) as W.GetPeople;
+    };
+    const all = asked({ view: { x0: -4, y0: 8, x1: 16, y1: 32 }, ids: [7, 9], households: [3] });
+    expect([all.from()?.x(), all.from()?.y(), all.to()?.x(), all.to()?.y()]).toEqual([-4, 8, 16, 32]);
+    expect([all.idsLength(), all.ids(0), all.ids(1), all.households(0)]).toEqual([2, 7n, 9n, 3n]);
+    expect(all.limit()).toBe(0);
+    const named = asked({ view: null, ids: [7], households: [] });
+    expect([named.from(), named.to(), named.idsLength(), named.householdsLength()]).toEqual([null, null, 1, 0]);
+  });
+
+  it("decodes the people in view, and a snapshot that lists a sample of them (wire 1.127)", () => {
+    const person = (b: flatbuffers.Builder, id: bigint) => {
+      W.PersonBrief.startPersonBrief(b);
+      W.PersonBrief.addId(b, id);
+      W.PersonBrief.addPos(b, W.Vec2.createVec2(b, 12, 34));
+      W.PersonBrief.addHousehold(b, 5n);
+      return W.PersonBrief.endPersonBrief(b);
+    };
+    const b = new flatbuffers.Builder(256);
+    const people = W.PeopleInView.createPeopleVector(b, [person(b, 7n), person(b, 9n)]);
+    const homes = W.PeopleInView.createHomesVector(b, [W.HomeBrief.createHomeBrief(b, 5n, 4, 7n)]);
+    const world = b.createString("ab");
+    const answer = W.PeopleInView.createPeopleInView(b, people, 30_000, 2, 41_000, 1440n, 3, world, homes);
+    const body = M.decodeResponse(finish(b, W.Response.createResponse(b, W.ResponseBody.PeopleInView, answer)));
+    if (body.kind !== "people") throw new Error(body.kind);
+    const { people: listed, ...told } = body.people;
+    expect(listed.map((p) => [p.id, p.x, p.y, p.household])).toEqual([
+      [7, 12, 34, 5],
+      [9, 12, 34, 5],
+    ]);
+    expect(told).toEqual({
+      inView: 30_000,
+      shown: 2,
+      living: 41_000,
+      minute: 1440,
+      epoch: 3,
+      worldId: "ab",
+      homes: [{ household: 5, living: 4, eldest: 7 }],
+    });
+
+    const c = new flatbuffers.Builder(256);
+    const list = W.Snapshot.createPeopleVector(c, [person(c, 7n)]);
+    W.Snapshot.startSnapshot(c);
+    W.Snapshot.addPeople(c, list);
+    // From a host before wire 1.127: everybody is listed.
+    const older = M.decodeSnapshot(finish(c, W.Snapshot.endSnapshot(c)));
+    expect([older.people.length, older.living, older.peopleSampled]).toEqual([1, 1, false]);
+    const d = new flatbuffers.Builder(256);
+    const few = W.Snapshot.createPeopleVector(d, [person(d, 7n)]);
+    W.Snapshot.startSnapshot(d);
+    W.Snapshot.addPeople(d, few);
+    W.Snapshot.addLiving(d, 41_000);
+    W.Snapshot.addPeopleSampled(d, true);
+    const cut = M.decodeSnapshot(finish(d, W.Snapshot.endSnapshot(d)));
+    expect([cut.people.length, cut.living, cut.peopleSampled]).toEqual([1, 41_000, true]);
   });
 
   it("decodes how the world keeps up, and a speed not known yet (wire 1.126)", () => {

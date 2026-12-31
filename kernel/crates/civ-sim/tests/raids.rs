@@ -1577,3 +1577,87 @@ fn a_case_is_heard_by_where_the_accused_lived_from_the_day_it_was_brought() {
     assert_eq!(heard.stage, CaseStage::Found, "moved elsewhere: {words}");
     assert!(heard.tags & CaseTags::OUTSIDER != 0, "{heard:?}");
 }
+
+/// Band `id` stands at the household it goes to, everyone who said they would come there and the
+/// household at home, and meets whoever stands against it now. Returns the encounter.
+fn meets(sim: &mut Sim, id: u32) -> civ_agents::war::Clash {
+    let pop = sim.people_mut_for_tests();
+    let band = pop.order.bands.iter_mut().find(|x| x.id == id);
+    let band = band.expect("band");
+    band.stage = civ_agents::war::BandStage::Out;
+    band.mustered = band.members.clone();
+    band.arrived = band.members.clone();
+    let (target, place) = (band.target, band.place);
+    for (_, p) in pop.people.iter_mut() {
+        if p.household == target {
+            p.pos = place;
+            p.trip = None;
+        }
+    }
+    sim.with_ctx_for_tests(|pop, ctx| pop.clash_for_tests(ctx, id));
+    let order = &sim.people().order;
+    order.clashes.last().expect("it met them").clone()
+}
+
+/// Saves `sim` and loads it again.
+fn saved_and_loaded(sim: &mut Sim) -> Sim {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let saves =
+        commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
+    let saved =
+        persist::save(sim, &saves, commons_persist::SaveKind::Manual, "raid").expect("saves");
+    persist::load(&saved.path, content()).expect("loads")
+}
+
+#[test]
+fn who_a_raid_hurt_is_kept_from_work_as_its_blows_say_after_a_load_too() {
+    // Who is kept from work is read from an index of the blows (B22a-1): it must say of everyone
+    // what the blows themselves do, those a band and its foes struck too, in the world that lived
+    // them and in one loaded from its save, which holds no index.
+    let mut sim = two_villages(MET, 30);
+    {
+        let rules = sim.rules_mut_for_tests().expect("rules of its own");
+        let bands = &mut rules.people.bands;
+        // Blows enough to read: nobody holding anything misses half the time, and none kills.
+        bands.fight.land_hands = 0.5;
+        bands.fight.kill_share = 0.0;
+        (bands.will_band, bands.will_home) = (8.0, 8.0);
+    }
+    sim.advance_minutes(DAY + 2 * 60).expect("advances");
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    // Hurt twice over: two raids, the second while those of the first are still kept from work.
+    let first = a_band(&mut sim, a, b, 5, 10);
+    let mut struck = meets(&mut sim, first).blows;
+    sim.advance_minutes(DAY).expect("advances");
+    let second = a_band(&mut sim, b, a, 5, 10);
+    struck.extend(meets(&mut sim, second).blows);
+    assert!(struck.len() > 2, "blows to read: {struck:?}");
+    let says = |sim: &Sim| {
+        let pop = sim.people();
+        let mut hurt = 0;
+        for (_, p) in pop.people.iter() {
+            let blows = pop.order.clashes.iter().flat_map(|c| {
+                let day = c.at.div_euclid(DAY);
+                c.blows.iter().map(move |s| (day, &s.harm))
+            });
+            let watch = pop.order.encounters.iter();
+            let until = watch
+                .flat_map(|e| e.harms.iter().map(move |h| (e.day, h)))
+                .chain(blows)
+                .filter(|(_, h)| h.to == p.id && !h.killed)
+                .map(|(day, h)| day + i64::from(h.days))
+                .max();
+            assert_eq!(pop.order.hurt_until(p.id), until, "{:?}", p.id);
+            hurt += usize::from(until.is_some());
+        }
+        hurt
+    };
+    let hurt = says(&sim);
+    assert!(hurt > 1, "{hurt} hurt");
+    let mut loaded = saved_and_loaded(&mut sim);
+    assert_eq!(says(&loaded), hurt);
+    for world in [&mut sim, &mut loaded] {
+        world.advance_minutes(2 * DAY).expect("advances");
+        says(world);
+    }
+}

@@ -1344,6 +1344,15 @@ fn a_closing_nobody_suspects_any_longer_is_put_to_an_end_and_one_still_suspected
         sim.people().polities[pi].closed_now(),
         vec![(Place::Source(cell), closing)]
     );
+    // What an end would save the well's household, 0.014 points of walking, is far within the
+    // quarter point either way within which a member abstains. One of it stood for the end only
+    // where they were the one to put it forward, which chance decides. Here the household's lot
+    // weighs twenty times as much, so the walk is enough to move its people.
+    sim.rules_mut_for_tests()
+        .expect("rules")
+        .people
+        .polity
+        .w_gain *= 20.0;
     // Nobody holds it any longer: the household that would draw there but for the closing gains
     // by its end (the walking it would save, against a sickness it believes nothing of), and
     // nobody who suspects nothing loses by it.
@@ -1536,11 +1545,28 @@ fn a_well_nearly_dug() -> (Sim, PermanentId, PermanentId) {
 #[test]
 fn a_world_saved_in_any_minute_as_a_households_people_finish_its_well_goes_on_alike() {
     let (mut sim, _h, well) = a_well_nearly_dug();
-    // Its people finish it a little over five hours on: the minutes saved are those about it.
-    let start = sim.now().minutes();
     let opened = |sim: &Sim| sim.land().wells.get(well).expect("the well").is_open();
-    sim.advance_minutes(296).expect("lives");
+    // What the well saves is worth ten times the work, so that its people come to it before their
+    // fields: whose well it is, and how far they walk without it, follows where homes come to
+    // stand.
+    sim.land_mut_for_tests()
+        .wells
+        .get_mut(well)
+        .expect("the well")
+        .worth *= 10.0;
+    // The minute they finish it, found by living a copy of the world: the minutes saved are those
+    // about it.
+    let mut ahead = reloaded(&mut sim);
+    for _ in 0..3 * DAY {
+        if opened(&ahead) {
+            break;
+        }
+        ahead.advance_minutes(1).expect("lives");
+    }
+    assert!(opened(&ahead), "finished within three days");
+    let (start, done) = (sim.now().minutes(), ahead.now().minutes());
+    sim.advance_minutes(done - 10 - start).expect("lives");
     assert!(!opened(&sim));
-    saved_each_minute_goes_on_alike(&mut sim, start + 296..=start + 312, 30);
+    saved_each_minute_goes_on_alike(&mut sim, done - 10..=done + 6, 30);
     assert!(opened(&sim));
 }

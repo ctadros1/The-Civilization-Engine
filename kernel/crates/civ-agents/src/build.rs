@@ -802,8 +802,28 @@ pub fn at_hand(
         plain.params[fp::WALL_KIND] = 0;
         plain.params[fp::FOOTING] = 0;
         plain.params[fp::TIES] = 0;
-        plain.params[fp::WALL_CM] = def.design?.wall_cm;
+        let d = def.design?;
+        plain.params[fp::WALL_CM] = d.wall_cm;
         plain.params[fp::STOREY_WALL_CM..fp::OPENINGS].fill(0);
+        // Posts carry it again, as thick as its height and load ask. The walls' design kept the
+        // program's girth with its builders' caution in it, by the fourth root ([`design_within`]).
+        if let ProgramRules::Frame(rules) = &def.rules
+            && plain.params[fp::POST_SYSTEM] == 0
+        {
+            let caution = f64::from(plain.params[fp::POST_CM]) / f64::from(d.post_cm.max(1));
+            plain.params[fp::POST_CM] = post_in_proportion(
+                def,
+                rules,
+                d,
+                (
+                    plain.params[fp::BAYS],
+                    plain.storeys,
+                    plain.params[fp::LOFT_BAYS].count_ones() as i32,
+                ),
+                (plain.params[fp::EAVE_CM], plain.params[fp::OVERHANG_CM]),
+                caution.powi(4).max(1.0),
+            );
+        }
     }
     // One made of its program's own throughout names nothing.
     let differs = (0..plain.materials.len())
@@ -990,7 +1010,8 @@ pub fn design_within(
             if wall_kind > 0 && civ_grammar::FRAME_DESIGN_VERSION >= 3 {
                 params[fp::WALL_CM] = stronger(rules.mass_wall_cm.0, 2.0, rules.mass_wall_cm.1);
             }
-            // Mass walls stand in the posts' place: the design keeps the program's own.
+            // Mass walls stand in the posts' place: the design keeps the program's own, until it is
+            // made in wattle after all ([`at_hand`]).
             if wall_kind > 0 {
                 params[fp::POST_CM] = usual_post;
             }
@@ -2528,6 +2549,31 @@ pub(crate) mod tests {
                 .iter()
                 .any(|g| g.kind == civ_grammar::GroupKind::Ties)
         );
+
+        // Made in wattle after all, for want of its stone, it stands on posts as thick as the same
+        // house designed in wattle has, not on those of a house of one storey.
+        let mut stone = goods.clone();
+        stone.push(good("core:good/stone"));
+        for caution in [1.0, 2.0] {
+            let house = |fire| {
+                let none = (0.0, 0.0);
+                design_cautious(&def, &stone, tall, none, None, caution, None, fire)
+                    .expect("two storeys")
+            };
+            let walled = house(Some(fire_rubble));
+            let wattle = house(None);
+            assert_eq!(walled.params[frame_params::WALL_KIND], 1);
+            let made = at_hand(&walled, &def, &stone, false, true).expect("made in wattle");
+            assert_eq!(made.params[frame_params::WALL_KIND], 0);
+            let posts = |s: &BuildingSpec| s.params[frame_params::POST_CM];
+            assert!(posts(&wattle) > posts(&design(false)), "{}", posts(&wattle));
+            assert!(
+                (posts(&made) - posts(&wattle)).abs() <= 1,
+                "{} cm, {} designed in wattle",
+                posts(&made),
+                posts(&wattle)
+            );
+        }
 
         // Fire caution for wattle with mud brick known -> mud brick mass wall (kind 2, footing 1)!
         let fire_mud = FireDesign {

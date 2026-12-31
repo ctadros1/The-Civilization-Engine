@@ -857,11 +857,16 @@ fn rafters_show_their_rot_while_they_still_carry_a_storm() {
     assert!(failed_at(0.5), "rafters half rotted carried a storm");
 }
 
-/// A longhouse in `shape` as its builders design it, with walls `eave` centimetres high a storey
-/// where they build to a taste and not to the usual.
-fn longhouse_of(shape: Shape, eave: Option<i32>, at: (f32, f32)) -> civ_grammar::BuildingSpec {
-    let def = longhouse_def();
-    let style = eave.map(|cm| [def.pitch_centideg, cm, 50, 0, 0, 0, 0]);
+/// A building of frame program `def` in `shape` as its builders design it, with a roof of pitch,
+/// walls to the eaves of each storey and an overhang of `taste` (hundredths of a degree and
+/// centimetres) where they build to a taste and not to the usual.
+fn framed_of(
+    def: &BuildingDef,
+    shape: Shape,
+    taste: Option<(i32, i32, i32)>,
+    at: (f32, f32),
+) -> civ_grammar::BuildingSpec {
+    let style = taste.map(|(pitch, eave, overhang)| [pitch, eave, overhang, 0, 0, 0, 0]);
     build::design_cautious(
         def,
         &content().catalog.goods,
@@ -872,75 +877,81 @@ fn longhouse_of(shape: Shape, eave: Option<i32>, at: (f32, f32)) -> civ_grammar:
         style,
         None,
     )
-    .expect("a longhouse")
+    .expect("a frame building")
 }
 
 #[test]
-fn the_posts_of_every_longhouse_show_their_rot_while_they_still_carry_a_storm() {
+fn posts_under_two_storeys_show_their_rot_while_they_still_carry_a_storm() {
     // As for roofed timber: posts must show their rot before rot has left them too weak, or a
     // household has nothing to mend until its house falls (the 50-year dashboard's lived-in
     // failures came to be mostly longhouses of two storeys whose posts, as thick as those of a
-    // house of one, gave way with little or no rot on them).
-    use civ_grammar::storage;
+    // house of one, gave way with little or no rot on them). Every shape of every program that may
+    // have two storeys, the watch tower's too. The programs of one storey are not held to it here:
+    // a granary's and a full workshop's bear a little less than all of this when poorly made.
+    use civ_grammar::{Level, storage};
     use structure::{G, Loads};
-    let def = longhouse_def();
-    let civ_grammar::ProgramRules::Frame(rules) = &def.rules else {
-        panic!("a frame");
-    };
-    let shows = def.upkeep.posts.shows_at as f32;
     let storm = 2.0 * world(3).rules().land.weather.storm_median_pa;
-    let (mut least, mut of) = (f64::INFINITY, None);
-    for c in &def.shapes {
-        for eave in [None, Some(rules.eave_cm.0), Some(rules.eave_cm.1)] {
-            let spec = longhouse_of(c.shape, eave, (100.0, 100.0));
-            let e = civ_grammar::expand(&spec, &def.rules).expect("it stands");
-            let area = |on: &dyn Fn(civ_grammar::Level) -> bool| -> f64 {
-                let rooms = e.spaces.iter().filter(|s| on(s.level));
-                rooms.map(|s| s.area_m2).sum()
-            };
-            let per = |kg: f64, m2: f64| if m2 > 0.0 { kg * G / m2 } else { 0.0 };
-            let upper = area(&|l| l.above_ground());
-            let floors = area(&|l| l == civ_grammar::Level::Ground) + upper;
-            // Full of goods to the loft, with people on every floor.
-            let loads = Loads {
-                covering_pa: rules.thatch_kg_per_m2 * G,
-                peak_pa: storm,
-                loft_pa: per(
-                    e.storage_kg[storage::LOFT],
-                    area(&|l| l == civ_grammar::Level::Loft),
-                ),
-                upper_pa: per(e.storage_kg[storage::FLOOR], floors),
-                live_pa: civ_agents::population::LIVE_PA,
-                ..Loads::default()
-            };
-            for g in e.groups.iter().filter(|g| g.kind == GroupKind::Posts) {
-                let t = structure::group_timber(&content().catalog.goods, def, g).expect("timber");
-                let start = civ_core::SimTime::ZERO;
-                let worn = civ_land::GroupCondition {
-                    group: g.id,
-                    // Poorly made: the low end of what builders draw.
-                    quality: 0.5,
-                    loss: shows,
-                    installed: start,
-                    repaired: start,
-                    state: GroupState::Symptom,
+    let mut weakest = std::collections::BTreeMap::new();
+    for def in &content().catalog.buildings {
+        let civ_grammar::ProgramRules::Frame(rules) = &def.rules else {
+            continue;
+        };
+        if rules.storeys.1 < 2 {
+            continue;
+        }
+        let shows = def.upkeep.posts.shows_at as f32;
+        let (mut least, mut of) = (f64::INFINITY, None);
+        for c in &def.shapes {
+            // The usual, the plainest and the showiest their program allows.
+            let (p, h, o) = (rules.pitch_centideg, rules.eave_cm, rules.overhang_cm);
+            for taste in [None, Some((p.0, h.0, o.0)), Some((p.1, h.1, o.1))] {
+                let spec = framed_of(def, c.shape, taste, (100.0, 100.0));
+                let e = civ_grammar::expand(&spec, &def.rules).expect("it stands");
+                let area = |on: &dyn Fn(Level) -> bool| -> f64 {
+                    let rooms = e.spaces.iter().filter(|s| on(s.level));
+                    rooms.map(|s| s.area_m2).sum()
                 };
-                let m = structure::margin(g, &worn, &e, &loads, &t).strength;
-                if m < least {
-                    (least, of) = (
-                        m,
-                        Some((
-                            c.shape,
-                            eave,
-                            spec.params[civ_grammar::frame_params::POST_CM],
-                        )),
-                    );
+                let per = |kg: f64, m2: f64| if m2 > 0.0 { kg * G / m2 } else { 0.0 };
+                let ground = area(&|l| l == Level::Ground);
+                let floors = ground + area(&|l| l.above_ground());
+                // Full of goods to the loft, with people on every floor.
+                let loads = Loads {
+                    covering_pa: rules.thatch_kg_per_m2 * G,
+                    peak_pa: storm,
+                    loft_pa: per(e.storage_kg[storage::LOFT], area(&|l| l == Level::Loft)),
+                    raised_pa: per(e.storage_kg[storage::RAISED], ground),
+                    upper_pa: per(e.storage_kg[storage::FLOOR], floors),
+                    live_pa: civ_agents::population::LIVE_PA,
+                    ..Loads::default()
+                };
+                for g in e.groups.iter().filter(|g| g.kind == GroupKind::Posts) {
+                    let t =
+                        structure::group_timber(&content().catalog.goods, def, g).expect("timber");
+                    let start = civ_core::SimTime::ZERO;
+                    let worn = civ_land::GroupCondition {
+                        group: g.id,
+                        // Poorly made: the low end of what builders draw.
+                        quality: 0.5,
+                        loss: shows,
+                        installed: start,
+                        repaired: start,
+                        state: GroupState::Symptom,
+                    };
+                    let m = structure::margin(g, &worn, &e, &loads, &t).strength;
+                    if m < least {
+                        let post_cm = spec.params[civ_grammar::frame_params::POST_CM];
+                        (least, of) = (m, Some((c.shape, taste, post_cm)));
+                    }
                 }
             }
         }
+        weakest.insert(def.id.as_str(), (least, of));
     }
-    println!("the weakest posts bear {least:.2} of what is on them: {of:?}");
-    assert!(least > 1.0, "{least} of what is on them: {of:?}");
+    println!("what the weakest posts bear, of what is on them: {weakest:?}");
+    for of in ["core:building/longhouse", "core:building/watch_tower"] {
+        assert!(weakest.contains_key(of), "{of} has two storeys");
+    }
+    assert!(weakest.values().all(|(m, _)| *m > 1.0), "{weakest:?}");
 }
 
 #[test]
@@ -956,7 +967,7 @@ fn a_house_of_two_storeys_ten_years_old_stands_through_a_storm() {
             let first = sim.people().households.iter().min_by_key(|(_, h)| h.id);
             first.map(|(_, h)| (h.id, h.home)).expect("a household")
         };
-        let mut spec = longhouse_of(shape, Some(240), home);
+        let mut spec = framed_of(longhouse_def(), shape, Some((4500, 240, 50)), home);
         if let Some(cm) = post_cm {
             spec.params[civ_grammar::frame_params::POST_CM] = cm;
         }

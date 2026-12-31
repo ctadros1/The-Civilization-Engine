@@ -19,7 +19,7 @@ skill = "core:skill/building"     # trained by building it (ADR-0009 §6)
 [design]                         # what people build to (tuning)
 bay_cm = 300
 width_cm = 300
-post_cm = 15
+post_cm = 25                     # as a longhouse of two storeys has: a one-storey frame's 15 for its height and load (tuning)
 wall_cm = 15
 overhang_cm = 50
 joist_cm = 15

@@ -15375,6 +15375,30 @@ none of more than 5,000 people.** The wire is now **1.127**; saves stay **243** 
 - **Owed first:** `VIEW` at 20,000 people (`bench_live`), and the digests of two lived worlds against `a81c6fe7`, which are
   expected to be equal. Then what 1231b owes, its long runs and every other scene module; and the other browser tests.
 
+---
+
+**Slice B22a, arms and protection by content, steps 1 to 5 (2026-12-31, on `claude/arms-by-content`, from `e806f2b8`):**
+saves **243 -> 248** (244 to 247 are other work's and refused), content API **257 -> 262** (258 to 261 are other work's), wire as it was
+(§9, "Arms by content"). In a world of the core's goods nobody fights otherwise than before: no good declares protection, and none is new.
+- **B22a-1, the index behind `hurt_until`:** it stood (`80c42198`). Its scene read the watch's blows only; one more has two raids, asks of
+  everyone what the blows themselves say, and asks it again of the world loaded from its save, then and two days on.
+- **B22a-2, `[arms]` on a tool people carry:** `lands`, the chance a minute that who holds it lands a blow: spear 0.08, axe 0.06, moved
+  from `[bands.fight]`, where bare hands (0.03) stay. The best go out first, one each, ties by good index. Fifty fixed fights are held to
+  a digest reckoned outside the kernel by the old rules. The war tests stand unedited, so the two numbers they set, and the call they
+  make, are kept in `war.rs` for tests alone. A good people fight with has a use (E3010).
+- **B22a-3, `protects`:** the share of blows turned aside, 0 to 0.9. One draw against `lands x (1 - protects)`.
+  What has no `lands` is worn beside what is held, one each; both together turn aside at most 0.9.
+- **B22a-4, what each held and wore is kept,** two lists on `ClashSave` beside the fighters, whose fixed record and codes stay (3 is new:
+  arms of another kind). An older save has none and is saved again without them. The chronicle takes its words from the goods' names, for both
+  sides: "2 with spears and 1 with an iron axe".
+- **B22a-5 was lived already:** `b59b1689` of 25 December, in this branch's base, has what serves as an axe at work serve as one in a
+  fight. So there is no lived change here to take out alone, only the step's proof: one copper or iron axe arms one, at 0.06.
+- **Coarse, and kept:** arms are not worn or lost by fighting; one good is worn, so a shield and a coat are not worn together; a tool made better than
+  standard still counts by its hours, as at work, so that one of 1.4 arms two (§9 of 25 December).
+- **Not compiled: no slot for a build came free.** Read by the formatter; the schema code is generated and up to date; the digest of the fixed fights was reckoned by a script from the old rules. Owed first: clippy, the war, content, raid and save scenes.
+- **Next, B22b, a slice of its own:** the feeling that makes a household want arms or protection, then later arms. Until then no good
+  gets `protects`, and a tool wanted for no work is not to be given `per_worker` above 0, or every grown person would want one.
+
 ## 8. Risks and open questions
 
 ### Technical risks
@@ -22053,3 +22077,12 @@ One line each. Don't re-litigate without a reason written next to the entry.
   10. **The page asks only where more than 5,000 live, with a margin of a quarter of the view on each side, at most ten times a second.** *Reason:* a smaller world then works exactly as it did. **`NUDGE:` a quarter (`MARGIN`) and 100 ms (`LEAST_MS`), `web/src/inview.ts`; and a view is asked for anew once what was asked for is more than three times as wide (`LOOSE`), so the count told is of about what is on screen.**
   11. **A spectator may ask.** *Reason:* it is a question and changes nothing.
   12. **ADR-0028 §5 is amended in place; no new ADR is opened.** *Reason:* the message is additive and the decision the same, but for who begins.
+
+- **Arms by content (2026-12-31; breadth-first slice B22a, `docs/briefs/wave-h-prep.md`; ADR-0023 §4):** Decided by Claude under standing owner authority (2026-12-31). On `claude/arms-by-content`; what was run is in §7, "Slice B22a".
+  1. **What a good does in a fight is on the good, and bare hands stay with the people.** *Reason:* a later arm is then one file, and hands are nobody's good.
+  2. **Arms set how often a blow lands, or is turned aside, and never how hard it falls.** *Reason:* ADR-0023 §4 asks for it, and one draw then serves both: protection can only take blows away.
+  3. **`NUDGE:` at most 0.9 of the blows are turned aside, whatever someone has (`war::MOST_TURNED`).** *Reason:* near 1 a fight has no end but its longest minute; no report gives the figure.
+  4. **What serves for an arm and is none of its own counts with it, in one sum of what is left of both.** *Reason:* two half-worn axes were one axe at work and in a fight already; counting each apart would have changed fights.
+  5. **What has no `lands` is worn, one good to a person, beside what is held.** *Reason:* the least rule that tells a shield from a spear; a shield with a coat can come with the goods that need it.
+  6. **The codes for hands, axe and spear stay in saves, with the goods beside them.** *Reason:* older saves hold only the codes, and a good the content has let go still leaves its kind.
+  7. **Nobody weighs arms before calling a band, joining one or standing against it.** *Reason:* better arms must not be a cause of war.

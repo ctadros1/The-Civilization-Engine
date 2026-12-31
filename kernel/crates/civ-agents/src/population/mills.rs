@@ -443,14 +443,17 @@ impl Wanted {
         let there = walk_min.unwrap_or(f64::INFINITY);
         let carry = r.inputs.first().map_or(0.0, |i| i.1).max(1e-9);
         let carry = ctx.params.household.carry_kg / carry;
+        let farthest = farthest_min(ctx.catalog);
         for c in &self.callers {
             if left <= 0.0 {
                 break;
             }
             let load = c.wanted.min(carry);
             let here = hours_there(r, kw, there, load);
-            let served =
-                |m: &MillAbout| m.owner == c.id || hours_there(r, m.kw, m.walk_min, load) <= here;
+            let quicker = |m: &MillAbout| {
+                m.walk_min <= farthest && hours_there(r, m.kw, m.walk_min, load) <= here
+            };
+            let served = |m: &MillAbout| m.owner == c.id || quicker(m);
             if self.mills.iter().any(served)
                 || Population::trip_h(ctx, r, (kw, there), &c.costs, c.wanted).is_none()
             {
@@ -964,10 +967,10 @@ impl Population {
             return Vec::new();
         };
         let day = ctx.now.day_index();
-        let low = ctx.land.low_flow_share(ctx.land_params);
         let share = ctx.land_params.ditches.max_share;
         let wheels = ctx.land.installations.iter().map(|m| {
             let reach = ctx.map.reaches.get(m.reach as usize);
+            let low = ctx.land.low_flow_share(ctx.land_params);
             let flow = reach.map_or(0.0, |r| f64::from(r.discharge_m3s)) * low;
             let at = (m.at[0] as f32, m.at[1] as f32);
             (m.owner, m.power_kw(flow, share), at)
@@ -1054,7 +1057,8 @@ impl Population {
     /// The working mill of another household of household `x`'s settlement where its people have
     /// grain ground in the fewest hours a unit, `wanted` units of it, the walk counted
     /// ([`hours_there`]), if any (M10a slice DR, fourth part): the mill, the way it grinds by, the
-    /// power there is for it now, and the walk there, minutes. A mill works whose headrace is
+    /// power there is for it now, and the walk there, minutes: none farther than they would walk,
+    /// however strong its wheel, and none weighed by more grain than `stores` hold. A mill works whose headrace is
     /// dug, whose owner holds a wheel for one of the ways and whose river turns it today; or, since
     /// B17, whose owner's engine or motor turns, where it took to grinding for a toll at midnight;
     /// and whose day still holds a unit's grinding.
@@ -1069,6 +1073,7 @@ impl Population {
         let reach = &self.homes.get(&field_key)?.reach;
         let mut best: Option<(Mill, PoweredWay, MillPower, f64)> = None;
         let mut best_h = f64::INFINITY;
+        let farthest = farthest_min(ctx.catalog);
         let day = ctx.now.day_index();
         let wheels = ctx.land.installations.iter().enumerate();
         let wheels = wheels
@@ -1115,8 +1120,14 @@ impl Population {
                 continue;
             };
             let walk = f64::from(secs) / 60.0;
-            let per_in = r.inputs.first().map_or(0.0, |i| i.1).max(1e-9);
+            if walk > farthest {
+                continue;
+            }
+            let (grain, per_in) = r.inputs.first().copied().unwrap_or_default();
+            let per_in = per_in.max(1e-9);
+            let held = stores.get(grain).map_or(f64::INFINITY, |kg| kg / per_in);
             let load = Self::units_wanted(ctx, x, stores, r).unwrap_or(1.0);
+            let load = load.min(held);
             let load = load.min(ctx.params.household.carry_kg / per_in);
             let load = load.min(power.left_kwh / r.kwh_per_unit.max(1e-9));
             let hours = hours_there(r, power.kw, walk, load);
@@ -1520,7 +1531,6 @@ fn mill_site(
         ]
     };
     let near = |p: [f64; 2]| (p[0] - home[0]).hypot(p[1] - home[1]) <= dp.max_length_m;
-    let low = ctx.land.low_flow_share(ctx.land_params);
     let taken = |p: [f64; 2]| {
         ctx.land
             .installations
@@ -1534,7 +1544,11 @@ fn mill_site(
     let mut served: Option<MillReckoning> = None;
     let mut crossed = false;
     for (ri, reach) in map.reaches.iter().enumerate() {
-        let flow = f64::from(reach.discharge_m3s) * low;
+        // Years of the ground's water, asked only where there is a river to weigh by them.
+        if !reach.cells.iter().any(|&c| near(centre(c))) {
+            continue;
+        }
+        let flow = f64::from(reach.discharge_m3s) * ctx.land.low_flow_share(ctx.land_params);
         let river_m = f64::from(reach.width_m);
         for (i, &a) in reach.cells.iter().enumerate() {
             let intake = centre(a);
@@ -1687,6 +1701,12 @@ fn mill_trip(catalog: &crate::params::Catalog) -> Option<&crate::params::Activit
         .activities
         .iter()
         .find(|a| a.behavior == Behavior::Mill)
+}
+
+/// The farthest anyone walks to a neighbour's mill, minutes: nowhere, where the content has no such
+/// trip.
+fn farthest_min(catalog: &crate::params::Catalog) -> f64 {
+    mill_trip(catalog).map_or(0.0, |def| f64::from(def.max_walk_minutes))
 }
 
 /// The water ways a neighbour grinds at another's mill for a toll: those that make a food, as

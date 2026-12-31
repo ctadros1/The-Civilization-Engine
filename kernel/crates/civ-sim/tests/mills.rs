@@ -287,15 +287,17 @@ fn review(sim: &mut Sim, household: PermanentId) {
 /// Slice B29, the reading of 2026-12-31: how low the rivers fall takes years of the ground's water
 /// to say, a minute and more on some maps, and the household that first weighed a mill stood the
 /// world still for it. It is worked out beside the world from the day it is made or loaded, and a
-/// save keeps it once a household has asked, so that nobody works it out again.
+/// save keeps it once a household has asked, so that nobody works it out again, but for a world loaded
+/// with other content, whose ground may be another.
 #[test]
 fn the_rivers_low_flow_is_worked_out_before_a_household_asks_and_kept_once_it_has() {
-    let reloaded = |sim: &mut Sim| {
+    let reloaded_with = |sim: &mut Sim, content: &ContentRegistry| {
         let d = tempfile::tempdir().expect("dir");
         let saves = SaveDir::create(d.path(), civ_schema::SAVE_EXTENSION).expect("saves");
         let saved = persist::save(sim, &saves, SaveKind::Manual, "low flow").expect("saves");
-        persist::load(&saved.path, content()).expect("loads")
+        persist::load(&saved.path, content).expect("loads")
     };
+    let reloaded = |sim: &mut Sim| reloaded_with(sim, content());
     let mut sim = founded();
     let water = &sim.land().water;
     assert!(water.low_flow_begun(), "a new world begins it");
@@ -315,6 +317,38 @@ fn the_rivers_low_flow_is_worked_out_before_a_household_asks_and_kept_once_it_ha
     assert_eq!(asks(&mut loaded).to_bits(), share.to_bits());
     let kept = reloaded(&mut sim);
     assert_eq!(kept.land().water.low_flow_asked(), Some(share));
+    let mut other = content().clone();
+    other.fingerprint[0] ^= 1;
+    let changed = reloaded_with(&mut sim, &other);
+    let water = &changed.land().water;
+    assert_eq!(water.low_flow_asked(), None, "of other content");
+    assert!(water.low_flow_begun(), "and begun again");
+}
+
+/// Slice B29, the reading of 2026-12-31: how low the rivers fall is asked only where a river is near
+/// enough to weigh: a household far from any finds no fall and waits for nothing.
+#[test]
+fn a_household_with_no_river_near_does_not_ask_how_low_the_rivers_fall() {
+    let mut sim = founded();
+    let (h, who) = grown(&sim)[0];
+    learn(&mut sim, who, &MILL_WAYS);
+    for (o, _) in grown(&sim) {
+        ground(&mut sim, o, ALL_THEY_EAT, LOOKS);
+    }
+    let rivers: Vec<Vec<u32>> = {
+        let reaches = &mut sim.map_mut_for_tests().reaches;
+        let cells = |r: &mut civ_world::RiverReach| std::mem::take(&mut r.cells);
+        reaches.iter_mut().map(cells).collect()
+    };
+    let why = weighs(&mut sim, h);
+    assert!(matches!(why, MillWeighed::NoFall), "{why}");
+    assert_eq!(sim.land().water.low_flow_asked(), None);
+    let reaches = &mut sim.map_mut_for_tests().reaches;
+    for (r, cells) in reaches.iter_mut().zip(rivers) {
+        r.cells = cells;
+    }
+    weighs(&mut sim, h);
+    assert!(sim.land().water.low_flow_asked().is_some(), "by its river");
 }
 
 /// Slice B29: a household whose neighbours grind nothing builds for its own flour alone, where that
@@ -406,8 +440,8 @@ fn a_household_builds_a_mill_since_its_neighbours_would_come() {
 }
 
 /// Slice B29: no mill is built for tolls nobody pays. Neighbours who would not come are not counted:
-/// where another's mill as strong is nearer them, though its race is still to dig; where the walk is too long;
-/// and where the toll and the wait at a weak wheel leave them no better off than their own stones,
+/// where another's mill as strong is nearer them, though its race is still to dig; where the walk is
+/// too long; and where the toll and the wait at a weak wheel leave them no better off than their own stones,
 /// though its owner, who pays no toll, still would be.
 #[test]
 fn neighbours_who_would_not_come_to_a_mill_are_not_counted() {
@@ -605,6 +639,89 @@ fn people_take_their_grain_where_it_is_ground_in_the_fewest_hours() {
     mills.last_mut().expect("the strong one").rated_kw = 0.25;
     let to = goes(&mut sim);
     assert_eq!(to.mill, near, "no quicker, the nearer");
+}
+
+/// Slice B29, the reading of 2026-12-31: a strong mill farther off than anyone walks draws nobody from
+/// a weak one near by, neither as people choose nor as a builder counts them; and whoever has only
+/// a little grain goes to the near one, for the walk is as long for a kilogram as for a load.
+#[test]
+fn a_strong_mill_too_far_to_walk_to_keeps_nobody_from_a_near_one() {
+    let ByAFall {
+        mut sim,
+        household: h,
+        ..
+    } = by_a_fall();
+    others_ground(&mut sim, h, ALL_THEY_EAT);
+    // Little water, so that a strong mill's quicker stones are worth the longer walk.
+    carry(&mut sim, 1.0);
+    let all = reckoned(&mut sim, h);
+    assert!(all.homes > 1, "{all}");
+    let s = sim.people().household(h).expect("one").settlement;
+    let at = hearth(&sim, s.expect("a village"));
+    let homes: Vec<(PermanentId, PermanentId)> =
+        grown(&sim).into_iter().filter(|&(o, _)| o != h).collect();
+    let (first, second, customer) = (homes[0].0, homes[1].0, homes[2]);
+    let stand = |sim: &mut Sim, owner, kw: f64, at: [f64; 2]| {
+        let id = wheel_of(sim, owner, kw);
+        let mills = &mut sim.land_mut_for_tests().installations;
+        mills.last_mut().expect("it").at = at;
+        id
+    };
+    let farthest = |sim: &mut Sim, minutes: u32| {
+        let rules = sim.rules_mut_for_tests().expect("rules of its own");
+        let mut acts = rules.catalog.activities.iter_mut();
+        let trip = acts.find(|a| a.id == "core:activity/carry_grain_to_mill");
+        trip.expect("the trip").max_walk_minutes = minutes;
+    };
+
+    // As its neighbours choose.
+    let near = stand(&mut sim, first, 0.35, [f64::from(at.0), f64::from(at.1)]);
+    let strong = stand(&mut sim, second, 1.0, [0.0, 0.0]);
+    for owner in [first, second] {
+        put(&mut sim, owner, &[("water_wheel", 1.0)]);
+    }
+    let goes = |sim: &mut Sim, grain: f64| {
+        put(sim, customer.0, &[("grain", grain), ("flour", 0.0)]);
+        let seen = sim.with_ctx_for_tests(|pop, ctx| pop.mill_facts_for_tests(ctx, customer.1));
+        seen.expect("a mill to grind at")
+    };
+    // The strong one on ground some six minutes' walk from the hearth, farther than any site near.
+    let map = sim.map().clone();
+    let middle = |c: usize| {
+        let at = |v: usize| (v as f64 + 0.5) * f64::from(map.cell_size_m);
+        [at(c % map.width as usize), at(c / map.width as usize)]
+    };
+    let off = |c: usize| {
+        let p = middle(c);
+        (p[0] - f64::from(at.0)).hypot(p[1] - f64::from(at.1))
+    };
+    let mut around: Vec<usize> = (0..map.elevation.len())
+        .filter(|&c| (200.0..500.0).contains(&off(c)) && sim.nav().walkable(c))
+        .collect();
+    around.sort_by(|&a, &b| off(a).total_cmp(&off(b)));
+    let away = around.into_iter().find(|&c| {
+        let mills = &mut sim.land_mut_for_tests().installations;
+        mills.last_mut().expect("the strong one").at = middle(c);
+        let to = goes(&mut sim, 60.0);
+        to.mill == strong && (5.0..7.0).contains(&to.walk_min)
+    });
+    let away = middle(away.expect("ground so far off"));
+    let to = goes(&mut sim, 60.0);
+    assert_eq!(to.mill, strong, "a load");
+    assert_eq!(goes(&mut sim, 1.2).mill, near, "a kilogram");
+    let short = to.walk_min.ceil() as u32 - 1;
+    farthest(&mut sim, short);
+    assert_eq!(goes(&mut sim, 60.0).mill, near, "nobody walks so far");
+    sim.land_mut_for_tests().installations.clear();
+
+    // As a builder counts.
+    farthest(&mut sim, 45);
+    stand(&mut sim, first, 4.0 * all.kw, away);
+    let beside = reckoned(&mut sim, h);
+    assert_eq!(beside.homes, 0, "quicker, {to:?}: {beside}, not {all}");
+    farthest(&mut sim, short);
+    let beside = reckoned(&mut sim, h);
+    assert_eq!(beside.homes, all.homes - 1, "too far: {beside}");
 }
 
 /// Slice B29: a site is weighed by the water its wheel is lived with. By a stream that runs alike

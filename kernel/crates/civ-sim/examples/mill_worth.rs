@@ -69,6 +69,7 @@ struct Mouths {
 fn run(seed: u64, (before, after): (i64, i64), budget: Duration) {
     let began = Instant::now();
     let mut sim = founded(seed);
+    rivers(&sim);
     // Half the time is kept for the years with mills.
     let lived = live(&mut sim, before, began, budget / 2, &mut |_| {});
     println!(
@@ -183,6 +184,23 @@ fn founded(seed: u64) -> Sim {
     sim
 }
 
+/// How long the rivers' low flow takes to work out: what whoever weighs a mill first stands still for
+/// at most, where a world was loaded a moment ago from a save without it. The weighings read later
+/// come long after a world's own is done, and say nothing of it. The world is left as it was.
+fn rivers(sim: &Sim) {
+    let (land, params) = (sim.land(), &sim.rules().land.water);
+    let mut water = civ_land::Water::default();
+    water.aquifer = land.water.aquifer.clone();
+    let c = &land.climatology;
+    let from = Instant::now();
+    let low = water.low_flow_share(params, c.surplus_mm_per_day, &c.years_surplus_mm);
+    println!(
+        "the rivers' low flow, {low:.3}, takes {:.1} s to work out, at {} steps a day",
+        from.elapsed().as_secs_f64(),
+        water.aquifer.substeps
+    );
+}
+
 /// Lives up to `days` days by household, settlements founded meanwhile too, while less than
 /// `budget` has gone since `began`; `each` reads every day's end. How many it lived.
 fn live(
@@ -250,7 +268,7 @@ fn asked(sim: &mut Sim, homes: &[PermanentId]) -> (Vec<Answer>, f64) {
         let why = sim.with_ctx_for_tests(|pop, ctx| pop.weigh_mill_for_tests(ctx, h));
         let took = from.elapsed().as_secs_f64();
         if i == 0 {
-            println!("the first weighing, with the rivers' low flow to work out: {took:.3} s");
+            println!("the first weighing, the rivers' low flow known: {took:.3} s");
         }
         longest_s = longest_s.max(took);
         all_s += took;

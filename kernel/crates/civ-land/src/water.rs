@@ -823,6 +823,12 @@ impl Water {
         self.low = OnceLock::from(share);
     }
 
+    /// Forgets the rivers' low flow, a save's of other content: the ground and the weather it was
+    /// worked out from may be others now.
+    pub fn forget_low_flow(&mut self) {
+        self.low = OnceLock::new();
+    }
+
     /// The head under patch `p`, metres, if the aquifer has heads.
     pub fn head(&self, p: usize) -> Option<f64> {
         self.heads.get(p).copied()

@@ -15040,9 +15040,16 @@ limit of 2) for each 1,000 building-years.
   | Longhouses whose posts gave way | 0 | 17 | 23 |
   | ... of these with posts neither poorly made nor a quarter rotted or charred | 0 | 12 | 13 |
   | Workshops | 0 | 1 | 3 |
-  | Dead under a building that gave way, of all deaths | 5 of 936 | 21 of 994 | not read |
+  | Dead under a building that gave way, of all deaths | 5 of 936 | 21 of 994 | 27 of 940 |
 
-- **It is the longhouse of two storeys** (`civ-sim`'s example `posts_stand` over the runs' saves). Of the
+- **The rise is two things, and only the second is a fault.** *Up to 1224d* (0.33 to 1.31) every one of the 38 falls
+  was a hut's roof, in every run; no longhouse fell in any. Nor are the runs separate draws: worlds 4 and 5 lived the
+  same months in 1223a and 1224b, worlds 2 to 5 in 1224c and 1224d, and of the 35 falls after base231 only 21 are
+  not in a run before (nine of 1224d's twelve are 1224c's own). Four of world 2's fell in years 22 to 24. Read as if
+  separate, the five would show a steady rise (about 1 in 180 by chance); counted once, they do not carry that. Hut
+  roofs did not go on rising: 3 in the release, 7 in 1231b. *From the release on* it is the longhouse.
+
+- **What the release added is the longhouse of two storeys** (`civ-sim`'s example `posts_stand` over the runs' saves). Of the
   release's 18 frame buildings that fell, 17 stand in a save from before: 15 are longhouses of two storeys on posts
   of 15 to 18 cm, one a longhouse of one storey, rotted and charred, one a workshop, rotted and charred. For
   each 1,000 building-years, counted between saves: two storeys 57 (15 in about 262), longhouses of one storey 0.5
@@ -15054,20 +15061,34 @@ limit of 2) for each 1,000 building-years.
   a quarter of one storey's margin or less. Rot shows, and is mended, at 30 % lost, when a post keeps a quarter of its
   strength: such a house fell first. Trust in framing falls with failures seen and builders then made posts of 16 to
   18 cm, which is not enough.
-- **The rule is old; what is new is that families have framing.** Nothing in `loads.rs`, `structure.rs`,
-  `condition.rs` or the longhouse's sizes changed between the two heads. Slice B06 made framing a thing people come
-  to by trying. Mending is not rarer and storms are not stronger.
-- **What chance could make.** From 0.33 to 1.31 the runs are not told apart from one rate, 0.83 for each 1,000
-  (at least 12 in 1224d by chance: 1 in 12). At that rate the release's 21 would come 1 time in 600, 1231b's 33 less
+- **The rule is old; what is new is that families have framing.** Nothing in `structure.rs`,
+  `condition.rs` or the longhouse's sizes changed between the two heads, and `loads.rs` and `build.rs` only in how
+  floods and pits are found. Slice B06 made framing a thing people come to by trying. Mending is not rarer and storms are not stronger.
+- **What chance could make.** The five runs up to 1224d fit one rate, 0.83 for each 1,000 (at least 12 in 1224d by
+  chance: 1 in 12). At that rate the release's 21 would come 1 time in 600, 1231b's 33 less
   than 1 in 100,000. Worlds that share histories make these odds looser, not different in kind. 1231b against the
   release is 1 in 24 for all, and 1 in 6 for longhouses alone: mostly the same fault with chance on top.
 - **Mended:** a timber frame's posts are as thick as its height and load ask, in proportion to the program's own
   design (`post_in_proportion`, ADR-0009 §6 as amended): about 25 cm for two storeys at the usual eaves, up to the
-  program's 30. One storey at the usual height is as before; so are mass walls, steel and cast frames. No number
-  was guessed or moved, so there is no `NUDGE:`.
-- **Shown:** `the_posts_of_every_longhouse_show_their_rot_while_they_still_carry_a_storm` (the weakest shape
-  bore 0.08 of its load, now 1.14) and `a_house_of_two_storeys_ten_years_old_stands_through_a_storm` (posts of
-  15 cm bring it down, its own do not).
+  program's 30. One storey at the usual height is as before; so are mass walls, steel and cast frames. The posts
+  weigh near three times as much, a house of two bays and two storeys about 0.7 t of timber more.
+- **Mended beside it, by the second reader:** two places the first mend left with a one-storey house's posts.
+  (a) A house of two storeys designed in stone or brick and then made in wattle for want of them (`build::at_hand`)
+  stood on posts of 15 cm: it now has those of the same house designed in wattle. (b) The watch tower is never less
+  than two storeys, so "in proportion to its own least" left it the workshop's 15 cm, bearing a third of its load by
+  the scene's reckoning. **`NUDGE:`** `core:building/watch_tower` `post_cm` 15 to 25, what the same rule gives a
+  one-storey frame of 15 raised to its height and load; it now bears 2.8 times. No tower stood in any save read.
+- **Shown:** `posts_under_two_storeys_show_their_rot_while_they_still_carry_a_storm` (every shape
+  of the longhouse and the tower, at the usual, the plainest and the showiest pitch, eaves and overhang: the weakest
+  longhouse bore 0.08 of its load at the usual roof, now 1.13 at the showiest)
+  and `a_house_of_two_storeys_ten_years_old_stands_through_a_storm` (posts of 15 cm bring it down, its own do not);
+  with the rule taken out on purpose both fail. `fire_caution_selects_tile_and_mass_wall` holds (a).
+- **Bearing less than that scene asks, and left:** a granary's posts bear 0.73 and a workshop's with lofts
+  throughout 0.93, at one storey and the usual design, when poorly made, 30 % rotted, full and in a storm at once.
+  The lowest standing granary read had 1.47 in a storm; one workshop fell in the release, rotted and charred.
+  Nor is this mend about what `claude/homes-scenes` found beside its own on this head: a longhouse of two storeys on
+  mass walls of 30 cm (0.17 to 0.51) and a one-bay workshop under tile (0.86), both at the showiest taste. No fall read
+  was of walls. What it found of the longhouse on posts (0.42 at the showiest) is mended here so far as it is the posts.
 - **Not the same cause:** the yard rooms' red (`homes::every_shape_of_the_later_buildings_stands`,
   `claude/homes-scenes`) was mass walls and rafters too thin for the widest windows and steepest tile. It is
   kin in one thing: one size for whatever is built.
@@ -15081,12 +15102,15 @@ limit of 2) for each 1,000 building-years.
 
   *It is wrong* if two-storey longhouses with sound posts still fall, or the row stays over 2.
 - **Left:** houses already standing in old saves keep their thin posts. A post that leans under load alone is
-  shown and never propped. Joists and tie beams are not in question here and were not read. 1231b's saves are of a
-  later version than this branch reads, so its houses were read from the dashboard's words only.
-- **Checks** (`simcheck`): `civ-agents` and `civ-content`, all; scenes `upkeep::`, `homes::`, `tall::`, `steel::`,
-  `made_of::`, `rules::`, `best_way::`, `buildings_answer::`; `style::` but for one, red on this head and already
-  mended on `claude/release-mends` (5c1b53c7); clippy on `civ-agents` and `civ-sim`; fmt. **Not run here:** the
-  other scenes, Gate C, any fifty years with the mend.
+  shown and never propped. Joists and tie beams are not in question here and were not read. *On joining 1231b's
+  line or later:* its yard rooms stand on storeyed posts (`storeyed_posts` in `build.rs`), which buckle over one
+  storey; `post_in_proportion` counts the whole height, so rooms of four storeys would get thicker posts than they
+  need (safe, and dearer). Give it one storey's height where the posts are storeyed, in `at_hand` too.
+- **Checks** (`simcheck`): `civ-agents` lib, 407; clippy on `civ-agents` and `civ-sim`, all targets; fmt; scenes
+  `upkeep::`, `homes::`, `tall::`, `steel::`, `made_of::`, `style::`, `best_way::`, `buildings_answer::`, `rules::`,
+  `public_buildings::`, `weather::`, `diffusion::`, `mending::`, `fire::`. Four are red here, at the lines
+  `claude/release-mends` already mends (one of `style::`, 5c1b53c7; three of `mending::`, 5c0592b9 and 2d31a994), and
+  none is about posts. **Not run:** the other scenes, Gate C, any long run with the mend.
 
 ---
 
@@ -21573,6 +21597,6 @@ One line each. Don't re-litigate without a reason written next to the entry.
   4. **LAWS2 and the short lists stay as built.** *Reason:* both are the same world for less time, now shown with a build folder for each side.
 
 - **Posts as thick as the house asks (2026-12-31; §7, "Why lived-in buildings gave way ever more often"):** Decided by Claude under standing owner authority (2026-12-31).
-  1. **A timber frame's posts grow with its height and load, by the law the daily check weighs them by.** *Reason:* a builder knows a taller house wants a stouter post, and the program's one girth was made for its lowest house. It is a proportion to the program's own design, not a new number.
+  1. **A timber frame's posts grow with its height and load, by the law the daily check weighs them by.** *Reason:* a builder knows a taller house wants a stouter post, and the program's one girth was made for its lowest house. It is a proportion to the program's own design, not a new number. The watch tower's own figure, copied from a workshop of one storey, is moved to what the rule gives (`NUDGE:`, §7).
   2. **The release (8ee68be6 and its mends) is not held for this; the mend goes into the next batch, before that batch's dashboard.** *Reason:* the release passed at 1.73 against 2, no save is harmed, and the mend changes lives and has no fifty years behind it. What is let through is known: about one two-storey longhouse in 17 falls each year, 21 dead under buildings of 994 in 250 world-years. A repeat of the release's dashboard would read over 2 by chance about 1 time in 5. If the release's candidate must be cut anew for another cause, the mend goes in with it, with its paired dashboard.
   3. **The limit of 2 stays.** *Reason:* it found a true fault.

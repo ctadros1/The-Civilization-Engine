@@ -258,7 +258,8 @@ their meanings), an expansion yields:
     The program's `post_cm` is the girth for its least storeys at its usual height; a post that is
     longer or bears more is thicker, by the square root of its length and the fourth root of its
     load (`post_in_proportion`), so that every shape stands as surely as the usual one and shows
-    its rot before it is too weak. Before, a house of two storeys had the posts of a house of
+    its rot before it is too weak. A design in mass walls made in wattle after all (slice B27)
+    gets the posts of the same house designed in wattle. Before, a house of two storeys had the posts of a house of
     one, at a quarter of its margin or less. The shape's cost counts the thicker posts. Buildings
     already standing keep their design.
 

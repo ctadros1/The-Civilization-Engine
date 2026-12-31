@@ -117,6 +117,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
 
       - name: Attach local Rust build directories
         if: runner.environment == 'self-hosted'
@@ -128,11 +129,150 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          #!/usr/bin/env bash
+          # Diagnostic (scratch, never merged): flood bank 929, which failed the land's own check in world 5 of the fifty-year pair
+          # (run 52825392835, lived by household on 1f97108d), and the mend of the two causes found by reading (claude/bank-check).
+          # Never compiled before this run. The rule was written before it (PROJECT_PLAN section 7, "OPEN FAULT: a flood bank"):
+          # 1. It is the same world if it holds 92 people at year 10 and the first year's end with a failed bank is the
+          #    thirteenth's, and names bank 929. (The run looked only at years' ends; a midnight may fail years sooner.)
+          # 2. The cause is the condition the check names, at the first failing midnight and at that year's end. If either names
+          #    another than the bank's own ground or earth from nowhere, the fault stays open whatever else is read here.
+          # 3. The mend may go in if no bank fails at any midnight in fifty years of worlds 1 to 5 with it, some bank is built in
+          #    them, and each last save loads,
+          # 4. and its scenes pass with it, and those two and no other of the banks' fail without it.
+          # Every midnight is looked at to the first failure, so it is found to the day without bisecting; the program then lives
+          # on to the first year's end that fails, and stops there.
+          # Read the EXIT and RULE lines, never the job's colour.
+          set +e; export CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0; SECONDS=0; all=19000
+          A="$RUNNER_TEMP/arc"; mkdir -p "$A"; W=$(mktemp -d "$RUNNER_TEMP/bank.XXXXXX")
+          base=1f97108d05682af245fcf2ff0452fe077343e529
+          head=94a79b908e789a69305f0526ea18289a20c42e68
+          land=kernel/crates/civ-land/src; watch=kernel/crates/civ-sim/examples/bank_watch.rs
+          nproc; free -g | sed -n 2p; df -h "$RUNNER_TEMP" | tail -1; uptime
+          keep=0 # seconds of the limit kept back from a step for what follows it
+          say() { echo "EXIT $*; $SECONDS s in all" | tee -a "$A/exits.txt"; }
+          run() { # NAME COMMAND: its whole output kept, its end and its failures in the results
+            local name=$1 code=0 left=$(( all - keep - SECONDS )); shift
+            if (( left < 120 )); then say "$name not begun: no time left"; return 0; fi
+            timeout -k 30 "$left" "$@" > "$W/$name.log" 2>&1 || code=$?
+            echo "$code" > "$W/$name.code"
+            say "$name $code; $(grep -h '^test result' "$W/$name.log" | tr '\n' ' ')"
+            if (( code )); then { echo "##### $name"; grep -nE -A14 '^(error|warning)' "$W/$name.log" | head -300
+              grep -nE '\.\.\. FAILED|panicked at' -A6 "$W/$name.log" | head -200; tail -15 "$W/$name.log"; } | tee "$A/fail-$name.txt"; fi
+            return 0
+          }
+          tree() { # NAME REF: a checkout of its own, every file newer than any build
+            git worktree add --detach "$W/$1" "$2" > /dev/null 2>&1 || { say "tree-$1 1"; exit 1; }
+            echo "$1 is $2" | tee -a "$A/exits.txt"
+          }
+          from_head() { local f; for f in "${@:2}"; do git show "$head:$f" > "$W/$1/$f" || { say "files-$1 1"; exit 1; }; done; }
+          for c in "$base" "$head"; do git cat-file -e "$c^{commit}" 2> /dev/null || git fetch --no-tags origin claude/bank-check; done
+          for c in "$base" "$head"; do git cat-file -e "$c^{commit}" || { say "commits 1, $c is not here"; exit 1; }; done
+          if ! git diff --quiet "$base" 8ee68be6bed225a607b7ca278b57fd6a71e87388 -- "$land" 2> /dev/null; then echo "note: $land differs between the run's commit and the mend's base, or the base is not here"; fi
+
+          # head: the mend as committed, for its checks. fault: the run's own commit, with the check's fuller words and each step
+          # at a bank told. mended: the same commit with the mend and nothing else, so that only the mend parts the two lives.
+          tree head "$head"; tree fault "$base"; tree mended "$base"
+          from_head fault "$land/lib.rs" "$watch"
+          from_head mended "$land/lib.rs" "$land/banks.rs" "$watch"
+          B="$W/fault/$land/banks.rs"
+          perl -0pi -e '
+            s/(    works\[at\]\.done = after_done;\n)(    Ok\(dug\)\n)/$1    eprintln!("STEP bank {}: laid, asked {bank_m3} dug {dug}; bank holds {}, pit {}", bank.work, works[at].cut_m3, works[pit].cut_m3);\n$2/;
+            s/(        )(return Err\("invalid bank construction or borrow source"\);)/$1eprintln!("STEP bank {}: REFUSED {bank_m3}, its ground {:?} or its pit is not right", bank.work, before.rect);\n$1$2/;
+            s/(    Ok\(\(dug, rework\)\)\n)/    eprintln!("STEP bank {}: mended, asked {refill_m3} and {rework_m3} dug {dug} reworked {rework}; put back {} in all, pit {}", bank.work, bank.refill_m3, works[pit].cut_m3);\n$1/;
+          ' "$B"
+          if [[ $(grep -c 'eprintln!("STEP' "$B") != 3 ]]; then say "steps 1, the scratch lines did not go in"; exit 1; fi
+          find "$W/head" "$W/fault" "$W/mended" -type f -not -name .git -exec touch {} +
+
+          echo "=== THE TWO PROGRAMS"
+          for s in fault mended; do
+            run "build-$s" env CARGO_TARGET_DIR="$W/t-$s" cargo build --release --locked --manifest-path "$W/$s/kernel/Cargo.toml" -p civ-sim --example bank_watch
+            cp "$W/t-$s/release/examples/bank_watch" "$W/watch-$s" 2> /dev/null || say "program-$s 1, none was built"
+            rm -rf "$W/t-$s"
+          done
+
+          lives() { # NAME SIDE SEED YEARS
+            local code=0 left=$(( all - 2400 - SECONDS ))
+            if (( left < 300 )); then say "world-$1 not begun: no time left"; return 0; fi
+            ( cd "$W/$2/kernel" && exec timeout -k 30 "$left" "$W/watch-$2" "$3" "$4" "$W/saves-$1" ) > "$W/world-$1.log" 2>&1 || code=$?
+            # A world with a bank under work can say tens of thousands of steps: the results keep the end of them.
+            { grep -v '^STEP' "$W/world-$1.log"; echo "--- its last steps at a bank, of $(grep -c '^STEP' "$W/world-$1.log") in all"
+              if grep -q '^FAILED' "$W/world-$1.log"; then echo "--- up to the first failure:"; sed '/^FAILED/q' "$W/world-$1.log" | grep '^STEP' | tail -50; echo '--- the last of all:'; fi
+              grep '^STEP' "$W/world-$1.log" | tail -20; } > "$A/world-$1.txt"
+            rm -rf "$W/saves-$1"
+            say "world-$1 $code (0 no bank failed, 1 one did, 124 out of time)"
+          }
+          if [[ -x "$W/watch-fault" && -x "$W/watch-mended" ]]; then
+            slots=$(nproc); if (( slots > 10 )); then slots=10; fi
+            fit=$(( $(awk '/^MemAvailable/ { print $2 }' /proc/meminfo) / 2000000 )); if (( slots > fit )); then slots=$fit; fi; if (( slots < 1 )); then slots=1; fi
+            echo "=== THE WORLDS, $slots at a time"
+            # World 5 first, both ways, then the mended ones the rule asks for, then what the fault did elsewhere.
+            for w in fault-5 mended-5 mended-4 mended-1 mended-3 mended-2 fault-4 fault-1 fault-3 fault-2; do
+              while (( $(jobs -rp | wc -l) >= slots )); do wait -n; done
+              lives "$w" "${w%-*}" "${w#*-}" 50 &
+            done
+            wait
+          fi
+          for f in "$A"/world-*.txt; do echo "=== $f"; cut -c1-2500 "$f"; done
+
+          echo "=== THE MEND'S CHECKS"
+          export CARGO_TARGET_DIR="$W/t-head"; pushd "$W/head/kernel" > /dev/null
+          run fmt cargo fmt --all --check
+          run scenes-with cargo test --locked --profile simcheck --no-fail-fast -p civ-land --lib
+          # The same scenes with each mend taken out again: the first two must go red, and no other of the banks'.
+          H="$W/head/$land/banks.rs"
+          perl -0pi -e 's/floor - 1\b/floor/; s/\(from, size \+ 1\)/(from, size)/; s/(        )pit\.cut_m3 = took;/$1let _ = took;/' "$H"
+          echo "lines taken out: $(git -C "$W/head" diff --numstat -- "$land/banks.rs")"
+          run scenes-without cargo test --locked --profile simcheck --no-fail-fast -p civ-land --lib -- banks::
+          git -C "$W/head" checkout -- "$land/banks.rs"; touch "$H" # as committed again, and newer than what was built of it
+          if ! git -C "$W/head" diff --quiet; then say "restored 1, the head's tree is not as committed"; fi
+          run clippy cargo clippy --locked -p civ-land -p civ-sim --all-targets -- -D warnings
+          run lived-scenes cargo test --locked --profile simcheck --no-fail-fast -p civ-sim --test scenes -- banks:: levees::
+          popd > /dev/null
+
+          echo "=== THE RULE, LINE BY LINE"
+          F="$A/world-fault-5.txt"; touch "$F"
+          code() { cat "$W/$1.code" 2> /dev/null || echo none; }
+          rule() { echo "RULE $*" | tee -a "$A/rule.txt"; }
+          first=$(grep -m1 '^FAILED' "$F"); ended=$(grep -m1 '^END OF YEAR' "$F"); failed="$first $ended"
+          if grep -q '^YEAR 10: 92 people' "$F" && [[ $ended == "END OF YEAR 13 FAILED: "*"first: bank 929 "* ]]; then rule "1 same world as the run: YES"
+          elif [[ -n $ended ]] || grep -qE "^NO (BANK|YEAR'S END) FAILED" "$F"; then rule "1 same world as the run: NO ($(grep -m1 '^YEAR 10:' "$F"); ${ended:0:120})"
+          else rule "1 same world as the run: NOT READ"; fi
+          ground=0; earth=0; other=0
+          [[ $failed == *"its foot leaves its earthwork's ground"* ]] && ground=1
+          [[ $failed == *"from nowhere"* ]] && earth=1
+          [[ $failed =~ (its\ shape|another\ segment|another\ bank|is\ missing|its\ earthwork\ is|leaves\ the\ map|were\ placed|were\ washed|borrow\ pit\ [0-9]+\ is\ a|no\ number|no\ linear) ]] && other=1
+          echo "   first failing midnight: ${first:0:600}"; echo "   first failing year's end: ${ended:0:600}"
+          if [[ -z $first ]]; then rule "2 cause: NOT READ, no bank failed or the world was not lived"
+          elif (( other || ground + earth == 0 )); then rule "2 cause: ANOTHER, the fault stays open: ${failed:0:600}"
+          else rule "2 cause: $( (( ground )) && echo -n 'the ground it reserved left its foot out. ')$( (( earth )) && echo -n 'earth no pit gave.')"; fi
+          echo "   a save of that world: $(grep -m1 '^SAVE' "$F" | cut -c1-400)"
+          good=0; bad=0; built=0
+          for w in 1 2 3 4 5; do
+            M="$A/world-mended-$w.txt"; touch "$M"
+            if grep -q '^NO BANK FAILED in 50 years' "$M" && grep -q '^SAVE LOADS' "$M"; then good=$((good + 1)); word=holds
+            elif grep -qE '^FAILED|^SAVE REFUSED' "$M"; then bad=$((bad + 1)); word="FAILS: $(grep -m1 -E '^FAILED|^SAVE REFUSED' "$M" | cut -c1-400)"
+            else word="not read"; fi
+            built=$((built + $(grep -c '^BUILT' "$M")))
+            echo "   world $w with the mend: $word; $(grep -c '^BEGUN' "$M") banks begun, $(grep -c '^BUILT' "$M") built; without it: $(grep -m1 -E '^FAILED|^NO BANK' "$A/world-fault-$w.txt" 2> /dev/null | cut -c1-160)"
+          done
+          if (( bad )); then rule "3 no bank fails in fifty years with the mend and each last save loads: BROKEN in $bad worlds"
+          elif (( good == 5 && built == 0 )); then rule "3 no bank fails in fifty years with the mend and each last save loads: NOT READ, no bank was built in any"
+          elif (( good == 5 )); then rule "3 no bank fails in fifty years with the mend and each last save loads: HOLDS in all five"
+          else rule "3 no bank fails in fifty years with the mend and each last save loads: NOT READ, only $good of five"; fi
+          a='banks::tests::a_banks_own_ground_holds_it_wherever_it_stands'; b='banks::tests::a_bank_laid_and_mended_a_visit_at_a_time_holds_only_earth_its_pit_gave'
+          red=$(grep -hcE "^test ($a|$b) \.\.\. FAILED" "$W/scenes-without.log" 2> /dev/null); reds=$(grep -hcE '^test .* \.\.\. FAILED' "$W/scenes-without.log" 2> /dev/null)
+          if [[ $(code scenes-with) == 0 && $red == 2 && $reds == 2 ]]; then rule "4 the scenes pass with the mend and fail without it: HOLDS"
+          elif [[ $(code scenes-with) == none || $(code scenes-without) == none ]]; then rule "4 the scenes pass with the mend and fail without it: NOT READ"
+          else rule "4 the scenes pass with the mend and fail without it: BROKEN (with: exit $(code scenes-with); without: ${red:-0} of 2 red, ${reds:-0} red in all)"; fi
+          # Reported, not judged: the mend should part a world's lives no sooner than a bank is begun or fails.
+          for w in 1 2 3 4 5; do
+            p=$(paste -d'|' <(grep '^YEAR ' "$A/world-fault-$w.txt" 2> /dev/null) <(grep '^YEAR ' "$A/world-mended-$w.txt") | awk -F'|' '$1 != "" && $2 != "" { n++; if ($1 != $2 && !f) f = $1 " against " $2 } END { print n + 0 " years beside each other, " (f ? "first apart at " f : "alike") }')
+            echo "   world $w, without the mend and with it: $p"
+          done
+          echo "also: fmt $(code fmt), clippy $(code clippy), the lived scenes $(code lived-scenes) (0 is well)"
+          echo "=== in all"; cat "$A/exits.txt" "$A/rule.txt"; git worktree prune; echo "$SECONDS s in all"
+          for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -142,6 +282,9 @@ jobs:
             ${{ runner.temp }}/consistency.json
             ${{ runner.temp }}/notables.json
             ${{ runner.temp }}/dashboard.json
+            ${{ runner.temp }}/saves
+            ${{ runner.temp }}/arc
+            ${{ runner.temp }}/year.txt
           if-no-files-found: ignore
           retention-days: 14
   # A milestone demo's long run (M10 slice EL; M11d), dispatched by the owner: the example's record is

@@ -5658,6 +5658,7 @@ mod tests {
         // At Max a month ends every few seconds, and each try costs a whole load.
         let mut h = Harness::new(None, None);
         h.create("Tried");
+        h.live(1);
         let hour = Duration::from_secs(3600);
         h.engine.config.autosave_interval = hour;
         h.engine.tick(Duration::from_millis(200));

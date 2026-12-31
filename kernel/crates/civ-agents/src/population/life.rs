@@ -200,6 +200,27 @@ impl Population {
         }
     }
 
+    /// The fires household `id` leaves as it goes from its hearth (M10a slice DP): what those burnt
+    /// out made is opened and is its own, and what one still burning would have made is left
+    /// behind, both booked. Without it the ore and wood put in one were gone and nothing made.
+    pub(super) fn open_fires_on_leaving(&mut self, ctx: &Ctx, id: PermanentId) {
+        if self.household(id).is_none_or(|x| x.batches.is_empty()) {
+            return;
+        }
+        self.settle_household(ctx, id);
+        let goods = &ctx.catalog.goods;
+        if let Some(x) = self.household_mut(id) {
+            let fires = std::mem::take(&mut x.batches);
+            make::open_fires(
+                &fires,
+                &ctx.catalog.recipes,
+                goods,
+                ctx.now.day_index(),
+                (&mut x.stores, &mut x.flows),
+            );
+        }
+    }
+
     /// Keeps a household's members oldest first.
     pub(super) fn sort_members(&mut self, id: PermanentId) {
         let Some(&hd) = self.hh_index.get(&id) else {
@@ -961,6 +982,7 @@ impl Population {
                 u.ended = Some(now);
             }
         }
+        self.open_fires_on_leaving(ctx, household);
         self.settle_household(ctx, household);
         if let Some(mut gone) = self.take_household(household) {
             self.homes_moved += 1;
@@ -1172,6 +1194,12 @@ impl Population {
             return;
         }
         let elder = self.elder_of(from, ctx.now, ctx.params);
+        // Its fires burn on for those of its settlement who take it in; one gone elsewhere takes
+        // what they have made.
+        let place = |h: PermanentId| self.household(h).and_then(|x| x.settlement);
+        if place(from) != place(to) {
+            self.open_fires_on_leaving(ctx, from);
+        }
         self.settle_household(ctx, from);
         self.settle_household(ctx, to);
         // Its records pass with its buildings (M10c slice EC, second part).
@@ -1217,6 +1245,9 @@ impl Population {
         let Some(gone) = self.take_household(from) else {
             return;
         };
+        if let Some(x) = self.household_mut(to) {
+            x.batches.extend(gone.batches.iter().cloned());
+        }
         self.homes_moved += 1;
         self.flows_gone.absorb(&gone.flows);
         let settlement = self.household(to).and_then(|x| x.settlement);
@@ -1455,6 +1486,7 @@ impl Population {
                 self.forget_unheld(ctx, household);
             }
             None => {
+                self.open_fires_on_leaving(ctx, household);
                 self.settle_household(ctx, household);
                 if let Some(mut gone) = self.take_household(household) {
                     self.homes_moved += 1;

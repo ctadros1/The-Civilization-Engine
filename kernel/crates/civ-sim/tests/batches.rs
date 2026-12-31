@@ -18,6 +18,10 @@ fn content() -> &'static ContentRegistry {
 }
 
 fn village(seed: u64) -> Sim {
+    villages(seed, &[])
+}
+
+fn villages(seed: u64, neighbours: &[u32]) -> Sim {
     Sim::create_for_tests(
         &NewWorld {
             name: "Charwood".to_owned(),
@@ -25,7 +29,7 @@ fn village(seed: u64) -> Sim {
             preset_id: "core:worldgen/river_valley".to_owned(),
             size_cells: 768,
             band_size: 30,
-            neighbours: Vec::new(),
+            neighbours: neighbours.to_vec(),
             neighbours_known: true,
             start_id: String::new(),
             cultures: Vec::new(),
@@ -203,4 +207,115 @@ fn a_coking_heap_takes_its_coal_and_gives_its_coke_after_its_days() {
         drawn[coke],
         heap.units
     );
+}
+
+/// A good by its last name.
+fn good(id: &str) -> usize {
+    let id = format!("core:good/{id}");
+    content().catalog.good_index(&id).expect("a good")
+}
+
+/// Puts two smelts in household `hh`'s name, eight units of bloom one and three the other: the
+/// first burnt out today, the second still burning.
+fn two_smelts(sim: &mut Sim, hh: PermanentId) {
+    let bloom = good("iron_bloom");
+    let recipes = &content().catalog.recipes;
+    let smelt = recipes
+        .iter()
+        .position(|r| r.outputs.iter().any(|o| o.0 == bloom) && r.elapsed_days > 0.0)
+        .expect("a smelt");
+    let today = sim.now().day_index();
+    let fires =
+        [(8.0, today), (3.0, today + 1)].map(|(units, ends_day)| civ_agents::person::Batch {
+            recipe: smelt,
+            units,
+            quality: 1.0,
+            ends_day,
+        });
+    let x = sim
+        .people_mut_for_tests()
+        .households
+        .iter_mut()
+        .map(|(_, x)| x)
+        .find(|x| x.id == hh)
+        .expect("a household");
+    x.batches = fires.to_vec();
+    x.stores[good("dynamo")] = 0.418;
+}
+
+fn homes(sim: &Sim) -> Vec<(PermanentId, PermanentId)> {
+    let all = sim.people().households.iter();
+    all.filter(|(_, h)| !h.members.is_empty())
+        .filter_map(|(_, h)| Some((h.id, h.settlement?)))
+        .collect()
+}
+
+/// What of `g` all hold, and what is booked of it as made and as left behind.
+fn booked(sim: &Sim, g: usize) -> [f64; 3] {
+    use civ_agents::person::Flow;
+    let flows = sim.people().flows();
+    [
+        sim.people().goods_held()[g],
+        flows.get(Flow::Made, g),
+        flows.get(Flow::Abandoned, g),
+    ]
+}
+
+fn rose(was: [f64; 3], is: [f64; 3], by: [f64; 3]) {
+    for i in 0..3 {
+        assert!(
+            (is[i] - was[i] - by[i]).abs() < 1e-9,
+            "held, made, left behind: {was:?} then {is:?}, not {by:?} more"
+        );
+    }
+}
+
+/// The trial of slice B08: a household with a part-built dynamo and iron in the fire moved, and
+/// what it had begun was nowhere. The dynamo goes with it; so does what its fires have made, and
+/// what one still burning would have made is left behind, booked.
+#[test]
+fn what_a_household_has_begun_goes_with_it_when_it_moves() {
+    let mut sim = villages(3, &[30]);
+    let list = homes(&sim);
+    let (from, at) = list[0];
+    let to = list.iter().find(|h| h.1 != at).expect("another place").1;
+    let one = sim.people().household(from).expect("it").members[0];
+    two_smelts(&mut sim, from);
+    let (bloom, dynamo) = (good("iron_bloom"), good("dynamo"));
+    let was = (booked(&sim, bloom), booked(&sim, dynamo));
+    sim.with_ctx_for_tests(|pop, ctx| pop.relocate_for_tests(ctx, from, to));
+    let new = sim.people().person(one).expect("them").household;
+    assert_ne!(new, from);
+    let (held, fires) = stores(&sim, new);
+    assert!(fires.is_empty(), "no fire goes along");
+    assert_eq!((held[bloom], held[dynamo]), (8.0, 0.418));
+    rose(was.0, booked(&sim, bloom), [8.0, 11.0, 3.0]);
+    rose(was.1, booked(&sim, dynamo), [0.0, 0.0, 0.0]);
+}
+
+/// Taken in by neighbours, a household's fires burn on in theirs; by people of another place, it
+/// brings what they have made.
+#[test]
+fn a_household_taken_in_brings_what_it_has_begun() {
+    for far in [false, true] {
+        let mut sim = villages(3, &[30]);
+        let list = homes(&sim);
+        let (from, at) = list[0];
+        let mut others = list.iter().filter(|h| h.0 != from);
+        let to = others.find(|h| (h.1 != at) == far).expect("others").0;
+        two_smelts(&mut sim, from);
+        let (bloom, dynamo) = (good("iron_bloom"), good("dynamo"));
+        let was = booked(&sim, bloom);
+        let had = stores(&sim, to).0[dynamo];
+        sim.with_ctx_for_tests(|pop, ctx| pop.merge_household_for_tests(ctx, from, to));
+        let (held, fires) = stores(&sim, to);
+        assert!((held[dynamo] - had - 0.418).abs() < 1e-9);
+        let (left, more) = if far {
+            (0, [8.0, 11.0, 3.0])
+        } else {
+            (2, [0.0; 3])
+        };
+        assert_eq!(fires.len(), left, "far {far}");
+        rose(was, booked(&sim, bloom), more);
+    }
 }

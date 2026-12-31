@@ -536,6 +536,7 @@ impl Population {
         if left == to {
             return;
         }
+        self.open_fires_on_leaving(ctx, from);
         self.settle_household(ctx, from);
         let Some(old) = self.household(from).cloned() else {
             return;

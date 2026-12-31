@@ -1533,6 +1533,8 @@ impl Population {
             self.giving_up_tally.turned_back += 1;
             return;
         }
+        // What its fires have made is weighed among what it could carry.
+        self.open_fires_on_leaving(ctx, household);
         self.settle_household(ctx, household);
         // Where it will live is fixed now, so that a vehicle is counted as carrying only where
         // it comes to that door, as moving then brings it (brief §9.4: `vehicles_move`'s test).

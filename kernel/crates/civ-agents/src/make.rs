@@ -3,6 +3,7 @@
 //! Pure functions; the population applies them.
 
 use crate::params::{GoodDef, GoodUse, RecipeDef};
+use crate::person::{Batch, Flow, Flows};
 
 /// Recipe steps looked through from a food to a meal (grain to flour to bread is two).
 const MEAL_STEPS: usize = 3;
@@ -778,6 +779,33 @@ pub fn give(recipe: &RecipeDef, stores: &mut [f64], goods: &[GoodDef], units: f6
         };
         if let Some(s) = stores.get_mut(g) {
             *s += amount * units * q;
+        }
+    }
+}
+
+/// Opens `fires` on `today` for those who go from them: what one burnt out made goes into the
+/// stores, booked as made, and what one still burning would have made is booked as made and left
+/// behind.
+pub fn open_fires(
+    fires: &[Batch],
+    recipes: &[RecipeDef],
+    goods: &[GoodDef],
+    today: i64,
+    (stores, flows): (&mut Vec<f64>, &mut Flows),
+) {
+    for b in fires {
+        let Some(r) = recipes.get(b.recipe) else {
+            continue;
+        };
+        let mut made = vec![0.0; stores.len()];
+        give(r, &mut made, goods, b.units, b.quality);
+        for (g, kg) in made.into_iter().enumerate() {
+            flows.add(Flow::Made, g, kg);
+            if b.ends_day <= today {
+                stores[g] += kg;
+            } else {
+                flows.add(Flow::Abandoned, g, kg);
+            }
         }
     }
 }

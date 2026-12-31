@@ -15375,6 +15375,59 @@ none of more than 5,000 people.** The wire is now **1.127**; saves stay **243** 
 - **Owed first:** `VIEW` at 20,000 people (`bench_live`), and the digests of two lived worlds against `a81c6fe7`, which are
   expected to be equal. Then what 1231b owes, its long runs and every other scene module; and the other browser tests.
 
+**Why batch 1231b was slower than the release, and what of it is mended (2026-12-31, on `claude/why-slower`, from `e806f2b8`,
+batch 1231c).** Fifty years of five worlds took 12,145, 12,163, 10,303, 15,182 and 6,583 s at `a81c6fe7` against 7,974, 7,103,
+5,785, 10,754 and 3,935 s at `8ee68be6`: 41 to 78 % longer, with about as many people.
+
+- **It is the code.** Both ran on the same runner, one job at a time, and no other job of ours ran on it in either window; what else the
+  host did the logs do not show. The gate that runs before the dashboard in the same job was already 18 and 23 % slower.
+  The batch's worlds do not hold more: household years 1,997 to 1,869, 1,866 to 1,920, 1,854 to 1,918, 1,658 to 1,590 and 1,634 to
+  1,486, release to batch, and lived-in building months fewer in three of the five.
+- **How it was measured:** instructions counted by callgrind, never the clock, on the same world at both heads: a young world,
+  and the release's own year-50 saves lived on by either. The measuring programs were built without debug assertions and
+  overflow checks; the tests with them.
+- **Two things cost.** *Everywhere, about a tenth:* +13 % in a young world of 41 people (1,508 to 1,706 million instructions over
+  seven days), +10.2 % and +9.3 % in worlds 1 and 4 at year 50 (6,202 to 6,833 and 7,441 to 8,132 million over two quiet days). *On the days when a way for carts is being laid,
+  or a flood or a gate has changed where people can walk, five to six times:* 5,868 to 33,500 million over two days of world 1.
+- **By slice, of those two days:** harvest by cart (B23a) about 97 % of what was added, nearly all of it ten searches over the whole map for the
+  easiest way for a cart. Of the everyday tenth in world 1 at year 50, in millions over the two days: wants and goods with what a mill is
+  worth (B05, B29b) 541 in one place, which also does what older code did for about 135; the weekly weighing of a household's offers by cart 200;
+  harvest by cart, asked and answered no, 103; crafts passing between families (B19) 84. Ways getting better (B14a), known rows and
+  the household day in parts (L06) are not among what costs: what they add is small and spread.
+- **Mended, each exact:** (1) the ground a cart's harvest was reckoned on is kept while what carts read of it stands (the worn trail that
+  is surveyed, the crossings, the ways), where it was thrown away with every change to where walkers go; (2) the search for the easiest
+  way keeps its tables by runs of cells, not by hash, asks each cell what it is once, not from each neighbour, does not weigh again a step back to where it has
+  been, and makes no list for each step; (3) the empty way out is worked out once for all loads; (4) the price of a good never sold is told without walking 240 months; (5) who lives in a household is
+  looked up once, not for each technique it might try.
+- **What they give:** the two days of laying a way 33,500 to 14,856 million instructions (the release: 5,868); two quiet days of world 1, 6,833 to 6,694 (the release: 6,202, so 7.9 % is
+  left). Reckoned by the share of such days that would explain the fifty years, about 11 %, the worlds should take about a quarter longer than the release, not 59 %.
+- **How they are held:** two worlds lived 366 days from a save at the old head and at the mended one, all 69 lines of the digest the same at the end,
+  and the people, fields and buildings the same each thirty days. (The message of `59bdf88d` says the digest was compared each thirty days; it was once.) A scene, `harvest_carts::what_is_kept_of_a_carts_ground_is_what_it_would_be_afresh`,
+  holds what is kept against a fresh reckoning through a flood, a survey, a way laid, a trail trodden, and a deck that opens and falls.
+  A unit test of `civ-land` holds the surveyed trail to the plain question. The scene was not tried against a fault put in on purpose.
+- **Tried and taken out:** to end the search at the last field or door asked about. One search serves all who share a hearth. In the one looked into, 16
+  of its 255 places cost more than a way is worth to anyone, and the dearest it could come to lay at 2,537 of the 2,600 hours it goes to, so it goes
+  over nearly all the ground in any case; the bookkeeping only cost.
+- **The batch's own saves would not load** ("names a plan by a missing law", then "a building raised in common malformed"): all five
+  worlds, at years 44 and 50. The yearly letting go of ended laws (L10) moves a law among the old ones, and plans, claims and raised buildings
+  go on naming it, as they should; the loader looked only among the laws in force. The saves are right and the loader is mended (`c4bcfe4a`): all
+  fifteen saves kept of the five worlds load and live a day. The release (`8ee68be6`) and its mends (`f30211dd`) have no such letting go, so they
+  neither have the fault nor mend it; batches 1231b, c and d have it.
+- **Checks here:** `civ-land`'s unit tests of hauls, paths and carting 25, `civ-agents`' of markets, trying and carts 34; the scenes `harvest_carts::`, `letting_go::`,
+  `trying::` and the others the filter names, 44 passed and 2 ignored, no red; clippy with warnings denied on the three crates, all targets. The other scenes and crates were not run.
+- **What is left, and buys something:** what a household wants and what each good is worth to it, weighed at each decision; it is weighed a second time for
+  the same decision where the household looks at what it holds (143 million of the two days of laying a way, 14,856 in all), which one reckoning handed on would save. The
+  search for the easiest way is still half of those two days (7,634 million, ten searches): it is made again three or four times a day while a way is laid, because each session of work finishes a stretch
+  and truly changes the ground; searching again only from the changed stretch, or once a day, would be cheaper, and the second changes lives.
+  The weekly offers weigh every way by water and by cart afresh (499 million). Every technique is still walked when a household
+  thinks what to try (299 million). The first weighing of a mill is `claude/mill-weighing`'s.
+- **To run on the homelab before the batch goes on, not sent:** the batch's dashboard again, same runner, same identity, nothing beside it, at the head of this
+  branch. *It should show:* every world's record but its seconds the same as batch 1231b's (this branch and 1231c change no life);
+  the five worlds together at most 1.35 times the release's 35,551 s, where the batch took 1.59, and about 1.25 expected;
+  and every world's last save loading. If a record differs, a life was changed by the join of 1231c, whose digests against 1231b
+  are still owed, or by these mends: a run of `e806f2b8` tells which, and nothing goes on till then. Above 1.35, the first
+  weighing of a mill is looked at before anything else.
+
 ## 8. Risks and open questions
 
 ### Technical risks
@@ -22053,3 +22106,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   10. **The page asks only where more than 5,000 live, with a margin of a quarter of the view on each side, at most ten times a second.** *Reason:* a smaller world then works exactly as it did. **`NUDGE:` a quarter (`MARGIN`) and 100 ms (`LEAST_MS`), `web/src/inview.ts`; and a view is asked for anew once what was asked for is more than three times as wide (`LOOSE`), so the count told is of about what is on screen.**
   11. **A spectator may ask.** *Reason:* it is a question and changes nothing.
   12. **ADR-0028 §5 is amended in place; no new ADR is opened.** *Reason:* the message is additive and the decision the same, but for who begins.
+- **A cart's harvest is reckoned again only when a cart's ground changes (2026-12-31; §7, "Why batch 1231b was slower"):** Decided by Claude under standing owner authority (2026-12-31). On `claude/why-slower`; no life changes.
+  1. **What is kept of a field's way home stands while the surveyed trail, the crossings and the ways stand, not while the walkers' travel does.** *Reason:* a cart reads only those three, and floods and gates move the walkers' travel far more often. A scene holds what is kept to a fresh reckoning.
+  2. **The search is still made again whenever a stretch of way is finished, and not once a day.** *Reason:* once a day would be cheaper but would let a household choose by a way that no longer is, or not yet; that changes lives and is not a mend of speed.
+  3. **A save is read with the laws put by long ago as well as those in force.** *Reason:* a plan, a claim and a building raised in common outlive the law they were made under; the save was right and the reader wrong. Nothing is repaired on loading, and a law found in neither place is still refused.

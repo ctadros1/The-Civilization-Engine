@@ -21349,6 +21349,63 @@ One line each. Don't re-litigate without a reason written next to the entry.
   - *Printed, not judged.* Field hours in July to September 154.7 to 166.2 (by the minute 215.4); ground sown in year 2 .331 to .337 ha a head (by the minute .359). The sceptic was right that this is no remedy for the autumn.
   - Step 3 and Gate C are sent as 52805609744.
 
+  **GATE C AND THE FIFTY-YEAR PAIR READ (52825392835, 2026-12-31; 1f97108d without the mend, 5f199c8c with it): BY THE RULE THE MEND MAY NOT GO IN. It is held.**
+  - *Gate C.* One row that is inside its tolerance without the mend leaves it with the mend: the valley's inequality, -0.6 % without and +20.2 % with, against 8 %. That is enough. The household lives are three a fixture; the twenty lives by the minute are the same on both sides to the digit.
+
+    | Household against the minute | Tolerance | Valley without | Valley with | Coast without | Coast with |
+    |---|---|---|---|---|---|
+    | people | 3 % | +0.4 | -2.0 | -1.0 | -1.0 |
+    | work | 10 % | -0.8 | +0.7 | +3.2 | +0.9 |
+    | leisure | 3 % | -1.8 | -0.5 | **-3.2 out** | -1.0 |
+    | sleep | 3 % | +2.3 | +0.4 | +1.9 | +0.3 |
+    | walking | 9 % | -8.2 | -7.1 | +2.7 | +1.5 |
+    | food | 4 % | -3.2 | -0.6 | -0.4 | -0.2 |
+    | harvest | 4 % | -3.6 | -0.7 | +0.3 | +0.5 |
+    | materials | 14 % | -3.9 | -3.3 | +1.8 | +1.5 |
+    | roofed | 10 % | 0.0 | 0.0 | 0.0 | 0.0 |
+    | Gini | 8 % | -0.6 | **+20.2 out** | **-13.7 out** | -5.9 |
+
+  - *The release without the mend is out as well,* on the coast's inequality and leisure. Gate C is red on either side, and the release may not be called clear of it.
+  - *The pair, fifty years by household:* no green fell to red, but one grade fell, so it is between the rule's two words and is no pass. Neighbours went from green to amber, Structural failures from RED to green, Land from amber to green. People at year 50, five worlds in all: 767 without, 775 with. Without the mend world 5 fails its own checks from year 13 (bank 929), which is a fault of its own to be found.
+  - *Seen in the run's kept figures, life by life.* In the valley inequality goes with the number of people. All three lives with the mend end with 42 people and stand at .132 to .139; all three without end with 43 and stand at .110 to .112. By the minute 3 of 20 lives end with 42 and stand at .131 or .132, the other 17 with 43 and at .102 to .112. So the row can move that far by one person more or less.
+  - **Not known:** whether that person died or was never born, who it was, and whether the mend had a part in it. Three household lives are nearly one life, for their draws are the world's; three in three is not three witnesses. That it is one infant again, as in December's reading, is a guess. *None of this moves the verdict.*
+
+  **WHICH COMMITS COULD HAVE PUT THE COAST OUT, by reading alone** (79873fd4, whose kernel is ff2ef3a0's, passed with ten lives in 51730325734; 1f97108d is out). Four merges and one commit between them can change a life:
+
+  | Head | What it changes | Could it be this? |
+  |---|---|---|
+  | 173cfef4 (B06) | people try at any trouble (affd57a6), a share for curiosity (85c0a2fa), and trying is had once a day by household (c8694926) | **the likeliest, for both rows** |
+  | 8ebe449c (B30) | more can be tried at (007c9db4, 7ae25969), and whose turn it is (3b792911) | yes, by adding to the first |
+  | 6d87e337 | who has tried has no session left in the day's later parts; a worn axe is no longer a lack | yes, a little, either way |
+  | b017f851 (B11a) | machines that want a crew | hardly: a village of year 3 has none |
+  | 402f1981 (B29a) | grain to a neighbour's mill | hardly: it needs a mill |
+
+  - *Leisure: the way is shown in the code, its size only reckoned.* What a household day does with the time past a once-a-day limit is spent at home and written down nowhere, while the gate reads hours as shares of what is written down. So sleep and work read high and leisure low. If people sleep as long as by the minute, sleep's +1.9 % is 26 minutes a day missing; written down as leisure they bring the row from -3.2 to about -0.8 %. Before B06 only spoiling food was tried at, and sleep stood at +0.8 %.
+  - *Inequality: where it moved is seen, why is not.* On the coast the household side hardly moved between the two heads (.127 to .130). The minute's side rose, .128 to .150. So the household day misses an unevenness that lives by the minute have had since. The two founded villages are not the same at year 3 either (the valley began the year with 45 people at the old head and 43 now), so one coast cannot say whether this holds in general.
+
+  **THE RULE FOR THE WIDER READING** (Decided by Claude under standing owner authority, 2026-12-31; written after the figures above were seen and before the run it judges was sent). *Reason:* two fixtures cannot tell a rule of life from one life. **The verdict above is not overturned by living the same two fixtures again.** It is widened by 32 others: valleys of seeds 101 to 116 and coasts of seeds 201 to 216, made and lived as Gate C's own. Each has 12 lives by the minute and 8 distinct ones by household, on 1f97108d and on 5f199c8c; the coasts also on ff2ef3a0. The gate's own two have 20 and 10. A fixture is one witness, however many lives it has, and "standard error" is taken over fixtures. No tolerance and no gate is changed.
+
+  | Line | It says | When |
+  |---|---|---|
+  | 0. Read | READ | the gate's own two give the first three household figures of 52825392835 again; no life by the minute differs with the mend; 12 or more new villages of each terrain are read whole on both sides. Else NOT READ, and nothing changes |
+  | 1. Is wealth less even with the mend? | LESS EVEN | inequality rises by 4 % or more of the minute's, and by more than two standard errors. It is **harm** if that leaves the household side further from the minute's than without the mend, and no harm if it brings it nearer: the lives by the minute are what a household day is held to |
+  | | NOT LESS EVEN | the rise and two standard errors are under 8 % together. Else NOT SHOWN |
+  | 2. The valley's row | ONE DEATH | somebody dies in at least half more of the lives with the mend than without; by the minute, lives in which they die are less even by 8 % or more; and like against like (dead with dead, alive with alive) the household side is within 8 % of the minute's. Else NOT SHOWN |
+  | 3. Do more die with the mend? | MORE DIE | a fifth more or worse, and beyond two standard errors |
+  | | NOT SEEN | a tenth more at most. Else NOT SHOWN |
+  | 4. Gate C's ten rows, mean of the new villages by terrain | ROWS LEAVE | any row is inside its tolerance without the mend and outside with it |
+  | 5. The coast without the mend, inequality and leisure | OUT | the mean of either is beyond its tolerance |
+  | | INSIDE | both are inside with two standard errors to spare. Else NOT SHOWN |
+  | 6. The same at ff2ef3a0 | as 5 | printed to say since when. The untouched gate is lived at 173cfef4, 8ebe449c and 6d87e337 too, with ten lives; the first that is out names where to look |
+
+  **WHAT EACH OUTCOME MEANS FOR THE RELEASE.**
+  1. *The mend is taken out* if line 1 says harm, line 3 MORE DIE or line 4 ROWS LEAVE. The time past a once-a-day limit is then an open fault that wants another mend.
+  2. *The mend stays* only if line 1 says NOT LESS EVEN or no harm, line 2 ONE DEATH, line 3 NOT SEEN and line 4 none, all four. The valley's row is still red in the gate: it is written in the release's notes as red, with who died, and household days do not become a default on it (ADR-0032 section 5).
+  3. *Anything else:* the mend stays held, by the verdict above.
+  4. *Something else is at fault* if, on the side that goes on, any row of line 4's table is out or the coast is not shown INSIDE. Then the release is not promoted, whatever becomes of the mend, and line 6 says where to look first. If the coast is OUT without the mend and INSIDE with it, the lost time is the cause and taking the mend out does not make the release whole.
+
+  *Said beforehand:* the second and third conditions of line 2 are nearly met by the figures already seen; what is not known is who, and whether it is a death at all. Deaths are few, so line 3 may well end NOT SHOWN, and that holds the mend. The program was written without a compiler. How families borrow and `days_to_harvest` are not touched.
+
   **WHAT MAY BE SAID.** If step 2 holds: "the household day no longer throws away the time beyond a once-a-day option". "Hunger is mended" may be said only if hunger deaths fall by a third or more, and that is not expected.
 
   **ON "AUTUMN MATTERS LITTLE".** Now: ground held and broken is .023 ha a head behind the minute day at the end of June and .029 at the end of April of year 2. In step 3, read the same two dates.
@@ -21359,4 +21416,4 @@ One line each. Don't re-litigate without a reason written next to the entry.
 - **An hour's trying takes an hour (2026-12-30; ADR-0032's amendment of that day; found by a scene of slice B29 in the joined batch):** Decided by Claude under standing owner authority (2026-12-23).
   1. **In a day lived by household, what is had once a day leaves the rest of its time to the part's other options.** *Reason:* a session of trying is had once and lasts an hour, but its probability was charged against the whole half-day. In the scene two members of a household with no field wanted it eight times in ten: of a half-day of six hours they rested half an hour, tried for one and spent four and a half at nothing, and 0.19 of a trip to the mill was wanted where the day before, without trying, one of them wanted 1.38. A Detailed day weighs again after the hour, with trying no longer an option. Twelve such days, each with two hours left of the wheel's: before, they were taken whole on 8, half on 3 and not at all on one; after, whole on all 12.
   2. **It is mended in the kernel, not in the scene.** *Reason:* the scene was right that somebody would go; slice B06, which made trying common, met the old rule here. The bound itself is older (a trade, a claim, a gathering), but such options were seldom wanted more than once in a part.
-  3. **Lives in household-resolved worlds change; no save, wire or Detailed world does.** Gate C and the paired dashboard are to be read with it. It is a commit of its own, so that it can be taken out alone. **Not run here:** Gate C.
+  3. **Lives in household-resolved worlds change; no save, wire or Detailed world does.** Gate C and the paired dashboard are to be read with it. It is a commit of its own, so that it can be taken out alone. **Not run here:** Gate C. *(2026-12-31: read, and held: "GATE C AND THE FIFTY-YEAR PAIR READ", above.)*

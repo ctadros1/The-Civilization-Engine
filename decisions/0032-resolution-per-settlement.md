@@ -447,6 +447,9 @@ after a claim"), and in force only if that entry's first reading calls for it. T
 
 ## Amendment (2026-12-30): what is had once leaves the rest of its time to the others
 
+**Held since 2026-12-31:** Gate C went out on the valley's inequality with it (plan §9, "Gate C and the
+fifty-year pair read"). What clears it or takes it out is written there.
+
 Decided by Claude under standing owner authority (2026-12-23), built by Claude (plan §9, "An hour's
 trying takes an hour"). Amends the DG amendment's "hours are shared by expected repetitions" for an
 option taken once a day, or a claim on new ground, a home or a workshop:

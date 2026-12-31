@@ -491,3 +491,51 @@ fn grain_brought_to_live_on_is_no_harvest_already_in() {
     assert!(more_f.0 < 0.5 * ready_f.0, "{more_f:?} against {ready_f:?}");
     assert_eq!(theirs, usual, "what they would build");
 }
+
+/// What is left of the food a scenario's founders brought is theirs alone, and no more in all than
+/// the days they have still to live on it: a family sent to them later brought ready food, so
+/// whatever grain it has is a harvest in hand; and of two stores the first named is eaten first.
+#[test]
+fn what_is_left_of_the_food_brought_is_the_founders_and_no_more_than_the_days_left() {
+    let mut other = content().clone();
+    let goods = &other.catalog.goods;
+    let at = |id: &str| goods.iter().position(|g| g.id == id).expect("a good");
+    let (grain, groats) = (at("core:good/grain"), at("core:good/groats"));
+    let start = other.starts.iter_mut().find(|s| s.id == START);
+    let e = start.and_then(|s| s.equipped.as_mut()).expect("a scenario");
+    e.machines.clear();
+    e.stores = vec![
+        (grain, 300.0, Bands::default()),
+        (groats, 200.0, Bands::default()),
+    ];
+    e.provisions_days = Some(14.0);
+    let mut sim = create(&other, 3, START).expect("generates");
+    let founders = sim.people().households.iter().map(|(_, x)| x).next();
+    let (founders, people) = founders.map(|x| (x.id, x.members.len())).expect("one");
+    let hearth = sim.land().settlements[0].hearth_m;
+    let sent = sim.spawn_family(hearth).expect("a family comes").household;
+    let a_day = sim.rules().people.household.daily_kcal_per_person;
+    // Days of each store left to `household`, so many days after the bands came.
+    let mut left = |household: PermanentId, day: i64| {
+        sim.with_ctx_for_tests(|pop, ctx| {
+            ctx.now = ctx.now.plus_minutes(day * DAY);
+            [grain, groats]
+                .map(|g| pop.brought_left_for_tests(ctx, household, g) / (people as f64 * a_day))
+        })
+    };
+    for (day, grain, groats) in [
+        (0, 300.0, 200.0),
+        (14, 300.0, 200.0),
+        (114, 200.0, 200.0),
+        (314, 0.0, 200.0),
+        (414, 0.0, 100.0),
+        (600, 0.0, 0.0),
+    ] {
+        let [a, b] = left(founders, day);
+        assert!(
+            (a - grain).abs() < 1e-6 && (b - groats).abs() < 1e-6,
+            "day {day}: {a} days of grain and {b} of groats"
+        );
+        assert_eq!(left(sent, day), [0.0, 0.0], "a family sent, day {day}");
+    }
+}

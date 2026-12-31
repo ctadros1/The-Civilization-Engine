@@ -1895,7 +1895,8 @@ pub struct DecisionParams {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Brought {
     /// By good, the days of its people's food each household brings, and the founding bands that
-    /// have it, the first being 1: all of them when none is named.
+    /// have it, the first being 1: all of them when none is named. Eaten in this order, after the
+    /// ready food.
     pub stores: Vec<(usize, f64, Vec<u32>)>,
     /// Days of provisions they bring beside it.
     pub ready_days: f64,

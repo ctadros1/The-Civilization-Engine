@@ -82,10 +82,12 @@ impl Population {
     }
 
     /// What household `hh` would still have of good `g` of what a labelled scenario's bands
-    /// brought to live on ([`crate::params::Brought`]), kilocalories, had it eaten since its needs
-    /// and nothing but what it brought, the ready food first. Such food is what carries a band to
-    /// dependable harvests, as any founders' provisions do (research 05-06 §5.4), whatever good it
-    /// is: it is no harvest already in, and not to spend. Nothing in any other world.
+    /// brought to live on ([`crate::params::Brought`]), kilocalories, had its founders eaten since
+    /// their needs and nothing but what they brought: the ready food first, then each store in the
+    /// order the scenario names them. Such food is what carries a band to dependable harvests, as
+    /// any founders' provisions do (research 05-06 §5.4), whatever good it is: it is no harvest
+    /// already in, and not to spend. Nothing in any other world, and nothing of a household with no
+    /// founder in it: a family sent later brought ready food, and its grain is what it grew.
     ///
     /// Reckoned from the day the bands came and not counted in the store, where one sack is like
     /// another: a household that lives on less or grows more has the rest as its own.
@@ -98,13 +100,28 @@ impl Population {
         let has = |bands: &[u32]| {
             bands.is_empty() || place.is_some_and(|n| bands.iter().any(|&b| b as usize == n + 1))
         };
-        let given = || (brought.stores.iter()).filter(|(_, _, bands)| has(bands));
-        let days: f64 = given().filter(|s| s.0 == g).map(|s| s.1).sum();
-        let all = brought.ready_days + given().map(|s| s.1).sum::<f64>();
         let since =
             (ctx.now.minutes() - DEFAULT_WORLD_START.minutes()) as f64 / MINUTES_PER_DAY as f64;
-        let kcal_day = hh.members.len() as f64 * ctx.params.household.daily_kcal_per_person;
-        (all - since).clamp(0.0, days) * kcal_day
+        // Days of the stores eaten, each store after those named before it.
+        let mut eaten = since - brought.ready_days;
+        let mut left = 0.0;
+        for (good, days, _) in brought.stores.iter().filter(|(_, _, bands)| has(bands)) {
+            if *good == g {
+                left += (days - eaten).clamp(0.0, *days);
+            }
+            eaten -= days;
+        }
+        let founder = |m: &&PermanentId| {
+            (self.records.get(m)).is_some_and(|r| r.origin == crate::history::Origin::Founder)
+        };
+        let founders = hh.members.iter().filter(founder).count();
+        left * founders as f64 * ctx.params.household.daily_kcal_per_person
+    }
+
+    /// [`Self::brought_left_kcal`] of household `household`, for the scenes to see.
+    pub fn brought_left_for_tests(&self, ctx: &Ctx, household: PermanentId, g: usize) -> f64 {
+        self.household(household)
+            .map_or(0.0, |x| self.brought_left_kcal(ctx, x, g))
     }
 
     /// Stands the home household `household`, newly founded, would lay out and moves its people

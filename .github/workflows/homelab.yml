@@ -117,6 +117,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
 
       - name: Attach local Rust build directories
         if: runner.environment == 'self-hosted'
@@ -128,11 +129,185 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          # Diagnostic (scratch, never merged): "A household's day stops making once it has what it wanted" (PROJECT_PLAN
+          # section 9, 2026-12-31), written without a compiler, built and read for the first time.
+          # 1. Clippy with warnings denied, the crates' own tests, the scenes the change touches.
+          # 2. Digests of worlds lived by the minute, before and after: equal but for `meta`, or it does not land.
+          # 3. Hours a person a day by activity, by household before and after and by the minute.
+          # 4. The first year, seed by seed: by household before and after, and by the minute; the rule applied to it as it was
+          #    written. The third year is read the same way beside it and gives NO verdict: it was added after a first year of
+          #    seed 3 had been seen, in which a founding band lived on the provisions it brought and baked nothing.
+          # 5. Gate C on both sides.
+          # Read the EXIT and RULE lines, never the job's colour. Not said here: food made by recipe (`arc` tells what is made
+          # that is no food); hours at making, food spoiled and food eaten stand for it.
+          set +e; export CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0; SECONDS=0; all=${ALL_S:-41400}
+          A="$RUNNER_TEMP/arc"; mkdir -p "$A"; W=$(mktemp -d "$RUNNER_TEMP/enough.XXXXXX")
+          base=a81c6fe7
+          git fetch --no-tags origin claude/enough-is-made
+          head=${HEAD_REF:-eb2157e5a2a0fc629d120aa3977fd29b3b4c0109}
+          seeds=(1 2 3 4 5); identity=3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c; years=3
+          nproc; free -g | sed -n 2p; df -h "$RUNNER_TEMP" | tail -1; uptime
+          keep=0 # seconds of the limit kept back from the steps, for the readings after them
+          run() { # NAME COMMAND: its whole output kept, its end and its failures in the results
+            local name=$1 code=0 left=$(( all - keep - SECONDS )); shift
+            if (( left < 120 )); then echo "EXIT $name not begun: no time left" | tee -a "$A/exits.txt"; return 0; fi
+            timeout -k 30 "$left" "$@" > "$A/$name.txt" 2>&1 || code=$?
+            echo "EXIT $name $code; $SECONDS s in all; $(grep -h '^test result' "$A/$name.txt" | tr '\n' ' ')" | tee -a "$A/exits.txt"
+            if (( code )); then grep -nE -A14 '^(error|warning)' "$A/$name.txt" | head -300
+              grep -nE '\.\.\. FAILED|panicked at' -A6 "$A/$name.txt" | head -300; tail -15 "$A/$name.txt"; fi
+            return 0
+          }
+          for s in base head; do
+            git worktree add --detach "$W/$s" "${!s}" && echo "$s is $(git -C "$W/$s" rev-parse HEAD)" | tee -a "$A/exits.txt"
+            find "$W/$s" -type f -not -name .git -exec touch {} +
+          done
+
+          keep=21600
+          cd "$W/head/kernel" || exit 1; export CARGO_TARGET_DIR="$W/target"
+          run clippy cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
+          run lib cargo test --locked --profile simcheck --no-fail-fast -p civ-content -p civ-agents
+          run host cargo test --locked --profile simcheck --no-fail-fast -p civ-host --lib
+          run scenes cargo test --locked --profile simcheck --no-fail-fast -p civ-sim --test scenes -- enough:: spread_day:: resolution:: mills:: lamps:: cooking:: batches:: gas:: worth:: going_on_alike:: homes:: best_way:: metal::
+          cd "$W" || exit 1; rm -rf "$W/target"
+
+          # Each side in a build folder of its own (one shared folder once gave a false "equal").
+          for s in base head; do export CARGO_TARGET_DIR="$W/t-$s"
+            run "build-$s" cargo build --release --locked --manifest-path "$W/$s/kernel/Cargo.toml" -p civ-host -p civ-sim --bin civ-host --example bench_village
+            cp "$W/t-$s/release/civ-host" "$W/host-$s"; cp "$W/t-$s/release/examples/bench_village" "$W/bench-$s"; rm -rf "$W/t-$s"
+          done; unset CARGO_TARGET_DIR
+          keep=0
+          for s in base head; do cd "$W/$s/kernel" || exit 1
+            run "minute-$s" "$W/bench-$s" --people 300 --days 40 --digest
+            run "house-$s" "$W/bench-$s" --people 300 --days 40 --household 1 --digest
+          done
+          echo "## by the minute, before against after: only meta may differ"
+          diff <(grep '^digest' "$A/minute-base.txt") <(grep '^digest' "$A/minute-head.txt")
+          echo "$(grep -c '^digest' "$A/minute-base.txt") digest lines (none is a fault of the reading)"
+          grep -H 'hours a person-day' "$A"/minute-head.txt "$A"/house-*.txt
+
+          # Three years, of which the first is judged and the third is read beside it: as many worlds at once as cores and memory allow (3 GB each).
+          many=$(nproc); fit=$(( $(free -g | awk 'NR==2 {print $7}') / 3 ))
+          if (( fit < many )); then many=$fit; fi; if (( many < 1 )); then many=1; fi
+          one() { # WAY SEED
+            local tree=$1 host="$W/host-$1" how=() left=$(( all - 7200 - SECONDS ))
+            if [ "$1" = minute ]; then tree=head; host="$W/host-head"; how=(--detailed); fi
+            if (( left < 120 )); then echo "EXIT year-$1-$2 not begun: no time left" >> "$A/exits.txt"; return 0; fi
+            ( cd "$W/$tree/kernel" && timeout -k 30 "$left" "$host" arc --seed "$2" --groups 3 --known --identity "$identity" \
+                --years "$years" --every 1 --json "${how[@]}" ) > "$A/year-$1-$2.json" 2> "$A/year-$1-$2.err"
+            echo "EXIT year-$1-$2 $?" >> "$A/exits.txt"
+          }
+          for seed in "${seeds[@]}"; do for way in minute base head; do
+            while (( $(jobs -rp | wc -l) >= many )); do wait -n; done
+            one "$way" "$seed" &
+          done; done; wait
+          grep '^EXIT year' "$A/exits.txt"
+
+          for s in base head; do cd "$W/$s/kernel" || exit 1
+            run "gatec-$s" "$W/host-$s" consistency --household --household-runs 5 --threads "$(nproc)" --json "$A/gatec-$s.json"
+          done; cd "$W" || exit 1
+
+          python3 - "$A" "${seeds[@]}" <<'PY'
+          import json, statistics, sys
+
+          A, SEEDS = sys.argv[1], sys.argv[2:]
+          WAYS = ("minute", "base", "head")
+
+
+          def year(way, seed, n):
+              """Year `n`'s figures a head, or None where the run did not come so far."""
+              try:
+                  rows = [json.loads(x) for x in open(f"{A}/year-{way}-{seed}.json") if x.startswith("{")]
+              except (OSError, ValueError):
+                  return None
+              rows = [r for r in rows if r.get("kind") == "row"]
+              if len(rows) <= n or not rows[n].get("since"):
+                  return None
+              s = rows[n]["since"]
+              heads = max((rows[n - 1]["people"] + rows[n]["people"]) / 2, 1)
+              fuel = lambda k: sum(s["energy"][k].values()) / heads
+              return {
+                  "made": {g: x / heads for g, x in s["made"].items()},
+                  "spoiled, Mcal a head": s["food"]["spoiled_mcal"] / heads,
+                  "eaten, kcal a head a day": s["food"]["eaten_kcal_head_day"] or 0.0,
+                  "hearths, GJ a head": fuel("hearths_gj"),
+                  "making, GJ a head": fuel("making_gj"),
+                  "deaths by hunger, a hundred": 100 * s["deaths"].get("hunger", 0) / heads,
+                  "deaths, a hundred": 100 * sum(s["deaths"].values()) / heads,
+                  "people at the end": rows[n]["people"],
+              }
+
+
+          def read(n, word):
+              """Year `n` seed by seed and over them, its last line begun with `word`."""
+              print(f"\n## year {n}")
+              got = {(w, s): year(w, s, n) for w in WAYS for s in SEEDS}
+              whole = [s for s in SEEDS if all(got[w, s] for w in WAYS)]
+              print(f"seeds lived all three ways: {whole or 'none'}")
+              if len(whole) < 3:
+                  print(f"{word} NOT READ: fewer than three seeds were lived all three ways")
+                  return
+
+
+              def apart(a, b):
+                  """The middle, over goods made in either, of the distance as a share of the larger."""
+                  d = [abs(a.get(g, 0) - b.get(g, 0)) / max(a.get(g, 0), b.get(g, 0)) for g in set(a) | set(b)]
+                  return statistics.median(d) if d else 0.0
+
+
+              mean = lambda xs: sum(xs) / len(xs)
+              of = lambda w, k: mean([got[w, s][k] for s in whole])
+              print("\ngoods made a head a year, the mean over seeds: by the minute, by household before, after")
+              goods = sorted({g for w in WAYS for s in whole for g in got[w, s]["made"]})
+              for g in goods:
+                  print(f"  {g:<28}" + "".join(f"{mean([got[w, s]['made'].get(g, 0) for s in whole]):>12.3f}" for w in WAYS))
+              made = {w: mean([apart(got[w, s]["made"], got["minute", s]["made"]) for s in whole]) for w in ("base", "head")}
+              print(f"  made, distance from the minute: before {made['base']:.3f}, after {made['head']:.3f}")
+              print("\nby the minute, by household before, after; the spread between seeds by the minute")
+              keys = [k for k in got["minute", whole[0]] if k != "made"]
+              spread = {}
+              for k in keys:
+                  xs = [got["minute", s][k] for s in whole]
+                  spread[k] = max(xs) - min(xs)
+                  print(f"  {k:<30}" + "".join(f"{of(w, k):>12.3f}" for w in WAYS) + f"{spread[k]:>12.3f}")
+              far = lambda w, k: mean([abs(got[w, s][k] - got["minute", s][k]) for s in whole])
+              sp, eat, hunger, dead = (
+                  "spoiled, Mcal a head", "eaten, kcal a head a day", "deaths by hunger, a hundred", "deaths, a hundred",
+              )
+              harm = [k for k in (hunger, dead) if of("head", k) - of("base", k) > spread[k]]
+              harm += [eat] if of("base", eat) - of("head", eat) > spread[eat] else []
+              nearer = {"made": made["head"] < made["base"], "spoiled": far("head", sp) < far("base", sp)}
+              worse = [k for k in (eat, hunger) if far("head", k) - far("base", k) > spread[k]]
+              print(f"\nspoiled, distance from the minute: before {far('base', sp):.3f}, after {far('head', sp):.3f}")
+              if harm:
+                  print(f"{word} HARMFUL: {harm} passed the spread between seeds; it is taken out")
+              elif all(nearer.values()) and not worse:
+                  print(f"{word} WORKED: nearer in what is made and what is spoiled, hunger no farther than the spread")
+              else:
+                  print(f"{word} NEITHER: nearer in {[k for k, x in nearer.items() if x] or 'nothing'}; hunger farther in {worse or 'nothing'}")
+
+
+          read(1, "RULE")
+          read(3, "BESIDE THE RULE, NO VERDICT:")
+
+          print("\nGate C, by household against the minute: before, after")
+          try:
+              a, b = (
+                  {(c["fixture"], c["aggregate"]): c for c in json.load(open(f"{A}/gatec-{s}.json"))["comparisons"]}
+                  for s in ("base", "head")
+              )
+          except (OSError, ValueError, KeyError) as e:
+              print(f"RULE Gate C NOT READ: {e!r}")
+              sys.exit()
+          cell = lambda c: "-" if c["difference"] is None else f"{100 * c['difference']:+.1f} %{'' if c['pass'] else ' OUT'}"
+          for k in sorted(set(a) & set(b)):
+              if a[k]["detailed"] != b[k]["detailed"]:
+                  print(f"  FAULT: the minute's own mean moved in {k}")
+              print(f"  fixture {k[0] + 1} {k[1]:<12}{cell(a[k]):>14}{cell(b[k]):>14}")
+          print(f"rows that left their tolerance: {[k for k in a if k in b and a[k]['pass'] and not b[k]['pass']] or 'none'}")
+          PY
+          echo "The rule's last line: a by-the-minute world must live as before to the last byte (step 2's digests)."
+          cat "$A/exits.txt"
+          for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -142,6 +317,9 @@ jobs:
             ${{ runner.temp }}/consistency.json
             ${{ runner.temp }}/notables.json
             ${{ runner.temp }}/dashboard.json
+            ${{ runner.temp }}/saves
+            ${{ runner.temp }}/arc
+            ${{ runner.temp }}/year.txt
           if-no-files-found: ignore
           retention-days: 14
   # A milestone demo's long run (M10 slice EL; M11d), dispatched by the owner: the example's record is

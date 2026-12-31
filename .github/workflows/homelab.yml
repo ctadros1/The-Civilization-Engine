@@ -117,6 +117,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
 
       - name: Attach local Rust build directories
         if: runner.environment == 'self-hosted'
@@ -128,11 +129,192 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          # Diagnostic (scratch, never merged): Gate C on 32 more villages with and without 5f199c8c. Rule written before: PROJECT_PLAN
+          # section 9 on claude/time-past-the-limit, "THE RULE FOR THE WIDER READING". Read the EXIT lines and the rule.
+          set +e; export CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0; SECONDS=0; all=19200; unset TCE_OBSERVATION_DIR
+          A="$RUNNER_TEMP/arc"; mkdir -p "$A/lives"; W=$(mktemp -d "$RUNNER_TEMP/gatec.XXXXXX")
+          declare -A at=( [without]=1f97108d05682af245fcf2ff0452fe077343e529 [with]=5f199c8c4dd94d4500f82d17635a2833f5c9de3b
+            [old]=ff2ef3a0 [b06]=173cfef4 [b30]=8ebe449c [tried]=6d87e337 )
+          nproc; free -m | sed -n 2p; df -h "$RUNNER_TEMP" | tail -1
+          say() { echo "EXIT $*; $SECONDS s in all" | tee -a "$A/exits.txt"; }
+          cat > "$W/lend.sh" <<'EOS'
+          f=crates/civ-host/src/consistency.rs; fns='fn (fixture|set_off|resolve_all|dawn|year_digest|aggregates)\('
+          sed -i -E "s/^$fns/pub fn \1(/"'; s/^(pub const FIXTURES: .*; )2(\] = \[)$/\134\2/' $f
+          more=$(for i in $(seq 1 16); do printf '    ("core:worldgen/river_valley", %d),\\n    ("core:worldgen/ria_coast", %d),\\n' $((100+i)) $((200+i)); done)
+          sed -i "0,/^    (\"core:worldgen\/ria_coast\", 2),\$/s||    (\"core:worldgen/ria_coast\", 2),\n${more%\\n}|" $f
+          [ "$(grep -cE "^pub $fns" $f)" = 6 ] && grep -q '; 34\] = \[$' $f &&
+            [ "$(grep -cE '^    \("core:worldgen/(river_valley|ria_coast)", [0-9]+\),$' $f)" = 34 ]
+          EOS
+          cat > "$W/many.rs" <<'EOS'
+          use civ_host::{consistency as gate, smoke::LongRun};
+          use serde_json::{Value, json};
+          use std::{collections::{BTreeMap, BTreeSet}, path::Path};
+          const ALL: civ_sim::Approximations = civ_sim::Approximations { leisure_blocks: true, household_view: true, views_by_party: true };
+          fn main() -> Result<(), String> {
+           let a: Vec<String> = std::env::args().skip(1).collect();
+           let n = |i: usize| -> Result<usize, String> {
+            a.get(i).and_then(|s| s.parse().ok()).ok_or("not a number".to_owned())
+           };
+           let (fixture, detailed, household) = (n(0)?, n(1)?, n(2)?);
+           let dir = a.get(3).ok_or("no folder")?;
+           let root = civ_content::find_content_root(Path::new(env!("CARGO_MANIFEST_DIR"))).ok_or("no content")?;
+           let content = civ_content::load(&root).registry.ok_or("the content does not load")?;
+           let (save, people) = gate::fixture(&content, Path::new(dir), fixture)?;
+           println!("{}", json!({"place": gate::FIXTURES[fixture], "people": people}));
+           for stream in 1..=detailed as u64 { println!("{}", live(&content, &save, stream, false)?.1); }
+           let (mut dawns, mut years, mut stream) = (BTreeSet::new(), BTreeSet::new(), 0);
+           while years.len() < household && stream < 5 * household as u64 {
+            stream += 1;
+            if dawns.insert(gate::dawn(&content, &save, ALL, stream)?) {
+             let (digest, line) = live(&content, &save, stream, true)?;
+             if years.insert(digest) { println!("{line}"); }
+            }
+           }
+           println!("{}", json!({"done": stream}));
+           Ok(())
+          }
+          fn live(content: &civ_content::ContentRegistry, save: &Path, stream: u64, household: bool) -> Result<(String, Value), String> {
+           let mut sim = gate::set_off(content, save, household.then_some(ALL), stream)?;
+           let (start, living) = (sim.now(), sim.people().living());
+           let homes: BTreeMap<u64, u64> = sim.people().people.iter().map(|(_, p)| (p.id.get(), p.household.get())).collect();
+           let mut long = LongRun::begin(&sim);
+           if household {
+            long.live_to(&mut sim, start.minutes() + 1)?;
+            gate::resolve_all(&mut sim);
+           }
+           let end = civ_core::SimTime::from_date(gate::RUN_YEAR + 1, 1, 1, 0, 0).map_or(0, |t| t.minutes());
+           long.live_to(&mut sim, end)?;
+           let failures = long.year_end(&sim, gate::RUN_YEAR as u32);
+           let values = gate::aggregates(&sim);
+           let (people, rules) = (sim.people(), sim.rules());
+           let (mut deaths, mut births, mut left) = (Vec::new(), 0, 0);
+           for r in people.records.values() {
+            births += usize::from(r.born >= start);
+            left += usize::from(r.left.is_some_and(|t| t >= start));
+            let Some((at, cause)) = r.died.filter(|d| d.0 >= start) else { continue };
+            let mother = r.mother.map_or(0, |m| m.get());
+            let (who, home) = match homes.get(&r.id.get()) {
+             Some(h) => (format!("person {}", r.id.get()), Some(h)),
+             None => (format!("child of {mother}"), homes.get(&mother)),
+            };
+            let age = (at.minutes() - r.born.minutes()) as f64 / 525_600.0;
+            deaths.push(json!({"who": who, "household": home, "age": age, "day": at.day_index() - start.day_index(), "cause": cause.key()}));
+           }
+           let worth = people.wealth_by_settlement(&rules.catalog, &rules.people, &rules.land, sim.land(), sim.now());
+           let worth = worth.into_iter().max_by_key(|(s, _)| s.people).map_or(Vec::new(), |(_, h)| h);
+           let homes: Vec<Value> = worth.iter().filter(|h| h.members > 0).map(|h| json!([h.household.get(), h.members, h.goods_h.round(), h.claims_h.round()])).collect();
+           let t = &people.time_use;
+           let hours = |minutes: f64| minutes / 60.0 / 365.0 / ((living + people.living()) as f64 / 2.0);
+           let tries = civ_agents::Behavior::ALL.iter().position(|&b| b == civ_agents::Behavior::Try).map_or(0.0, |i| t.work[i]);
+           Ok((
+            gate::year_digest(&values),
+            json!({"household": household, "stream": stream, "values": values, "failures": failures, "deaths": deaths, "births": births, "left": left,
+             "homes": homes, "try_h": hours(tries),
+             "counted_h": hours(t.work.iter().sum::<f64>() + t.walking + t.waiting)}),
+           ))
+          }
+          EOS
+          build() {
+            git worktree add --detach "$W/$1" "${at[$1]}" > /dev/null 2>&1; find "$W/$1" -type f -not -name .git -exec touch {} +
+            cd "$W/$1/kernel" || { say "tree-$1 1"; return; }
+            local what=(--bin civ-host) from=civ-host
+            if [[ $1 =~ ^(with|without|old)$ ]]; then what=(--example many); from=examples/many
+              cp "$W/many.rs" crates/civ-host/examples/; bash "$W/lend.sh"; say "lend-$1 $?"; fi
+            CARGO_TARGET_DIR="$W/t" timeout 2400 cargo build --release --locked -p civ-host "${what[@]}" > "$W/build.log" 2>&1; say "build-$1 $?"
+            grep -nE -A14 '^error' "$W/build.log" | head -80; cp "$W/t/release/$from" "$W/p-$1"; rm -rf "$W/t"
+          }
+          for s in without with old; do build $s; done
+          sha256sum "$W"/p-* | tee -a "$A/exits.txt"
+          many=$(nproc); fit=$(( $(awk '/^MemAvailable/ { print $2 }' /proc/meminfo) / 700000 + 1 )); if (( fit < many )); then many=$fit; fi
+          echo "$many at once"; export A W stop=$(( $(date +%s) + all - SECONDS - 3600 ))
+          { echo "0 without 20 10"; echo "0 with 3 10"; echo "1 without 20 10"; echo "1 with 3 10"; echo "1 old 20 10"
+            for i in $(seq 2 33); do echo "$i without 12 8"; echo "$i with 2 8"; if (( i % 2 )); then echo "$i old 12 8"; fi; done; } |
+            xargs -P "$many" -L 1 sh -c 'left=$((stop - $(date +%s))); if [ "$left" -lt 300 ]; then echo "EXIT lives-$0-$1 not begun" >> "$A/exits.txt"; exit 0; fi
+              timeout -k 30 "$left" "$W/p-$1" "$0" "$2" "$3" "$W/fx-$0-$1" > "$A/lives/$0-$1.txt" 2> "$A/lives/$0-$1.err"; echo "EXIT lives-$0-$1 $?" >> "$A/exits.txt"; rm -rf "$W/fx-$0-$1"'
+          say "lives 0"
+          # The untouched gate, merge by merge.
+          for s in b06 b30 tried; do
+            if (( SECONDS > all - 3000 )); then say "gate-$s not begun"; continue; fi
+            build $s; cd "$W/$s/kernel"
+            timeout $(( all > SECONDS + 260 ? all - SECONDS - 200 : 60 )) "$W/p-$s" consistency --household --household-runs 10 --threads "$many" --json "$A/gate-$s.json" > "$A/gate-$s.txt" 2>&1; say "gate-$s $?"
+          done
+          cat > "$W/rule.py" <<'EOS'
+          import json, statistics as st, sys
+          A = sys.argv[1]; M = st.fmean
+          ROWS = dict(people=.03, work=.10, leisure=.03, sleep=.03, walking=.09, food=.04, harvest=.04, materials=.14, roofed=.10, gini=.08)
+          N = list(ROWS); W, O = "with", "without"; bad = set()
+          def read(i, s):
+           try: t, *R, z = [json.loads(x) for x in open(f"{A}/lives/{i}-{s}.txt")]; z["done"]
+           except (OSError, ValueError, KeyError): return None
+           H = [r for r in R if r["household"]]
+           if any(r["failures"] for r in R): bad.add((i, s)); print(f"  {i} {s} FAILS ITS CHECKS:", *[r["failures"] for r in R if r["failures"]][:2])
+           return None if len(H) < 3 or (i, s) in bad else dict(t=t, D=[r for r in R if not r["household"]], H=H)
+          L = {(i, s): read(i, s) for i in range(34) for s in (O, W, "old")}
+          mean = lambda rs, k: M(r["values"][k] for r in rs)
+          def off(i, s, k):
+           d = mean(L[i, O if s == W else s]["D"], k); return (mean(L[i, s]["H"], k) - d) / max(abs(d), 1e-9)
+          def about(x): return M(x), st.stdev(x) / len(x) ** .5
+          def say(n, w, t): print(f"LINE {n}: {w}. {t}")
+          new = [i for i in range(2, 34) if L[i, O] and L[i, W]]
+          T = dict(valley=[i for i in new if i % 2 < 1], coast=[i for i in new if i % 2]); old = [i for i in range(3, 34, 2) if L[i, "old"]]
+          print("off the minute's; deaths a life, hours tried and counted a day (minute; household)")
+          for (i, s), x in L.items():
+           if s == "old" and i % 2 < 1: continue
+           if not x or not L[i, O]: print(f"  {i} {s}: not read"); continue
+           for q in x["D"] + x["H"]: q["died"] = len(q["deaths"])
+           print(f"  {i} {x['t']['place']} {s}: {x['t']['people']} people, {len(x['H'])} lives, gini {off(i,s,9):+.1%} leisure {off(i,s,2):+.1%}", *(f"{k} {M(r[k] for r in x['D']):.2f}; {M(r[k] for r in x['H']):.2f}" for k in ("died", "try_h", "counted_h")))
+          V = [(L[0, s] or {}).get(k, []) for s, k in ((W, "H"), (O, "H"), (O, "D"))]
+          for n, rs in zip((W, O, "minute"), V):
+           for r in rs: print(f"  valley {n} {r['stream']}: people {r['values'][0]:.0f} gini {r['values'][9]:.3f} born {r['births']} left {r['left']} died", *(f"{d['who']}, household {d['household']}, aged {d['age']:.1f}, day {d['day']}, {d['cause']};" for d in r["deaths"]), "homes", r["homes"])
+          why = []
+          for i, s, want in (0, O, [.112, .110, .111]), (0, W, [.132, .139, .132]), (1, O, [.132, .134, .123]), (1, W, [.136, .148, .140]):
+           got = L[i, s] and [round(r["values"][9], 3) for r in L[i, s]["H"][:3]]
+           if got != want: why.append(f"gate fixture {i+1} {s} gave {got}, not {want}")
+          for i in range(34):
+           if L[i, O] and L[i, W] and any(a["values"] != b["values"] for a, b in zip(L[i, O]["D"], L[i, W]["D"])): why.append(f"fixture {i}: the minute's lives differ")
+          why += [f"only {len(v)} new {t} villages, 12 wanted" for t, v in T.items() if len(v) < 12]
+          say(0, "NOT READ" if why else "READ", "; ".join(why) or f"{len(new)} new villages")
+          if why: print("VERDICT: NOT READ. The mend stays held, the release is not cleared."); sys.exit()
+          w, o = ([off(i, s, 9) for i in new] for s in (W, O)); m, e = about([a - b for a, b in zip(w, o)])
+          one = ("PAST" if abs(M(w)) > abs(M(o)) else "NEARER") if m >= .04 and m > 2 * e else "NOT LESS EVEN" if m + 2 * e < .08 else "NOT SHOWN"
+          say(1, dict(PAST="LESS EVEN, FURTHER FROM THE MINUTE'S", NEARER="LESS EVEN, NEARER THE MINUTE'S").get(one, one), f"inequality moves by {m:+.1%} of the minute's, standard error {e:.1%}; off the minute's {M(o):+.1%} without, {M(w):+.1%} with")
+          dead = lambda rs, p, x=True: [r for r in rs if any(d["who"] == p for d in r["deaths"]) == x]
+          more = lambda p: len(dead(V[0], p)) / len(V[0]) - len(dead(V[1], p)) / len(V[1])
+          p = max(sorted({d["who"] for rs in V for r in rs for d in r["deaths"]}), key=more, default=None); two, told = "NOT SHOWN", "no death goes with the mend"
+          if p and more(p) >= .5:
+           a, b, c, d = dead(V[0], p), dead(V[1], p, False), dead(V[2], p), dead(V[2], p, False)
+           told = f"{p} died in {len(a)} of {len(V[0])} with, {len(V[1])-len(b)} of {len(V[1])} without, {len(c)} of {len(V[2])} by the minute"
+           if min(len(b), len(c) - 1, len(d) - 1) > 0:
+            g = [mean(x, 9) for x in (c, d, a, b)]; told += "; gini by the minute dead {:.3f}, alive {:.3f}; with, dead {:.3f}; without, alive {:.3f}".format(*g)
+            if g[0] >= 1.08 * g[1] and abs(g[2] / g[0] - 1) <= .08 and abs(g[3] / g[1] - 1) <= .08: two = "ONE DEATH"
+          say(2, two, told)
+          w, o = ([M(r["died"] for r in L[i, s]["H"]) for i in new] for s in (W, O)); m, e = about([a - b for a, b in zip(w, o)]); up = sum(w) / max(sum(o), 1e-9) - 1
+          three = "MORE DIE" if up > .2 and m > 2 * e else "NOT SEEN" if up <= .1 and 2 * e <= .2 * M(o) else "NOT SHOWN"
+          say(3, three, f"deaths a life, summed, {sum(o):.1f} to {sum(w):.1f} ({up:+.0%}); a village {m:+.2f}, standard error {e:.2f}")
+          R = {(t, s): {n: about([off(i, s, k) for i in v]) for k, n in enumerate(N)} for t, v, s in [(t, v, s) for t, v in T.items() for s in (O, W)] + [("coast", old, "old")] * (len(old) > 1)}
+          for q, r in R.items(): print(" ", *q, *(f"{n} {x:+.1%} ({y:.1%}){' OUT' * (abs(x) > ROWS[n])}," for n, (x, y) in r.items()))
+          out = lambda s: [f"{t} {n}" for t in T for n, x in R[t, s].items() if abs(x[0]) > ROWS[n]]
+          left = [x for x in out(W) if x not in out(O)]; say(4, "ROWS LEAVE" if left else "NO ROW LEAVES", ", ".join(left))
+          def coast(s):
+           q = [(abs(R["coast", s][n][0]), 2 * R["coast", s][n][1], ROWS[n]) for n in ("gini", "leisure")] if ("coast", s) in R else []
+           return "NOT READ" if not q else "OUT" if any(x > t for x, _, t in q) else "INSIDE" if all(x + y < t for x, y, t in q) else "NOT SHOWN"
+          say(5, coast(O), f"gini and leisure on new coasts without the mend; with it {coast(W)}")
+          say(6, coast("old"), f"the same at the older head, {len(old)} coasts")
+          for s in "b06", "b30", "tried":
+           try: C = [c for c in json.load(open(f"{A}/gate-{s}.json"))["comparisons"] if c["fixture"] == 1 and c["aggregate"] in ("gini", "leisure")]
+           except (OSError, ValueError): C = []
+           print(f"  the gate's own coast at {s}:", *(f"{c['aggregate']} {c['difference']:+.1%}{' OUT' * (not c['pass'])}" for c in C))
+          s = O
+          if one == "PAST" or three == "MORE DIE" or left: v = "THE MEND IS TAKEN OUT"
+          elif one != "NOT SHOWN" and (two, three) == ("ONE DEATH", "NOT SEEN") and all((i, O) in bad for i, s in bad if s == W): v, s = "THE MEND STAYS", W
+          else: v = "THE MEND IS NOT CLEARED, it stays held"
+          if out(s) or coast(s) != "INSIDE" or s in [t for _, t in bad]: v += f"; {s} it SOMETHING ELSE IS AT FAULT or not cleared ({', '.join(out(s)) or 'the coast, or failed checks'}): the release is not promoted"
+          print("VERDICT:", v)
+          EOS
+          echo "=== THE RULE, LINE BY LINE"; timeout 150 python3 -I "$W/rule.py" "$A" > "$A/rule.txt" 2>&1; say "rule $?"
+          cat "$A/exits.txt"; sort "$A"/lives/*.err | uniq -c | head -20; cat "$A/rule.txt"
+          cd "$RUNNER_TEMP"; for s in "${!at[@]}"; do git -C "$GITHUB_WORKSPACE" worktree remove --force "$W/$s" 2> /dev/null; done; rm -rf "$W"; echo "$SECONDS s in all"
+          for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -142,6 +324,9 @@ jobs:
             ${{ runner.temp }}/consistency.json
             ${{ runner.temp }}/notables.json
             ${{ runner.temp }}/dashboard.json
+            ${{ runner.temp }}/saves
+            ${{ runner.temp }}/arc
+            ${{ runner.temp }}/year.txt
           if-no-files-found: ignore
           retention-days: 14
   # A milestone demo's long run (M10 slice EL; M11d), dispatched by the owner: the example's record is

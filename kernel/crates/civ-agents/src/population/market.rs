@@ -1497,8 +1497,9 @@ impl Population {
                 if !taken.still_wanted_with(paid, mp.accept_want) {
                     continue;
                 }
-                // A tool is paid whole or worn, not in splinters: at least half a tool.
-                if goods[p].tool.is_some() && price * unit < MIN_OFFER_TOOL {
+                // A tool is paid whole or worn, not in splinters: at least half a tool, in the load
+                // it goes in.
+                if goods[p].tool.is_some() && paid < MIN_OFFER_TOOL {
                     continue;
                 }
                 let row = Offer {

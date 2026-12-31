@@ -1332,10 +1332,13 @@ fn picking_to_sell_counts_its_hours_and_walk_and_a_heap_too_far_off_is_left() {
     a_brickmaker_with_clay(&mut sim, buyer, 3000.0);
     // It has food to spare, beyond the year's it keeps, to pay with: the seller has firewood for
     // weeks, keeps three days of it and takes no more.
-    let provisions = good(&sim, "core:good/provisions");
-    give(&mut sim, buyer, provisions, 4000.0);
-    let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, buyer));
-    assert!(keep[provisions] < 3000.0, "it has food to pay with");
+    let can_pay = |sim: &mut Sim, buyer: PermanentId| {
+        let provisions = good(sim, "core:good/provisions");
+        give(sim, buyer, provisions, 4000.0);
+        let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, buyer));
+        assert!(keep[provisions] < 3000.0, "it has food to pay with");
+    };
+    can_pay(&mut sim, buyer);
     sim.with_ctx_for_tests(|pop, ctx| pop.review_offers_for_tests(ctx, buyer));
     let worth = unmet(&sim, ash).1.expect("the brickmaker's want");
     // The seller's heap was carried off under a law clearing middens, `metres` east of home.
@@ -1437,9 +1440,10 @@ fn picking_to_sell_counts_its_hours_and_walk_and_a_heap_too_far_off_is_left() {
     );
     assert!(sold, "and the ash was sold");
     // With the heap carried so far off that the walk takes what the buyer would give, it is
-    // left where it lies.
+    // left where it lies: by a seller whose buyer could pay as before, so only the walk differs.
     let (mut sim, seller, buyer, _) = a_heap_of_ash();
     a_brickmaker_with_clay(&mut sim, buyer, 3000.0);
+    can_pay(&mut sim, buyer);
     sim.with_ctx_for_tests(|pop, ctx| pop.review_offers_for_tests(ctx, buyer));
     let worth = unmet(&sim, ash).1.expect("the brickmaker's want");
     let (kg, total) = lying(&sim);

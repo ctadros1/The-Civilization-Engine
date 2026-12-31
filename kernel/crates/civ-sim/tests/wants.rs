@@ -761,7 +761,8 @@ fn a_seller_short_of_much_posts_every_term_of_one_load_it_did_before() {
 /// weaver short of food who has the tools they keep, and no more, asks for a garment no more of any
 /// tool than leaves them at twice that, and takes grain for it; before, they asked for a score of
 /// sickles, and for nothing to eat (plan §9, "What is asked for in payment is worth its price to the
-/// seller"). A thing that costs a tool or so is sold for one as it was.
+/// seller"). A thing that costs a tool or so is sold for one as it was. Whatever they sell, a price
+/// in a tool is as many of it as are worth the ask to them, each worth less than the one before.
 #[test]
 fn a_family_asks_for_no_more_of_a_tool_than_it_would_still_want() {
     let goods = &content().catalog.goods;
@@ -775,17 +776,34 @@ fn a_family_asks_for_no_more_of_a_tool_than_it_would_still_want() {
         .map(|g| (g, keep[g]))
         .collect();
     set(&mut sim, h, &kept);
-    let offered = [(good(GARMENT), 3.0), (good("core:good/hoe"), 3.0)];
-    let (keep, rows) = sim.with_ctx_for_tests(|pop, ctx| {
+    // The garment, a hoe, and every other tool, so that some cost what one tool more is worth and
+    // some what several are.
+    let hoe = good("core:good/hoe");
+    let mut offered = vec![(good(GARMENT), 3.0), (hoe, 3.0)];
+    offered.extend(kept.iter().map(|x| (x.0, 3.0)).filter(|x| x.0 != hoe));
+    let (keep, rows, takes) = sim.with_ctx_for_tests(|pop, ctx| {
         (
             pop.keep_for_tests(ctx, h),
             pop.terms_for_tests(ctx, h, &offered),
+            pop.takes_for_tests(ctx, h),
         )
     });
     let of = |g: usize| rows.iter().filter(move |o| usize::from(o.good) == g);
     let tool = |o: &&Offer| goods[usize::from(o.payment)].tool.is_some();
+    let mut dearer = 0;
     for o in rows.iter().filter(tool) {
         let p = usize::from(o.payment);
+        // They hold what they keep, so the next is worth its whole, and one after `x` more as
+        // much less as they then hold more than they keep: summed a little at a time.
+        let next = takes.iter().find(|t| t.0 == p).expect("they take it").1;
+        let (price, parts) = (f64::from(o.price), 10_000);
+        let part = price / f64::from(parts);
+        let worth: f64 = (0..parts)
+            .map(|i| next * keep[p] / (keep[p] + (f64::from(i) + 0.5) * part) * part)
+            .sum();
+        let ask = f64::from(o.ask_h);
+        assert!((worth / ask - 1.0).abs() < 1e-4, "{worth} h paid for {ask}");
+        dearer += u32::from(price > 1.2 * ask / next);
         let after = held(&sim, h, p) + f64::from(o.price);
         let (name, of_it) = (&goods[p].id, &goods[usize::from(o.good)].id);
         assert!(
@@ -795,6 +813,7 @@ fn a_family_asks_for_no_more_of_a_tool_than_it_would_still_want() {
             keep[p]
         );
     }
+    assert!(dearer > 0, "nothing costs more than the first is worth");
     let garment: Vec<&Offer> = of(offered[0].0).collect();
     let to_eat = |o: &&&Offer| goods[usize::from(o.payment)].kcal_per_kg > 0.0;
     assert!(garment.iter().any(|o| to_eat(&o)), "{garment:?}");

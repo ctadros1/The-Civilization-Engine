@@ -357,6 +357,160 @@ fn a_tool_is_sold_for_more_pieces_of_coin_than_a_person_carries_kilograms() {
     }
 }
 
+/// What is taken to be passed on is worth as much to its taker however much of it there is, so its
+/// price is no more than the first of it says (plan §9, "What is asked for in payment is worth its price to the seller"):
+/// copper that has bought its holder something, though it is no settlement's money and they have
+/// what they keep of it.
+#[test]
+fn what_is_taken_to_pass_on_is_worth_as_much_however_much_there_is() {
+    let mut sim = world(3);
+    sim.advance_minutes(DAY).expect("advances");
+    let (other, spender, settlement) = pair(&sim);
+    let copper = good(&sim, "core:good/copper");
+    let goods = sim.rules().catalog.goods.clone();
+    bought_with_copper(&mut sim, spender, other, settlement);
+    sim.with_ctx_for_tests(|pop, ctx| pop.money_day_for_tests(ctx));
+    let money = sim
+        .people()
+        .money_of(Some(settlement), &sim.rules().people.market);
+    assert_ne!(
+        money,
+        Some(copper),
+        "one purchase makes no money of a place"
+    );
+    let keeps = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, spender))[copper];
+    assert!(keeps > 0.0);
+    set(&mut sim, spender, &[(copper, keeps)]);
+    let wares: Vec<(usize, f64)> = (0..goods.len())
+        .filter(|&g| g != copper && goods[g].tool.as_ref().is_some_and(|t| !t.fixed))
+        .map(|g| (g, 1.0))
+        .collect();
+    let (takes, rows) = sim.with_ctx_for_tests(|pop, ctx| {
+        (
+            pop.takes_for_tests(ctx, spender),
+            pop.terms_for_tests(ctx, spender, &wares),
+        )
+    });
+    let next = takes
+        .iter()
+        .find(|t| t.0 == copper)
+        .expect("it takes copper")
+        .1;
+    let mut most = 0.0_f64;
+    for o in rows.iter().filter(|o| usize::from(o.payment) == copper) {
+        let (price, ask) = (f64::from(o.price), f64::from(o.ask_h));
+        assert!(
+            (price * next / ask - 1.0).abs() < 1e-5,
+            "{price} for {ask} h"
+        );
+        most = most.max(price);
+    }
+    assert!(
+        most > 0.1 * keeps,
+        "{most} kg asked, where it keeps {keeps}"
+    );
+}
+
+/// Household `smith` knows no axe but a copper one, and has none, nor copper to cast it.
+fn short_of_copper(sim: &mut Sim, smith: PermanentId) {
+    let index = |id: &str| sim.rules().catalog.technique_index(id).expect("a craft");
+    let shaping = index("core:technique/stone_shaping");
+    let casting = index("core:technique/copper_smelting");
+    let now = sim.now();
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        if p.household == smith {
+            p.knows.retain(|k| usize::from(k.technique) != shaping);
+            p.learn(casting, 1_000.0, p.id, 1.0, now);
+        }
+    }
+    let none = ["axe", "copper_axe", "iron_axe", "copper"]
+        .map(|g| (good(sim, &format!("core:good/{g}")), 0.0));
+    set(sim, smith, &none);
+    let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, smith))[none[3].0];
+    assert!(keep > 0.0, "copper is kept toward an axe");
+}
+
+/// A load of a payment in tools is what one person carries of them (plan §9, "What is asked for in
+/// payment is worth its price to the seller"): copper is offered for a quern, of which a load is two
+/// thirds; and not for a rotary quern, though its seller lacks one, as a load of it is under the half
+/// of a tool that is a payment at all: before, such terms took a place and nobody could ever meet
+/// them. And who buys copper for hoes, some forty a kilogram, buys what a load of hoes buys.
+#[test]
+fn copper_is_sold_for_no_more_of_a_tool_than_a_person_carries() {
+    let mut sim = world(3);
+    sim.advance_minutes(DAY).expect("advances");
+    let (smith, seller, settlement) = pair(&sim);
+    let [copper, quern, rotary] =
+        ["copper", "quern", "rotary_quern"].map(|g| good(&sim, &format!("core:good/{g}")));
+    bought_with_copper(&mut sim, seller, smith, settlement);
+    sim.with_ctx_for_tests(|pop, ctx| pop.money_day_for_tests(ctx));
+    // The seller has every tool it keeps but a quern of either kind, and makes both.
+    let craft = sim
+        .rules()
+        .catalog
+        .technique_index("core:technique/rotary_quern");
+    let (craft, now) = (craft.expect("a craft"), sim.now());
+    for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+        if p.household == seller {
+            p.learn(craft, 1_000.0, p.id, 1.0, now);
+        }
+    }
+    let keeps = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, seller));
+    let goods = sim.rules().catalog.goods.clone();
+    let mut tools: Vec<(usize, f64)> = (0..goods.len())
+        .filter(|&g| goods[g].tool.is_some() && keeps[g] > 0.0)
+        .map(|g| (g, 2.0 * keeps[g] + 1.0))
+        .collect();
+    tools.extend([(quern, 0.0), (rotary, 0.0), (copper, 0.0)]);
+    set(&mut sim, seller, &tools);
+    let (takes, rows) = sim.with_ctx_for_tests(|pop, ctx| {
+        (
+            pop.takes_for_tests(ctx, seller),
+            pop.terms_for_tests(ctx, seller, &[(copper, 30.0)]),
+        )
+    });
+    for g in [quern, rotary] {
+        assert!(takes.iter().any(|t| t.0 == g), "it lacks a {}", goods[g].id);
+    }
+    let (carry, kg) = (
+        sim.rules().people.household.carry_kg,
+        sim.rules().catalog.piece_kg.clone(),
+    );
+    assert!(carry / kg[quern] > 0.5 && carry / kg[rotary] < 0.5);
+    assert!(
+        rows.iter().all(|o| usize::from(o.payment) != rotary),
+        "{rows:?}"
+    );
+    let of_quern = rows.iter().find(|o| usize::from(o.payment) == quern);
+    let of_quern = of_quern.unwrap_or_else(|| panic!("no terms for a quern: {rows:?}"));
+
+    // The smith, who shapes no stone, puts no worth on a quern, but makes hoes.
+    let hoe = good(&sim, "core:good/hoe");
+    let row = Offer {
+        payment: hoe as u16,
+        price: 40.0,
+        ..*of_quern
+    };
+    short_of_copper(&mut sim, smith);
+    set(&mut sim, smith, &[(hoe, 100.0)]);
+    set(&mut sim, seller, &[(copper, 30.0)]);
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        x.offers.clear();
+        if x.id == seller {
+            x.offers.push(row);
+        }
+    }
+    let deal =
+        sim.with_ctx_for_tests(|pop, ctx| pop.neighbours_deal_for_tests(ctx, smith, Some(seller)));
+    let (g, units, _) = deal.expect("a deal");
+    let (paid, load) = (units * f64::from(row.price), carry / kg[hoe]);
+    assert_eq!(g, copper);
+    assert!(
+        (paid - load).abs() < 1e-6,
+        "{units} kg for {paid} hoes, where a load is {load}"
+    );
+}
+
 /// A material is sold for one load of the payment, for as much as that buys (plan §9, "A payment
 /// is carried, not refused"): copper at some sixty kilograms of grain a kilogram has terms for
 /// grain, and one short of it for an axe buys less than a kilogram of it for a load, in either
@@ -404,23 +558,8 @@ fn a_smith_short_of_metal_buys_less_than_a_kilogram_of_it_for_one_load_of_grain(
 
         set(&mut sim, seller, &[(copper, 30.0)]);
 
-        // The smith knows no axe but a copper one, and has none, nor copper to cast it.
-        let index = |id: &str| sim.rules().catalog.technique_index(id).expect("a craft");
-        let shaping = index("core:technique/stone_shaping");
-        let casting = index("core:technique/copper_smelting");
-        let now = sim.now();
-        for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
-            if p.household == smith {
-                p.knows.retain(|k| usize::from(k.technique) != shaping);
-                p.learn(casting, 1_000.0, p.id, 1.0, now);
-            }
-        }
-        let axes =
-            ["axe", "copper_axe", "iron_axe"].map(|g| (good(&sim, &format!("core:good/{g}")), 0.0));
-        set(&mut sim, smith, &axes);
-        set(&mut sim, smith, &[(copper, 0.0), (grain, 5_000.0)]);
-        let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, smith))[copper];
-        assert!(keep > 0.0, "copper is kept toward an axe");
+        short_of_copper(&mut sim, smith);
+        set(&mut sim, smith, &[(grain, 5_000.0)]);
 
         // The seller's one offer, put up again each morning: what it reviews is not the matter.
         let put_up = |sim: &mut Sim| {

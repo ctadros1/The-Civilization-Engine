@@ -87,16 +87,14 @@ fn live_dry(sim: &mut Sim, minutes: i64) {
 /// covers it (ADR-0027 §3), and one with less ground than this it refuses.
 fn could_repay(sim: &Sim, x: &Household) -> bool {
     let (rules, day) = (sim.rules(), sim.now().day_index());
-    let crop = &rules.catalog.crops[0];
+    let crops = farm::Crops::of(&rules.catalog, &rules.people).expect("a grain to live by");
     let fields = || {
         let all = sim.land().fields.iter();
         all.filter(|f| f.holder.household() == Some(x.id))
     };
-    let ha: f64 = fields().map(|f| f.area_ha()).sum();
-    let harvest = (farm::expected_yield_kg_ha(fields(), crop, day) - crop.seed_kg_per_ha) * ha;
+    let harvest = farm::expected_harvest_kcal(&crops, fields(), day);
     let kcal_day = x.members.len() as f64 * rules.people.household.daily_kcal_per_person;
-    let eaten = kcal_day / rules.catalog.goods[crop.good].kcal_per_kg
-        * farm::days_to_harvest(crop, fields(), day);
+    let eaten = kcal_day * farm::days_to_harvest(&crops, fields(), day);
     harvest >= eaten
 }
 

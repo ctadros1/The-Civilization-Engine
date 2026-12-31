@@ -3346,6 +3346,9 @@ fn decode_polities(
         if versions.last().map(|v| v.body) != Some(body) {
             return Err(bad(format!("polity {id}'s custom is not its last version")));
         }
+        // What a law laid down outlives it: the plan it made, the sites it chose. The law may have
+        // ended long ago and stand among the old ones since a yearly sweep (schema 241).
+        let known = |law: PermanentId| laws.iter().chain(&old_laws).any(|l| l.id == law);
         // The places its laws claim (schema 62); before, none.
         let mut claimed = Vec::new();
         for c in p.claimed().iter().flatten() {
@@ -3360,7 +3363,7 @@ fn decode_polities(
                     c.law()
                 )));
             };
-            if !laws.iter().any(|l| l.id == law) {
+            if !known(law) {
                 return Err(bad(format!(
                     "polity {id} claims a place by a missing law {law}"
                 )));
@@ -3372,7 +3375,7 @@ fn decode_polities(
         let mut sites = Vec::new();
         for c in p.sites().iter().flatten() {
             let law = PermanentId::from_raw(c.law())
-                .filter(|law| laws.iter().any(|l| l.id == *law))
+                .filter(|&law| known(law))
                 .ok_or_else(|| {
                     bad(format!(
                         "polity {id} names a crossing site by a missing law {}",
@@ -3406,7 +3409,7 @@ fn decode_polities(
                     c.law()
                 )));
             };
-            if !laws.iter().any(|l| l.id == law) {
+            if !known(law) {
                 return Err(bad(format!(
                     "polity {id} closes a source by a missing law {law}"
                 )));
@@ -3418,7 +3421,7 @@ fn decode_polities(
         let mut wells = Vec::new();
         for c in p.wells().iter().flatten() {
             let law = PermanentId::from_raw(c.law())
-                .filter(|law| laws.iter().any(|l| l.id == *law))
+                .filter(|&law| known(law))
                 .ok_or_else(|| {
                     bad(format!(
                         "polity {id} names a well's site by a missing law {}",
@@ -3448,7 +3451,7 @@ fn decode_polities(
         // 102); before, none. A site of a missing law, or a share out of order, refuses the save.
         let law_of = |raw: u64, what: &str| {
             PermanentId::from_raw(raw)
-                .filter(|law| laws.iter().any(|l| l.id == *law))
+                .filter(|&law| known(law))
                 .ok_or_else(|| bad(format!("polity {id} names {what} by a missing law {raw}")))
         };
         let mut banks = Vec::new();
@@ -3831,6 +3834,7 @@ fn decode_polities(
             // the index saved is that of the content it was saved with.
             let program = laws
                 .iter()
+                .chain(&old_laws)
                 .find(|l| l.id == law)
                 .and_then(|l| rules.catalog.policies.get(usize::from(l.policy)))
                 .and_then(|d| d.raise)

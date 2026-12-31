@@ -1157,11 +1157,10 @@ fn salvage_is_picked_to_sell_when_a_buyer_wants_it_and_not_when_nobody_does() {
         "worth picking to sell"
     );
     // Lived on, the seller picks ash out of its own heap, offers it at its review and the
-    // brickmaker buys it, within as many days as the other scenes of this sale are given: it is
-    // on offer from the fifth, and is the brickmaker's best purchase for days before it is bought.
+    // brickmaker buys it.
     let mut picked = false;
     let mut sold = None;
-    for _ in 0..16 * 24 {
+    for _ in 0..10 * 24 {
         sim.advance_minutes(60).expect("advances");
         picked |= ash_carried_by(&sim, seller) > 0.0 || ash_held(&sim, seller) > 0.0;
         let s = sim.people().polities[0].settlement;
@@ -1194,9 +1193,29 @@ fn live_until_sold(
     each: &mut dyn FnMut(&mut Sim),
 ) -> bool {
     let ash = good(sim, "core:good/ash");
+    let goods = sim.rules().catalog.goods.clone();
+    let name = |g: usize| goods[g].id.rsplit('/').next().unwrap_or_default();
+    let mut said = String::new();
     for _ in 0..days * 24 {
         sim.advance_minutes(60).expect("advances");
         each(sim);
+        // What is offered of it, and what the buyer would go for first, said when it changes.
+        let best = sim.with_ctx_for_tests(|pop, ctx| pop.purchase_for_tests(ctx, buyer, 5.0, 0.0));
+        let row = |o: &civ_agents::market::Offer| {
+            format!("{:.3} {}", o.price, name(usize::from(o.payment)))
+        };
+        let offers = &sim.people().household(seller).expect("there").offers;
+        let of_it = offers.iter().filter(|o| usize::from(o.good) == ash);
+        let now = format!(
+            "{:.1} kg of ash held, for {:?}; the buyer would first buy {:?}",
+            ash_held(sim, seller),
+            of_it.map(row).collect::<Vec<_>>(),
+            best.map(|b| name(b.0)),
+        );
+        if now != said {
+            eprintln!("day {}: {now}", sim.now().day_index());
+            said = now;
+        }
         let s = sim.people().polities[0].settlement;
         if sim.people().market(s).is_some_and(|m| {
             m.recent
@@ -1311,6 +1330,12 @@ fn picking_to_sell_counts_its_hours_and_walk_and_a_heap_too_far_off_is_left() {
         .expect("picking ash");
     let max_walk = f64::from(sim.rules().catalog.activities[pick_def].max_walk_minutes);
     a_brickmaker_with_clay(&mut sim, buyer, 3000.0);
+    // It has food to spare, beyond the year's it keeps, to pay with: the seller has firewood for
+    // weeks, keeps three days of it and takes no more.
+    let provisions = good(&sim, "core:good/provisions");
+    give(&mut sim, buyer, provisions, 4000.0);
+    let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, buyer));
+    assert!(keep[provisions] < 3000.0, "it has food to pay with");
     sim.with_ctx_for_tests(|pop, ctx| pop.review_offers_for_tests(ctx, buyer));
     let worth = unmet(&sim, ash).1.expect("the brickmaker's want");
     // The seller's heap was carried off under a law clearing middens, `metres` east of home.

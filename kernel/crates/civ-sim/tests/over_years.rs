@@ -462,8 +462,8 @@ fn a_household_resolved_day_builds_it_for_its_years_too() {
     assert!(built(600.0) > 0.0);
 }
 
-/// Takes away all that household `h` has and none of it eats, then has it hold `kept` kilograms of
-/// grain beyond what it keeps, and of flint, which it does not use, `flint` beyond what it keeps.
+/// Takes away all that household `h` has and none of it eats, then has it hold `grain` kilograms of
+/// grain beyond what it keeps, and of flint, of which it keeps little, `flint` beyond what it keeps.
 fn purse(sim: &mut Sim, h: PermanentId, grain: f64, flint: f64) {
     for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
         if x.id == h {
@@ -487,14 +487,19 @@ fn purse(sim: &mut Sim, h: PermanentId, grain: f64, flint: f64) {
 /// iron of its own; a neighbour with 200 kg of iron that asks `price` kilograms of flint for one.
 /// The buyer, one of its people and the seller.
 fn iron_for_flint(sim: &mut Sim, price: f32) -> (PermanentId, PermanentId, PermanentId) {
+    for_flint(sim, "iron", price)
+}
+
+/// As [`iron_for_flint`], what the dynamo is made of and the neighbour offers being good `id`.
+fn for_flint(sim: &mut Sim, id: &str, price: f32) -> (PermanentId, PermanentId, PermanentId) {
     let (h, who) = a_house(sim, &["dynamo"]);
     give_fall(sim, h, 2.0);
     costs(sim, "dynamo", 100.0);
-    let (dynamo, iron) = (good("dynamo"), good("iron"));
+    let (dynamo, of) = (good("dynamo"), good(id));
     let rules = sim.rules_mut_for_tests().expect("rules of its own");
     for r in &mut rules.catalog.recipes {
         if r.outputs.first().is_some_and(|o| o.0 == dynamo) {
-            r.inputs = vec![(iron, 40.0)];
+            r.inputs = vec![(of, 40.0)];
         }
     }
     let home = sim.people().household(h).expect("a home").settlement;
@@ -504,9 +509,9 @@ fn iron_for_flint(sim: &mut Sim, price: f32) -> (PermanentId, PermanentId, Perma
         x.offers.clear();
         if x.id != h && x.settlement == home && !x.members.is_empty() && seller.is_none() {
             seller = Some(x.id);
-            x.stores[iron] = 200.0;
+            x.stores[of] = 200.0;
             x.offers = vec![Offer {
-                good: iron as u16,
+                good: of as u16,
                 payment: good("toolstone") as u16,
                 price,
                 units: 200.0,
@@ -598,6 +603,52 @@ fn half_a_kilogram_is_bought_only_where_half_a_kilogram_is_all_that_is_short() {
     let asked = asks_for_iron(&mut sim, h);
     assert!(asked > 0.0 && asked < 1.0, "{asked} kg asked for");
     assert_eq!(would_buy(&mut sim, h, seller), 0.0, "of forty");
+}
+
+/// Where a kilogram costs more than one person carries, a load of payment buys what it buys: what it
+/// has enough for without the machine's order it has enough for with it.
+#[test]
+fn where_a_kilogram_costs_more_than_one_carries_a_whole_load_of_payment_is_enough() {
+    let mut sim = world();
+    let (h, who, seller) = iron_for_flint(&mut sim, 30.0);
+    let carry = sim.rules().people.household.carry_kg;
+    // Flint for a load and a little more, less than a kilogram of iron costs.
+    purse(&mut sim, h, 5_000.0, carry + 5.0);
+    let kept = holds(&sim, h, "toolstone") - carry - 5.0;
+    let some = would_buy(&mut sim, h, seller);
+    assert!((some - carry / 30.0).abs() < 1e-4, "{some} kg");
+    sim.with_ctx_for_tests(|pop, ctx| pop.buy_at_door_for_tests(ctx, h, seller, who));
+    let left = holds(&sim, h, "toolstone") - kept;
+    assert!((left - 5.0).abs() < 1e-4, "{left} kg of flint left");
+    // Less than a load of payment is a crumb, as elsewhere.
+    assert_eq!(would_buy(&mut sim, h, seller), 0.0);
+}
+
+/// Ore, which is dug and not made: an order cut to the purse at what the machine is worth is no
+/// bound under a kilogram on what the purse buys at the price asked.
+#[test]
+fn one_whose_order_its_purse_cuts_to_a_crumb_buys_a_kilogram_where_it_can_pay_for_one() {
+    let mut sim = world();
+    let (h, _, seller) = for_flint(&mut sim, "copper_ore", 2.0);
+    let ore = good("copper_ore");
+    let asked = |sim: &mut Sim| {
+        let asks = sim.with_ctx_for_tests(|pop, ctx| pop.asks_for_tests(ctx, h));
+        asks.iter().filter(|a| a.0 == ore).map(|a| a.1).sum::<f64>()
+    };
+    let buys = |sim: &mut Sim| {
+        sim.with_ctx_for_tests(|pop, ctx| pop.neighbours_deal_for_tests(ctx, h, Some(seller)))
+            .map_or(0.0, |d| d.1)
+    };
+    purse(&mut sim, h, 5_000.0, 10.0);
+    let kg = asked(&mut sim);
+    assert!((kg - 40.0).abs() < 1e-6, "{kg} kg asked for");
+    let five = buys(&mut sim);
+    assert!((five - 5.0).abs() < 1e-4, "{five} kg");
+    purse(&mut sim, h, 0.0, 6.0);
+    let kg = asked(&mut sim);
+    assert!(kg > 0.0 && kg < 1.0, "{kg} kg asked for");
+    let one = buys(&mut sim);
+    assert!((one - 1.0).abs() < 1e-4, "{one} kg");
 }
 
 #[test]

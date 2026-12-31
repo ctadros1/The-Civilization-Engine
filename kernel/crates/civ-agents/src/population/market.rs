@@ -1871,11 +1871,18 @@ impl Population {
         // Units of what it asks for, up to `units`, that what it holds of payment `p` beyond its keep
         // buys at `price`: none where that is under a kilogram, not worth the settling, unless all it
         // is short of, `short`, is less. What its purse alone makes small is no small want: else one
-        // with little to spare would be at a door for every crumb it could pay for.
+        // with little to spare would be at a door for every crumb it could pay for. Where a kilogram
+        // costs more than one person can bring there, the load of payment is enough.
         let as_paid = |short: f64, units: f64, p: usize, price: f64| {
+            let price = price.max(1e-9);
             let spare = held(p) - holding.keep.get(p).copied().unwrap_or(0.0);
-            let units = units.min(spare.max(0.0) / price.max(1e-9));
-            if units < short.min(1.0) - 1e-9 {
+            let units = units.min(spare.max(0.0) / price);
+            let load = if goods[p].tool.is_none() {
+                params.household.carry_kg / price
+            } else {
+                f64::INFINITY
+            };
+            if units < short.min(1.0).min(load) - 1e-9 {
                 0.0
             } else {
                 units
@@ -2008,7 +2015,10 @@ impl Population {
                     // What it asked for toward a machine, dug, gathered or made by others: a load
                     // of it at most, as much as what it holds of the payment beyond its keep buys,
                     // and worth what it brings over the machine's life (slice B08; ADR-0048 §8).
-                    let units = a.kg.min(params.household.carry_kg).min(f64::from(o.units));
+                    // An order its purse cuts to less than a kilogram, at the most it would give, is no
+                    // bound under one: at the price asked it may well pay for that.
+                    let kg = a.kg.max(1.0).min(a.short_kg);
+                    let units = kg.min(params.household.carry_kg).min(f64::from(o.units));
                     let units = as_paid(a.short_kg, units, p, f64::from(o.price));
                     if units <= 1e-6 {
                         continue;

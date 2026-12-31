@@ -85,7 +85,9 @@ No save, wire or content number: everything is worked out when asked.
 - What is asked for toward a machine, worked metal too, is bought as far as what the household holds of
   the payment beyond its keep will buy, a load at most and from a kilogram up; less than a kilogram only
   where less is all it is short of (the owner's decision, 2026-12-31; until then worked metal was bought
-  by the whole load or not at all, and the first trial, homelab run 52862959774, was lived so). Worked
+  by the whole load or not at all, and the first trial, homelab run 52862959774, was lived so), or where
+  a kilogram costs more than one person can carry there, and then for a full load of payment. What is
+  dug, gathered or burnt is bought no further than its order, or a kilogram where that is less. Worked
   metal wanted for no machine worth asking toward is bought by the whole load, or all that is short, as
   before.
 - Forbidden: a rule for a named machine, and a worth credited to one household for what another saves.

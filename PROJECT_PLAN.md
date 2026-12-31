@@ -14688,6 +14688,13 @@ an election in which more than 50 stand.
   the household can pay. One whose flint was all it had to pay with, enough for half a kilogram, had
   therefore ordered less than that, and would have gone to a door for it: the kilogram never held for
   the poor, for whom it was meant. It is now set against what is short.
+- **Two faults more, found on a second reading and mended.** *A load of payment:* one person brings 20 kg
+  of payment at most, so where a kilogram of iron costs more than that (grain, for a dear metal) every
+  purchase is of less than a kilogram, with this rule and before it. One who could fill that load but not
+  pay for a whole kilogram bought before and was refused by the least; a full load of payment is now
+  enough. *A cut order:* an order is cut to the purse at the *most* the household would give; for what is
+  dug or gathered the purchase was bounded by it, so one whose order came to under a kilogram bought
+  nothing although at the price asked it could pay for three. It now buys a kilogram.
 - **Can a smith be sold out of the iron for his own work?** *Not by many small purchases, in a scene:*
   a smith who holds 18 kg more than he keeps for a dynamo of his own was bought from by the kilogram and
   a half until he would sell no more, and still had all he keeps. An offer is what he holds beyond his keep,
@@ -21143,5 +21150,5 @@ One line each. Don't re-litigate without a reason written next to the entry.
   16. **What the way to metal still needs is a slice of its own, B30 "Doors to metal", and is not built here.** *Reason:* the reading of an ordinary village (§7) shows the quern and the frame tried at and nothing past pots; this slice had grown past its size, and the first batch waits for B05 in any case.
 - **Metal toward a machine is bought as far as one can pay (2026-12-31; breadth-first slice B08; ADR-0048; §7, "slice B08"):** Decided by the owner, asked whether the metal-buying change should be committed and its tests written: yes. A household that asks toward a machine buys as much worked metal as what it holds of the payment beyond its keep will buy, from a kilogram up, or less where that is all it is short of; before, a whole load or nothing. *Reason:* its order says what it could pay for, and whoever answers an order should find a buyer. **With it:**
   1. **The trial that came out NO-GO (homelab run 52862959774) was lived without this rule; a second trial will be lived with it, and its go and no-go stay as written.** *Reason:* a rule moved after a reading says nothing.
-  2. **`NUDGE:` the least bought is 1 kg.** A guess, the least a purchase of food already had. *Reason:* a crumb is not worth the settling. It is set against what the machine is short of and not against the order, which is cut to the purse (decided by Claude when the scenes were written: as first written, the least never held for one with little to pay with).
+  2. **`NUDGE:` the least bought is 1 kg.** A guess, the least a purchase of food already had. *Reason:* a crumb is not worth the settling. It is set against what the machine is short of and not against the order, which is cut to the purse (decided by Claude when the scenes were written: as first written, the least never held for one with little to pay with). Where a kilogram costs more than the 20 kg of payment one person carries, a full load of payment is enough, as it was before; and an order cut below a kilogram does not hold its household under one (decided by Claude on the second reading).
   3. **Metal wanted for no machine worth asking toward goes on being bought by the whole load.** *Reason:* the owner's decision is for what is asked toward a machine.

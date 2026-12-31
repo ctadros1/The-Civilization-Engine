@@ -14766,6 +14766,18 @@ own world, are the hours below.
   nothing turns it, when a household thinks of founding or moving. A fixed machine walks with its household.
   What a household giving up can carry is reckoned in units taken as kilograms, so .418 of a dynamo weighs
   0.4 kg there and is kept first. A workshop's own stock is left behind, booked, when its household moves.
+- **Buying the metal by the kilogram** is a change of its own, on another branch, and nothing of it is here.
+  This trail does not reach it: in none of the months was iron or copper bought toward a machine, and those of
+  Sedgehollow who know any of the craft held 0 to 8 kg of iron between them at every year's end, against the
+  193 to 201 kg one of them kept a place for. There was none to buy.
+- **Checks.** Clippy (`-D warnings`) and the lib tests of civ-agents (421) and civ-sim (41); 481 scenes in the
+  sixteen modules this touches, 473 green. The eight red are red the same way on this branch without the mend
+  (run so), and green in the chain of batch 1230a: in a world of one settlement nobody sees a building
+  elsewhere; a cart whose way reaches the hearth but not the new home; the tally of vehicles pulled; a larger
+  hut than it needs; gleaning the stubble; less than a day's firewood; out of food, to where the kin are;
+  fleeing hunger. They are left to that line. What the trial says of a part-built machine that moves was seen
+  in a made world of 80 people: .400 of one moved by hand from Willowbank was told of at Hazelbrook that day.
+  **Not run here:** the second trial, civ-host's tests, Gate C, the dashboards.
 
 ---
 

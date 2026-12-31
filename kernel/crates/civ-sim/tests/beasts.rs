@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 
 use civ_agents::beasts::{self, FEWEST, ROOF_KEEP_KG, STRAW_WORTH};
 use civ_agents::giving_up::{MoveTo, Mover, MoverState, PendingMove};
+use civ_agents::needs::Sex;
 use civ_agents::params::{BeastDef, Behavior};
 use civ_agents::person::Flow;
 use civ_agents::population::{self, beasts::HerdCount};
@@ -471,47 +472,122 @@ fn a_herd_counts_as_the_meat_a_family_can_eat() {
     }
 }
 
-/// What a family cannot carry it leaves, and its beasts walk.
+/// What a family cannot carry it leaves, and its beasts walk: all of them come, and it carries as
+/// much else as it would without them.
 #[test]
 fn a_family_that_moves_takes_its_beasts() {
-    let mut sim = world_of(START, true);
-    let who = first(&sim);
-    only(&mut sim, who, &[(SHEEP, 6.0), (CATTLE, 2.0)]);
+    let kinds = beast_goods();
     let stone = good("core:good/stone");
-    hold(&mut sim, who, stone, 5_000.0);
-    let x = sim.people().household(who).expect("the household").clone();
-    let to = all_places(&sim)
-        .into_iter()
-        .find(|&s| Some(s) != x.settlement)
-        .expect("the other settlement");
-    let day = sim.now().day_index();
-    sim.people_mut_for_tests().moves.insert(
-        who,
-        PendingMove {
-            to: MoveTo::Settlement(to),
-            day,
-            pace: 0.8,
-            food_kcal: 0.0,
-            water_kg: 0.0,
-            movers: x
-                .members
-                .iter()
-                .map(|&person| Mover {
-                    person,
-                    state: MoverState::Arrived,
-                    carrier: true,
-                })
-                .collect(),
-            pulled: Vec::new(),
-        },
-    );
-    let kept = sim.with_ctx_for_tests(|pop, ctx| pop.kept_on_arrival_for_tests(ctx, who));
+    let arrives_with = |herd: &[(&str, f64)]| {
+        let mut sim = world_of(START, true);
+        let who = first(&sim);
+        only(&mut sim, who, herd);
+        hold(&mut sim, who, stone, 5_000.0);
+        let x = sim.people().household(who).expect("the household").clone();
+        let to = all_places(&sim)
+            .into_iter()
+            .find(|&s| Some(s) != x.settlement)
+            .expect("the other settlement");
+        let day = sim.now().day_index();
+        let movers = x.members.iter().map(|&person| Mover {
+            person,
+            state: MoverState::Arrived,
+            carrier: true,
+        });
+        sim.people_mut_for_tests().moves.insert(
+            who,
+            PendingMove {
+                to: MoveTo::Settlement(to),
+                day,
+                pace: 0.8,
+                food_kcal: 0.0,
+                water_kg: 0.0,
+                movers: movers.collect(),
+                pulled: Vec::new(),
+            },
+        );
+        let kept = sim.with_ctx_for_tests(|pop, ctx| pop.kept_on_arrival_for_tests(ctx, who));
+        let left = sim.people().flows();
+        for &g in &kinds {
+            assert_eq!(left.get(Flow::Abandoned, g), 0.0);
+        }
+        kept
+    };
+    let kept = arrives_with(&[(SHEEP, 6.0), (CATTLE, 2.0)]);
+    let alone = arrives_with(&[]);
     assert!(kept[stone] < 5_000.0, "{} kg of stone", kept[stone]);
     assert_eq!((kept[good(SHEEP)], kept[good(CATTLE)]), (6.0, 2.0));
-    let left = sim.people().flows();
-    for g in beast_goods() {
-        assert_eq!(left.get(Flow::Abandoned, g), 0.0);
+    for g in (0..kept.len()).filter(|g| !kinds.contains(g)) {
+        assert_eq!(kept[g], alone[g], "good {g}: a herd takes room in the load");
     }
+}
+
+/// When someone marries out, the beasts that go with them go whole, as near their share as whole
+/// ones come; when a household is taken in, all its beasts go; and none is made or lost by either.
+#[test]
+fn beasts_go_whole_with_who_marries_out_and_all_with_who_is_taken_in() {
+    let mut sim = world(START);
+    let (now, sheep) = (sim.now(), good(SHEEP));
+    let catalog = sim.rules().catalog.clone();
+    let grown = sim.rules().people.family.independent_age;
+    let of = |sex: Sex| -> Vec<(PermanentId, PermanentId, usize)> {
+        let pop = sim.people();
+        let mut out: Vec<_> = pop
+            .people
+            .iter()
+            .filter(|(_, p)| p.sex == sex && p.partner.is_none())
+            .filter(|(_, p)| (grown..45.0).contains(&p.age_years(now)))
+            .map(|(_, p)| {
+                let home = pop.household(p.household).expect("their household");
+                (p.id, p.household, home.members.len())
+            })
+            .filter(|x| x.2 > 2)
+            .collect();
+        out.sort_unstable();
+        out
+    };
+    let men = of(Sex::Male);
+    let (woman, man) = of(Sex::Female)
+        .into_iter()
+        .find_map(|w| men.iter().find(|m| m.1 != w.1).map(|&m| (w, m)))
+        .expect("two who can marry, of two homes with others in them");
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        for g in beast_goods() {
+            x.stores[g] = 0.0;
+        }
+        if x.id == woman.1 || x.id == man.1 {
+            x.stores[sheep] = 7.0;
+        }
+    }
+    sim.with_ctx_for_tests(|pop, ctx| pop.marry_for_tests(ctx, woman.0, man.0));
+    assert_eq!(
+        sim.people().beasts_held(&catalog),
+        vec![(sheep, 14.0)],
+        "none made, none lost"
+    );
+    let herds: Vec<(PermanentId, f64)> = sim
+        .people()
+        .households
+        .iter()
+        .map(|(_, x)| (x.id, x.stores[sheep]))
+        .filter(|h| h.1 > 0.0)
+        .collect();
+    assert!(herds.iter().all(|h| h.1.fract() == 0.0), "whole: {herds:?}");
+    assert!(herds.iter().any(|h| h.1 != 7.0), "some went: {herds:?}");
+
+    // One of those with a herd is taken in by a household that had none.
+    let (from, heads) = herds[0];
+    let to = sim
+        .people()
+        .households
+        .iter()
+        .filter(|(_, x)| x.id != from && x.stores[sheep] == 0.0 && !x.members.is_empty())
+        .map(|(_, x)| x.id)
+        .min()
+        .expect("a household without beasts");
+    sim.with_ctx_for_tests(|pop, ctx| pop.merge_household_for_tests(ctx, from, to));
+    assert_eq!(held(&sim, to, sheep), heads);
+    assert_eq!(sim.people().beasts_held(&catalog), vec![(sheep, 14.0)]);
 }
 
 /// Over a year of its herd's weeks, with nothing else of the world lived, all the dung a herd gives

@@ -292,8 +292,8 @@ Yes, B29 should hold both, trip first, on one branch and pushable alone. The tri
 
 ## B10. Equipped starts
 
-**The mill town was written on 2026-12-30** by the sceptic's verdict below (`claude/mill-town-start`), not compiled or run;
-see the plan, §9, "The mill town, a labelled scenario". What follows is as it was read on 2026-12-24.
+**The mill town was written on 2026-12-30** by the sceptic's verdict below (`claude/mill-town-start`) and first run on 2026-12-31;
+see the plan, §7 and §9, "The mill town, a labelled scenario". What follows is as it was read on 2026-12-24.
 
 ### State
 

@@ -15151,9 +15151,10 @@ refused), the wire **1.126**, the content API **257** (256 is other work's).
 
 **The mill town start (2026-12-30, on `claude/mill-town-start`, from `b01b70af`; slice B10's first landing,
 [breadth-first-slices.md](docs/briefs/breadth-first-slices.md), whose sceptic's verdict in
-[mill-and-scale-prep.md](docs/briefs/mill-and-scale-prep.md) was followed). Nothing of the kernel has been compiled, tested
-or run: no scene, no digest, no world.** Only the page was checked: it type-checks and its 345 unit tests pass; its browser
-tests are written and not run. Numbers taken: save **244**, wire **1.128** (1.127 is other work's), content API **258**.
+[mill-and-scale-prep.md](docs/briefs/mill-and-scale-prep.md) was followed). Compiled, run and doubted on 2026-12-31:
+it compiled as written but for two lints; clippy, the lib tests and the slice's own scenes are green, each scene seen red with its rule broken.** Of 162 scenes
+that touch it two are red, both the base's own and already mended in batch 1231b (`78a771bd`, `a08e1c70`). The page type-checks
+and its 345 unit tests pass. Numbers taken: save **244**, wire **1.128** (1.127 is other work's), content API **258**.
 - **A start may have an `[equipped]` table**, which makes it a labelled scenario: homes by program, a household's water mill,
   food in store, days of ready food, and which bands have what. The validator takes only what exists, what somebody the
   start brings can build or work, what the kernel can stand, and no more days of food than any founders bring.
@@ -15166,15 +15167,22 @@ tests are written and not run. Numbers taken: save **244**, wire **1.128** (1.12
   never chosen first, and fills in the bands where none were typed.
 - **`later:start/mill_town`**: three bands, the water wheel and the jointed frame known, no rotary quern, a mill to each,
   and grain in place of all but two weeks of the ready food. It names no homes; the table can, and a scene stands some.
-- **Any other world** founds its bands by the same steps in the same order as before; by reading, its digest differs in `meta` alone.
+- **Any other world** founds its bands by the same steps in the same order as before: a village of 120 for 20 days and three groups by household for
+  15 differ from `b01b70af` in `meta` and in `content` (the names and digests of the loaded packs) alone, of 69 sections.
 - **Written with it:** scenes (`mill_town::`, six), a test of what the validator refuses, unit tests, a counter of what
   each household makes by a drive at home (`turned_out`, not saved), and `mill_town`, a program that lives it and reads it
-  by the rule of §9. **To be expected:** about one settlement in four has a site, so a band is often told it has no mill,
-  and a world of three may have none.
-- **Must be run first:** clippy; the lib tests of civ-content, civ-agents, civ-sim and civ-host; the scenes `mill_town::`, `start::`,
-  `culture::`, `deposits::`, `roundtrip::`, `old_saves::` and `mills::`; digests against `b01b70af`; the web's browser tests; then the reading.
-- **Left of B10:** the motor town (after B21 and B25); vehicles and lines in the table; a granary; a named seed known to
-  have a site, once a run has found one.
+  by the rule of §9.
+- **Which worlds have a mill** (read on 2026-12-31, creation alone, three bands of the usual size): at the default size,
+  seeds 1 to 12 gave 10 mills to 36 bands and none at all in 5 worlds; **seed 1 gives all three bands one**, seed 3 two and
+  seed 2 one. At 1,024 cells, seeds 1 to 16 gave 18 to 48 bands and none in 7 worlds; seed 7 gives all three. The Create
+  page's words say that many rivers have none.
+- **A first season in detail** (seed 3, 1,024 cells, three bands of 30, one mill of 0.36 kW; one world, not the reading the
+  rule asks for): 91 days, 90 people at the end as at the start, nobody dead, accounts balanced; 890 kg of flour
+  by the wheel (51 at its owner's home, 840 for neighbours) of 4,284 made by all three bands, two of which have no mill.
+  Neighbours came from the first week; the owner first ground at home on day 31.
+- **Still to be run:** the web's browser tests, and the reading by the rule of §9 on the homelab.
+- **Left of B10:** the motor town (after B21 and B25); vehicles and lines in the table; a granary; offering seed 1 beside
+  the scenario on the Create page.
 
 ---
 
@@ -21829,7 +21837,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
 
   *Later:* a note on a person's page that they are shown yesterday's day (a wire field); a switch in the host for the bench and the paired runs; scenes with gas, current, trains, a gate, a crossing and a flood against the ADR's table.
 
-- **The mill town, a labelled scenario (2026-12-30; breadth-first slice B10, first landing; §7 "The mill town start"; `claude/mill-town-start`):** Decided by Claude under standing owner authority (2026-12-30), within the owner's yes of 2026-12-23 to equipped starts as labelled scenarios, never the default. Written before any of it was compiled or run.
+- **The mill town, a labelled scenario (2026-12-30; breadth-first slice B10, first landing; §7 "The mill town start"; `claude/mill-town-start`):** Decided by Claude under standing owner authority (2026-12-30), within the owner's yes of 2026-12-23 to equipped starts as labelled scenarios, never the default. Written before any of it was compiled or run; what the first runs said is in §7.
   1. **A scenario is a start with one more table, not a new kind of content.** *Reason:* the saved start id, the command and the page's select already carry it.
   2. **The mark is a saved yes or no, and its words are one constant of the kernel.** *Reason:* a world keeps its mark even where the content has lost the start, and every place shows the same words.
   3. **Only a household's mill turned by falling water may be given as a machine.** *Reason:* it is the one machine whose siting, digging and use the kernel can weigh for founders today; a machine it cannot weigh would stand idle.
@@ -21839,7 +21847,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   7. **A band given no store keeps the usual ready food, whatever `provisions_days` says.** *Reason:* a table that names its bands must not starve the others.
   8. **Nobody decides anything until all is in place.** *Reason:* a first plan made without the mill would dig one. Ordinary worlds keep the old order to the letter, so that they live as before.
   9. **Mill town names no homes, though the table takes them.** *Reason:* the slice asks for a mill and grain; standing homes are a second thing to go wrong in the first reading.
-  10. **A site refused is told and left so: no camp is moved for water, and no seed is named yet.** *Reason:* people choose where they camp; which seed has a mill is for a run to say.
+  10. **A site refused is told and left so: no camp is moved for water, and no seed is chosen for the observer.** *Reason:* people choose where they camp. Which seeds have a mill is in §7; a seed written into the content would go stale with the next change to the land.
   11. **The dashboard needs no guard.** *Reason:* its worlds name no start, so a scenario cannot come into it.
   12. **No ADR.** *Reason:* one additive saved field and one optional table are cheap to take back.
 

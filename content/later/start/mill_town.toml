@@ -14,7 +14,7 @@
 kind = "start"
 id = "later:start/mill_town"
 name = "Mill town"
-description = "Three bands who know the water mill. Each finds a mill standing by its river on the first day, where one would turn at low water, and brings grain to grind in place of most of its ready food."
+description = "Three bands who know the water mill. Each finds a mill standing by its river on the first day, where one would pay at low water, and brings grain to grind in place of most of its ready food. Many rivers have no such place, and then the chronicle says so."
 
 # NUDGE (2026-12-30): the shares, one founder in ten as in core:start/kilns_and_copper; no report
 # gives them. A band brings at least one knower of each.

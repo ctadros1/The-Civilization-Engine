@@ -126,6 +126,52 @@ impl Population {
         self.check_household_origin(ctx, household, pressure_pa, observer);
     }
 
+    /// How near each group in place of household `household`'s standing buildings is to giving way
+    /// now, under `peak_pa` pascals of weather on their roofs, as the daily check reckons it
+    /// (reading a world): its building's index, its group and its margin in strength.
+    #[doc(hidden)]
+    pub fn margins_for_tests(
+        &mut self,
+        ctx: &Ctx,
+        household: PermanentId,
+        peak_pa: f64,
+    ) -> Vec<(usize, u32, f64)> {
+        let mine: Vec<usize> = (0..ctx.land.buildings.len())
+            .filter(|&i| ctx.land.buildings[i].household == household)
+            .collect();
+        let mut out = Vec::new();
+        for i in mine {
+            let kept = self.kept_by(ctx, household, i);
+            let b = &ctx.land.buildings[i];
+            if b.condition.is_empty() || !b.standing() {
+                continue;
+            }
+            let Some(def) = ctx
+                .catalog
+                .building_index(&b.spec.program)
+                .and_then(|d| ctx.catalog.buildings.get(d))
+            else {
+                continue;
+            };
+            let Some(e) = self.expansion_of(b, def) else {
+                continue;
+            };
+            let loads = Loads {
+                peak_pa,
+                ..loads_on(b, &e, def, &kept)
+            };
+            for c in &b.condition {
+                if let Some(g) = e.groups.iter().find(|g| g.id == c.group)
+                    && let Some(t) = structure::group_timber(&ctx.catalog.goods, def, g)
+                {
+                    let t = t.at_age(c.installed, ctx.now);
+                    out.push((i, c.group, structure::margin(g, c, &e, &loads, &t).strength));
+                }
+            }
+        }
+        out
+    }
+
     /// What household `household` keeps under the roof of building `bi` now, kilograms of each
     /// good by kind of room: its stores settled to now and shared among its roofs as the daily
     /// check shares them.

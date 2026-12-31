@@ -254,6 +254,13 @@ their meanings), an expansion yields:
     chooses its shape by the usual design's cost and pays for the stronger one as it builds.
   - Huts are built as before, their grammar frozen. A household of no settlement remembers
     nothing.
+  - *Amended 2026-12-31:* a timber frame's posts are made in proportion to what it asks of them.
+    The program's `post_cm` is the girth for its least storeys at its usual height; a post that is
+    longer or bears more is thicker, by the square root of its length and the fourth root of its
+    load (`post_in_proportion`), so that every shape stands as surely as the usual one and shows
+    its rot before it is too weak. Before, a house of two storeys had the posts of a house of
+    one, at about a seventh of its margin. The shape's cost counts the thicker posts. Buildings
+    already standing keep their design.
 
 ### 7. Other uses, plots and style
 

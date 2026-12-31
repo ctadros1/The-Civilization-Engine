@@ -349,7 +349,9 @@ many).
 
 A frame program also has a `[design]` table: the sizes people build it to (`bay_cm`, `width_cm`,
 `post_cm`, `wall_cm`, `overhang_cm`, `joist_cm`, and `floor_raise_cm`, 0 unless set), each within
-its `[frame]` range. What varies between its buildings is how many bays, storeys and lofts they
+its `[frame]` range. `post_cm` is the girth for the program's least storeys at its usual height:
+builders make a timber frame's posts thicker in proportion where they are longer or bear more, up
+to `[frame]`'s most. What varies between its buildings is how many bays, storeys and lofts they
 have. At least one of those must be a building the grammar allows.
 
 The core pack has the hut and three frame programs: a longhouse (a dwelling, with lofts and up to

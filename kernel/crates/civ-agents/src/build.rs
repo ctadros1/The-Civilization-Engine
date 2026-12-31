@@ -106,6 +106,48 @@ pub fn design(
     }
 }
 
+/// The girth of a timber frame's posts, centimetres, that builders give a building of `bays`,
+/// `storeys` and `lofts` with walls `eave` high a storey and eaves `overhang` out: the program's
+/// usual girth (its `[design]`, made for its least storeys at its usual height) thickened in
+/// proportion where the posts are longer or bear more than those, so that they stand as surely.
+/// A post buckles under a load that goes as `d⁴/h²` ([`crate::structure`]), so its girth goes as
+/// the square root of its length and the fourth root of what it bears: the roof and the lofts
+/// over it, and each storey's floor by the goods and people it carries over what a loft does
+/// (the program's own figures and the daily check's). `caution` times as strong after failures
+/// seen, by its fourth root. Never less than usual, nor more than the program allows.
+fn post_in_proportion(
+    def: &BuildingDef,
+    rules: &civ_grammar::FrameRules,
+    d: crate::params::FrameDesign,
+    (bays, storeys, lofts): (i32, u8, i32),
+    (eave, overhang): (i32, i32),
+    caution: f64,
+) -> i32 {
+    let least = rules.storeys.0.max(1);
+    let length =
+        |storeys: u8, eave: i32| f64::from(d.floor_raise_cm) + f64::from(eave) * f64::from(storeys);
+    // A floor lived on, in lofts of the same size.
+    let floor = if rules.loft_kg_per_m2 > 0.0 {
+        let people_kg = crate::population::LIVE_PA / crate::structure::G;
+        ((rules.living_kg_per_m2 + people_kg) / rules.loft_kg_per_m2).max(1.0)
+    } else {
+        1.0
+    };
+    let borne = |storeys: u8, overhang: i32| {
+        let (l, w) = (f64::from(bays * d.bay_cm), f64::from(d.width_cm));
+        let o = 2.0 * f64::from(overhang);
+        let above = f64::from(storeys.saturating_sub(1)) * f64::from(bays) * floor;
+        (l + o) * (w + o) + (above + f64::from(lofts)) * f64::from(d.bay_cm) * w
+    };
+    let longer = length(storeys, eave) / length(least, def.eave_cm).max(1.0);
+    let more = borne(storeys, overhang) / borne(least, d.overhang_cm).max(1.0);
+    let sized = f64::from(d.post_cm)
+        * longer.max(0.0).sqrt()
+        * more.max(0.0).powf(0.25)
+        * caution.powf(0.25);
+    (sized.round() as i32).min(rules.post_cm.1).max(d.post_cm)
+}
+
 /// The centre of a building, metres.
 pub fn centre_m(spec: &BuildingSpec) -> (f32, f32) {
     let (x, y) = spec.footprint.centre();
@@ -773,7 +815,9 @@ pub fn at_hand(
 /// [`design_shape`], by builders who make the members that carry a frame building's load
 /// `caution` times as strong as usual after failures they have seen (ADR-0009 §6): a joist's
 /// diameter by the cube root of it (bending strength goes as d³), a post's by its fourth root
-/// (buckling goes as d⁴), each to the nearest centimetre and no more than the program allows.
+/// (buckling goes as d⁴), each to the nearest centimetre and no more than the program allows. A
+/// timber frame taller than the program's usual has its posts thicker in proportion
+/// (`post_in_proportion`).
 /// A hut is built as usual: its rules leave nothing to size. `style`, when given, is the roof
 /// pitch, eaves and overhang it is built to ([`crate::style::commission`], within what the program
 /// allows; a hut's overhang is its rules'), else the program's usual ones; and from frame version
@@ -883,7 +927,15 @@ pub fn design_within(
                     params[fp::SYMMETRY] = if bays % 2 == 1 { symmetry } else { 0 };
                 }
             }
-            params[fp::POST_CM] = stronger(d.post_cm, 4.0, rules.post_cm.1);
+            let usual_post = stronger(d.post_cm, 4.0, rules.post_cm.1);
+            params[fp::POST_CM] = post_in_proportion(
+                def,
+                rules,
+                d,
+                (bays, storeys, lofts),
+                (params[fp::EAVE_CM], params[fp::OVERHANG_CM]),
+                caution,
+            );
             params[fp::WALL_CM] = d.wall_cm;
             let mut wall_kind = 0;
             let mut footing = 0;
@@ -938,6 +990,10 @@ pub fn design_within(
             if wall_kind > 0 && civ_grammar::FRAME_DESIGN_VERSION >= 3 {
                 params[fp::WALL_CM] = stronger(rules.mass_wall_cm.0, 2.0, rules.mass_wall_cm.1);
             }
+            // Mass walls stand in the posts' place: the design keeps the program's own.
+            if wall_kind > 0 {
+                params[fp::POST_CM] = usual_post;
+            }
             // The door's wall faces `toward`: it faces a quarter turn on from the length.
             let facing = toward.map_or(0, |t| direction(at, t));
             let angle = (facing - TURN as i32 / 4).rem_euclid(TURN as i32) as u16;
@@ -970,6 +1026,7 @@ pub fn design_within(
                 let mut skeleton = spec.clone();
                 skeleton.version = SKELETON_VERSION;
                 skeleton.params[fp::POST_SYSTEM] = 2;
+                skeleton.params[fp::POST_CM] = usual_post;
                 skeleton.materials.push(frame.id.clone());
                 // Above the storeys a timber frame may have, only a skeleton rises (ADR-0042 §3).
                 let beyond_timber = storeys > civ_grammar::frame_limits(spec.version).1;
@@ -997,6 +1054,7 @@ pub fn design_within(
                 let mut cast = spec.clone();
                 cast.version = CONCRETE_VERSION;
                 cast.params[fp::POST_SYSTEM] = 3;
+                cast.params[fp::POST_CM] = usual_post;
                 cast.params[fp::TIES] = 0;
                 cast.materials
                     .extend([frame.id.clone(), concrete.id.clone(), bar.id.clone()]);

@@ -271,10 +271,15 @@ pub fn publish_file(
         sections,
         zstd_level,
         &Limits::default(),
+        None,
     )
 }
 
-/// [`publish_file`] within the given limits.
+/// What an engine says of a finished file before it is named, given its temporary path: whether
+/// it would load it, and if not, why.
+pub type LoadCheck<'a> = &'a dyn Fn(&Path) -> Result<(), String>;
+
+/// [`publish_file`] within the given limits, and past the engine's own check when it has one.
 pub(crate) fn publish_within(
     dir: &Path,
     file_name: &str,
@@ -282,6 +287,7 @@ pub(crate) fn publish_within(
     sections: &[SectionData],
     zstd_level: i32,
     limits: &Limits,
+    loads: Option<LoadCheck<'_>>,
 ) -> Result<Published, PersistError> {
     let final_path = dir.join(file_name);
     if final_path.exists() {
@@ -289,7 +295,7 @@ pub(crate) fn publish_within(
     }
     check_sections(sections, limits)?;
     let written = write_temp(dir, info, sections, zstd_level, limits)?;
-    check_and_name(written, final_path, limits)
+    check_and_name(written, final_path, limits, loads)
 }
 
 /// A complete snapshot under a temporary name, synced but not yet checked. Dropping it removes
@@ -335,11 +341,13 @@ pub(crate) fn write_temp(
     })
 }
 
-/// Reads a written snapshot back in full, and only then gives it its name.
+/// Reads a written snapshot back in full, asks the engine whether it loads if it has a say, and
+/// only then gives it its name.
 pub(crate) fn check_and_name(
     written: WrittenTemp,
     final_path: PathBuf,
     limits: &Limits,
+    loads: Option<LoadCheck<'_>>,
 ) -> Result<Published, PersistError> {
     let WrittenTemp {
         temp,
@@ -350,6 +358,9 @@ pub(crate) fn check_and_name(
     SnapshotReader::new(BufReader::new(temp.as_file()), *limits)
         .and_then(|mut reader| reader.verify_all())
         .map_err(|e| PersistError::FailedCheck { cause: Box::new(e) })?;
+    if let Some(loads) = loads {
+        loads(temp.path()).map_err(|why| PersistError::Refused { why })?;
+    }
     temp.persist_noclobber(&final_path).map_err(|e| {
         if e.error.kind() == std::io::ErrorKind::AlreadyExists {
             PersistError::AlreadyExists {
@@ -436,7 +447,7 @@ mod tests {
 
             let next = saves.next_generation().expect("scan");
             let final_path = saves.path().join(saves.file_name(next, SaveKind::Autosave));
-            let refused = check_and_name(written, final_path.clone(), &Limits::default());
+            let refused = check_and_name(written, final_path.clone(), &Limits::default(), None);
             let Err(e @ PersistError::FailedCheck { .. }) = refused else {
                 panic!("{what}: not refused as a failed check: {refused:?}");
             };
@@ -457,8 +468,54 @@ mod tests {
 
         // The same file, undamaged, is named.
         let written = write(&saves);
-        let named = check_and_name(written, saves.path().join("whole.save"), &Limits::default())
+        let whole = saves.path().join("whole.save");
+        let named = check_and_name(written, whole, &Limits::default(), None)
             .expect("a whole file is named");
         assert!(named.path.exists());
+    }
+
+    /// A whole file the engine would not load is given no name either.
+    #[test]
+    fn a_file_its_engine_would_not_load_never_takes_a_saves_name_or_place() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let saves = SaveDir::create(dir.path(), "save").expect("save dir");
+        let publish = |loads: LoadCheck<'_>| {
+            saves.publish_checked(SaveKind::Autosave, &mut info(), &sections(), loads)
+        };
+        // The engine is shown the whole file, before it has its name.
+        let seen = |path: &Path| {
+            assert!(saves.scan().expect("scan").is_empty(), "named already");
+            SnapshotReader::open_file(path, Limits::default())
+                .and_then(|mut r| r.verify_all())
+                .map_err(|e| e.to_string())
+        };
+        publish(&seen).expect("a file that loads is kept");
+        let before = saves.scan().expect("scan");
+        assert_eq!(before.len(), 1);
+
+        let refused = publish(&|_| Err("a bank of no shape".to_owned()));
+        let Err(e @ PersistError::Refused { .. }) = refused else {
+            panic!("not refused: {refused:?}");
+        };
+        assert!(e.to_string().contains("a bank of no shape"), "{e}");
+        assert!(e.to_string().contains("was not kept"), "{e}");
+        assert!(saves.stray_temp_files().expect("scan").is_empty());
+        let pruned = saves.prune(SaveKind::Autosave, 1).expect("prune");
+        assert!(pruned.is_empty(), "pushed out {pruned:?}");
+        assert_eq!(saves.scan().expect("scan"), before);
+
+        // The one spared stays however old it is, and counts among those kept.
+        let first = before[0].path.clone();
+        for _ in 0..3 {
+            publish(&|_| Ok(())).expect("a file that loads is kept");
+        }
+        let removed = saves
+            .prune_sparing(SaveKind::Autosave, 2, Some(&first))
+            .expect("prune");
+        assert_eq!(removed.len(), 2, "{removed:?}");
+        let left = saves.scan().expect("scan");
+        let numbers: Vec<u64> = left.iter().map(|g| g.generation).collect();
+        assert_eq!((left.len(), &left[0].path), (2, &first), "{numbers:?}");
+        assert_eq!(numbers, [1, 4]);
     }
 }

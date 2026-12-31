@@ -77,6 +77,13 @@ impl BankSegment {
             / (2.0 * self.side_run)
     }
 
+    /// Whether its borrow pit `pit` gave the earth in it, laid as `work` and put back since, to
+    /// within the litre the land's check forgives.
+    pub(crate) fn supplied_by(&self, work: &Earthwork, pit: &Earthwork) -> bool {
+        f64::from(work.cut_m3) + self.refill_m3
+            <= f64::from(pit.cut_m3) * self.compacted_per_bank + FORGIVEN_M3
+    }
+
     /// What mending a finished bank would take (M6b slice BG; research 11-12 §4.1: refill and
     /// compact): compacted earth to bring its crest back to its design height, and compacted
     /// bank to dig out and tamp again where water has seeped through it (its damage's share of
@@ -171,14 +178,26 @@ impl BankSegment {
             .iter()
             .map(|c| c[1])
             .fold(f64::NEG_INFINITY, f64::max);
-        let x = (x0 * 100.0).floor() as i32;
-        let y = (y0 * 100.0).floor() as i32;
-        crate::RectCm {
-            x,
-            y,
-            w: ((x1 * 100.0).ceil() as i32 - x).max(1),
-            h: ((y1 * 100.0).ceil() as i32 - y).max(1),
-        }
+        // A foot on a whole centimetre can round onto the wrong side of it once multiplied by a
+        // hundred: the rectangle is read back as [`BankSegment::inside_envelope`] reads it, and is
+        // a centimetre wider where it would leave the foot out. A bank whose own ground did not
+        // hold it was begun and could never be given any earth.
+        let span = |lo: f64, hi: f64| {
+            let floor = (lo * 100.0).floor() as i32;
+            let from = if f64::from(floor) / 100.0 > lo {
+                floor - 1
+            } else {
+                floor
+            };
+            let size = ((hi * 100.0).ceil() as i32 - from).max(1);
+            if f64::from(from) / 100.0 + f64::from(size) / 100.0 < hi {
+                (from, size + 1)
+            } else {
+                (from, size)
+            }
+        };
+        let ((x, w), (y, h)) = (span(x0, x1), span(y0, y1));
+        crate::RectCm { x, y, w, h }
     }
 
     /// Whether `rect` comes closer than `gap_m` metres to the bank's footprint (the ground its
@@ -529,6 +548,94 @@ fn crosses(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> bool {
     (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u)
 }
 
+/// The least earth, m³ as it lay in the ground, a visit to a bank moves, for
+/// [`roundings_m3`]. A visit is an hour or more (`work_with_others_on_bank`'s `min_minutes`) but
+/// for the last of a job. The least an hour moves is a 14-year-old's, 0.71 of a grown worker's, at
+/// the largest bank people lay out (400 m long and 3 m high, 8,400 m³ from a pit 97 m square, 77 m
+/// off): digging takes 8 h a cubic metre, carrying 4.4 and tamping 2.4, so 0.048 m³. Rounded down
+/// to leave room, a fifth as many visits again, for the short last ones of each mending.
+const LEAST_VISIT_M3: f64 = 0.04;
+
+/// The most a borrow pit's record can fall short by rounding alone when its bank took `took_m3`
+/// from it, m³ as it lay in the ground.
+///
+/// Before `settle_borrow`, a visit's earth was rounded to 32 bits and added to the pit's total,
+/// which was rounded again. Rounding to the nearest loses at most a 2^-24th part of what is
+/// rounded, so `n` visits lose at most `2^-24 × (the earth of all + the sum of the n totals)`.
+/// The totals rise from a visit's earth to `took_m3`; for visits of at least `v` there are at most
+/// `took_m3 / v` of them and their totals add up to at most `took_m3 × (took_m3 / v + 1) / 2`.
+/// That is 0.1 m³ of 355 and, at the largest bank (9,300 m³ over 233,000 visits), 65: all visits
+/// must be alike for the roundings to add up so, and those people pay come nowhere near it.
+fn roundings_m3(took_m3: f64) -> f64 {
+    let last_place = f64::from(f32::EPSILON) / 2.0;
+    last_place * took_m3 * (1.0 + (took_m3 / LEAST_VISIT_M3 + 1.0) / 2.0)
+}
+
+/// The ground bank `bank` should reserve, when `rect`, kept in a save, leaves its foot out by no
+/// more than rounding to whole centimetres did before [`BankSegment::envelope`] allowed for it:
+/// that envelope, at most a centimetre beyond `rect` on any side and nowhere inside it. `None` when
+/// `rect` holds the bank, or misses it by more. `bank` must be whole ([`BankSegment::valid`]).
+pub fn ground_mended_of_rounding(bank: &BankSegment, rect: crate::RectCm) -> Option<crate::RectCm> {
+    if bank.inside_envelope(rect) {
+        return None;
+    }
+    let whole = bank.envelope();
+    let ends = |r: crate::RectCm| {
+        let [x, y, w, h] = [r.x, r.y, r.w, r.h].map(i64::from);
+        [-x, -y, x + w, y + h]
+    };
+    let by_a_rounding = ends(whole)
+        .iter()
+        .zip(ends(rect))
+        .all(|(new, old)| (0..=1).contains(&(new - old)));
+    (by_a_rounding && bank.inside_envelope(whole)).then_some(whole)
+}
+
+/// The earth borrow pit `pit` should say it gave, m³, when its record is short of what `bank`,
+/// built as `work`, took by more than the land's check forgives but no more than the roundings of
+/// its visits can add up to (`roundings_m3`). `None` when nothing is short, or more is.
+pub fn borrow_mended_of_roundings(
+    bank: &BankSegment,
+    work: &Earthwork,
+    pit: &Earthwork,
+) -> Option<f32> {
+    let took = (f64::from(work.cut_m3) + bank.refill_m3) / bank.compacted_per_bank;
+    let rounded =
+        !bank.supplied_by(work, pit) && took - f64::from(pit.cut_m3) <= roundings_m3(took);
+    rounded.then(|| pit_record(bank, took))
+}
+
+/// How much more compacted earth than its pit gave the land's check forgives a bank, m³.
+const FORGIVEN_M3: f64 = 1e-3;
+
+/// The record, in 32 bits, of a pit that gave `took_m3` to `bank`: the nearest, but the next above
+/// it where the nearest is short by near what the land's check forgives. That is from 16,000 m³
+/// on, where 32 bits go by two litres and more: the largest bank, mended as it settles, has taken
+/// twice that within some fifty years.
+fn pit_record(bank: &BankSegment, took_m3: f64) -> f32 {
+    let nearest = took_m3 as f32;
+    if (took_m3 - f64::from(nearest)) * bank.compacted_per_bank > FORGIVEN_M3 / 2.0 {
+        nearest.next_up()
+    } else {
+        nearest
+    }
+}
+
+/// Sets borrow pit `pit`'s earth to what `bank`'s took of it, `placed_m3` laid as it was built and
+/// its refill since, after a step has dug its share. The pit's earth is kept in 32 bits, and each
+/// step's share was rounded into it: over the thousands of visits a bank takes, the roundings added
+/// up to earth in the bank that no pit had given. A record further off than the land's check
+/// forgives and one step rounds is no rounding, and is left for that check to find.
+fn settle_borrow(pit: &mut Earthwork, bank: &BankSegment, placed_m3: f32) {
+    let took = (f64::from(placed_m3) + bank.refill_m3) / bank.compacted_per_bank;
+    // A step rounds twice at most, each time by less than the last place of the pit's earth; and
+    // it may begin from a record as short as the check forgives, which an old save can hold.
+    let rounding = FORGIVEN_M3 / bank.compacted_per_bank + 2.0 * f64::from(f32::EPSILON) * took;
+    if (f64::from(pit.cut_m3) - took).abs() <= rounding {
+        pit.cut_m3 = pit_record(bank, took);
+    }
+}
+
 /// Place excavated earth in a bank. The caller supplies completed earth-moving work, as
 /// `earth::dig_out` does for a pit; this physical operation does not award labour or choose it.
 /// Returns the bank volume actually moved, capped by the unbuilt design.
@@ -610,6 +717,7 @@ pub fn place_from_borrow(
     }
     let dug = delta / bank.compacted_per_bank;
     crate::earth::dig_out(&mut works[pit], map, ground, dug);
+    settle_borrow(&mut works[pit], bank, after_fill);
     works[at].cut_m3 = after_fill;
     works[at].done = after_done;
     Ok(dug)
@@ -671,6 +779,8 @@ pub fn mend(
         rise -= worn;
         bank.settlement_m = (bank.settlement_m - rise).max(0.0);
         bank.refill_m3 += fill;
+        let placed = works[at].cut_m3;
+        settle_borrow(&mut works[pit], bank, placed);
     }
     let rework = rework_m3.clamp(0.0, want_rework);
     if rework > 0.0 {
@@ -825,6 +935,252 @@ mod tests {
         // its sides would not tell it apart.
         assert!(!across.footprint_near(&rect_m(16.0, 21.5, 17.4, 23.5), 0.0));
         assert!(across.footprint_near(&rect_m(16.0, 21.5, 17.6, 23.5), 0.0));
+    }
+
+    #[test]
+    fn a_banks_own_ground_holds_it_wherever_it_stands() {
+        // Along the grid, with its foot on a whole centimetre: 12.0 m and 0.4 m high reaches
+        // 13.3 m, which rounded to a rectangle ending a hair short of it.
+        for k in 120..520 {
+            let x = f64::from(k) / 10.0;
+            for height_m in [0.3, 0.35, 0.4, 0.5, 0.75, 1.0] {
+                for (a, b) in [([x, 16.0], [x, 40.0]), ([16.0, x], [40.0, x])] {
+                    let bank = BankSegment {
+                        height_m,
+                        ..bank_line(a, b)
+                    };
+                    let ground = bank.envelope();
+                    assert!(
+                        bank.inside_envelope(ground),
+                        "{height_m} m high from {a:?} to {b:?}: {ground:?}"
+                    );
+                    // No wider than it must be.
+                    let across = (1.0 + 4.0 * height_m) * 100.0;
+                    assert!(
+                        f64::from(ground.w.min(ground.h)) <= across + 2.5,
+                        "{ground:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_bank_laid_and_mended_a_visit_at_a_time_holds_only_earth_its_pit_gave() {
+        // 320 m³ laid 0.11 m³ dug at a time, over 3,200 visits: each rounded into the pit's 32
+        // bits, they left eight litres in the bank that no pit had given, and the land's check
+        // refused it from then on.
+        let map = crate::tests::map();
+        let mut bank = BankSegment {
+            height_m: 2.0,
+            ..bank_line([24.0, 16.0], [24.0, 48.0])
+        };
+        let id = |n| PermanentId::from_raw(n).expect("id");
+        let work = |n, kind, rect| Earthwork {
+            id: id(n),
+            kind,
+            rect,
+            level_cm: 0,
+            side_run_cm: 200,
+            plot: None,
+            deposit: None,
+            heap: None,
+            household: id(3),
+            cut_m3: 0.0,
+            done: 0.0,
+            version: EARTH_VERSION,
+            begun: SimTime::ZERO,
+        };
+        let mut works = [
+            work(1, EarthKind::Bank, bank.envelope()),
+            work(2, EarthKind::Pit, rect_m(34.0, 16.0, 53.0, 35.0)),
+        ];
+        let mut ground = GroundDelta::new(map.width, map.height, map.cell_size_m);
+        let short = |bank: &BankSegment, works: &[Earthwork]| {
+            f64::from(works[0].cut_m3) + bank.refill_m3
+                - f64::from(works[1].cut_m3) * bank.compacted_per_bank
+        };
+        let mut visits = 0;
+        while works[0].done < 1.0 {
+            place_from_borrow(&bank, &mut works, &map, &mut ground, 0.11).expect("lays it");
+            visits += 1;
+            assert!(visits < 4_000, "never built: {:?}", works[0]);
+            assert!(
+                short(&bank, &works).abs() < 1e-4,
+                "{} m³ from nowhere after {visits} visits",
+                short(&bank, &works)
+            );
+        }
+        assert!(visits > 3_000, "{visits}");
+        // And mended so, year after year, as it settles.
+        for _ in 0..10 {
+            bank.settlement_m = 0.1;
+            for _ in 0..50 {
+                mend(&mut bank, &mut works, &map, &mut ground, 0.11, 0.0).expect("mends it");
+            }
+        }
+        assert!(bank.refill_m3 > 50.0, "{}", bank.refill_m3);
+        assert!(
+            short(&bank, &works).abs() < 1e-4,
+            "{}",
+            short(&bank, &works)
+        );
+    }
+
+    #[test]
+    fn no_visits_alike_or_not_round_a_pit_further_off_than_is_forgiven() {
+        // As visits were reckoned before `settle_borrow`: each one's earth rounded to 32 bits and
+        // added to a total of 32 bits, up to the most the largest bank takes.
+        let mut worst = 0.0_f64;
+        for visit_m3 in [
+            LEAST_VISIT_M3,
+            0.0427,
+            0.048,
+            0.0503,
+            0.0611,
+            0.1,
+            0.11,
+            0.37,
+        ] {
+            for spread in [0.0, 0.5] {
+                let (mut took, mut dug, mut n) = (0.0_f64, 0.0_f32, 0_u32);
+                while took < 9_400.0 {
+                    n += 1;
+                    let m3 = visit_m3 * (1.0 + spread * f64::from(n * 7 % 11));
+                    took += m3;
+                    dug += m3 as f32;
+                    let short = took - f64::from(dug);
+                    let most = roundings_m3(took);
+                    assert!(
+                        short <= most,
+                        "{short} of {took} by {visit_m3} m³, over {most}"
+                    );
+                    worst = worst.max(short / most);
+                }
+            }
+        }
+        // And the bound is no idle one: visits all alike come within a few times of it.
+        assert!(worst > 0.2, "{worst}");
+        assert!((0.09..0.10).contains(&roundings_m3(355.0)));
+        assert!(roundings_m3(9_333.0) < 66.0);
+    }
+
+    #[test]
+    fn a_bank_the_check_passes_is_passed_after_every_visit_that_follows() {
+        let map = crate::tests::map();
+        let id = |n| PermanentId::from_raw(n).expect("id");
+        let work = |n, kind, rect, cut_m3, done| Earthwork {
+            id: id(n),
+            kind,
+            rect,
+            level_cm: 0,
+            side_run_cm: 200,
+            plot: None,
+            deposit: None,
+            heap: None,
+            household: id(3),
+            cut_m3,
+            done,
+            version: EARTH_VERSION,
+            begun: SimTime::ZERO,
+        };
+        let pit = |cut_m3| {
+            work(
+                2,
+                EarthKind::Pit,
+                rect_m(34.0, 16.0, 53.0, 35.0),
+                cut_m3,
+                0.0,
+            )
+        };
+        let mut ground = GroundDelta::new(map.width, map.height, map.cell_size_m);
+
+        // An old save's, half built, its pit short by all but the last of what is forgiven.
+        let bank = BankSegment {
+            height_m: 2.0,
+            ..bank_line([24.0, 16.0], [24.0, 48.0])
+        };
+        let half = (bank.fill_m3() / 2.0) as f32;
+        let short = 1.09e-3;
+        let dug = (f64::from(half) / bank.compacted_per_bank - short) as f32;
+        for visit_m3 in [0.1, 0.11, 0.12, 0.13, 0.14] {
+            let mut works = [
+                work(1, EarthKind::Bank, bank.envelope(), half, 0.5),
+                pit(dug),
+            ];
+            assert!(bank.supplied_by(&works[0], &works[1]), "sound at first");
+            while works[0].done < 1.0 {
+                place_from_borrow(&bank, &mut works, &map, &mut ground, visit_m3).expect("lays it");
+                assert!(
+                    bank.supplied_by(&works[0], &works[1]),
+                    "{visit_m3}: {works:?}"
+                );
+            }
+        }
+
+        // And one mended for generations, until 32 bits no longer tell four litres.
+        let laid = work(
+            1,
+            EarthKind::Bank,
+            bank.envelope(),
+            bank.fill_m3() as f32,
+            1.0,
+        );
+        let mut old = BankSegment {
+            refill_m3: 36_000.0,
+            ..bank
+        };
+        let took = |b: &BankSegment| (f64::from(laid.cut_m3) + b.refill_m3) / b.compacted_per_bank;
+        let mut works = [laid, pit(pit_record(&old, took(&old)))];
+        for _ in 0..500 {
+            old.settlement_m = 0.1;
+            mend(&mut old, &mut works, &map, &mut ground, 0.0937, 0.0).expect("mends it");
+            assert!(old.supplied_by(&works[0], &works[1]), "{works:?}");
+        }
+        assert!(old.refill_m3 > 36_040.0);
+
+        // Short by its visits' roundings, such a pit is set right so that the check passes it.
+        for n in 0..500 {
+            let old = BankSegment {
+                refill_m3: 36_000.0 + f64::from(n) * 0.0937,
+                ..bank
+            };
+            let short = pit((took(&old) - 0.5) as f32);
+            let mended = borrow_mended_of_roundings(&old, &laid, &short).expect("is set right");
+            assert!(old.supplied_by(&laid, &pit(mended)), "{n}: {mended}");
+        }
+    }
+
+    #[test]
+    fn a_pit_far_from_what_its_bank_took_is_not_set_right() {
+        // Only a rounding is: earth truly missing is left for the land's check to find.
+        let map = crate::tests::map();
+        let bank = bank_line([24.0, 16.0], [24.0, 40.0]);
+        let id = |n| PermanentId::from_raw(n).expect("id");
+        let work = |n, kind, rect| Earthwork {
+            id: id(n),
+            kind,
+            rect,
+            level_cm: 0,
+            side_run_cm: 200,
+            plot: None,
+            deposit: None,
+            heap: None,
+            household: id(3),
+            cut_m3: 0.0,
+            done: 0.0,
+            version: EARTH_VERSION,
+            begun: SimTime::ZERO,
+        };
+        let mut works = [
+            work(1, EarthKind::Bank, bank.envelope()),
+            work(2, EarthKind::Pit, rect_m(34.0, 16.0, 44.0, 40.0)),
+        ];
+        let mut ground = GroundDelta::new(map.width, map.height, map.cell_size_m);
+        place_from_borrow(&bank, &mut works, &map, &mut ground, 80.0).expect("lays it");
+        works[1].cut_m3 -= 1.0;
+        place_from_borrow(&bank, &mut works, &map, &mut ground, 10.0).expect("lays it");
+        assert!((works[1].cut_m3 - 89.0).abs() < 1e-3, "{}", works[1].cut_m3);
     }
 
     #[test]

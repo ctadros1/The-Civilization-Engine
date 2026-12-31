@@ -313,11 +313,11 @@ struct Pace {
 
 impl Pace {
     /// As the host is when it has just been given a world.
-    fn new(content: ContentRegistry) -> Pace {
+    fn new(content: Arc<ContentRegistry>) -> Pace {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let saves =
             SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("a save directory");
-        let host = EngineConfig::new(Arc::new(content), dir.path().to_owned());
+        let host = EngineConfig::new(content, dir.path().to_owned());
         Pace {
             clock: 0.0,
             elapsed: TICK_S,
@@ -703,7 +703,7 @@ fn snapshot_report(sim: &mut Sim, kept: &mut Kept) {
 }
 
 /// A save as the host makes one, and apart: what each of its four parts takes.
-fn save_report(sim: &mut Sim) {
+fn save_report(sim: &mut Sim, content: &ContentRegistry) {
     let Ok(dir) = tempfile::tempdir() else {
         println!("SAVE: no temporary directory");
         return;
@@ -744,11 +744,14 @@ fn save_report(sim: &mut Sim) {
             .and_then(|mut r| r.verify_all())
             .expect("a sound file")
     });
+    // What a save is asked before it is kept: every time, and when it is loaded back whole.
+    let (_, ask) = timed(|| sim.problems().len());
+    let (_, load_back) = timed(|| drop(persist::load(&published.path, content).expect("loads")));
     let people = sim.people().living().max(1) as f64;
     let part = |name: &str, s: Spent| format!("{name} {:.0} ({:.0})", s.cpu * 1e3, s.wall * 1e3);
     println!(
         "\nSAVE: {:.1} MB, {:.1} decoded ({:.0} bytes a person). CPU ms (wall): {}, of it {}, {}, \
-         {}, {}; memory {rss:.0} MB, {peak:.0} at most; load {}",
+         {}, {}; {}, {}; memory {rss:.0} MB, {peak:.0} at most; load {}",
         len as f64 / 1e6,
         raw as f64 / 1e6,
         raw as f64 / people,
@@ -757,6 +760,8 @@ fn save_report(sim: &mut Sim) {
         part("compress", compress),
         part("write", write),
         part("check", verify),
+        part("asked before it", ask),
+        part("loaded back whole", load_back),
         load()
     );
     let mut by: BTreeMap<String, usize> = BTreeMap::new();
@@ -1208,7 +1213,8 @@ fn main() {
         });
     }
     let mut kept = Kept::default();
-    let mut pace = Pace::new(content);
+    let content = Arc::new(content);
+    let mut pace = Pace::new(Arc::clone(&content));
     let (mut lived, mut steady) = (0, (0.0, 0.0, 0.0));
     for &speed in &o.speeds {
         for _ in 0..o.days {
@@ -1246,7 +1252,7 @@ fn main() {
     );
     snapshot_report(&mut sim, &mut kept);
     memory_report(&sim);
-    save_report(&mut sim);
+    save_report(&mut sim, &content);
     if o.digest {
         digest_report(&sim);
     }

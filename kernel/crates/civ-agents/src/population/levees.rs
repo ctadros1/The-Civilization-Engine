@@ -111,26 +111,6 @@ struct Place {
     year_h: f64,
 }
 
-/// The segment a site lays out, before any earth: its work and borrow ids are placeholders.
-fn segment_of(site: &BankSite, work: PermanentId, borrow: PermanentId) -> BankSegment {
-    BankSegment {
-        work,
-        borrow,
-        a: site.a,
-        b: site.b,
-        height_m: site.height_m,
-        crest_width_m: site.crest_width_m,
-        side_run: site.side_run,
-        compacted_per_bank: site.compacted_per_bank,
-        settlement_m: 0.0,
-        erosion_m: 0.0,
-        breached: false,
-        sediment_m3: 0.0,
-        piping: 0.0,
-        refill_m3: 0.0,
-    }
-}
-
 /// A square of side `side` metres centred at `at` metres.
 fn square(at: [f64; 2], side: f64) -> RectCm {
     let half = side / 2.0;
@@ -371,7 +351,8 @@ impl Population {
             work: None,
         };
         // Its height: the crest over the lowest ground it crosses.
-        let base = segment_of(&site, placeholder, placeholder)
+        let base = site
+            .segment(placeholder, placeholder)
             .barriers_at(map, &fp.cell_hand, 0.0)
             .iter()
             .map(|e| e.crest_hand_m)
@@ -384,7 +365,7 @@ impl Population {
             return None;
         }
         site.height_m = height;
-        let seg = segment_of(&site, placeholder, placeholder);
+        let seg = site.segment(placeholder, placeholder);
         if !seg.valid(map) {
             return None;
         }
@@ -459,7 +440,7 @@ impl Population {
             return;
         }
         let (work, borrow) = (ctx.ids.allocate(), ctx.ids.allocate());
-        let seg = segment_of(&site, work, borrow);
+        let seg = site.segment(work, borrow);
         if !seg.valid(ctx.map) {
             return;
         }

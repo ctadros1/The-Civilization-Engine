@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use crate::error::PersistError;
 use crate::format::{Limits, SnapshotInfo};
-use crate::writer::{DEFAULT_ZSTD_LEVEL, Published, SectionData, publish_within};
+use crate::writer::{DEFAULT_ZSTD_LEVEL, LoadCheck, Published, SectionData, publish_within};
 
 /// Why a generation was written. Only autosaves are pruned automatically.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -155,6 +155,19 @@ impl SaveDir {
         self.publish_with_level(kind, info, sections, DEFAULT_ZSTD_LEVEL)
     }
 
+    /// Like [`SaveDir::publish`], but the finished file must also pass `loads`, the engine's own
+    /// answer to whether it would load it, before it takes its name: one it refuses is removed
+    /// ([`PersistError::Refused`]) and never becomes a generation.
+    pub fn publish_checked(
+        &self,
+        kind: SaveKind,
+        info: &mut SnapshotInfo,
+        sections: &[SectionData],
+        loads: LoadCheck<'_>,
+    ) -> Result<Published, PersistError> {
+        self.publish_past(kind, info, sections, DEFAULT_ZSTD_LEVEL, Some(loads))
+    }
+
     /// Like [`SaveDir::publish`], with an explicit zstd level.
     pub fn publish_with_level(
         &self,
@@ -162,6 +175,17 @@ impl SaveDir {
         info: &mut SnapshotInfo,
         sections: &[SectionData],
         zstd_level: i32,
+    ) -> Result<Published, PersistError> {
+        self.publish_past(kind, info, sections, zstd_level, None)
+    }
+
+    fn publish_past(
+        &self,
+        kind: SaveKind,
+        info: &mut SnapshotInfo,
+        sections: &[SectionData],
+        zstd_level: i32,
+        loads: Option<LoadCheck<'_>>,
     ) -> Result<Published, PersistError> {
         // A concurrent writer can take the number between scanning and renaming. The rename
         // refuses to clobber, so retry with the next number.
@@ -176,6 +200,7 @@ impl SaveDir {
                 sections,
                 zstd_level,
                 &self.limits,
+                loads,
             ) {
                 Err(e @ PersistError::AlreadyExists { .. }) => last_error = Some(e),
                 other => return other,
@@ -188,6 +213,17 @@ impl SaveDir {
 
     /// Deletes the oldest files of `kind` so that at most `keep` remain. Returns what was removed.
     pub fn prune(&self, kind: SaveKind, keep: usize) -> io::Result<Vec<PathBuf>> {
+        self.prune_sparing(kind, keep, None)
+    }
+
+    /// Like [`SaveDir::prune`], but never deletes `spared`, which counts among those kept however
+    /// old it is: the next oldest goes in its place.
+    pub fn prune_sparing(
+        &self,
+        kind: SaveKind,
+        keep: usize,
+        spared: Option<&Path>,
+    ) -> io::Result<Vec<PathBuf>> {
         let of_kind: Vec<GenerationFile> = self
             .scan()?
             .into_iter()
@@ -195,7 +231,8 @@ impl SaveDir {
             .collect();
         let excess = of_kind.len().saturating_sub(keep);
         let mut removed = Vec::with_capacity(excess);
-        for g in of_kind.into_iter().take(excess) {
+        let old = of_kind.into_iter().filter(|g| Some(&*g.path) != spared);
+        for g in old.take(excess) {
             fs::remove_file(&g.path)?;
             removed.push(g.path);
         }

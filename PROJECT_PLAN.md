@@ -15554,6 +15554,41 @@ wire **1.128**, the content API **258**.
 - **Owed first:** every other scene module; the other browser tests. **Owed after:** the reading of the mill town by the rule of §9, and what
   1231b and 1231c owe. How long a mill takes to weigh, and its toll, are being mended on `claude/mill-weighing`.
 
+---
+
+**Homelab readings of 30 and 31 December 2026, written down on `claude/plan-records` (from `09796848`; records only,
+no kernel change).** The readings of the autumn ground, of journeys (B12) and of making enough are recorded on their own
+branches, `claude/autumn-ground`, `claude/skipped-links` and `claude/enough-is-made`.
+- **The release's dashboard (run 52836732233, `8ee68be6`) passed.** People at year 50 in worlds 1 to 5: 172, 168, 146, 132, 168
+  (786; the promoted batch 1224d had 156, 168, 141, 146, 140, 751, in run 51702589537). Structural failures 21 in 12,167
+  building-years, 1.73 per 1,000, against 1.31. Amber: vital rates (world 3's year 50, 9.8 % dying; world 4's year 31, 8.0 %), land,
+  harvest margins and neighbours among them.
+- **Batch 1231b's dashboard (run 52871563449, `a81c6fe7`) failed on one line:** structural failures 33 in 11,418 building-years,
+  2.89 per 1,000 against a limit of 2. People at year 50: 176, 191, 144, 114, 119 (744). It also took 41 to 78 % longer than
+  the release on the same machine. Both are traced on branches of their own, `claude/why-posts-fall` and `claude/why-slower`.
+- **Harvest by cart (run 52806484165, `67d2b419` against `cf9867a8`):** digests equal but for `meta` in the village, ten-band and house
+  worlds, where nobody has wheels, so it changes no such world and may join. The one red scene, of hiring, is red on the base too.
+- **Late summer's time limit (run 52805609744, `5f199c8c`, seven worlds, four years):** no harm on any line of its third step. Deaths of
+  hunger in years 2 to 4: 621 without it, 578 with it, so hunger is not mended (a third fewer was wanted). Gate C, three lives each:
+  **it may not go in**, for the valley's gini is 5.3 % off without it and 19.4 % with it, of 8 % allowed. Without it the coast is
+  out (gini −11.1 %, leisure −3.4 %); with it the coast's gini is (−9.2 %). An earlier run, 52825392835, said the same. The
+  wide reading over 32 villages, 52889587262, decides.
+- **What a mill is worth (run 52844845393, `a8c581a9` against `d0a80ae9`):** digests equal but for `meta`. Ten worlds of two years:
+  **harm by its own rule**, since one weighing took 71.2 s of the clock where 2 s are allowed (world 8; worlds 7 and 6 took
+  15.1 and 8.2 s). The toll that came was 0.21 of what the builder had counted on. A mill was worth building in 0.225 of the settlements, no
+  owner left its fields, and those who dug went no hungrier. Being mended on `claude/mill-weighing`.
+- **Cloth to machine tools (run 52844870731, `59b353d8`, slice B07):** clippy clean, 407 library tests and 196 of 197 scenes green; the red one was
+  staged anew in `f2e1c297`, in batches from 1231a on. It waits for the owner's word on two new wants.
+- **The mill town (run 52883052527, `a6f29b8f` against `b01b70af`) is accepted by the rule of §9,** all six lines: six mills stood
+  on the first day in three worlds, each was turned within nine days, the wheel ground 5,044 of 6,602, 2,013 of 5,884 and 3,520 of
+  6,405 kg of the season's flour, the books balance and nobody starved in the season. Ordinary worlds' digests are equal but for `meta` and
+  `content`. One host test, one scene of mills and one of roundtrip were red there; all three pass in batch 1231d.
+- **Told beside it, and not judged by that rule:** over three years by household 25, 63 and 47 starved in the towns against 0, 4 and 33
+  in the same bands with no scenario, and 106, 63 and 70 people were left against 134, 133 and 101. The pair is not alike but for the
+  mill: a plain founding brings 545 days of ready provisions, the town 14 days of them and 531 days of grain. So it
+  does not show that mills starve people. Decided by Claude under standing owner authority (2026-12-31): nothing more is built on the
+  mill town until the mill and the kind of food have been tried apart (`claude/mill-town-hunger`).
+
 ## 8. Risks and open questions
 
 ### Technical risks

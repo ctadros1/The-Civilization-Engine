@@ -225,6 +225,7 @@ mod tests {
             place: (0.0, 0.0),
             band: n,
             fighters: Vec::new(),
+            kits: Vec::new(),
             blows: harms
                 .into_iter()
                 .map(|harm| Struck { minute: 0, harm })

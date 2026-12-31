@@ -3427,14 +3427,15 @@ fn slice_q_saves_load_with_each_household_s_taste_drawn_as_its_band_s() {
 fn every_schema_since_171_loads_with_the_current_sections() {
     // Schemas 171 onward share one people-and-land decoder (each added a field read wherever
     // saved): a save of any of them loads. Schema 179 once had no arm, so saves made between the
-    // first lamp lit and ways' track would not load. This build has no schemas 223 and 224
-    // (claimed by work not in it, 2026-12-16), 233 (never released) or 238 and 239 (other work's,
-    // 2026-12-30): a save of one is refused, as is a save of any schema past the one it writes, 243
-    // (what a place has practised of its crafts, after 226's agreements, 227's start, 228's founding
-    // cultures, 229's share sown, 230's two slots of an impression, 231's ferry holds, 232's sewer
-    // leaks, 234's rows, 235's deposit rules laid, 236's day's work of the drives, 237's
-    // households' tallies, 240's crop of each harvest, 241's laws and elections long over and 242's
-    // day lived by household under way).
+    // first lamp lit and ways' track would not load. This build has no schemas 223 and 224 (claimed
+    // by work not in it, 2026-12-16), 233 (never released), 238 and 239 (other work's, 2026-12-30)
+    // or 244 to 247 (other work's, 2026-12-31): a save of one is refused, as is a save of any
+    // schema past the one it writes, 248 (what each fighter held and wore, after 226's agreements,
+    // 227's start, 228's founding cultures, 229's share sown, 230's two slots of an impression,
+    // 231's ferry holds, 232's sewer leaks, 234's rows, 235's deposit rules laid, 236's day's work
+    // of the drives, 237's households' tallies, 240's crop of each harvest, 241's laws and
+    // elections long over, 242's day lived by household under way and 243's practice of each
+    // place's crafts).
     let sim = load_first();
     let sections = persist::encode_sections(&sim);
     for version in persist::SCHEMA_V171..=SAVE_SCHEMA_VERSION {

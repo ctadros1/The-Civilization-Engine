@@ -2625,7 +2625,7 @@ table BandSave {
 }
 
 // Someone in an encounter a band met: `side` 0 the band, 1 against it; `holds` 0 hands, 1 an axe,
-// 2 a spear; `gave_way` the minute they gave way, or -1.
+// 2 a spear, 3 arms of another kind (schema 248); `gave_way` the minute they gave way, or -1.
 struct FighterSave {
   person: ulong;
   side: ubyte;
@@ -2658,6 +2658,11 @@ table ClashSave {
   frontage: uint (id: 6);
   minutes: ushort (id: 7);
   ended: ubyte (id: 8);
+  // What each of `fighters` held and wore, by good in the save's list of goods, one for each of
+  // them in their order; 65535 for none (schema 248). Both left out of an encounter saved before,
+  // which holds only the code each fighter keeps.
+  held: [ushort] (id: 9);
+  worn: [ushort] (id: 10);
 }
 
 table EncounterSave {

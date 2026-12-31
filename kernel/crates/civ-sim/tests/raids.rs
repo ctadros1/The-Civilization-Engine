@@ -1836,3 +1836,168 @@ fn what_is_worn_turns_blows_aside_with_what_is_held_and_never_all_of_them() {
         assert!((arms.protects - turned).abs() < 1e-12, "{held}: {arms:?}");
     }
 }
+
+#[test]
+fn what_each_held_is_told_by_name_and_kept_through_a_save() {
+    use civ_agents::war::{Holding, Kit, Side};
+    let mut sim = two_villages(MET, 30);
+    sim.advance_minutes(DAY + 2 * 60).expect("advances");
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    let id = a_band(&mut sim, a, b, 5, 10);
+    let goods = sim.rules().catalog.goods.clone();
+    let good = |id: &str| goods.iter().position(|g| g.id == id).expect("a good");
+    let [spear, axe, copper, iron] = [
+        "core:good/spear",
+        "core:good/axe",
+        "core:good/copper_axe",
+        "core:good/iron_axe",
+    ]
+    .map(good);
+    // Every household of the band has a spear, and the one it goes to an iron axe.
+    let pop = sim.people_mut_for_tests();
+    let band = pop.order.bands.iter().find(|x| x.id == id).expect("band");
+    let target = band.target;
+    for (_, h) in pop.households.iter_mut() {
+        for g in [spear, axe, copper, iron] {
+            h.stores[g] = 0.0;
+        }
+        if h.id == target {
+            h.stores[iron] = 0.5;
+        } else if h.settlement == Some(a) {
+            h.stores[spear] = 1.0;
+        }
+    }
+    let clash = meets(&mut sim, id);
+    assert_eq!(clash.kits.len(), clash.fighters.len());
+    let mut spears = 0;
+    for (f, k) in clash.fighters.iter().zip(&clash.kits) {
+        let holds = k.holds.map(usize::from);
+        assert_eq!(k.wears, None);
+        assert_eq!(f.holds, Holding::of(&goods, holds));
+        spears += usize::from(holds == Some(spear));
+        assert!(holds != Some(iron) || (f.side, f.holds) == (Side::Defence, Holding::Axe));
+    }
+    assert!(spears > 0);
+    let irons = clash.kits.iter().filter(|k| k.holds == Some(iron as u16));
+    assert_eq!(irons.count(), 1, "one axe arms one: {:?}", clash.kits);
+    // The chronicle tells it by the goods' names.
+    let told = sim.people().chronicle.iter().rev();
+    let told = told
+        .filter(|e| e.kind == civ_agents::history::ChronicleKind::Raid)
+        .map(|e| e.name.clone())
+        .next()
+        .expect("the raid is told");
+    let spears = match spears {
+        1 => "1 with a spear".to_owned(),
+        n => format!("{n} with spears"),
+    };
+    assert!(told.contains(&format!(", {spears}, to ")), "{told}");
+    assert!(
+        told.contains(", 1 with an iron axe, stood against them"),
+        "{told}"
+    );
+    let kit = |holds: usize| Kit {
+        holds: Some(holds as u16),
+        wears: None,
+    };
+    assert_eq!(
+        civ_agents::war::kit_words(&goods, &[kit(axe), Kit::default(), kit(spear), kit(axe)]),
+        "1 with a spear and 2 with axes"
+    );
+    // Kept through a save; a list that is not of the fighters is refused.
+    let loaded = saved_and_loaded(&mut sim);
+    assert_eq!(loaded.people().order.clashes, sim.people().order.clashes);
+    let info = saved_info(&mut sim);
+    let (_dir, path) = published(&sim, &info);
+    persist::load(&path, content()).expect("loads");
+    let order = &mut sim.people_mut_for_tests().order;
+    order.clashes.last_mut().expect("a clash").kits.pop();
+    let (_dir, path) = published(&sim, &info);
+    let err = persist::load(&path, content()).err().expect("refused");
+    assert!(format!("{err}").contains("held goods"), "{err}");
+}
+
+/// What a save of `sim` says of itself.
+fn saved_info(sim: &mut Sim) -> commons_persist::SnapshotInfo {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let saves =
+        commons_persist::SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("dir");
+    let saved = persist::save(sim, &saves, commons_persist::SaveKind::Manual, "raid");
+    commons_persist::SnapshotReader::open_file(
+        &saved.expect("saves").path,
+        commons_persist::Limits::default(),
+    )
+    .expect("opens")
+    .info()
+    .clone()
+}
+
+/// `sim` as it stands in a save that says `info` of itself.
+fn published(
+    sim: &Sim,
+    info: &commons_persist::SnapshotInfo,
+) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let path = commons_persist::publish_file(
+        dir.path(),
+        "g0000000001-manual.tcesave",
+        info,
+        &persist::encode_sections(sim),
+        commons_persist::DEFAULT_ZSTD_LEVEL,
+    )
+    .expect("publishes")
+    .path;
+    (dir, path)
+}
+
+#[test]
+fn a_save_of_before_what_each_held_was_kept_loads_mid_raid_and_ends_as_it_would_have() {
+    use civ_agents::war::BandStage;
+    let mut sim = two_villages(MET, 30);
+    set_on_taking(&mut sim);
+    sim.advance_minutes(DAY + 2 * 60).expect("advances");
+    let (a, b) = (sim.land().settlements[0].id, sim.land().settlements[1].id);
+    // One raid is over and its encounter kept; the band of the next is on its way.
+    let first = a_band(&mut sim, b, a, 5, 10);
+    meets(&mut sim, first);
+    let second = a_band(&mut sim, a, b, 5, 10);
+    let stage = |sim: &Sim| {
+        let band = sim.people().order.bands.iter().find(|x| x.id == second);
+        band.expect("band").stage
+    };
+    for _ in 0..96 {
+        if stage(&sim) != BandStage::Called {
+            break;
+        }
+        sim.advance_minutes(30).expect("advances");
+    }
+    assert_eq!(stage(&sim), BandStage::Out, "it set off");
+    // As a save from before 248 holds it: nothing of what each held but their codes.
+    for c in &mut sim.people_mut_for_tests().order.clashes {
+        c.kits.clear();
+    }
+    let mut info = saved_info(&mut sim);
+    info.schema_version = persist::SCHEMA_V243;
+    let (_dir, path) = published(&sim, &info);
+    let mut loaded = persist::load(&path, content()).expect("loads");
+    // The scene's own rules, which a save does not hold.
+    set_on_taking(&mut loaded);
+    let clashes = |sim: &Sim| sim.people().order.clashes.clone();
+    assert_eq!(clashes(&loaded), clashes(&sim));
+    assert!(clashes(&loaded)[0].kits.is_empty());
+    for world in [&mut sim, &mut loaded] {
+        world.advance_minutes(DAY).expect("advances");
+        assert!(stage(world).over(), "{:?}", stage(world));
+    }
+    let met = clashes(&sim);
+    assert_eq!(met.len(), 2, "it met them");
+    assert_eq!(met[1].kits.len(), met[1].fighters.len());
+    assert_eq!(clashes(&loaded), met);
+    let sections = persist::encode_sections;
+    for (x, y) in sections(&sim).iter().zip(&sections(&loaded)) {
+        assert!(x.bytes == y.bytes, "section `{}` differs", x.tag);
+    }
+    // Saved again, the old encounter still says no more than it did.
+    let again = saved_and_loaded(&mut loaded);
+    assert_eq!(clashes(&again), met);
+}

@@ -419,6 +419,7 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
         persist::SCHEMA_V240,
         persist::SCHEMA_V241,
         persist::SCHEMA_V242,
+        persist::SCHEMA_V243,
     ] {
         info.schema_version = version;
         let old = tempfile::tempdir().expect("tempdir");
@@ -448,7 +449,8 @@ fn a_save_from_before_starts_loads_as_a_world_without_one() {
     // crowding calculation's, and loads above; 231 is ferry stage 2's holds, 232 a sewer's leaked
     // mass, 234 the rows people and households stand in, 235 the deposit rules laid, 236 a day's
     // work of the drives, 237 households' tallies, 240 the crop of each harvest, 241 laws and
-    // elections long over and 242 a day under way, and all load above.)
+    // elections long over, 242 a day under way and 243 what a place has practised, and all load
+    // above.)
     for version in persist::SCHEMA_CLAIMED_ELSEWHERE
         .into_iter()
         .chain([SAVE_SCHEMA_VERSION + 1, SAVE_SCHEMA_VERSION + 2])

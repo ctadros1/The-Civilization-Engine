@@ -82,8 +82,9 @@ pub const SAVE_ENGINE_TAG: [u8; 8] = *b"TCE\0\0\0\0\0";
 /// place of the names no rule asks for (slice L10). 242: the day lived by household and spread over
 /// the clock, as far as it is lived (`docs/briefs/live-scale.md` L06). 243: what each settlement has
 /// practised of the crafts whose work gets better with it, and what waits for the next midnight to
-/// change that (slice B14a). 238 and 239 are other work's and refused here.
-pub const SAVE_SCHEMA_VERSION: u32 = 243;
+/// change that (slice B14a). 248: which goods each fighter of an encounter held and wore (slice
+/// B22a). 238, 239 and 244 to 247 are other work's and refused here.
+pub const SAVE_SCHEMA_VERSION: u32 = 248;
 /// File extension of save generations.
 pub const SAVE_EXTENSION: &str = "tcesave";
 

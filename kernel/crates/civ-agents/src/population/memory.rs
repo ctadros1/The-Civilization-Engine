@@ -183,7 +183,10 @@ fn order(o: &Order) -> usize {
             + list(&b.home)
             + list(&b.taken)
     });
-    let clashes = o.clashes.iter().map(|c| list(&c.fighters) + list(&c.blows));
+    let clashes = o
+        .clashes
+        .iter()
+        .map(|c| list(&c.fighters) + list(&c.kits) + list(&c.blows));
     let purses = o.coinage.purses.iter().map(|p| list(&p.counts));
     list(&o.incidents)
         + incidents.sum::<usize>()

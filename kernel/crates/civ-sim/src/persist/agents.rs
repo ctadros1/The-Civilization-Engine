@@ -139,7 +139,7 @@ use super::{
     SCHEMA_V216, SCHEMA_V217, SCHEMA_V218, SCHEMA_V219, SCHEMA_V220, SCHEMA_V221, SCHEMA_V222,
     SCHEMA_V225, SCHEMA_V226, SCHEMA_V227, SCHEMA_V228, SCHEMA_V229, SCHEMA_V230, SCHEMA_V231,
     SCHEMA_V232, SCHEMA_V234, SCHEMA_V235, SCHEMA_V236, SCHEMA_V237, SCHEMA_V240, SCHEMA_V241,
-    SCHEMA_V242, finish, section, section_root, single_chunk, unreadable,
+    SCHEMA_V242, SCHEMA_V243, finish, section, section_root, single_chunk, unreadable,
 };
 use crate::{Rules, Sim, SimEvent};
 
@@ -252,6 +252,8 @@ pub const SECTION_LEVELS: SectionTag = SectionTag::new("levels");
 
 /// Activity index meaning "an activity the loaded content no longer has" (receipts only).
 pub const UNKNOWN_ACTIVITY: u16 = u16::MAX;
+/// What a fighter with nothing in hand, or nothing worn, is saved as having.
+const NO_GOOD: u16 = u16::MAX;
 
 /// The people-and-land sections of a save of `sim`.
 pub(super) fn encode(sim: &Sim) -> Vec<SectionData> {
@@ -1003,9 +1005,10 @@ pub(super) fn decode<R: Read + Seek>(
         SCHEMA_V234 | SCHEMA_V235 | SCHEMA_V236 | SCHEMA_V237 => Schema::V234,
         // And the laws and elections over long ago without their names (241), which a save without
         // them holds whole until its first yearly sweep; a day under way (242), none being in a save
-        // without it; and what each place has practised of its crafts (243), nothing in a save
-        // without it.
-        SCHEMA_V240 | SCHEMA_V241 | SCHEMA_V242 | SAVE_SCHEMA_VERSION => Schema::V240,
+        // without it; what each place has practised of its crafts (243), nothing in a save without
+        // it; and what each fighter held and wore (248), which an encounter saved without it tells
+        // only by the code it keeps for each.
+        SCHEMA_V240 | SCHEMA_V241 | SCHEMA_V242 | SCHEMA_V243 | SAVE_SCHEMA_VERSION => Schema::V240,
         other => {
             return Err(LoadError::Incompatible(format!(
                 "world schema version {other} has no people-and-land decoder"
@@ -8163,6 +8166,12 @@ fn encode_order(order: &civ_agents::crime::Order, goods: &[&str]) -> Vec<u8> {
                 })
                 .collect();
             let blows = fbb.create_vector(&blows);
+            // Left out of an encounter loaded from a save that did not hold them, as they were.
+            let mut list = |of: fn(&civ_agents::war::Kit) -> Option<u16>| {
+                let goods: Vec<u16> = c.kits.iter().map(|k| of(k).unwrap_or(NO_GOOD)).collect();
+                (!goods.is_empty()).then(|| fbb.create_vector(&goods))
+            };
+            let (held, worn) = (list(|k| k.holds), list(|k| k.wears));
             save::ClashSave::create(
                 &mut fbb,
                 &save::ClashSaveArgs {
@@ -8175,6 +8184,8 @@ fn encode_order(order: &civ_agents::crime::Order, goods: &[&str]) -> Vec<u8> {
                     frontage: c.frontage,
                     minutes: c.minutes,
                     ended: c.ended.code(),
+                    held,
+                    worn,
                 },
             )
         })
@@ -8612,12 +8623,39 @@ fn decode_order(bytes: &[u8], rules: &Rules) -> Result<civ_agents::crime::Order,
                 },
             });
         }
+        // What each took into it (schema 248); none in an encounter saved before. A good the
+        // content no longer has is as none: the fighter's code still tells what kind it was.
+        let list =
+            |v: Option<flatbuffers::Vector<'_, u16>>| -> Result<Vec<Option<u16>>, LoadError> {
+                v.into_iter()
+                    .flat_map(|v| v.iter())
+                    .map(|g| match g {
+                        NO_GOOD => Ok(None),
+                        g => saved_good(&goods, u32::from(g), || format!("encounter {id}")),
+                    })
+                    .collect()
+            };
+        let (held, worn) = (list(c.held())?, list(c.worn())?);
+        if held.len() != worn.len() || !(held.is_empty() || held.len() == fighters.len()) {
+            return Err(bad(format!(
+                "encounter {id} has {} fighters, {} held goods and {} worn",
+                fighters.len(),
+                held.len(),
+                worn.len()
+            )));
+        }
+        let kits = held
+            .into_iter()
+            .zip(worn)
+            .map(|(holds, wears)| civ_agents::war::Kit { holds, wears })
+            .collect();
         order.clashes.push(civ_agents::war::Clash {
             id,
             at: c.at(),
             place: c.place().map_or((0.0, 0.0), |p| (p.x(), p.y())),
             band: c.band(),
             fighters,
+            kits,
             blows,
             frontage: c.frontage(),
             minutes: c.minutes(),

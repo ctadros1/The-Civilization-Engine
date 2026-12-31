@@ -549,6 +549,7 @@ fn a_save_from_before_cultures_loads_as_a_world_without_one() {
         persist::SCHEMA_V240,
         persist::SCHEMA_V241,
         persist::SCHEMA_V242,
+        persist::SCHEMA_V243,
         SAVE_SCHEMA_VERSION,
     ] {
         info.schema_version = version;

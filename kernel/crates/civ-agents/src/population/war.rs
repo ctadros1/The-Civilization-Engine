@@ -1356,6 +1356,7 @@ impl Population {
         let mut fighters: Vec<Fighter> = Vec::new();
         // How each of them is armed, in the same order.
         let mut arms: Vec<Arms> = Vec::new();
+        let mut kits: Vec<Kit> = Vec::new();
         let mut by_household: BTreeMap<PermanentId, Vec<PermanentId>> = BTreeMap::new();
         for &m in &b.arrived {
             // Those who went home from a camp are not there (M6c slice BL).
@@ -1374,6 +1375,7 @@ impl Population {
                 let will = bp.will_band
                     + bp.w_grievance * self.keenness(ctx, m, Blamed::Household(b.target));
                 arms.push(Arms::of(goods, kit, &bp.fight));
+                kits.push(kit);
                 fighters.push(Fighter {
                     person: m,
                     side: Side::Band,
@@ -1429,6 +1431,7 @@ impl Population {
             for (k, kit) in self.kits(ctx, hh, &ids).into_iter().enumerate() {
                 let (m, w) = people[k];
                 arms.push(Arms::of(goods, kit, &bp.fight));
+                kits.push(kit);
                 fighters.push(Fighter {
                     person: m,
                     side: Side::Defence,
@@ -1501,6 +1504,7 @@ impl Population {
             place: b.place,
             band: b.id,
             fighters: fighters.clone(),
+            kits,
             blows: blows.clone(),
             frontage,
             minutes,
@@ -1673,8 +1677,8 @@ impl Population {
     }
 
     /// An encounter in plain words (06-10 §4.C-D): "Ada led 5 of Oakdale, 2 with spears, to the
-    /// household of Bo at Thornmere to take food; Bo and Cal stood against them; Cal struck Dan,
-    /// who died of it; those against them gave way; they took 60 kg of grain."
+    /// household of Bo at Thornmere to take food; Bo and Cal, 1 with an iron axe, stood against
+    /// them; Cal struck Dan, who died of it; those against them gave way; they took 60 kg of grain."
     fn clash_words(&self, ctx: &Ctx, b: &Band, c: &Clash, taken: &[(usize, f64)]) -> String {
         let (now, params, goods) = (ctx.now, ctx.params, &ctx.catalog.goods);
         let who = self.name_of(b.organizer);
@@ -1685,7 +1689,20 @@ impl Population {
             .iter()
             .filter(|f| f.side == Side::Defence)
             .collect();
-        let spears = band.iter().filter(|f| f.holds == Holding::Spear).count();
+        // What each side took into it, by the goods' names, set between commas.
+        let armed = |side: Side| {
+            let kits: Vec<Kit> = c
+                .fighters
+                .iter()
+                .zip(&c.kits)
+                .filter(|(f, _)| f.side == side)
+                .map(|(_, &k)| k)
+                .collect();
+            match kit_words(goods, &kits) {
+                words if words.is_empty() => words,
+                words => format!(", {words},"),
+            }
+        };
         let of = self.elder_of(b.target, now, params).map_or_else(
             || "a household".to_owned(),
             |e| format!("the household of {}", self.name_of(e)),
@@ -1696,14 +1713,10 @@ impl Population {
             .map_or_else(String::new, |s| {
                 format!(" at {}", self.settlement_name(ctx, s))
             });
-        let armed = if spears > 0 {
-            format!(", {spears} with spears,")
-        } else {
-            String::new()
-        };
         let mut s = format!(
-            "{who} led {} of {from}{armed} to {of}{at} {}",
+            "{who} led {} of {from}{} to {of}{at} {}",
             band.len(),
+            armed(Side::Band),
             b.purpose.words()
         );
         let names = |fs: &[&Fighter]| -> String {
@@ -1718,7 +1731,11 @@ impl Population {
         if defence.is_empty() {
             s.push_str("; nobody stood against them");
         } else {
-            s.push_str(&format!("; {} stood against them", names(&defence)));
+            s.push_str(&format!(
+                "; {}{} stood against them",
+                names(&defence),
+                armed(Side::Defence)
+            ));
         }
         let mut hurt = 0;
         for st in &c.blows {

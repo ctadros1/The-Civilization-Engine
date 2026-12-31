@@ -55828,6 +55828,8 @@ impl<'a> ClashSave<'a> {
   pub const VT_FRONTAGE: ::flatbuffers::VOffsetT = 16;
   pub const VT_MINUTES: ::flatbuffers::VOffsetT = 18;
   pub const VT_ENDED: ::flatbuffers::VOffsetT = 20;
+  pub const VT_HELD: ::flatbuffers::VOffsetT = 22;
+  pub const VT_WORN: ::flatbuffers::VOffsetT = 24;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -55840,6 +55842,8 @@ impl<'a> ClashSave<'a> {
   ) -> ::flatbuffers::WIPOffset<ClashSave<'bldr>> {
     let mut builder = ClashSaveBuilder::new(_fbb);
     builder.add_at(args.at);
+    if let Some(x) = args.worn { builder.add_worn(x); }
+    if let Some(x) = args.held { builder.add_held(x); }
     builder.add_frontage(args.frontage);
     if let Some(x) = args.blows { builder.add_blows(x); }
     if let Some(x) = args.fighters { builder.add_fighters(x); }
@@ -55915,6 +55919,20 @@ impl<'a> ClashSave<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<u8>(ClashSave::VT_ENDED, Some(0)).unwrap()}
   }
+  #[inline]
+  pub fn held(&self) -> Option<::flatbuffers::Vector<'a, u16>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u16>>>(ClashSave::VT_HELD, None)}
+  }
+  #[inline]
+  pub fn worn(&self) -> Option<::flatbuffers::Vector<'a, u16>> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, u16>>>(ClashSave::VT_WORN, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for ClashSave<'_> {
@@ -55932,6 +55950,8 @@ impl ::flatbuffers::Verifiable for ClashSave<'_> {
      .visit_field::<u32>("frontage", Self::VT_FRONTAGE, false)?
      .visit_field::<u16>("minutes", Self::VT_MINUTES, false)?
      .visit_field::<u8>("ended", Self::VT_ENDED, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u16>>>("held", Self::VT_HELD, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u16>>>("worn", Self::VT_WORN, false)?
      .finish();
     Ok(())
   }
@@ -55946,6 +55966,8 @@ pub struct ClashSaveArgs<'a> {
     pub frontage: u32,
     pub minutes: u16,
     pub ended: u8,
+    pub held: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u16>>>,
+    pub worn: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u16>>>,
 }
 impl<'a> Default for ClashSaveArgs<'a> {
   #[inline]
@@ -55960,6 +55982,8 @@ impl<'a> Default for ClashSaveArgs<'a> {
       frontage: 0,
       minutes: 0,
       ended: 0,
+      held: None,
+      worn: None,
     }
   }
 }
@@ -56006,6 +56030,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> ClashSaveBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<u8>(ClashSave::VT_ENDED, ended, 0);
   }
   #[inline]
+  pub fn add_held(&mut self, held: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u16>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ClashSave::VT_HELD, held);
+  }
+  #[inline]
+  pub fn add_worn(&mut self, worn: ::flatbuffers::WIPOffset<::flatbuffers::Vector<'b , u16>>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(ClashSave::VT_WORN, worn);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> ClashSaveBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     ClashSaveBuilder {
@@ -56032,6 +56064,8 @@ impl ::core::fmt::Debug for ClashSave<'_> {
       ds.field("frontage", &self.frontage());
       ds.field("minutes", &self.minutes());
       ds.field("ended", &self.ended());
+      ds.field("held", &self.held());
+      ds.field("worn", &self.worn());
       ds.finish()
   }
 }

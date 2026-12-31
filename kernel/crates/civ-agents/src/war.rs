@@ -411,6 +411,49 @@ pub struct Struck {
     pub harm: Harm,
 }
 
+/// Which goods `kits` name and how many took each, what is held before what is worn, the best arm
+/// first and of two alike the first by good index.
+pub fn taken_up(goods: &[GoodDef], kits: &[Kit]) -> Vec<(usize, usize)> {
+    let mut out: Vec<(usize, usize)> = Vec::new();
+    for g in kits.iter().flat_map(|k| [k.holds, k.wears]).flatten() {
+        let g = usize::from(g);
+        match out.iter_mut().find(|x| x.0 == g) {
+            Some(x) => x.1 += 1,
+            None => out.push((g, 1)),
+        }
+    }
+    let worth = |g: usize| arms_of(goods, g).map_or((0.0, 0.0), |a| (a.lands, a.protects));
+    out.sort_by(|&(a, _), &(b, _)| {
+        let ((la, pa), (lb, pb)) = (worth(a), worth(b));
+        lb.total_cmp(&la).then(pb.total_cmp(&pa)).then(a.cmp(&b))
+    });
+    out
+}
+
+/// What some took into a fight, in words, by the goods' own names: "2 with spears and 1 with an
+/// iron axe"; empty when they fought with bare hands.
+pub fn kit_words(goods: &[GoodDef], kits: &[Kit]) -> String {
+    let v: Vec<String> = taken_up(goods, kits)
+        .into_iter()
+        .map(|(g, n)| {
+            let name = goods[g].name.to_lowercase();
+            if n == 1 {
+                let an = name.starts_with(['a', 'e', 'i', 'o', 'u']);
+                format!("1 with {} {name}", if an { "an" } else { "a" })
+            } else if name.ends_with(['s', 'x']) || name.ends_with("sh") || name.ends_with("ch") {
+                format!("{n} with {name}es")
+            } else {
+                format!("{n} with {name}s")
+            }
+        })
+        .collect();
+    match v.as_slice() {
+        [] => String::new(),
+        [one] => one.clone(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+    }
+}
+
 /// An encounter between a band and those who stood against it (ADR-0023 §4).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clash {
@@ -423,6 +466,9 @@ pub struct Clash {
     pub band: u32,
     /// Those in it, the band first, each side in id order.
     pub fighters: Vec<Fighter>,
+    /// What each of them took into it, in the same order; none for an encounter saved before
+    /// this was kept, of which only [`Fighter::holds`] tells.
+    pub kits: Vec<Kit>,
     /// Every blow, in the order they fell.
     pub blows: Vec<Struck>,
     /// The pairs the place allowed at once.

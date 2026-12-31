@@ -6,6 +6,7 @@
 mod agreements;
 mod banks;
 mod batches;
+mod beasts;
 mod best_way;
 mod better_ways;
 mod births;

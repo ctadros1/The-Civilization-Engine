@@ -211,6 +211,20 @@ impl Population {
         }
     }
 
+    /// The herds whose day it is on `ctx`'s day live their week, for tests.
+    #[doc(hidden)]
+    pub fn beasts_day_for_tests(&mut self, ctx: &Ctx) {
+        self.beasts_day(ctx);
+    }
+
+    /// What household `id`'s beasts would feed it killed, kcal, for tests.
+    #[doc(hidden)]
+    pub fn herd_kcal_for_tests(&self, ctx: &Ctx, id: PermanentId) -> f64 {
+        self.household(id).map_or(0.0, |x| {
+            self.herd_kcal(ctx.catalog, ctx.params, x, &x.stores)
+        })
+    }
+
     /// Household `id`'s beasts live the week that ends tonight, on ground where they can find
     /// `season` of what they ask and, in a settlement, no more than `ground` of it.
     fn herd_week(&mut self, ctx: &Ctx, id: PermanentId, season: f64, ground: Option<f64>) {
@@ -285,19 +299,24 @@ impl Population {
     /// The beasts household `id` kills on the day its herd is lived, whole, the smallest carcass
     /// first, as least of it is lost: until its food lasts [`beasts::KILL_BELOW_DAYS`] days where it
     /// has less and it will not last to the harvest; and one, whatever its food, where they were
-    /// fed too little to live on (`fed`).
+    /// fed too little to live on (`fed`). Each carcass counts as it would killed by itself
+    /// ([`Self::carcass_kcal`]), as a family kills them through its week and not all on one day:
+    /// counted by what is left of a heap of meat, it would kill twice as many to waste the half.
     fn kill_beasts(&mut self, ctx: &Ctx, id: PermanentId, fed: f64) {
         let (params, goods) = (ctx.params, &ctx.catalog.goods);
         let to_harvest = farm::Crops::of(ctx.catalog, params).map_or(365.0, |c| {
             farm::days_to_harvest(&c, self.fields_of(ctx.land, id), ctx.now.day_index())
         });
         let mut unfed = fed < beasts::LIVES_ON;
+        let Some(x) = self.household(id) else {
+            return;
+        };
+        let need = (x.members.len() as f64 * params.household.daily_kcal_per_person).max(1.0);
+        let mut food = food_before_it_rots(x, goods, need) / need;
         loop {
             let Some(x) = self.household(id) else {
                 return;
             };
-            let need = x.members.len() as f64 * params.household.daily_kcal_per_person;
-            let food = food_before_it_rots(x, goods, need) / need.max(1.0);
             let hungry = food < to_harvest && food < beasts::KILL_BELOW_DAYS;
             if !(hungry || unfed) {
                 return;
@@ -308,6 +327,7 @@ impl Population {
                 return;
             };
             let killed = beasts::killed_of(heads);
+            food += killed * self.carcass_kcal(ctx.catalog, params, x, &b) / need;
             let (meat, hide) = (b.meat.kg * killed, b.hide.map_or(0.0, |y| y.kg * killed));
             if let Some(x) = self.household_mut(id) {
                 book(x, Flow::Used, g, killed);

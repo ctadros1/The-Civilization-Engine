@@ -437,8 +437,8 @@ fn worth_of_ground(sim: &Sim) -> (f64, f64) {
 
 /// What a band brings to live on carries it to dependable harvests, whatever good it is: grain
 /// brought makes the first fields worth no less than provisions do, and pays for no bigger home.
-/// It did both, and towns that lived on it sowed an eighth of the ground in their first spring and
-/// starved in their second winter (PROJECT_PLAN §9, 2026-12-31). Grain beyond it is a harvest in
+/// It did both, and towns that lived on it sowed a fifth of the ground in their first spring and
+/// starved from their second autumn (PROJECT_PLAN §9, 2026-12-31). Grain beyond it is a harvest in
 /// hand, and weighs as in any world.
 #[test]
 fn grain_brought_to_live_on_is_no_harvest_already_in() {

@@ -15413,7 +15413,7 @@ same line too, and mended there (`9b43dfb6`). Numbers taken: save **244**, wire 
 - **Left of B10:** the motor town (after B21 and B25); vehicles and lines in the table; a granary. World seed 1 is
   offered by the scenario's own words since batch 1231d.
 - **Why its people starved, found and mended (2026-12-31, on `claude/mill-town-hunger`).** The grain they brought was weighed as a
-  harvest already in and as means for a home, as founders' provisions never are, so they sowed an eighth to a fifth of the ground in
+  harvest already in and as means for a home, as founders' provisions never are, so they sowed a fifth of the ground or less in
   their first spring. It counts for neither now: 0, 4 and 0 starved by day 930 on seeds 1, 2 and 3. The mill was not the cause (§9,
   "Why mill towns starve"). Mill towns saved before this live on differently.
 

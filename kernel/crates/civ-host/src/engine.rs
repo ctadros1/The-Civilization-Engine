@@ -4631,6 +4631,9 @@ mod tests {
                 files.iter().any(|f| good.contains(f) && loads(&h, f)),
                 "{what}: no good save is left of {files:?}"
             );
+            // What the world's own check finds takes no save's name even once.
+            let at_once = why == "a patch has an invalid richness";
+            assert_eq!(files.iter().all(|f| loads(&h, f)), at_once, "{what}");
             // The player asking for a save is refused it in the same words.
             let reply = h.ask(Request::SaveWorld {
                 label: "Mine".to_owned(),

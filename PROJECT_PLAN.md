@@ -21988,7 +21988,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   *Neither* is said as it is, with what came nearer and what did not; no number is moved to change the reading.
   A by-the-minute world must live as before to the last byte: if not, a fault, and it does not land.
 
-  **Written (2026-12-31); nothing compiled, tested or run.** `rustfmt` found nothing to change, and that is all that was checked. Every sentence below on what the code does is from reading it; that days lived by household come nearer to days by the minute is only supposed until the reading above is taken.
+  **Written (2026-12-31), before it was compiled or run** (what was run since is under 15). Every sentence of 6 to 11 on what the code does is from reading it; that days lived by household come nearer to days by the minute is only supposed until the reading above is taken.
   6. **The want goes with the option** (`Enough`, `decide.rs`), made where it is weighed (`best_make`, and a load of a material); `population/enough.rs` asks it again. The part's time is shared out by the sessions still wanted, and `minutes_wanted` is asked before each repetition, with the trip to a mill's own bound inside it. *Reason:* one question in one place.
   7. **Food is asked as a level of the stores, everything else by the household's own books since the weighing** (made, used, brought home). *Reason:* bread eaten is wanted again, as by the minute; a bar forged and then put into its axe is not. The books were kept already, and are not saved: a day is weighed and lived between two saves.
   8. **Tools and loads walked for come whole; other work is cut to what is left.** Of a tool, as many as leave less than a whole one needed; whether the spare is worth making is left to the next weighing. *Reason:* by the minute the need is weighed again at a quarter, and seldom chosen.
@@ -21997,4 +21997,23 @@ One line each. Don't re-litigate without a reason written next to the entry.
   11. **No `NUDGE:` entry, as nothing was guessed.**
 
   **Not bounded still, and seen on the way:** building and common work (a crossing, a well, a ditch) in a household's day, which were not asked for; goods made to sell without the makings for them, whose empty sessions are repeated as before; and a walk to look for ore, which by the minute is wanted less over ground just walked.
-  **Owed:** the first compile; the scenes `enough::` and `spread_day::`; the scenes by household that stood on what was made past the want, if any (their premises are to be looked at, no test made weaker); then the measure above. `civ-host arc` does not say how much food was made by recipe, so for food the reading has hours at making, what spoiled and what was eaten.
+  **Read again, compiled and run (2026-12-31).** Two faults were found by reading and one by the compiler, and mended:
+  12. **A load or a tool of which nothing has come since it was weighed is gone for however little is wanted.** *Reason:* rounded to whole minutes, a want of less than a minute's work was none, so a household's day would never have fetched the last grams of a material; by the minute it is fetched. What is said in 9 holds only once something has come. A unit test holds it.
+  13. **A tool that takes many sessions is worked at until it stands** (an oven's 25 hours, a wheel's 300), and only one that a session makes whole is counted as 8 says. *Reason:* counted as 8 says, one nearly done was worked at for a whole one more.
+  14. **The measure reads the third year, not the first; said before any of it was read.** *Reason:* a founding band lives its first year on the provisions it brought and bakes no bread at all (seen on seed 3, a year each by the minute and by household), so the first year cannot show the thing asked about. The rule's lines stand as they were written; only the year is another.
+  15. **One scene's premise was mended, `best_way::a_household_resolved_day_bakes_by_the_same_rule`:** with no ready food its household bought some of its neighbours in the morning, and then rightly baked none; before, it baked all the same. Its neighbours now have none to sell, and the scene checks that nothing was handed over. What it asks of the oven and the hearth is as it was.
+
+  *Run here:* clippy with warnings denied over the workspace; `civ-agents` 444 tests; SCENES_RUN. *Broken on purpose, once each, and the break taken out:* with the want never asked, all three scenes of `enough::` and the one of `spread_day::` fail (someone alone bakes 10 kg of bread in a day where 1.7 are wanted); with one session at most, the scene of repetition fails. With the want asked only before each repetition and not where the time is shared out, no scene fails: the time then reaches the later options of the part by the other way, so that both ways are needed is shown for the sharing by a unit test only (`what_is_had_once_leaves_the_rest_of_the_time_to_the_others`).
+
+  *A small reading, no measure and no verdict:* 40 people of two worlds (seeds 1 and 3), set on bread, grain and nothing else for 40 days, by the minute, by household without the rule and with it:
+
+  | A head a day | seed 1: minute, before, after | seed 3: minute, before, after |
+  |---|---|---|
+  | Bread made, kg | 1.125, 1.077, 1.036 | 1.001, 1.008, 0.963 |
+  | Spoiled, kcal | 314, 337, 299 | 306, 356, 298 |
+  | Eaten, kcal | 2975, 2707, 2659 | 2831, 2593, 2554 |
+  | Worst balance of anyone, kcal | -966, -2272, 57 | -872, -2590, 174 |
+
+  No fewer people lived at the end than at the start of any of them. Spoiling comes nearer, by a little. **Bread made and food eaten go a little farther from the by-the-minute day, not nearer** (1 to 2 % less eaten than before), so WORKED is not to be taken for granted; what is wasted among families was small already, and the great waste is a person alone, or a quick recipe.
+  **Seen on the way, and left:** all three parts of a household's day are weighed before its first meal, so bread enough at waking is not baked in the evening though the day's meals have eaten it, and who lives alone at hard work may eat well one day and little the next. The waste had hidden it. Taking the meal between the morning's weighing and the two later ones was tried and taken out again: with it bread made was 1.071 and 1.016, spoiled 304 and 303, eaten 2687 and 2586, each nearer to the by-the-minute day than the rule alone. It changes what every household's day weighs, so it is a step of its own, to be decided after the measure.
+  **Owed:** the measure above, the by-the-minute digests and Gate C on both sides, by the homelab's script. `civ-host arc` does not say how much food was made by recipe, so for food the reading has hours at making, what spoiled and what was eaten.

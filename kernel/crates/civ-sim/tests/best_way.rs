@@ -231,12 +231,31 @@ fn a_household_resolved_day_bakes_by_the_same_rule() {
             .collect();
         held.extend([("flour", flour), ("firewood", 800.0), ("oven", 1.0)]);
         set(&mut sim, h, &held);
-        let before = read(&sim);
+        // Their neighbours have ten days of ready food and so none to sell: a household that bought
+        // what it eats would want no bread of its own (ADR-0032 §2, amended 2026-12-31).
+        let goods = &content().catalog.goods;
+        let day_kcal = sim.rules().people.household.daily_kcal_per_person;
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            let mut left = 10.0 * day_kcal * x.members.len() as f64;
+            for (kg, d) in x.stores.iter_mut().zip(goods) {
+                if d.edible() && !d.kept_back() {
+                    *kg = kg.min(left / d.kcal_per_kg);
+                    left -= *kg * d.kcal_per_kg;
+                }
+            }
+        }
+        let handed = |sim: &Sim| -> f64 {
+            let x = sim.people().household(h).expect("household");
+            let edible = goods.iter().enumerate().filter(|(_, d)| d.edible());
+            edible.map(|(g, _)| x.flows.get(Flow::Received, g)).sum()
+        };
+        let (before, given) = (read(&sim), handed(&sim));
         sim.advance_to_midnight().expect("advances");
         assert!(
             sim.people().household_resolved().contains(&settlement),
             "lived by households"
         );
+        assert_eq!(handed(&sim), given, "food came from another household");
         let after = read(&sim);
         (after.0 - before.0, after.1 - before.1)
     };

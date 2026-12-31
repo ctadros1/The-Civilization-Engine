@@ -159,6 +159,19 @@ fn minutes_at(sim: &Sim, who: PermanentId, at: impl Fn(usize) -> bool) -> usize 
         .count()
 }
 
+/// The most minutes together that `who` was at work `def` in the day they last lived by household.
+fn longest_at(sim: &Sim, who: PermanentId, def: usize) -> usize {
+    let midnight = sim.now();
+    let (mut most, mut run) = (0, 0);
+    for m in 0..MINUTES_PER_DAY {
+        let block = sim.people().day_block(who, midnight.plus_minutes(m));
+        let at_it = block.is_some_and(|b| usize::from(b.def) == def);
+        run = if at_it { run + 1 } else { 0 };
+        most = most.max(run);
+    }
+    most
+}
+
 /// Someone who keeps two days of bread and holds one wants one day's worth, and as much more as they
 /// eat meanwhile. Whichever way their days are lived, that is what they make and no more, with flour
 /// for months at hand.
@@ -190,12 +203,12 @@ fn who_wants_a_days_worth_makes_a_days_worth_in_both_kinds_of_day() {
     }
 }
 
-/// Where a session is too short to make all that is wanted, another follows it: the want is a
-/// ceiling, not one session.
+/// Where a session is too short to make all that is wanted, another follows it at once: the want is
+/// a ceiling, not one session.
 #[test]
 fn a_session_that_is_not_enough_is_repeated() {
     let longest = 20;
-    let (mut sim, home, who) = alone(true, 0.0, Some(longest));
+    let (mut sim, home, who) = alone(true, 1.0, Some(longest));
     let bake = baking(&sim);
     let day_kcal = sim.rules().people.household.daily_kcal_per_person;
     let target = sim.rules().people.household.ready_food_days * day_kcal;
@@ -203,7 +216,7 @@ fn a_session_that_is_not_enough_is_repeated() {
     let mut most = 0;
     for day in 1..=4 {
         sim.advance_to_midnight().expect("advances");
-        most = most.max(minutes_at(&sim, who, |def| def == bake));
+        most = most.max(longest_at(&sim, who, bake));
         let (made, gone) = made_and_gone(&sim, home);
         let (made, gone) = (made - made_before, gone - gone_before);
         assert!(
@@ -213,53 +226,47 @@ fn a_session_that_is_not_enough_is_repeated() {
     }
     assert!(
         most > longest as usize,
-        "at most {most} minutes of a day at baking, in sessions of {longest}"
+        "at most {most} minutes together at baking, in sessions of {longest}"
     );
 }
 
-/// The time baking leaves once there is enough is the part's other work's: on a day with baking in
-/// it, no more of it is baked away than the bread wanted takes, and other work is done.
+/// The time baking leaves once there is enough is other work's and company's: on a day with baking
+/// in it, no more of it is baked away than the bread they keep takes at half a practised hand's
+/// pace, and most of what they are up for goes to something else.
 #[test]
 fn the_time_left_goes_to_other_work() {
-    let (mut sim, home, who) = alone(true, 1.0, None);
+    let (mut sim, home, who) = alone(true, 1.0, Some(20));
     let bake = baking(&sim);
     let catalog = sim.rules().catalog.clone();
     let recipe = &catalog.recipes[catalog.activities[bake].recipe.expect("a recipe")];
-    let behavior = |def: usize| catalog.activities[def].behavior;
-    let other = |def: usize| {
-        def != bake
-            && !matches!(
-                behavior(def),
-                Behavior::Sleep
-                    | Behavior::Eat
-                    | Behavior::Rest
-                    | Behavior::Socialize
-                    | Behavior::Play
-            )
-    };
     let bread = good(&sim, "core:good/bread");
+    let household_params = &sim.rules().people.household;
+    let kept = household_params.ready_food_days * household_params.daily_kcal_per_person
+        / catalog.goods[bread].kcal_per_kg;
+    let most = kept / recipe.outputs[0].1 * recipe.unit_h * 60.0 / 0.5;
+    // Asleep, at meals or idle at home, or baking.
+    let not_else = |def: usize| {
+        let behavior = catalog.activities[def].behavior;
+        def == bake || matches!(behavior, Behavior::Sleep | Behavior::Eat | Behavior::Rest)
+    };
     let mut days = 0;
     for day in 1..=6 {
         let before = household(&sim, home).flows.get(Flow::Made, bread);
         sim.advance_to_midnight().expect("advances");
         let baked = household(&sim, home).flows.get(Flow::Made, bread) - before;
-        let at_it = minutes_at(&sim, who, |def| def == bake);
         if baked <= 0.0 {
             continue;
         }
         days += 1;
-        // A session for each part of the day at most, at half the pace of a practised hand: what
-        // the bread took, not what the part's share of the time was.
-        let per = recipe.outputs[0].1;
-        let hours = 3.0 * recipe.session_h + baked / per * recipe.unit_h;
-        let most = hours * 60.0 / 0.5;
+        let at_it = minutes_at(&sim, who, |def| def == bake);
         assert!(
             at_it as f64 <= most,
-            "day {day}: {at_it} minutes at baking {baked:.2} kg, which takes at most {most:.0}"
+            "day {day}: {at_it} minutes at baking {baked:.2} kg, where {most:.0} are ample"
         );
+        let else_at = minutes_at(&sim, who, |def| !not_else(def));
         assert!(
-            minutes_at(&sim, who, other) > 0,
-            "day {day}: nothing but baking {baked:.2} kg was done"
+            else_at > 4 * at_it,
+            "day {day}: {else_at} minutes at anything else, and {at_it} at baking"
         );
     }
     assert!(days > 0, "nothing was baked in six days");

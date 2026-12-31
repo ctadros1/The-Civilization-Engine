@@ -1794,6 +1794,9 @@ mod tests {
         assert_eq!(want[..2], [1.0, 1.0]);
         assert!((want[2] - 2.0).abs() < 1e-12, "{want:?}");
         // With nothing but things had once, the rest is spent at home.
+        // Nor is what a session and a half are enough of had for longer than that.
+        let want = wanted(&[0.75, 0.25], &[60.0; 2], &[1.5, many], 360.0);
+        assert_eq!(want, Some(vec![1.5, 4.5]));
         assert_eq!(wanted(&[1.0], &[60.0], &[1.0], 360.0), Some(vec![1.0]));
         assert_eq!(wanted(&[0.0], &[60.0], &[many], 360.0), None);
     }

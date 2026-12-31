@@ -492,7 +492,7 @@ fn a_family_buys_a_garment_for_more_grain_than_one_person_carries() {
                 .expect("trading");
             (0..90 * MINUTES_PER_DAY).any(|_| {
                 sim.advance_minutes(1).expect("advances");
-                if sim.now().minutes() % i64::from(MINUTES_PER_DAY) == 0 {
+                if sim.now().minutes() % MINUTES_PER_DAY == 0 {
                     put_up(&mut sim, seller, row);
                 }
                 let mut out = 0;

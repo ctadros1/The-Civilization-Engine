@@ -151,15 +151,26 @@ const NO_WAY: &[(&str, &str)] = &[
         "comes with coal gas; no household reckons a second output",
     ),
     (
+        "core:good/cattle",
+        "driven in by founders and bred; none is sold or made",
+    ),
+    (
         "core:good/coal_tar",
         "comes with coal gas; no household reckons a second output",
     ),
+    ("core:good/hide", "left by a beast killed"),
+    ("core:good/milk", "given by beasts"),
     ("core:good/note", "written by whoever issues it"),
     ("core:good/provisions", "carried in by the founders"),
     ("core:good/refuse", "thrown away by homes"),
     ("core:good/scrap_iron", "left by worn iron tools"),
+    (
+        "core:good/sheep_and_goats",
+        "driven in by founders and bred; none is sold or made",
+    ),
     ("core:good/slag", "comes with metal from its ore"),
     ("core:good/sludge", "left in a settling tank"),
+    ("core:good/wool", "given by beasts"),
 ];
 
 // ---- Hours ------------------------------------------------------------------------------------

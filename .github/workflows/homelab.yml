@@ -117,6 +117,7 @@ jobs:
         with:
           persist-credentials: false
           ref: ${{ inputs.ref || github.sha }}
+          fetch-depth: 0
 
       - name: Attach local Rust build directories
         if: runner.environment == 'self-hosted'
@@ -128,11 +129,75 @@ jobs:
         working-directory: kernel
         run: |
           set -euo pipefail
-          cargo build --locked --release -p civ-host
-          target/release/civ-host smoke --years 10
-          target/release/civ-host consistency --json "$RUNNER_TEMP/consistency.json"
-          target/release/civ-host notables --json "$RUNNER_TEMP/notables.json"
-          target/release/civ-host dashboard --json "$RUNNER_TEMP/dashboard.json"
+          # Diagnostic (scratch, never merged): slice L08, the people in view asked for (claude/people-in-view), written without a
+          # compiler and since mended by a second reader, is built whole. roundtrip::save_load_save_keeps_every_section_digest is red
+          # on this base (69 against 67 sections), and mended in batch 1231b (78a771bd): not this slice's. Clippy with warnings denied, the tests it touches, the page's own; two worlds lived
+          # on both sides, every section compared; then the reading asked for: the walk's time and bytes a publish at 20,000 people.
+          # Read the EXIT lines, pairs.txt and view.txt, never the job's colour.
+          set +e; export CARGO_TERM_COLOR=never CARGO_INCREMENTAL=0; SECONDS=0; all=20400
+          base=b01b70af1867ae641a1a39ce017f8cad349fec28 # what it was made from
+          head=a23a163e78de385798a6b58927e0fe2b6de96663 # the slice
+          A="$RUNNER_TEMP/arc"; mkdir -p "$A"; W=$(mktemp -d "$RUNNER_TEMP/inview.XXXXXX")
+          nproc; free -g | sed -n 2p; df -h "$RUNNER_TEMP" | tail -1; uptime
+          run() { # NAME COMMAND: its whole output kept, its end and its failures in the results
+            local name=$1 code=0 left=$(( all - SECONDS )); shift
+            if (( left < 120 )); then echo "EXIT $name not begun: no time left" | tee -a "$A/exits.txt"; return 0; fi
+            timeout -k 30 "$left" "$@" > "$W/$name.log" 2>&1 || code=$?
+            echo "EXIT $name $code; $SECONDS s in all; $(grep -h '^test result' "$W/$name.log" | tr '\n' ' ')" | tee -a "$A/exits.txt"
+            if (( code )); then { echo "##### $name"; grep -nE -A14 '^(error|warning)' "$W/$name.log" | head -400
+              grep -nE '\.\.\. FAILED|panicked at' -A6 "$W/$name.log" | head -300; tail -40 "$W/$name.log"; } > "$A/fail-$name.txt"; fi
+            return 0
+          }
+          tree() { # NAME REF: a tree of its own, every file newer than the last build
+            git worktree add --detach "$W/$1" "$2"; echo "$1 is $2" | tee -a "$A/exits.txt"
+            find "$W/$1" -type f -not -name .git -exec touch {} +
+          }
+          # 1. The head, built and tested.
+          tree head "$head"; pushd "$W/head/kernel" > /dev/null; export CARGO_TARGET_DIR="$W/target"
+          run fmt cargo fmt --all --check
+          run clippy cargo clippy --locked --workspace --all-targets --keep-going -- -D warnings
+          run units cargo test --locked --profile simcheck --no-fail-fast -p civ-sim -p civ-schema --lib
+          run host cargo test --locked --profile simcheck --no-fail-fast -p civ-host
+          run ffi cargo test --locked --profile simcheck --no-fail-fast -p civ-ffi
+          run scenes cargo test --locked --profile simcheck --no-fail-fast -p civ-sim --test scenes -- \
+            view:: snapshots:: resolution:: roundtrip:: modes:: observation:: people:: spread_day:: culture:: --test-threads 2
+          popd > /dev/null
+          # The page. Its browser test needs a host built and a browser: tried, and said if there is none.
+          if command -v npm > /dev/null; then pushd "$W/head/web" > /dev/null
+            run web-install npm ci; run web-build npm run build; run web-test npm test
+            run host-build cargo build --release --locked --manifest-path "$W/head/kernel/Cargo.toml" -p civ-host --bin civ-host
+            mkdir -p "$W/head/kernel/target/release" && cp "$W/target/release/civ-host" "$W/head/kernel/target/release/"
+            run web-e2e npx --no-install playwright test in-view people observer viewers
+            popd > /dev/null
+          else echo "EXIT web not begun: no npm here" | tee -a "$A/exits.txt"; fi
+          unset CARGO_TARGET_DIR; rm -rf "$W/target"; df -h "$RUNNER_TEMP" | tail -1
+          # 2. No life changes: expected to differ in nothing but meta. Anything else is a fault, and the slice does not land.
+          pair() { # NAME REF
+            [[ -d "$W/$1" ]] || tree "$1" "$2"
+            run "pair-build-$1" env CARGO_TARGET_DIR="$W/t-$1" cargo build --release --locked --manifest-path "$W/$1/kernel/Cargo.toml" -p civ-sim --example bench_village -p civ-host --example bench_live
+            local B="$W/t-$1/release/examples/bench_village"; ( cd "$W/$1/kernel" || exit 0
+            timeout 1200 "$B" --people 500 --days 30 --digest > "$W/d-$1-village.txt" 2>&1 &
+            timeout 1200 "$B" --seed 1 --people 60 --groups 10 --size 2048 --known --household 1 --days 30 --digest > "$W/d-$1-house.txt" 2>&1 &
+            wait )
+          }
+          pair base "$base"; pair head "$head"
+          for x in village house; do { echo "## $x: $(grep -c '^digest' "$W/d-base-$x.txt") and $(grep -c '^digest' "$W/d-head-$x.txt") digest lines"
+            diff <(grep '^digest' "$W/d-base-$x.txt") <(grep '^digest' "$W/d-head-$x.txt"); tail -4 "$W/d-head-$x.txt"; } >> "$A/pairs.txt"; done
+          cat "$A/pairs.txt"
+          # 3. The reading: ten places of 2,000 people for one day at 1x, base and head one after the other and alone on the machine, twice.
+          # The VIEW line (head only) is the walk's time, its rows' bytes, a snapshot's list whole and cut, and an answer of 10,000. The
+          # base's publish time holds the encoding of the people and the head's does not: that difference is what the engine is spared.
+          # The brief asks for 4 ms or less of engine time a publish with 10,000 in view; the walk alone is judged against it here.
+          for n in 1 2; do for s in base head; do
+            cd "$W/$s/kernel" || continue
+            run "live-$s-$n" "$W/t-$s/release/examples/bench_live" --workload places --speeds 1 --days 1 --digest
+            cp "$W/live-$s-$n.log" "$A/live-$s-$n.txt"
+            { echo "## $s, reading $n"; grep -E '^(VIEW|PUBLISH|LIVE)' "$W/live-$s-$n.log"; grep -A8 '^PUBLISH' "$W/live-$s-$n.log" | tail -8; } >> "$A/view.txt"
+          done; done
+          cat "$A/view.txt"
+          { echo "## the lived day of 20,000, base against head"; diff <(grep -i 'digest' "$A/live-base-1.txt") <(grep -i 'digest' "$A/live-head-1.txt"); } | tee -a "$A/pairs.txt"
+          echo "end; $SECONDS s in all" | tee -a "$A/exits.txt"
+          for f in "$RUNNER_TEMP"/arc/*.txt; do echo "=== $f"; cat "$f"; done
       - name: Keep gate reports
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -142,6 +207,9 @@ jobs:
             ${{ runner.temp }}/consistency.json
             ${{ runner.temp }}/notables.json
             ${{ runner.temp }}/dashboard.json
+            ${{ runner.temp }}/saves
+            ${{ runner.temp }}/arc
+            ${{ runner.temp }}/year.txt
           if-no-files-found: ignore
           retention-days: 14
   # A milestone demo's long run (M10 slice EL; M11d), dispatched by the owner: the example's record is

@@ -966,54 +966,65 @@ fn a_power_house_is_for_more_drives_than_a_workshop_has_room_for() {
 
 /// A household with a dynamo and the engine that turns it, one its own and one its firm's, raises
 /// a house for them; with either alone, or any number of wheels, it does not. It has one, which no
-/// firm is given; and when that has fallen it builds another and the ruin goes.
+/// firm is given; and when that has fallen it builds another and the ruin goes. While one is only
+/// roofed, what it builds with is kept to finish it, so it begins nothing else.
 #[test]
 fn a_household_houses_its_drives_and_gives_the_house_to_no_firm() {
     let catalog = &content().catalog;
-    let (mut sim, household, _) = housed_framers(3, "core:good/timber", MUCH_TIMBER_KG);
-    add(&mut sim, household, "core:good/thatch", 40_000.0);
-    let who = sim.people().household(household).expect("it").members[0];
-    let firm = busy_firm(&mut sim, household, 1);
-    add(&mut sim, household, "core:good/water_wheel", 6.0);
-    assert_eq!(begins(&mut sim, household), None, "six wheels");
-    add(&mut sim, household, "core:good/dynamo", 1.0);
-    assert_eq!(begins(&mut sim, household), None, "and a dynamo");
-    let engine = good("core:good/gas_engine");
-    for f in sim.people_mut_for_tests().firms.iter_mut() {
-        if f.id == firm {
-            f.stores[engine] = 1.0;
+    let (dynamo, engine) = ("core:good/dynamo", "core:good/gas_engine");
+    for (seed, own, its_firms) in [(3, dynamo, engine), (4, engine, dynamo)] {
+        let (mut sim, household, _) = housed_framers(seed, "core:good/timber", MUCH_TIMBER_KG);
+        add(&mut sim, household, "core:good/thatch", 40_000.0);
+        let who = sim.people().household(household).expect("it").members[0];
+        let firm = busy_firm(&mut sim, household, 1);
+        add(&mut sim, household, "core:good/water_wheel", 6.0);
+        assert_eq!(begins(&mut sim, household), None, "six wheels");
+        add(&mut sim, household, own, 1.0);
+        assert_eq!(begins(&mut sim, household), None, "and {own}");
+        let g = good(its_firms);
+        for f in sim.people_mut_for_tests().firms.iter_mut() {
+            if f.id == firm {
+                f.stores[g] = 1.0;
+            }
         }
-    }
-    let house = begins(&mut sim, household).expect("a power house");
-    let b = building(&sim, house).expect("begun").clone();
-    assert_eq!(b.spec.program, "core:building/workshop_power_house");
-    assert_eq!(b.firm, None);
-    assert_eq!(begins(&mut sim, household), None, "one is going up");
-    roof(&mut sim, who, house);
-    assert_eq!(begins(&mut sim, household), None, "one stands");
-    // Its firm works at home still, now and on the days after, and once busy gets a workshop.
-    let stands = building(&sim, house).expect("it");
-    assert!(!sim.people().free_workshop(catalog, stands));
-    sim.with_ctx_for_tests(|pop, ctx| pop.hand_on_workshops(ctx.land, ctx.catalog));
-    assert_eq!(building(&sim, house).expect("it").firm, None);
-    assert_eq!(sim.people().firm_site(sim.land(), catalog, firm), None);
-    at_work(&mut sim, firm, 4);
-    let shop = begins(&mut sim, household).expect("a workshop");
-    let b = building(&sim, shop).expect("begun");
-    assert_eq!(b.spec.program, "core:building/workshop");
-    assert_eq!(b.firm, Some(firm));
-    // It falls: another is built, and the ruin cleared as its roof goes on.
-    for x in sim.land_mut_for_tests().buildings.iter_mut() {
-        if x.id == house {
-            x.stage = civ_grammar::Stage::ALL.len() as u8;
-            x.state = civ_land::BuildingState::Ruin;
+        let house = begins(&mut sim, household).expect("a power house");
+        let b = building(&sim, house).expect("begun").clone();
+        assert_eq!(b.spec.program, "core:building/workshop_power_house");
+        assert_eq!(b.firm, None);
+        assert_eq!(begins(&mut sim, household), None, "one is going up");
+        roof(&mut sim, who, house);
+        assert_eq!(begins(&mut sim, household), None, "one stands");
+        // Its firm works at home still, now and on the days after, and once busy gets a workshop:
+        // when the house is finished, for until then its timber is kept for that.
+        let stands = building(&sim, house).expect("it");
+        assert!(!stands.finished());
+        assert!(!sim.people().free_workshop(catalog, stands));
+        sim.with_ctx_for_tests(|pop, ctx| pop.hand_on_workshops(ctx.land, ctx.catalog));
+        assert_eq!(building(&sim, house).expect("it").firm, None);
+        assert_eq!(sim.people().firm_site(sim.land(), catalog, firm), None);
+        at_work(&mut sim, firm, 4);
+        assert_eq!(begins(&mut sim, household), None, "the house first");
+        finish(&mut sim, who, house);
+        let shop = begins(&mut sim, household).expect("a workshop");
+        let b = building(&sim, shop).expect("begun");
+        assert_eq!(b.spec.program, "core:building/workshop");
+        assert_eq!(b.firm, Some(firm));
+        finish(&mut sim, who, shop);
+        assert_eq!(building(&sim, house).expect("it").firm, None);
+        assert_eq!(begins(&mut sim, household), None, "both stand");
+        // It falls: another is built, and the ruin cleared as its roof goes on.
+        for x in sim.land_mut_for_tests().buildings.iter_mut() {
+            if x.id == house {
+                x.stage = civ_grammar::Stage::ALL.len() as u8;
+                x.state = civ_land::BuildingState::Ruin;
+            }
         }
+        let again = begins(&mut sim, household).expect("another power house");
+        let b = building(&sim, again).expect("begun");
+        assert_eq!(b.spec.program, "core:building/workshop_power_house");
+        roof(&mut sim, who, again);
+        assert!(building(&sim, house).is_none(), "the ruin is cleared");
     }
-    let again = begins(&mut sim, household).expect("another power house");
-    let b = building(&sim, again).expect("begun");
-    assert_eq!(b.spec.program, "core:building/workshop_power_house");
-    roof(&mut sim, who, again);
-    assert!(building(&sim, house).is_none(), "the ruin is cleared");
 }
 
 /// Rooms to let are weighed with a home only when they give as much floor to sleep on, hold what
@@ -1176,6 +1187,14 @@ fn roof(sim: &mut Sim, who: PermanentId, id: PermanentId) {
     }
     let b = building(sim, id).expect("it stands");
     assert!(b.roofed(), "at stage {} after {} h", b.stage, b.work_h);
+}
+
+/// `who` works on building `id` until it is finished.
+fn finish(sim: &mut Sim, who: PermanentId, id: PermanentId) {
+    roof(sim, who, id);
+    sim.with_ctx_for_tests(|pop, ctx| pop.build_work_for_tests(ctx, who, id, 1e5));
+    let b = building(sim, id).expect("it stands");
+    assert!(b.finished(), "at stage {} after {} h", b.stage, b.work_h);
 }
 
 /// Timber enough for any of the works these scenes raise.
@@ -1446,6 +1465,8 @@ fn least_margin(
 #[test]
 fn every_shape_of_the_later_buildings_stands() {
     use civ_agents::params::Taste;
+    // Every way that would fall, not the first alone.
+    let mut falls = Vec::new();
     for id in [
         "core:building/workshop_hall",
         "core:building/yard_rooms",
@@ -1470,14 +1491,16 @@ fn every_shape_of_the_later_buildings_stands() {
                     }
                 }
                 let (margin, kind) = least;
-                println!("{id}: tile {tile}, walls {wall}: {margin:.2} at {kind:?}, {of:?}");
-                assert!(
-                    margin > 1.0,
-                    "{id}: tile {tile}, walls {wall}: {margin} at {kind:?}, {of:?}"
-                );
+                let told =
+                    format!("{id}: tile {tile}, walls {wall}: {margin:.3} at {kind:?}, {of:?}");
+                println!("{told}");
+                if margin <= 1.0 || margin.is_nan() {
+                    falls.push(told);
+                }
             }
         }
     }
+    assert!(falls.is_empty(), "{falls:#?}");
 }
 
 #[test]

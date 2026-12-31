@@ -67,7 +67,7 @@ ground = "living"
 upper = "living"
 posthole_depth_cm = 70           # tuning
 beam_cm = 20                     # they carry a storey's floor each (tuning)
-rafter_cm = 10                   # tuning
+rafter_cm = 11                   # 10 bent past bearing under steep tile and wide eaves (tuning)
 rafter_spacing_cm = 60           # tuning
 joist_spacing_cm = 50
 decking_cm = 4                   # split boards (tuning)
@@ -96,7 +96,9 @@ ladder_h = 4.0                   # tuning
 wattle_kg_per_m2 = 6.0           # as the hut's (tuning)
 thatch_kg_per_m2 = 30.0          # 11-01 §3: wet thatch about 40 kg/m²; dry, less
 ladder_kg = 15.0                 # tuning
-mass_wall_cm = [70, 90]          # four storeys of mud brick untied stand on no less (tuning)
+# Four storeys of mud brick untied stand on no less with windows as wide as taste makes them, which
+# leave a tenth of an upper wall to bear (tuning; at 70 rubble and mud brick both gave way).
+mass_wall_cm = [85, 110]
 
 [frame.masonry]
 # Each kind of mass wall: [hours to lay a cubic metre, kilograms a cubic metre, strength in

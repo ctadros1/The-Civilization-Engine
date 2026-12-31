@@ -8,7 +8,7 @@
 //! only whole ones are killed or change hands ([`killed_of`], [`share_of`]).
 
 use civ_core::Rng64;
-use civ_core::time::DAYS_PER_YEAR;
+use civ_core::time::{DAYS_PER_YEAR, MONTH_STARTS};
 
 use crate::params::{BeastDef, BroughtBeast};
 
@@ -38,8 +38,27 @@ pub const LIVES_ON: f64 = 0.5;
 /// Straw a household keeps back from its beasts for its roof, kilograms.
 ///
 /// NUDGE (2026-12-31), supposed: a patch of roof mended, not a whole new one; a household with
-/// building or mending under way feeds none.
+/// no finished home standing feeds none.
 pub const ROOF_KEEP_KG: f64 = 200.0;
+
+/// The month from which a household cuts and carries home the feed its beasts will want in winter,
+/// for as long as the winter lasts: field work leaves room for it by then, and what is cut green
+/// feeds.
+///
+/// Shown for leaves, by Rasmussen 1989: cut in July and August, dried and stored. Inferred for grass.
+pub const HAY_FROM: u8 = 7;
+
+/// The months in which a household kills the beasts its feed will not carry, while they are fat:
+/// the last of the full grass and the first of the failing. Shown as a custom of the autumn
+/// (Rasmussen 1989, of Norway); the months are this world's.
+pub const AUTUMN: [u8; 2] = [10, 11];
+
+/// Loads of feed a week a household weighing its beasts in autumn counts on still bringing home
+/// before December.
+///
+/// NUDGE (2026-12-31), supposed: two, as the harvest is threshed and the roof mended in the same
+/// weeks. No report says how a family reckons it.
+pub const LOADS_A_WEEK: f64 = 2.0;
 
 /// Days of food in hand under which a household whose food will not reach its harvest kills a
 /// beast: the days to its herd's next week, and three to spare.
@@ -110,9 +129,67 @@ pub struct Fed {
     pub share: f64,
 }
 
-/// A herd that needs `need_kg` eats what grass it finds (`grass_kg`), and then straw, as far as
-/// `straw_kg` goes and no more than fills it.
-pub fn feed(need_kg: f64, grass_kg: f64, straw_kg: f64) -> Fed {
+/// The months ahead in which beasts find less than they ask, from day `day_of_year` (1 to 365) to
+/// the spring after them: of each the share they find in the open, and its days still to come,
+/// today among them. In summer these are the whole of the next winter's.
+pub fn winter_ahead(day_of_year: u16) -> Vec<(f64, f64)> {
+    let today = i64::from(day_of_year).clamp(1, DAYS_PER_YEAR) - 1;
+    let now = MONTH_STARTS.iter().rposition(|&s| s <= today).unwrap_or(0);
+    let mut out = Vec::new();
+    for m in now..now + 12 {
+        let open = OPEN_BY_MONTH[m % 12];
+        if open < 1.0 {
+            let from = if m == now {
+                today
+            } else {
+                MONTH_STARTS[m % 12]
+            };
+            out.push((open, (MONTH_STARTS[m % 12 + 1] - from) as f64));
+        } else if !out.is_empty() {
+            break;
+        }
+    }
+    out
+}
+
+/// What beasts given `share` of their need all through `winter` ([`winter_ahead`]) want fed beyond
+/// what they find, in days of their whole need.
+pub fn winter_feed(winter: &[(f64, f64)], share: f64) -> f64 {
+    winter.iter().map(|w| w.1 * (share - w.0).max(0.0)).sum()
+}
+
+/// The even share of their need, at most 1, that feed worth `held` days of it gives beasts all
+/// through `winter`, beside what they find: more of it is fed in the months that give nothing.
+pub fn share_held(winter: &[(f64, f64)], held: f64) -> f64 {
+    let mut months = winter.to_vec();
+    months.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let (mut left, mut days) = (held.max(0.0), 0.0);
+    for (i, &(open, more)) in months.iter().enumerate() {
+        days += more;
+        let next = months.get(i + 1).map_or(1.0, |m| m.0);
+        if days > 0.0 && (next - open) * days >= left {
+            return open + left / days;
+        }
+        left -= (next - open) * days;
+    }
+    1.0
+}
+
+/// Of the kinds of beasts a household has, each what one of them asks a day, the one it kills when
+/// its feed falls short by what `over` kilograms a day ask: the smallest eater whose going is
+/// enough, or else the biggest, so that as few as may be are killed.
+pub fn too_many(asks: &[f64], over: f64) -> Option<usize> {
+    let by = |a: &usize, b: &usize| asks[*a].total_cmp(&asks[*b]).then(a.cmp(b));
+    let all = || 0..asks.len();
+    all()
+        .filter(|&i| asks[i] >= over)
+        .min_by(by)
+        .or_else(|| all().max_by(by))
+}
+
+/// A herd that needs `need_kg` eats what grass it finds (`grass_kg`), and is then given straw until
+/// it has had `share` of its need, as far as `straw_kg` goes and no more than fills it.
+pub fn feed(need_kg: f64, grass_kg: f64, straw_kg: f64, share: f64) -> Fed {
     if need_kg <= 0.0 {
         return Fed {
             share: 1.0,
@@ -120,7 +197,8 @@ pub fn feed(need_kg: f64, grass_kg: f64, straw_kg: f64) -> Fed {
         };
     }
     let grass = grass_kg.clamp(0.0, need_kg);
-    let straw = straw_kg.clamp(0.0, need_kg - grass);
+    let given = ((share * need_kg - grass) / STRAW_WORTH).clamp(0.0, need_kg - grass);
+    let straw = straw_kg.clamp(0.0, given);
     Fed {
         grass_kg: grass,
         straw_kg: straw,
@@ -213,19 +291,69 @@ mod tests {
 
     #[test]
     fn a_herd_eats_grass_first_and_then_straw() {
-        let summer = feed(100.0, 100.0, 50.0);
+        let summer = feed(100.0, 100.0, 50.0, 1.0);
         assert_eq!(
             (summer.grass_kg, summer.straw_kg, summer.share),
             (100.0, 0.0, 1.0)
         );
-        let spring = feed(100.0, 50.0, 500.0);
+        let spring = feed(100.0, 50.0, 500.0, 1.0);
         assert_eq!((spring.grass_kg, spring.straw_kg), (50.0, 50.0));
         assert!((spring.share - 0.8).abs() < 1e-12);
-        let winter = feed(100.0, 0.0, 500.0);
+        let winter = feed(100.0, 0.0, 500.0, 1.0);
         assert_eq!(winter.straw_kg, 100.0);
         assert!(winter.share > LIVES_ON);
-        assert_eq!(feed(100.0, 0.0, 0.0).share, 0.0);
-        assert_eq!(feed(0.0, 0.0, 0.0).share, 1.0);
+        assert_eq!(feed(100.0, 0.0, 0.0, 1.0).share, 0.0);
+        assert_eq!(feed(0.0, 0.0, 0.0, 1.0).share, 1.0);
+    }
+
+    #[test]
+    fn feed_is_spread_evenly_over_the_winter_ahead() {
+        // Asked in July, in the middle of January and at the end of March.
+        let whole = winter_ahead(182);
+        assert_eq!(
+            whole,
+            [
+                (0.5, 30.0),
+                (0.0, 31.0),
+                (0.0, 31.0),
+                (0.0, 28.0),
+                (0.5, 31.0)
+            ]
+        );
+        assert_eq!(winter_ahead(15), [(0.0, 17.0), (0.0, 28.0), (0.5, 31.0)]);
+        assert_eq!(winter_ahead(90), [(0.5, 1.0)]);
+        // Half their need asks nothing where grass gives half, and all of it asks some there.
+        assert_eq!(winter_feed(&whole, 0.5), 45.0);
+        assert_eq!(winter_feed(&whole, 1.0), 120.5);
+        for share in [0.1, 0.5, 0.6, 0.9, 1.0] {
+            let held = winter_feed(&whole, share);
+            assert!((share_held(&whole, held) - share).abs() < 1e-12, "{share}");
+        }
+        assert_eq!(
+            (share_held(&whole, 500.0), share_held(&[], 0.0)),
+            (1.0, 1.0)
+        );
+        assert_eq!(share_held(&whole, -1.0), 0.0);
+        // Rationed, a herd is given no more than its share, though more lies there.
+        let rationed = feed(100.0, 0.0, 500.0, LIVES_ON);
+        assert!((rationed.share - LIVES_ON).abs() < 1e-12 && rationed.straw_kg < 100.0);
+        assert_eq!(feed(100.0, 50.0, 500.0, LIVES_ON).straw_kg, 0.0);
+    }
+
+    #[test]
+    fn as_few_beasts_as_may_be_go_in_autumn() {
+        let (cow, sheep) = (6.25, 0.7);
+        assert_eq!(too_many(&[cow, sheep], 0.3), Some(1), "a sheep is enough");
+        assert_eq!(
+            too_many(&[cow, sheep], 3.0),
+            Some(0),
+            "one cow, not four sheep"
+        );
+        assert_eq!(too_many(&[cow, sheep], 9.0), Some(0), "the cow first");
+        assert_eq!(
+            (too_many(&[sheep], 9.0), too_many(&[], 1.0)),
+            (Some(0), None)
+        );
     }
 
     #[test]

@@ -991,6 +991,10 @@ impl Population {
                 want[g] = 1.0;
             }
         }
+        // And the feed that takes its beasts through the winter, which it cuts itself (slice B20d).
+        if let Some(hay) = self.hay_wanted(ctx, hh, stores) {
+            keep[hay.good] = keep[hay.good].max(hay.keep_kg);
+        }
         // Notes are wanted as the goods they are redeemed in (M10d slice EH, second part).
         if let Some(note) = goods
             .iter()

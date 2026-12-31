@@ -134,6 +134,7 @@ fn totals(sim: &Sim) -> Figures {
         ("died", n.died),
         ("killed_for_food", n.killed_for_food),
         ("killed_unfed", n.killed_unfed),
+        ("killed_for_winter", n.killed_for_winter),
         ("dung_n_kg", n.dung_n_kg),
         ("care_asked_h", n.care_asked_h),
     ]
@@ -289,6 +290,7 @@ fn table(files: &[String]) {
             "died",
             "killed_for_food",
             "killed_unfed",
+            "killed_for_winter",
             "herd_weeks",
             "herd_weeks_short",
             "herd_weeks_wasting",

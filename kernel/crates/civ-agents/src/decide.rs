@@ -501,6 +501,10 @@ pub struct PatchOption {
     pub need_kg: f64,
     /// For a material: how pressing the building it is for is ([`BuildOption::urgency`]).
     pub urgency: f64,
+    /// For a material that feeds beasts: kilograms of it the household still wants for its own
+    /// beasts' winter, and what share of all they want that is (slice B20d); 0 for none.
+    pub feed_kg: f64,
+    pub feed_short: f64,
     /// For a material: kilograms of it the tools the household lacks are made of, beyond what
     /// it holds.
     pub tool_need_kg: f64,
@@ -1654,7 +1658,11 @@ pub fn candidates(
                     // material is, for what needs them, which nothing does.
                     GoodUse::Material | GoodUse::Tool | GoodUse::Store | GoodUse::Beast => {
                         let selling = patch.picks && patch.sale_kg > 0.0 && patch.sale_share > 0.0;
-                        if patch.need_kg <= 0.0 && patch.tool_need_kg <= 0.0 && !selling {
+                        if patch.need_kg <= 0.0
+                            && patch.tool_need_kg <= 0.0
+                            && patch.feed_kg <= 0.0
+                            && !selling
+                        {
                             excluded.push((id, Reason::NotNeeded));
                             continue;
                         }
@@ -1668,6 +1676,15 @@ pub fn candidates(
                                 &mut terms,
                                 Reason::ForSale,
                                 w.w_tools * patch.sale_share.clamp(0.0, 1.0) * sale,
+                            );
+                        }
+                        // Feed for their own beasts' winter is worth what seeing to them is, by how
+                        // much of it is still wanted (slice B20d).
+                        if patch.feed_kg > 0.0 {
+                            term(
+                                &mut terms,
+                                Reason::UsefulWork,
+                                w.w_farm * patch.feed_short.clamp(0.0, 1.0) * toward(patch.feed_kg),
                             );
                         }
                         let (build, tools) = (toward(patch.need_kg), toward(patch.tool_need_kg));
@@ -3825,6 +3842,8 @@ mod tests {
                 stored_days: 0.0,
                 need_kg: 0.0,
                 urgency: 1.0,
+                feed_kg: 0.0,
+                feed_short: 0.0,
                 tool_need_kg: 0.0,
                 fuel_tool_kg: 0.0,
                 tool_blocked: false,
@@ -3908,6 +3927,8 @@ mod tests {
                 stored_days: 0.0,
                 need_kg: 200.0,
                 urgency: 1.0,
+                feed_kg: 0.0,
+                feed_short: 0.0,
                 tool_need_kg: 0.0,
                 fuel_tool_kg: 0.0,
                 tool_blocked: false,
@@ -3988,6 +4009,8 @@ mod tests {
                     stored_days: 0.0,
                     need_kg: 0.0,
                     urgency: 1.0,
+                    feed_kg: 0.0,
+                    feed_short: 0.0,
                     tool_need_kg: 10.0,
                     fuel_tool_kg: 0.0,
                     tool_blocked: false,

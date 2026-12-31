@@ -149,6 +149,7 @@ fn lived(sim: &mut Sim, at: SimTime) -> HerdCount {
         born: after.born - before.born,
         died: after.died - before.died,
         killed_for_food: after.killed_for_food - before.killed_for_food,
+        killed_for_winter: after.killed_for_winter - before.killed_for_winter,
         killed_unfed: after.killed_unfed - before.killed_unfed,
         milk_kg: after.milk_kg - before.milk_kg,
         wool_kg: after.wool_kg - before.wool_kg,
@@ -323,6 +324,146 @@ fn a_herd_is_fed_by_grass_in_summer_and_straw_in_winter_and_falls_with_neither()
     let (houseless, left) = run(1, false, 5_000.0);
     assert_eq!(houseless.straw_kg, 0.0);
     assert!(left > 0.0, "it waits for the roof");
+}
+
+/// A family with a cow and four sheep, from October to the grass of April. With feed for them, less
+/// than fills them, it spreads that over the winter and keeps them all; with none, it kills them a
+/// week at a time in October and November, the cow first, for their meat and hides, and has as many
+/// left as what it held feeds.
+#[test]
+fn a_family_keeps_through_winter_the_beasts_its_feed_carries_and_kills_the_others_in_autumn() {
+    let straw = {
+        let crop = &content().catalog.crops[world(START).rules().people.farm.crop];
+        crop.straw.expect("emmer gives straw").0
+    };
+    let (cow, sheep) = (beast(CATTLE), beast(SHEEP));
+    let (cattle_i, sheep_i) = (good(CATTLE), good(SHEEP));
+    for feed in [1_000.0, 150.0, 0.0] {
+        let mut sim = world(START);
+        let who = first(&sim);
+        give_a_home(&mut sim, who);
+        only(&mut sim, who, &[(SHEEP, 4.0), (CATTLE, 1.0)]);
+        hold(&mut sim, who, straw, ROOF_KEEP_KG + feed);
+        // It is October's stack: what rotted since the start is not looked at.
+        let mut at = its_day(&sim, who, 10);
+        for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+            if x.id == who {
+                x.stores_at = at;
+            }
+        }
+        // From November on, all they could eat is more than it has.
+        let ask = cow.feed_kg_day + 4.0 * sheep.feed_kg_day;
+        let ahead = beasts::winter_ahead(305);
+        assert!(ask * beasts::winter_feed(&ahead, 1.0) > feed);
+        let mut killed = 0.0;
+        while at.date().month != 4 {
+            let month = at.date().month;
+            let had = held(&sim, who, cattle_i) + held(&sim, who, sheep_i);
+            let n = lived(&mut sim, at);
+            assert_eq!(n.weeks, u64::from(had > 0.0));
+            let what = format!("{feed} kg, month {month}: {n:?}");
+            assert_eq!(n.killed_for_food, 0.0, "it has food for a year; {what}");
+            if n.killed_for_winter > 0.0 {
+                assert!(beasts::AUTUMN.contains(&month), "{what}");
+                assert_eq!(n.killed_unfed, 0.0, "{what}");
+                let with = if killed == 0.0 { cow } else { sheep };
+                assert!(
+                    close(n.meat_kg, n.killed_for_winter * with.meat.kg),
+                    "{what}"
+                );
+                assert!(n.killed_for_winter < 1.0 + FEWEST, "one a week; {what}");
+            }
+            killed += n.killed_for_winter;
+            if feed > 500.0 {
+                assert_eq!((n.wasting, n.killed_unfed), (0, 0.0), "{what}");
+                assert_eq!(n.killed_for_winter, 0.0, "{what}");
+                assert!(n.straw_kg < n.asked_kg, "it is spread; {what}");
+            }
+            at = SimTime::from_minutes(at.minutes() + 7 * MINUTES_PER_DAY);
+        }
+        let (cows, flock) = (held(&sim, who, cattle_i), held(&sim, who, sheep_i));
+        if feed > 500.0 {
+            assert!(
+                cows >= FEWEST && flock > 3.0,
+                "{cows} cattle, {flock} sheep"
+            );
+        } else {
+            assert_eq!(cows, 0.0, "{feed} kg do not carry a cow");
+            assert!(killed > 1.0, "{killed} killed");
+            assert_eq!(flock > 0.0, feed > 0.0, "{flock} sheep on {feed} kg");
+        }
+    }
+}
+
+/// While the winter lasts a family with beasts and a home cuts and carries home what they want of
+/// reeds and grass, in both kinds of day; the same family without beasts does not.
+#[test]
+fn a_family_cuts_feed_for_its_beasts_winter_with_its_own_hours() {
+    let straw = {
+        let crop = &content().catalog.crops[world(START).rules().people.farm.crop];
+        crop.straw.expect("emmer gives straw").0
+    };
+    let cut = content()
+        .catalog
+        .activities
+        .iter()
+        .position(|a| a.id == "core:activity/cut_reeds")
+        .expect("cutting reeds") as u16;
+    for by_household in [false, true] {
+        let brought = |cattle: f64| {
+            let mut sim = world(START);
+            let who = first(&sim);
+            only(&mut sim, who, &[(CATTLE, cattle)]);
+            give_a_home(&mut sim, who);
+            hold(&mut sim, who, straw, ROOF_KEEP_KG);
+            if by_household {
+                let all = all_places(&sim);
+                sim.set_household_resolved(all);
+            }
+            sim.advance_minutes(8 * MINUTES_PER_DAY).expect("lives");
+            let day = sim.now().day_index();
+            let x = sim.people().household(who).expect("the household");
+            let fed = sim.people().beasts.straw_kg;
+            (x.stores[straw] + fed, x.tallies.hours_at(day, cut))
+        };
+        let ((with, hours), (without, idle)) = (brought(4.0), brought(0.0));
+        assert!(with > ROOF_KEEP_KG + 20.0, "{by_household}: {with} kg");
+        assert!(hours > 0.0, "{by_household}: {hours} h");
+        assert!(
+            without <= ROOF_KEEP_KG && idle == 0.0,
+            "{by_household}: {without} kg"
+        );
+    }
+}
+
+/// What a family's beasts want for the winter it does not offer for sale, and what is left over it
+/// does; without beasts it offers all but its roof's, and so in both cases in May.
+#[test]
+fn a_family_does_not_sell_the_feed_its_beasts_want() {
+    let straw = {
+        let crop = &content().catalog.crops[world(START).rules().people.farm.crop];
+        crop.straw.expect("emmer gives straw").0
+    };
+    let offered = |sheep: f64, kg: f64, month: u8| {
+        let mut sim = world(START);
+        let who = first(&sim);
+        only(&mut sim, who, &[(SHEEP, sheep)]);
+        give_a_home(&mut sim, who);
+        hold(&mut sim, who, straw, kg);
+        let at = its_day(&sim, who, month);
+        sim.with_ctx_for_tests(|pop, ctx| {
+            let now = ctx.now;
+            ctx.now = at;
+            pop.review_offers_for_tests(ctx, who);
+            ctx.now = now;
+        });
+        let x = sim.people().household(who).expect("the household");
+        x.offers.iter().any(|o| usize::from(o.good) == straw)
+    };
+    assert!(offered(0.0, 500.0, 11), "no beast to feed it to");
+    assert!(!offered(4.0, 500.0, 11), "four sheep want it");
+    assert!(offered(4.0, 2_000.0, 11), "they do not want so much");
+    assert!(offered(4.0, 500.0, 5), "the winter is over");
 }
 
 /// More beasts than a settlement's unfarmed ground can feed share what it gives, and no more.

@@ -1,8 +1,13 @@
 //! The beasts households keep, lived a week at a time (slice B20d): each household's herd on the
 //! day of the week its household is looked at ([`LOOK_DAYS`]), so that no midnight lives them all.
-//! It grazes what its settlement's ground gives, eats its household's straw after that, gives milk,
-//! wool and dung to the household whose it is, bears and dies, and is killed when that household's
-//! food will not reach its harvest, or rather than starve.
+//! It grazes what its settlement's ground gives, is given its household's straw after that, spread
+//! over the winter ahead, gives milk, wool and dung to the household whose it is, bears and dies,
+//! and is killed when that household's food will not reach its harvest, or in autumn where its feed
+//! will not carry them all, or rather than starve.
+//!
+//! What a household has too little of for the winter it cuts and carries home from July on, as it
+//! does reeds and grass for a roof ([`Population::hay_wanted`]): the same good, off the same
+//! patches, by the same hours.
 //!
 //! A world whose founders bring no beasts never has any, and everything here returns at once in it
 //! ([`crate::params::BandParams::beasts`]).
@@ -19,6 +24,7 @@
 use std::collections::BTreeMap;
 
 use civ_core::PermanentId;
+use civ_core::time::MONTH_STARTS;
 
 use super::{Ctx, Population};
 use crate::beasts;
@@ -47,6 +53,8 @@ pub struct HerdCount {
     pub born: f64,
     pub died: f64,
     pub killed_for_food: f64,
+    /// Killed in autumn, as the feed will not carry them, and in any month as they had none.
+    pub killed_for_winter: f64,
     pub killed_unfed: f64,
     /// What they gave, kilograms.
     pub milk_kg: f64,
@@ -56,6 +64,18 @@ pub struct HerdCount {
     pub dung_n_kg: f64,
     /// Hours of care they asked. Those given are the households' own tallies.
     pub care_asked_h: f64,
+}
+
+/// The feed a household wants for its beasts' winter ([`Population::hay_wanted`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Hay {
+    /// The good it is, the one the grain's straw is kept as.
+    pub good: usize,
+    /// What it keeps of it for them and its roof, and what it lacks of that, kilograms.
+    pub keep_kg: f64,
+    pub short_kg: f64,
+    /// What it lacks as a share of what fills them, at most 1.
+    pub short: f64,
 }
 
 /// Which settlement's herds graze which patch of the land, and how much each has that way: worked
@@ -239,15 +259,22 @@ impl Population {
         let asked = asked_a_day(&x.stores, goods) * days;
         let straw = straw_good(ctx.catalog, params);
         // Straw is a roof's before it is fodder: none of it while the household has no finished
-        // home, or has building or mending under way.
+        // home, and what mends one is kept back.
         let spare = match straw {
-            Some(g) if self.housed(ctx, x) => {
+            Some(g) if self.home_stands(ctx, x) => {
                 (x.stores.get(g).copied().unwrap_or(0.0) - beasts::ROOF_KEEP_KG).max(0.0)
             }
             _ => 0.0,
         };
         let share = season.min(ground.unwrap_or(f64::INFINITY));
-        let fed = beasts::feed(asked, asked * share, spare);
+        // What there is is spread over the winter still to come, this week with it, but no thinner
+        // than they live on: under that it would be spent on beasts that die all the same.
+        let a_day = asked / days;
+        let mut winter = beasts::winter_ahead(now.date().day_of_year);
+        winter.push((share, days));
+        let ration = beasts::share_held(&winter, spare * beasts::STRAW_WORTH / a_day.max(1e-9))
+            .max(beasts::LIVES_ON * (1.0 + 1e-9));
+        let fed = beasts::feed(asked, asked * share, spare, ration);
         let care = self.care_share(ctx, x);
         let mut n = HerdCount {
             weeks: 1,
@@ -294,7 +321,12 @@ impl Population {
             }
         }
         self.beasts.add(&n);
+        let meat = self.beasts.meat_kg;
         self.kill_beasts(ctx, id, fed.share);
+        // One a week is killed for the winter, and none where some were killed tonight already.
+        if self.beasts.meat_kg <= meat {
+            self.kill_for_winter(ctx, id);
+        }
     }
 
     /// The beasts household `id` kills on the day its herd is lived, whole, the smallest carcass
@@ -329,21 +361,7 @@ impl Population {
             };
             let killed = beasts::killed_of(heads);
             food += killed * self.carcass_kcal(ctx.catalog, params, x, &b) / need;
-            let (meat, hide) = (b.meat.kg * killed, b.hide.map_or(0.0, |y| y.kg * killed));
-            if let Some(x) = self.household_mut(id) {
-                book(x, Flow::Used, g, killed);
-                if let Some(of) = b.meat.good {
-                    book(x, Flow::Got, of, meat);
-                }
-                if let Some(of) = b.hide.and_then(|y| y.good) {
-                    book(x, Flow::Got, of, hide);
-                }
-            }
-            let mut n = HerdCount {
-                meat_kg: meat,
-                hide_kg: hide,
-                ..HerdCount::default()
-            };
+            let mut n = self.kill(id, g, &b, killed);
             if hungry {
                 n.killed_for_food = killed;
             } else {
@@ -352,6 +370,97 @@ impl Population {
             self.beasts.add(&n);
             unfed = false;
         }
+    }
+
+    /// In autumn household `id` weighs whether the feed it holds, with the loads it can still bring
+    /// home before December, will keep the beasts it has alive until the grass comes back; if not
+    /// it kills one while they are fat, and looks again next week. Whether the feed is there is all
+    /// it weighs: nobody tells it how many to keep.
+    fn kill_for_winter(&mut self, ctx: &Ctx, id: PermanentId) {
+        let (goods, date) = (&ctx.catalog.goods, ctx.now.date());
+        let Some(x) = self.household(id) else {
+            return;
+        };
+        let held: Vec<(usize, BeastDef, f64)> = herds(&x.stores, goods).collect();
+        let Some(straw) = straw_good(ctx.catalog, ctx.params) else {
+            return;
+        };
+        if held.is_empty() || !beasts::AUTUMN.contains(&date.month) {
+            return;
+        }
+        let weeks = (MONTH_STARTS[11] - i64::from(date.day_of_year)).max(0) as f64 / 7.0;
+        let kg = x.stores.get(straw).copied().unwrap_or(0.0)
+            + weeks * beasts::LOADS_A_WEEK * ctx.params.household.carry_kg
+            - beasts::ROOF_KEEP_KG;
+        // What each kilogram a day they ask wants fed, to live and no more.
+        let each = beasts::winter_feed(&beasts::winter_ahead(date.day_of_year), beasts::LIVES_ON);
+        let over =
+            asked_a_day(&x.stores, goods) - kg.max(0.0) * beasts::STRAW_WORTH / each.max(1e-9);
+        if over <= 1e-9 {
+            return;
+        }
+        let asks: Vec<f64> = held.iter().map(|(_, b, _)| b.feed_kg_day).collect();
+        let Some((g, b, heads)) = beasts::too_many(&asks, over).map(|i| held[i]) else {
+            return;
+        };
+        let killed = beasts::killed_of(heads);
+        let mut n = self.kill(id, g, &b, killed);
+        n.killed_for_winter = killed;
+        self.beasts.add(&n);
+    }
+
+    /// Household `id` kills `killed` heads of its beast `g`: its meat and hides are the household's.
+    /// Returns what they weigh.
+    fn kill(&mut self, id: PermanentId, g: usize, b: &BeastDef, killed: f64) -> HerdCount {
+        let (meat, hide) = (b.meat.kg * killed, b.hide.map_or(0.0, |y| y.kg * killed));
+        if let Some(x) = self.household_mut(id) {
+            book(x, Flow::Used, g, killed);
+            if let Some(of) = b.meat.good {
+                book(x, Flow::Got, of, meat);
+            }
+            if let Some(of) = b.hide.and_then(|y| y.good) {
+                book(x, Flow::Got, of, hide);
+            }
+        }
+        HerdCount {
+            meat_kg: meat,
+            hide_kg: hide,
+            ..HerdCount::default()
+        }
+    }
+
+    /// Whether household `x` has a finished home standing.
+    fn home_stands(&self, ctx: &Ctx, x: &Household) -> bool {
+        self.buildings_held(ctx.land, x.id)
+            .any(|b| b.finished() && b.standing() && ctx.catalog.is_dwelling(&b.spec.program))
+    }
+
+    /// The feed household `x`, with `stores`, holds back or still wants for its beasts' winter: the
+    /// good, how much of it fills them until the grass comes back with what its roof keeps, and
+    /// what of that it lacks, kilograms. From [`beasts::HAY_FROM`] to the end of the winter; `None`
+    /// in spring, without beasts, or without a home, as all it cuts then is for its roof.
+    pub(super) fn hay_wanted(&self, ctx: &Ctx, x: &Household, stores: &[f64]) -> Option<Hay> {
+        if ctx.params.band.beasts.is_empty() {
+            return None;
+        }
+        let a_day = asked_a_day(stores, &ctx.catalog.goods);
+        let date = ctx.now.date();
+        if a_day <= 0.0
+            || (date.month < beasts::HAY_FROM && beasts::open_share(date.month) >= 1.0)
+            || !self.home_stands(ctx, x)
+        {
+            return None;
+        }
+        let good = straw_good(ctx.catalog, ctx.params)?;
+        let feed_kg = a_day * beasts::winter_feed(&beasts::winter_ahead(date.day_of_year), 1.0);
+        let keep_kg = feed_kg + beasts::ROOF_KEEP_KG;
+        let short_kg = (keep_kg - stores.get(good).copied().unwrap_or(0.0)).max(0.0);
+        Some(Hay {
+            good,
+            keep_kg,
+            short_kg,
+            short: (short_kg / feed_kg.max(1e-9)).min(1.0),
+        })
     }
 
     /// The share of the care its beasts asked that household `x` gave them, 0 to 1, over the weeks
@@ -530,6 +639,7 @@ impl HerdCount {
             (&mut self.born, more.born),
             (&mut self.died, more.died),
             (&mut self.killed_for_food, more.killed_for_food),
+            (&mut self.killed_for_winter, more.killed_for_winter),
             (&mut self.killed_unfed, more.killed_unfed),
             (&mut self.milk_kg, more.milk_kg),
             (&mut self.wool_kg, more.wool_kg),

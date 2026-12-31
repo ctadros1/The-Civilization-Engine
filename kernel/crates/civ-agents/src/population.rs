@@ -6435,6 +6435,8 @@ impl Population {
                                 stored_days: 0.0,
                                 need_kg,
                                 urgency: build_urgency,
+                                feed_kg: 0.0,
+                                feed_short: 0.0,
                                 tool_need_kg,
                                 fuel_tool_kg,
                                 tool_blocked: tool_material_blocked
@@ -6510,6 +6512,8 @@ impl Population {
                         stored_days: 0.0,
                         need_kg,
                         urgency: build_urgency,
+                        feed_kg: 0.0,
+                        feed_short: 0.0,
                         tool_need_kg,
                         fuel_tool_kg,
                         tool_blocked: tool_material_blocked.get(g).copied().unwrap_or(false),
@@ -6589,6 +6593,8 @@ impl Population {
                 stored_days: 0.0,
                 need_kg,
                 urgency: build_urgency,
+                feed_kg: 0.0,
+                feed_short: 0.0,
                 tool_need_kg,
                 fuel_tool_kg: 0.0,
                 tool_blocked: tool_material_blocked.get(g).copied().unwrap_or(false),
@@ -6602,6 +6608,8 @@ impl Population {
                 sale_share,
             })
         };
+        // The feed its beasts want for the winter, cut where a roof's reeds are (slice B20d).
+        let hay = self.hay_wanted(ctx, &hh, &stores);
         let find_patch = |def: usize| -> Option<PatchOption> {
             let a = &catalog.activities[def];
             if stranded && (a.digs.is_some() || a.picks.is_some()) {
@@ -6651,6 +6659,9 @@ impl Population {
                 ),
                 GoodUse::Food | GoodUse::Fuel => (0.0, 0.0),
             };
+            let (feed_kg, feed_short) = hay
+                .filter(|h| h.good == res.good)
+                .map_or((0.0, 0.0), |h| (h.short_kg, h.short));
             let tool_need_kg = tool_material.get(res.good).copied().unwrap_or(0.0);
             let fuel_tool_kg = tool_fuel.get(res.good).copied().unwrap_or(0.0);
             let tool_blocked = tool_material_blocked
@@ -6703,6 +6714,8 @@ impl Population {
                             stored_days,
                             need_kg,
                             urgency,
+                            feed_kg,
+                            feed_short,
                             tool_need_kg,
                             fuel_tool_kg,
                             tool_blocked,

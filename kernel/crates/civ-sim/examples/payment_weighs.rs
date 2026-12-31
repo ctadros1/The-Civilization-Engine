@@ -19,6 +19,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use civ_agents::history::Cause;
+use civ_agents::market::Offer;
 use civ_agents::params::Behavior;
 use civ_agents::person::{Flow, Household};
 use civ_agents::population::{Chances, FamilyMeans};
@@ -157,6 +158,7 @@ fn run(seed: u64, people: u32, months: u64, taught: bool, budget: Duration) {
             sold.paid_kg,
             spare(&means(&mut sim, garment, None)),
         );
+        asked_for(&mut sim, garment);
         if began.elapsed() > budget {
             println!("no time left after {month} months of {months}");
             break;
@@ -241,6 +243,73 @@ const MONTH_DAYS: u32 = 30;
 
 fn means(sim: &mut Sim, g: usize, technique: Option<usize>) -> Vec<FamilyMeans> {
     sim.with_ctx_for_tests(|pop, ctx| pop.means_of_families(ctx, g, technique))
+}
+
+/// What a garment is put up for, and what every family would ask for one.
+fn asked_for(sim: &mut Sim, garment: usize) {
+    let names: Vec<String> = {
+        let goods = &sim.rules().catalog.goods;
+        let short = |id: &str| id.rsplit('/').next().unwrap_or(id).to_owned();
+        goods.iter().map(|g| short(&g.id)).collect()
+    };
+    let of_one = |rows: &[Offer]| -> Vec<String> {
+        rows.iter()
+            .filter(|o| usize::from(o.good) == garment)
+            .map(|o| format!("{:.2} {}", o.price, names[usize::from(o.payment)]))
+            .collect()
+    };
+    let pop = sim.people();
+    let homes = pop.households.iter().map(|(_, h)| h.offers.as_slice());
+    let shops = pop.firms.iter().map(|f| f.offers.as_slice());
+    let posted: Vec<String> = homes
+        .chain(shops)
+        .map(of_one)
+        .filter(|rows| !rows.is_empty())
+        .map(|rows| rows.join(", "))
+        .collect();
+    println!("  put up by {}: [{}]", posted.len(), posted.join("] ["));
+    let living = pop.households.iter().map(|(_, h)| h);
+    let ids: Vec<PermanentId> = living
+        .filter(|h| h.settlement.is_some() && !h.members.is_empty())
+        .map(|h| h.id)
+        .collect();
+    let edible: Vec<bool> = {
+        let goods = &sim.rules().catalog.goods;
+        goods.iter().map(|g| g.kcal_per_kg > 0.0).collect()
+    };
+    // By payment good: the families that ask for it, the least and the most of it they ask, and
+    // how many of them would then hold more than twice what they keep.
+    let mut asked: BTreeMap<usize, (u32, f64, f64, u32)> = BTreeMap::new();
+    let (mut none, mut food) = (0, 0);
+    sim.with_ctx_for_tests(|pop, ctx| {
+        for &id in &ids {
+            let rows = pop.terms_for_tests(ctx, id, &[(garment, 1.0)]);
+            none += u32::from(rows.is_empty());
+            food += u32::from(rows.iter().any(|o| edible[usize::from(o.payment)]));
+            let keep = pop.keep_for_tests(ctx, id);
+            for o in &rows {
+                let (p, n) = (usize::from(o.payment), f64::from(o.price));
+                let held = pop.household(id).map_or(0.0, |h| h.stores[p]);
+                let x = asked.entry(p).or_insert((0, f64::INFINITY, 0.0, 0));
+                *x = (x.0 + 1, x.1.min(n), x.2.max(n), x.3);
+                x.3 += u32::from(!edible[p] && held + n > 2.0 * keep[p] + 1e-6);
+            }
+        }
+    });
+    let words: Vec<String> = asked
+        .iter()
+        .map(|(&p, (n, low, high, past))| {
+            format!(
+                "{} {n}: {low:.2} to {high:.2}, {past} past twice the keep",
+                names[p]
+            )
+        })
+        .collect();
+    println!(
+        "  would ask, of {} families ({none} no terms, {food} some food): {}",
+        ids.len(),
+        words.join("; ")
+    );
 }
 
 fn spare(families: &[FamilyMeans]) -> f64 {

@@ -15386,9 +15386,14 @@ Two causes, and neither is a rule gone wrong.
   1. *Mass walls 70 cm thick.* Windows half a storey high over 0.45 of a wall leave a tenth of its length to bear. Untied,
      two bays by four storeys: 0.995 in rubble and 0.694 in mud brick under thatch, 0.924 and 0.643 under tile. At the
      plainest taste the same walls keep 2.8 or more. At 80 cm mud brick still falls
-     (0.988 and 0.917); at 85 it stands. **They are now 85 to 110 cm,** the same room to thicken after a fall as before.
+     (0.984 and 0.914 with the rafters below); at 85 it stands, by 1.12 and 1.04. **They are now 85 to 110 cm,** in
+     proportion the same room to thicken after a fall as before (1.29 times).
   2. *Rafters 10 cm thick.* Under tile 0.967 whatever the walls, and no wall mends that. **They are now 11 cm.**
-  The hall and the power house stood throughout (least 1.04 and 1.20). What the scene asks is not changed.
+  The hall and the power house stood throughout (least 1.04 and 1.20). The margin asked is not changed. The scene tried
+  only the plainest and the showiest taste whole, though a builder may try something new in one trait alone; it now tries
+  every mix of the two (128 to a shape). The hall's trusses do bear least in a mix (a low roof with deep eaves, 1.04; 1.08
+  and 1.17 at the two it tried), which its usual design happens to share. Nothing falls in any mix; the old walls and the
+  old rafters, put back one at a time, each make the scene fail.
 - **The power house: the premise was wrong and the rule stands.** A household keeps all it builds with until what it is
   building is finished (`Population::housed`, October). The scene put only the roof on the power house and asked for a
   workshop at once: 397,840 kg of timber held, all of it kept, 0 h of means. Finished, 15,862 h, and the workshop is
@@ -15397,19 +15402,28 @@ Two causes, and neither is a rule gone wrong.
   building before the next is asked for, asserts that nothing is begun while the house is only roofed, and lives a second
   set-up: another world, the engine the household's and the dynamo its firm's. Every older check is kept.
 - **Found beside it, on the release too, and not mended here:** the same sums on older programs, at the showiest taste.
-  A longhouse of eight bays, two storeys and lofts throughout keeps 0.42 under thatch on posts, one of two storeys on
-  mass walls of 30 cm 0.17 to 0.51, a one-bay workshop under tile 0.86. At its usual design that largest longhouse keeps
-  1.07 under thatch and 0.96 under tile. How near lived tastes come to that was not read; it may bear on buildings
-  giving way more often in the later batches.
+  A longhouse of eight bays, two storeys and lofts throughout keeps 0.42 under thatch on posts and 0.36 under tile; one of
+  a bay, two storeys and a loft on mass walls of 30 cm 0.15 (mud brick, tile) to 0.51 (fired brick, thatch); a one-bay
+  workshop 0.86 under tile, and on mud brick 0.84 under thatch and 0.70 under tile. At its usual design that largest
+  longhouse keeps 1.07 under thatch and 0.96 under tile; on mass walls the usual longhouse keeps 1.75 or more, so there it
+  is showy taste that fells it. How near lived tastes come to that was not read. *Tried with the posts of
+  `claude/why-posts-fall` (`f7422685`) laid over this branch:* no longhouse on posts falls under thatch (least 1.11), and
+  the scenes below stay green; but its **mass walls are as weak as before, and its rafters under tile still keep 0.80**, as
+  do the workshop's figures. Those two want a slice of their own.
 - **A third scene, red for the same reason:** `letting::rooms_to_let_are_built_where_rooms_let_and_lived_in_by_their_landlord`,
   written with the slice in `e9f8ae42`; red with the old sizes of the rooms as with the new. The scene gave its builder a
   finished hut, but the builder had begun one of its own on the first day, so its 400 t of timber were kept for that and it
   designed no new home at any hours. *Shown by a scratch switch* that took the hut begun out of the village: the scene
   passed whole. It now lives two set-ups, one where the builder first finishes the hut it began and one where it has begun
-  none, and asserts that nothing is designed while the hut is unfinished. Every older check is kept.
+  none, and asserts that nothing is designed while the hut is unfinished. Every older check is kept. With the keeping
+  rule switched off (`housed` always true) this scene and the power house's both fail at the check that nothing is begun.
+- **A world saved with rooms on mass walls of 70 to 84 cm** would not have them as they were: the grammar refuses walls
+  outside the program's range, and such a building then has no parts to weigh or draw (read in the code, not run). No
+  released version has rooms (they are new since `8ee68be6`), so nothing is done for it; only saves of the batches 1231a
+  to 1231d, before this joins, could hold one.
 - *Run:* `homes::` (32), `drives::` (15), `public_buildings::` (6) and `letting::` (7) whole and green on the mended tree,
-  with all of `civ-content`, the lib tests of `civ-sim` (50) and clippy on the scenes. There are no modules `buildings::`
-  or `structures::`. *Not run:* the other scene modules, and a lived world: a household that builds rooms or that knows of
+  and again, all 60, by a second reader after the scene was widened, with all of `civ-content`, the lib tests of
+  `civ-sim` (50, by the first reader), format, and clippy on the whole workspace. There are no modules `buildings::` or `structures::`. *Not run:* the other scene modules, and a lived world: a household that builds rooms or that knows of
   them pays for thicker walls and rafters, so worlds that reach storeyed framing may differ.
 
 ## 8. Risks and open questions
@@ -22091,6 +22105,6 @@ One line each. Don't re-litigate without a reason written next to the entry.
   11. **A spectator may ask.** *Reason:* it is a question and changes nothing.
   12. **ADR-0028 §5 is amended in place; no new ADR is opened.** *Reason:* the message is additive and the decision the same, but for who begins.
 - **What the later buildings must stand (2026-12-31; slice B21; §7 "Three scenes of the later buildings"; `claude/homes-scenes`):** Decided by Claude under standing owner authority (2026-12-31).
-  1. *A program's least sizes are set by the worst its own ranges allow (widest windows, steepest roof, deepest eaves, heaviest covering), not by its usual design.* *Reason:* taste may ask for any of them, and nothing later in the design refuses one that would fall.
+  1. *A program's least sizes are set by the worst mix its own ranges allow (for rooms the widest windows, steepest roof, deepest eaves and tile; for a trussed hall the lowest roof), not by its usual design.* *Reason:* taste may ask for any of them, and nothing later in the design refuses one that would fall.
   2. **`NUDGE:` rooms: mass walls 85 to 110 cm for 70 to 90, rafters 11 cm for 10.** *Reason:* the least, in steps of 5 cm and 1 cm, that stand in every shape, wall and covering; no source for the sizes.
   3. *A household still keeps what it builds with until a building is finished, and begins no other meanwhile.* *Reason:* the rule is older than the slice and does what it says; the scene had asked against it.

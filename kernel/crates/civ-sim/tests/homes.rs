@@ -1461,7 +1461,8 @@ fn least_margin(
 
 /// Every shape of the building programs slice B21 adds stands full, in a hard storm, as middling
 /// builders lay it: under thatch and under tile, on its own walls and on each kind of masonry,
-/// to the plainest and to the showiest taste its program allows.
+/// to its usual design and to every mix of the plainest and the showiest its program allows (a
+/// builder may try something new in one trait alone, and a truss bears least under a low roof).
 #[test]
 fn every_shape_of_the_later_buildings_stands() {
     use civ_agents::params::Taste;
@@ -1476,13 +1477,18 @@ fn every_shape_of_the_later_buildings_stands() {
         let def = &content().catalog.buildings[p];
         let tastes = [f32::MIN, f32::MAX]
             .map(|v| civ_agents::style::held_to(&Taste::from_traits([v; Taste::TRAITS]), def));
+        // Each trait at its least or its most.
+        let mixes = || {
+            (0..1usize << Taste::TRAITS)
+                .map(|m| Some(std::array::from_fn(|k| tastes[(m >> k) & 1][k])))
+        };
         assert!(!def.shapes.is_empty(), "{id} has shapes");
         for tile in [false, true] {
             for wall in 0..=3 {
                 let mut least = (f64::INFINITY, civ_grammar::GroupKind::Posts);
                 let mut of = None;
                 for c in &def.shapes {
-                    for style in [None, Some(tastes[0]), Some(tastes[1])] {
+                    for style in std::iter::once(None).chain(mixes()) {
                         let m = least_margin(p, c.shape, tile, wall, style);
                         if m.0 < least.0 {
                             least = m;

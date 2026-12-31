@@ -92,6 +92,10 @@ pub struct Header {
     pub regime: String,
     /// The start's content id; empty for none.
     pub start: String,
+    /// What the world says of itself where it was made from a labelled scenario (slice B10): no
+    /// row of it is evidence that a world would come so far. Left out for any other.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mark: Option<&'static str>,
     /// Founding groups; `None` for a loaded world, whose save does not say.
     pub groups: Option<u32>,
     /// The size asked for each of them (0: the content's default), and whether they knew where the
@@ -406,6 +410,7 @@ pub fn run(
         size: sim.map().width,
         regime: sim.regime().id.clone(),
         start: sim.meta().start_id.clone(),
+        mark: sim.scenario_mark(),
         groups: made.then_some(options.groups),
         band: made.then_some(options.band),
         known: made.then_some(options.known),
@@ -1149,6 +1154,9 @@ pub fn header_words(h: &Header) -> String {
     );
     if let Some(path) = &h.loaded {
         let _ = write!(s, "\nlived on from {}", path.display());
+    }
+    if let Some(mark) = h.mark {
+        let _ = write!(s, "\n{mark}");
     }
     s
 }

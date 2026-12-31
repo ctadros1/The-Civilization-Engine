@@ -65,6 +65,7 @@ mod made_of;
 mod market;
 mod mending;
 mod metal;
+mod mill_town;
 mod mills;
 mod modes;
 mod money;

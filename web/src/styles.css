@@ -127,6 +127,19 @@ select {
   min-width: 15em;
 }
 
+/* What a world made from a labelled scenario says of itself, wherever it is shown. */
+.scenario {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--warn);
+}
+
+.topbar .scenario {
+  margin: 0;
+  max-width: 34em;
+}
+
 /* How the world keeps up with the speed chosen. */
 .pace {
   font-size: 12px;
@@ -705,6 +718,12 @@ dialog label {
   display: block;
   font-size: 11px;
   color: var(--muted);
+}
+
+.saves .scenario {
+  max-width: 34em;
+  margin: 0;
+  color: var(--warn);
 }
 
 .saves .bad {

@@ -166,8 +166,15 @@ findingPace():number {
   return offset ? this.bb!.readUint32(this.bb_pos + offset) : 1000;
 }
 
+scenarioMark():string|null
+scenarioMark(optionalEncoding:flatbuffers.Encoding):string|Uint8Array|null
+scenarioMark(optionalEncoding?:any):string|Uint8Array|null {
+  const offset = this.bb!.__offset(this.bb_pos, 56);
+  return offset ? this.bb!.__string(this.bb_pos + offset, optionalEncoding) : null;
+}
+
 static startWorldInfo(builder:flatbuffers.Builder) {
-  builder.startObject(26);
+  builder.startObject(27);
 }
 
 static addWorldId(builder:flatbuffers.Builder, worldIdOffset:flatbuffers.Offset) {
@@ -274,12 +281,16 @@ static addFindingPace(builder:flatbuffers.Builder, findingPace:number) {
   builder.addFieldInt32(25, findingPace, 1000);
 }
 
+static addScenarioMark(builder:flatbuffers.Builder, scenarioMarkOffset:flatbuffers.Offset) {
+  builder.addFieldOffset(26, scenarioMarkOffset, 0);
+}
+
 static endWorldInfo(builder:flatbuffers.Builder):flatbuffers.Offset {
   const offset = builder.endObject();
   return offset;
 }
 
-static createWorldInfo(builder:flatbuffers.Builder, worldIdOffset:flatbuffers.Offset, nameOffset:flatbuffers.Offset, seed:bigint, presetIdOffset:flatbuffers.Offset, width:number, height:number, cellSizeM:number, seaLevelM:number, minElevationM:number, maxElevationM:number, generatorVersion:number, lakes:number, reaches:number, riverLengthKm:number, maxDischargeM3s:number, gentleLandFraction:number, landFraction:number, oceanFraction:number, generation:bigint, contentChanged:boolean, createdUnixMs:bigint, regimeIdOffset:flatbuffers.Offset, regimeNameOffset:flatbuffers.Offset, startIdOffset:flatbuffers.Offset, startNameOffset:flatbuffers.Offset, findingPace:number):flatbuffers.Offset {
+static createWorldInfo(builder:flatbuffers.Builder, worldIdOffset:flatbuffers.Offset, nameOffset:flatbuffers.Offset, seed:bigint, presetIdOffset:flatbuffers.Offset, width:number, height:number, cellSizeM:number, seaLevelM:number, minElevationM:number, maxElevationM:number, generatorVersion:number, lakes:number, reaches:number, riverLengthKm:number, maxDischargeM3s:number, gentleLandFraction:number, landFraction:number, oceanFraction:number, generation:bigint, contentChanged:boolean, createdUnixMs:bigint, regimeIdOffset:flatbuffers.Offset, regimeNameOffset:flatbuffers.Offset, startIdOffset:flatbuffers.Offset, startNameOffset:flatbuffers.Offset, findingPace:number, scenarioMarkOffset:flatbuffers.Offset):flatbuffers.Offset {
   WorldInfo.startWorldInfo(builder);
   WorldInfo.addWorldId(builder, worldIdOffset);
   WorldInfo.addName(builder, nameOffset);
@@ -307,6 +318,7 @@ static createWorldInfo(builder:flatbuffers.Builder, worldIdOffset:flatbuffers.Of
   WorldInfo.addStartId(builder, startIdOffset);
   WorldInfo.addStartName(builder, startNameOffset);
   WorldInfo.addFindingPace(builder, findingPace);
+  WorldInfo.addScenarioMark(builder, scenarioMarkOffset);
   return WorldInfo.endWorldInfo(builder);
 }
 }

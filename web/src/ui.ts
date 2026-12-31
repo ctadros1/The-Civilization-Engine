@@ -121,6 +121,8 @@ import {
   paceHint,
   paceText,
   startById,
+  scenarioNeighbours,
+  startGroups,
   startHint,
 } from "./founding.js";
 import { compareNotes, comparison, type Comparison } from "./compare.js";
@@ -163,6 +165,7 @@ import type {
   ProgressInfo,
   SettlementKnowledge,
   SettlementWealth,
+  StartInfo,
   TechniqueInfo,
   Welcome,
   WorldInfo,
@@ -444,6 +447,9 @@ export function bindUi(store: Store, actions: Actions): void {
     const start = startById(store.state.welcome, nwStart.value);
     setText($("nw-start-description"), startHint(start));
     $("nw-start-adds").replaceChildren(...(start?.adds ?? []).map((a) => el("li", { text: a })));
+    // Wire 1.128: what the world of a labelled scenario will say of itself, before it is made.
+    setText($("nw-start-mark"), start?.scenarioMark ?? "");
+    $("nw-start-mark").hidden = !start?.scenarioMark;
   };
   /** A culture select for each founding group typed, keeping each group's choice; none at all
    * when the content offers no culture. */
@@ -515,14 +521,19 @@ export function bindUi(store: Store, actions: Actions): void {
     // None first and chosen: a world as before unless the observer picks one (wire 1.123).
     const noStart = el("option", { text: "None (the people profile's alone)" });
     noStart.value = "";
-    nwStart.replaceChildren(
-      noStart,
-      ...welcome.starts.map((t) => {
-        const option = el("option", { text: t.name });
-        option.value = t.id;
-        return option;
-      }),
-    );
+    const offer = (t: StartInfo) => {
+      const option = el("option", { text: t.name });
+      option.value = t.id;
+      return option;
+    };
+    const { knowledge, scenarios } = startGroups(welcome.starts);
+    nwStart.replaceChildren(noStart, ...knowledge.map(offer));
+    // Labelled scenarios stand apart (wire 1.128): never chosen unless the observer picks one.
+    if (scenarios.length > 0) {
+      const group = el("optgroup", {}, ...scenarios.map(offer));
+      group.label = "Scenarios";
+      nwStart.append(group);
+    }
     nwStart.disabled = welcome.starts.length === 0;
     nwBand.min = String(welcome.bandSizeMin);
     nwBand.max = String(welcome.bandSizeMax);
@@ -542,7 +553,20 @@ export function bindUi(store: Store, actions: Actions): void {
   };
   nwPreset.addEventListener("change", describePreset);
   nwRegime.addEventListener("change", describeRegime);
-  nwStart.addEventListener("change", describeStart);
+  /** The groups a scenario filled in, while they stand as it left them. */
+  let filledGroups: string | null = null;
+  nwStart.addEventListener("change", () => {
+    describeStart();
+    // A scenario fills in the bands it is meant for (wire 1.128), where the observer typed none;
+    // leaving it takes away what it filled in.
+    const typed = nwNeighbours.value.trim();
+    if (typed !== "" && typed !== filledGroups) return;
+    const start = startById(store.state.welcome, nwStart.value);
+    filledGroups = start?.scenarioMark ? scenarioNeighbours(start, Number(nwBand.value)) : null;
+    nwNeighbours.value = filledGroups ?? "";
+    knownApplies();
+    fillCultures();
+  });
   $("nw-seed-random").addEventListener("click", () => {
     nwSeed.value = randomSeed().toString();
   });
@@ -556,6 +580,7 @@ export function bindUi(store: Store, actions: Actions): void {
     nwKnown.checked = false;
     knownApplies();
     // Each opening begins with no start and no culture (wire 1.123).
+    filledGroups = null;
     nwStart.value = "";
     nwPace.value = "1000";
     describePace();
@@ -715,6 +740,8 @@ export function bindUi(store: Store, actions: Actions): void {
             .join(" · "),
         }),
       );
+      // Wire 1.128: a world made from a labelled scenario says so before it is loaded.
+      if (s.scenarioMark) world.append(el("span", { className: "sub scenario", text: s.scenarioMark }));
       indent(world, depth);
       const row = el(
         "tr",
@@ -1108,6 +1135,7 @@ export function bindUi(store: Store, actions: Actions): void {
     const list = el("dl", { className: "facts" });
     for (const [k, v] of facts) list.append(el("dt", { text: k }), el("dd", { text: v }));
     const children: Node[] = [list];
+    if (world.scenarioMark) children.unshift(el("p", { className: "scenario", text: world.scenarioMark }));
     const regime = state.welcome?.regimes.find((r) => r.id === world.regimeId);
     if (regime && regime.rules.length > 0) {
       children.push(
@@ -4485,6 +4513,9 @@ export function bindUi(store: Store, actions: Actions): void {
     const task = state.snapshot?.task ?? null;
     const waiting = open && !state.snapshot;
     setText($("world-title"), world ? world.name : waiting ? "Waiting for the world" : "No world");
+    // Wire 1.128: a world made from a labelled scenario says so on every page.
+    setText($("world-scenario"), world?.scenarioMark ?? "");
+    $("world-scenario").hidden = !world?.scenarioMark;
     setText(
       $("clock"),
       clock

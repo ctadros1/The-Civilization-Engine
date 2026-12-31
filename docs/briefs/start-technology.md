@@ -8,7 +8,9 @@ isolated implementation candidate on 2026-12-10 (plan §9, "The owner's decision
 2026-12-10", item 10). Written by Claude under standing owner authority for plan §8 33, tenth item. Plan §2 (core loop 1) promises "the known-technology set at
 founding (default: early agrarian)", and §9 "start point configurable as a known-technology set".
 It would add a content kind, a wire field and a saved field, and amend ADR-0008 §1, so nothing is
-built until the owner chooses.
+built until the owner chooses. **One exception since** (owner, 2026-12-23; slice B10): a start with an
+`[equipped]` table is a labelled scenario, never the default, whose bands find a mill or homes in
+place on the first day; its world says so for good. Every other start is still knowledge alone.
 
 ## 1. The gap
 

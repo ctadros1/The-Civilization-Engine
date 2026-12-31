@@ -56,8 +56,9 @@ use commons_wire::SchemaId;
 pub const WIRE_SCHEMA_MAJOR: u16 = 1;
 /// Minor version of the wire schema: bumped by additive changes. 125: the pace of finding (slice
 /// B06). 126: how the world keeps up with the speed chosen for it (live scale, slice L02). 127: the
-/// people of a rectangle, asked for (live scale, slice L08).
-pub const WIRE_SCHEMA_MINOR: u16 = 127;
+/// people of a rectangle, asked for (live scale, slice L08). 128: the mark of a world made from a
+/// labelled scenario (slice B10).
+pub const WIRE_SCHEMA_MINOR: u16 = 128;
 /// The identity carried in every frame header.
 pub const WIRE_SCHEMA: SchemaId = SchemaId::new(*b"TCE\0", WIRE_SCHEMA_MAJOR, WIRE_SCHEMA_MINOR);
 
@@ -82,8 +83,9 @@ pub const SAVE_ENGINE_TAG: [u8; 8] = *b"TCE\0\0\0\0\0";
 /// place of the names no rule asks for (slice L10). 242: the day lived by household and spread over
 /// the clock, as far as it is lived (`docs/briefs/live-scale.md` L06). 243: what each settlement has
 /// practised of the crafts whose work gets better with it, and what waits for the next midnight to
-/// change that (slice B14a). 238 and 239 are other work's and refused here.
-pub const SAVE_SCHEMA_VERSION: u32 = 243;
+/// change that (slice B14a). 244: whether the world was made from a labelled scenario, with
+/// machines or homes already in place (slice B10). 238 and 239 are other work's and refused here.
+pub const SAVE_SCHEMA_VERSION: u32 = 244;
 /// File extension of save generations.
 pub const SAVE_EXTENSION: &str = "tcesave";
 
@@ -138,6 +140,6 @@ mod tests {
 
     #[test]
     fn schema_identity_is_tce() {
-        assert_eq!(WIRE_SCHEMA.to_string(), "TCE 1.127");
+        assert_eq!(WIRE_SCHEMA.to_string(), "TCE 1.128");
     }
 }

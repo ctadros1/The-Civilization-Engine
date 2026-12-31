@@ -361,6 +361,7 @@ impl Population {
                 "ovens",
                 "vehicles_left",
                 "practice",
+                "turned_out",
                 "handled_probe",
                 "seed_probe",
             ],

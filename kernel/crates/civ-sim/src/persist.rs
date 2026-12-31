@@ -642,6 +642,9 @@ pub const SCHEMA_V241: u32 = 241;
 /// The day under way kept as far as it is lived, before what a place has practised of a craft was
 /// kept (schema 243, slice B14a): no place of a save of 242 or earlier has practised anything yet.
 pub const SCHEMA_V242: u32 = 242;
+/// What a place has practised of a craft kept, before a world could be made from a labelled scenario
+/// (schema 244, slice B10): no world of a save of 243 or earlier was.
+pub const SCHEMA_V243: u32 = 243;
 
 /// Schema numbers this build does not read.
 #[derive(Clone, Copy, Debug)]
@@ -761,6 +764,9 @@ pub struct SaveSummary {
     pub info: Option<SnapshotInfo>,
     /// The world's name, when the `meta` section could be read.
     pub world_name: String,
+    /// What the world says of itself where it was made from a labelled scenario (slice B10), when
+    /// the `meta` section could be read.
+    pub scenario_mark: Option<&'static str>,
     /// This build can load it (as far as the header and `meta` tell).
     pub compatible: bool,
     /// It was written with different content than is loaded now.
@@ -887,6 +893,7 @@ pub fn load(path: &Path, content: &ContentRegistry) -> Result<Sim, LoadError> {
         regime_id: meta.regime_id().unwrap_or_default().to_owned(),
         start_id: saved_start(&meta, info.schema_version).to_owned(),
         cultures: saved_cultures(&meta, info.schema_version)?,
+        equipped: meta.equipped(),
     };
     // A start the loaded content does not have is refused, never replaced by the people
     // profile's founders in silence (the owner's decisions of 2026-12-10, item 10).
@@ -1154,6 +1161,7 @@ pub fn describe(path: &Path, content: &ContentRegistry) -> SaveSummary {
         file_len: std::fs::metadata(path).map_or(0, |m| m.len()),
         info: None,
         world_name: String::new(),
+        scenario_mark: None,
         compatible: false,
         content_changed: false,
         note: String::new(),
@@ -1178,8 +1186,12 @@ pub fn describe(path: &Path, content: &ContentRegistry) -> SaveSummary {
             meta.world_name().unwrap_or_default().to_owned(),
             saved_start(&meta, schema_version).to_owned(),
             saved_cultures(&meta, schema_version)?,
+            crate::equip::mark(meta.equipped()),
         ))
     });
+    if let Ok((_, _, _, mark)) = &name {
+        summary.scenario_mark = *mark;
+    }
     let lacking = |cultures: &[(civ_core::PermanentId, String)]| {
         cultures
             .iter()
@@ -1187,16 +1199,16 @@ pub fn describe(path: &Path, content: &ContentRegistry) -> SaveSummary {
             .map(|(_, id)| id.clone())
     };
     match name {
-        Ok((name, start, _)) if !start.is_empty() && content.start(&start).is_none() => {
+        Ok((name, start, _, _)) if !start.is_empty() && content.start(&start).is_none() => {
             summary.world_name = name;
             summary.note = LoadError::Incompatible(missing_start(&start)).to_string();
         }
-        Ok((name, _, cultures)) if lacking(&cultures).is_some() => {
+        Ok((name, _, cultures, _)) if lacking(&cultures).is_some() => {
             summary.world_name = name;
             let id = lacking(&cultures).unwrap_or_default();
             summary.note = LoadError::Incompatible(missing_culture(&id)).to_string();
         }
-        Ok((name, _, _)) => {
+        Ok((name, _, _, _)) => {
             summary.world_name = name;
             summary.compatible = true;
             if summary.content_changed {
@@ -1305,6 +1317,8 @@ fn encode_meta(sim: &Sim) -> Vec<u8> {
             cultures,
             // Absent at a pace of one, so a world that never changed it saves no such field.
             finding_pace: sim.people.finding_pace.thousandths(),
+            // Absent for a world made from no scenario, so it saves no such field.
+            equipped: meta.equipped,
         },
     );
     finish(fbb, root)
@@ -1510,7 +1524,7 @@ fn check_compatible(info: &SnapshotInfo) -> Result<(), LoadError> {
              {SCHEMA_V222}, {SCHEMA_V225}, {SCHEMA_V226}, {SCHEMA_V227}, {SCHEMA_V228}, \
              {SCHEMA_V229}, {SCHEMA_V230}, {SCHEMA_V231}, {SCHEMA_V232}, \
              {SCHEMA_V234}, {SCHEMA_V235}, {SCHEMA_V236}, {SCHEMA_V237}, \
-             {SCHEMA_V240}, {SCHEMA_V241}, {SCHEMA_V242} and {SAVE_SCHEMA_VERSION}",
+             {SCHEMA_V240}, {SCHEMA_V241}, {SCHEMA_V242}, {SCHEMA_V243} and {SAVE_SCHEMA_VERSION}",
             info.schema_version
         )));
     }
@@ -1742,6 +1756,7 @@ mod tests {
             regime_id: String::new(),
             start_id: String::new(),
             cultures: Vec::new(),
+            equipped: false,
         };
         assert_eq!(world_dir_name(&meta), "old-river-valley-abababab");
         let unnamed = WorldMeta {

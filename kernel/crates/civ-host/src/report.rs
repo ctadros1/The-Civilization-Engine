@@ -236,6 +236,14 @@ pub(crate) fn make(
             start.id
         )?;
     }
+    // Said only of a world made from a labelled scenario (slice B10): its mark, and what its people
+    // found in place on the first day or were not given.
+    if let Some(mark) = sim.scenario_mark() {
+        writeln!(out, "{mark}")?;
+        for told in sim.told_in_place() {
+            writeln!(out, "in place: {told}")?;
+        }
+    }
     // Said only when a group was founded under a culture prior, so a world without one reports
     // as before.
     for (settlement, id) in &sim.meta().cultures {

@@ -63,6 +63,22 @@ export function startById(welcome: Welcome | null, id: string): StartInfo | null
   return welcome?.starts.find((s) => s.id === id) ?? null;
 }
 
+/** The starts the kernel offered, those that are knowledge alone apart from the labelled scenarios
+ * (wire 1.128), each kind in the order offered. */
+export function startGroups(starts: readonly StartInfo[]): { knowledge: StartInfo[]; scenarios: StartInfo[] } {
+  return {
+    knowledge: starts.filter((s) => !s.scenarioMark),
+    scenarios: starts.filter((s) => s.scenarioMark),
+  };
+}
+
+/** The "Neighbouring groups" text a scenario fills in (wire 1.128): the bands it is meant for less
+ * the first, each of `band` people; empty for a scenario of one band. */
+export function scenarioNeighbours(start: StartInfo, band: number): string {
+  const more = Math.min(start.bands, MAX_FOUNDING_GROUPS) - 1;
+  return Array<number>(Math.max(0, more)).fill(band).join(", ");
+}
+
 /** The culture with `id` among those the kernel offered, or null for none. */
 export function cultureById(welcome: Welcome | null, id: string): CultureInfo | null {
   if (!id) return null;

@@ -5931,6 +5931,8 @@ impl<'a> StartInfo<'a> {
   pub const VT_DESCRIPTION: ::flatbuffers::VOffsetT = 8;
   pub const VT_TECHNIQUES: ::flatbuffers::VOffsetT = 10;
   pub const VT_ADDS: ::flatbuffers::VOffsetT = 12;
+  pub const VT_SCENARIO_MARK: ::flatbuffers::VOffsetT = 14;
+  pub const VT_BANDS: ::flatbuffers::VOffsetT = 16;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -5942,6 +5944,8 @@ impl<'a> StartInfo<'a> {
     args: &'args StartInfoArgs<'args>
   ) -> ::flatbuffers::WIPOffset<StartInfo<'bldr>> {
     let mut builder = StartInfoBuilder::new(_fbb);
+    builder.add_bands(args.bands);
+    if let Some(x) = args.scenario_mark { builder.add_scenario_mark(x); }
     if let Some(x) = args.adds { builder.add_adds(x); }
     if let Some(x) = args.techniques { builder.add_techniques(x); }
     if let Some(x) = args.description { builder.add_description(x); }
@@ -5986,6 +5990,20 @@ impl<'a> StartInfo<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>(StartInfo::VT_ADDS, None)}
   }
+  #[inline]
+  pub fn scenario_mark(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(StartInfo::VT_SCENARIO_MARK, None)}
+  }
+  #[inline]
+  pub fn bands(&self) -> u32 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<u32>(StartInfo::VT_BANDS, Some(0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for StartInfo<'_> {
@@ -5999,6 +6017,8 @@ impl ::flatbuffers::Verifiable for StartInfo<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("description", Self::VT_DESCRIPTION, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, u16>>>("techniques", Self::VT_TECHNIQUES, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<&'_ str>>>>("adds", Self::VT_ADDS, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("scenario_mark", Self::VT_SCENARIO_MARK, false)?
+     .visit_field::<u32>("bands", Self::VT_BANDS, false)?
      .finish();
     Ok(())
   }
@@ -6009,6 +6029,8 @@ pub struct StartInfoArgs<'a> {
     pub description: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub techniques: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, u16>>>,
     pub adds: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<&'a str>>>>,
+    pub scenario_mark: Option<::flatbuffers::WIPOffset<&'a str>>,
+    pub bands: u32,
 }
 impl<'a> Default for StartInfoArgs<'a> {
   #[inline]
@@ -6019,6 +6041,8 @@ impl<'a> Default for StartInfoArgs<'a> {
       description: None,
       techniques: None,
       adds: None,
+      scenario_mark: None,
+      bands: 0,
     }
   }
 }
@@ -6049,6 +6073,14 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> StartInfoBuilder<'a, 'b, A> {
     self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(StartInfo::VT_ADDS, adds);
   }
   #[inline]
+  pub fn add_scenario_mark(&mut self, scenario_mark: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(StartInfo::VT_SCENARIO_MARK, scenario_mark);
+  }
+  #[inline]
+  pub fn add_bands(&mut self, bands: u32) {
+    self.fbb_.push_slot::<u32>(StartInfo::VT_BANDS, bands, 0);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> StartInfoBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     StartInfoBuilder {
@@ -6071,6 +6103,8 @@ impl ::core::fmt::Debug for StartInfo<'_> {
       ds.field("description", &self.description());
       ds.field("techniques", &self.techniques());
       ds.field("adds", &self.adds());
+      ds.field("scenario_mark", &self.scenario_mark());
+      ds.field("bands", &self.bands());
       ds.finish()
   }
 }
@@ -7548,6 +7582,7 @@ impl<'a> WorldInfo<'a> {
   pub const VT_START_ID: ::flatbuffers::VOffsetT = 50;
   pub const VT_START_NAME: ::flatbuffers::VOffsetT = 52;
   pub const VT_FINDING_PACE: ::flatbuffers::VOffsetT = 54;
+  pub const VT_SCENARIO_MARK: ::flatbuffers::VOffsetT = 56;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -7562,6 +7597,7 @@ impl<'a> WorldInfo<'a> {
     builder.add_created_unix_ms(args.created_unix_ms);
     builder.add_generation(args.generation);
     builder.add_seed(args.seed);
+    if let Some(x) = args.scenario_mark { builder.add_scenario_mark(x); }
     builder.add_finding_pace(args.finding_pace);
     if let Some(x) = args.start_name { builder.add_start_name(x); }
     if let Some(x) = args.start_id { builder.add_start_id(x); }
@@ -7771,6 +7807,13 @@ impl<'a> WorldInfo<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<u32>(WorldInfo::VT_FINDING_PACE, Some(1000)).unwrap()}
   }
+  #[inline]
+  pub fn scenario_mark(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(WorldInfo::VT_SCENARIO_MARK, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for WorldInfo<'_> {
@@ -7805,6 +7848,7 @@ impl ::flatbuffers::Verifiable for WorldInfo<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("start_id", Self::VT_START_ID, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("start_name", Self::VT_START_NAME, false)?
      .visit_field::<u32>("finding_pace", Self::VT_FINDING_PACE, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("scenario_mark", Self::VT_SCENARIO_MARK, false)?
      .finish();
     Ok(())
   }
@@ -7836,6 +7880,7 @@ pub struct WorldInfoArgs<'a> {
     pub start_id: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub start_name: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub finding_pace: u32,
+    pub scenario_mark: Option<::flatbuffers::WIPOffset<&'a str>>,
 }
 impl<'a> Default for WorldInfoArgs<'a> {
   #[inline]
@@ -7867,6 +7912,7 @@ impl<'a> Default for WorldInfoArgs<'a> {
       start_id: None,
       start_name: None,
       finding_pace: 1000,
+      scenario_mark: None,
     }
   }
 }
@@ -7981,6 +8027,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> WorldInfoBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<u32>(WorldInfo::VT_FINDING_PACE, finding_pace, 1000);
   }
   #[inline]
+  pub fn add_scenario_mark(&mut self, scenario_mark: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(WorldInfo::VT_SCENARIO_MARK, scenario_mark);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> WorldInfoBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     WorldInfoBuilder {
@@ -8024,6 +8074,7 @@ impl ::core::fmt::Debug for WorldInfo<'_> {
       ds.field("start_id", &self.start_id());
       ds.field("start_name", &self.start_name());
       ds.field("finding_pace", &self.finding_pace());
+      ds.field("scenario_mark", &self.scenario_mark());
       ds.finish()
   }
 }
@@ -19607,6 +19658,7 @@ impl<'a> SaveEntry<'a> {
   pub const VT_PARENT_FOLDER: ::flatbuffers::VOffsetT = 30;
   pub const VT_FROM_GENERATION: ::flatbuffers::VOffsetT = 32;
   pub const VT_FROM_SIM_MINUTE: ::flatbuffers::VOffsetT = 34;
+  pub const VT_SCENARIO_MARK: ::flatbuffers::VOffsetT = 36;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -19624,6 +19676,7 @@ impl<'a> SaveEntry<'a> {
     builder.add_sim_minute(args.sim_minute);
     builder.add_created_unix_ms(args.created_unix_ms);
     builder.add_generation(args.generation);
+    if let Some(x) = args.scenario_mark { builder.add_scenario_mark(x); }
     if let Some(x) = args.parent_folder { builder.add_parent_folder(x); }
     builder.add_branch(args.branch);
     if let Some(x) = args.world_id { builder.add_world_id(x); }
@@ -19750,6 +19803,13 @@ impl<'a> SaveEntry<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<i64>(SaveEntry::VT_FROM_SIM_MINUTE, Some(0)).unwrap()}
   }
+  #[inline]
+  pub fn scenario_mark(&self) -> Option<&'a str> {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<::flatbuffers::ForwardsUOffset<&str>>(SaveEntry::VT_SCENARIO_MARK, None)}
+  }
 }
 
 impl ::flatbuffers::Verifiable for SaveEntry<'_> {
@@ -19774,6 +19834,7 @@ impl ::flatbuffers::Verifiable for SaveEntry<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("parent_folder", Self::VT_PARENT_FOLDER, false)?
      .visit_field::<u64>("from_generation", Self::VT_FROM_GENERATION, false)?
      .visit_field::<i64>("from_sim_minute", Self::VT_FROM_SIM_MINUTE, false)?
+     .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("scenario_mark", Self::VT_SCENARIO_MARK, false)?
      .finish();
     Ok(())
   }
@@ -19795,6 +19856,7 @@ pub struct SaveEntryArgs<'a> {
     pub parent_folder: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub from_generation: u64,
     pub from_sim_minute: i64,
+    pub scenario_mark: Option<::flatbuffers::WIPOffset<&'a str>>,
 }
 impl<'a> Default for SaveEntryArgs<'a> {
   #[inline]
@@ -19816,6 +19878,7 @@ impl<'a> Default for SaveEntryArgs<'a> {
       parent_folder: None,
       from_generation: 0,
       from_sim_minute: 0,
+      scenario_mark: None,
     }
   }
 }
@@ -19890,6 +19953,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> SaveEntryBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<i64>(SaveEntry::VT_FROM_SIM_MINUTE, from_sim_minute, 0);
   }
   #[inline]
+  pub fn add_scenario_mark(&mut self, scenario_mark: ::flatbuffers::WIPOffset<&'b  str>) {
+    self.fbb_.push_slot_always::<::flatbuffers::WIPOffset<_>>(SaveEntry::VT_SCENARIO_MARK, scenario_mark);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> SaveEntryBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     SaveEntryBuilder {
@@ -19923,6 +19990,7 @@ impl ::core::fmt::Debug for SaveEntry<'_> {
       ds.field("parent_folder", &self.parent_folder());
       ds.field("from_generation", &self.from_generation());
       ds.field("from_sim_minute", &self.from_sim_minute());
+      ds.field("scenario_mark", &self.scenario_mark());
       ds.finish()
   }
 }

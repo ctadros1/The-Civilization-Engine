@@ -51,6 +51,9 @@ table Meta {
   // Schema 237 (slice B06): the pace of finding, thousandths; written only when it was set to
   // other than one. Absent in older saves, which go on at one.
   finding_pace: uint = 1000 (id: 16);
+  // Schema 244 (slice B10): the world was made from a labelled scenario, with machines or homes
+  // already in place; written only when it was. Absent in older saves, none of which was.
+  equipped: bool (id: 17);
 }
 
 // Section "clock": simulation time and the scheduler's state.

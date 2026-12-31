@@ -58,12 +58,12 @@ mod well;
 mod worldgen;
 
 pub use culture::CultureDef;
-pub use start::StartDef;
+pub use start::{Bands, Equipped, StartDef};
 
 /// Version of the authoring format this build understands.
 pub const CONTENT_SCHEMA: u32 = 1;
 /// Version of the kernel's content API (which kinds and meanings exist).
-pub const KERNEL_CONTENT_API: u32 = 257;
+pub const KERNEL_CONTENT_API: u32 = 258;
 /// The base pack. It names no other pack's ids (E2007), and the rules for what a pack adds (E3009
 /// to E3011) are only reported for it ([`reach::Reach`]).
 pub const CORE_PACK: &str = "core";
@@ -2030,7 +2030,8 @@ fn gate(
 /// (so no default founder's level moves), and be the domain of one of the start's techniques: a
 /// start gives the skill of the work it brings, never a skill on its own. A crop must exist, be
 /// other than the grain the people profile lives by, be food, and bring back more than its seed
-/// at the share of a harvest people plan by (slice B20c).
+/// at the share of a harvest people plan by (slice B20c). An `[equipped]` table is read by
+/// [`resolve_equipped`].
 fn resolve_starts(
     c: &mut Collector,
     parsed: &Parsed,
@@ -2151,7 +2152,13 @@ fn resolve_starts(
                 share: s.share,
             });
         }
-        if ok {
+        let given = |t: usize| profile.contains(&t) || founders.iter().any(|&(x, _)| x == t);
+        let equipped = d
+            .file
+            .equipped
+            .as_ref()
+            .map(|e| resolve_equipped(c, parsed, &d.rel, e, (catalog, people), &given));
+        if ok && equipped.as_ref().is_none_or(Option::is_some) {
             starts.push(StartDef {
                 id: d.file.id.clone(),
                 name: d.file.name.clone(),
@@ -2159,11 +2166,133 @@ fn resolve_starts(
                 founders,
                 skills,
                 crops,
+                equipped: equipped.flatten(),
             });
         }
     }
     starts.sort_by(|a, b| a.id.cmp(&b.id));
     starts
+}
+
+/// Compiles a scenario's `[equipped]` table (slice B10): everything it gives must exist (E2006) and
+/// be what the kernel can stand and the people of the start could make or work themselves, `given`
+/// saying which techniques they bring (E3001). A building must be a home of the people profile's; a
+/// machine a wheel in falling water that one household keeps and its neighbours may grind at; a
+/// store food that is eaten as it is or that something they know makes food of. In all, the food is
+/// no more than any founders bring: a scenario is another start, never a richer one. `None` where
+/// anything is refused.
+fn resolve_equipped(
+    c: &mut Collector,
+    parsed: &Parsed,
+    rel: &str,
+    file: &start::EquippedFile,
+    (catalog, people): (&Catalog, Option<&PeopleProfile>),
+    given: &dyn Fn(usize) -> bool,
+) -> Option<Equipped> {
+    let mut ok = true;
+    let refuse = |c: &mut Collector, field: &str, id: &str, why: &str| {
+        let message = format!("`equipped.{field}` names `{id}`: {why}");
+        c.push("E3001", rel, None, message);
+    };
+    let known = |t: Option<usize>| t.is_none_or(given);
+    let mut buildings: Vec<(usize, Bands)> = Vec::new();
+    for b in &file.buildings {
+        let Some(i) = catalog.building_index(&b.program) else {
+            missing(c, parsed, rel, "equipped.buildings", &b.program);
+            ok = false;
+            continue;
+        };
+        let def = &catalog.buildings[i];
+        let built = people.is_none_or(|p| p.params.build.programs.contains(&i));
+        let why = if buildings.iter().any(|(x, _)| *x == i) {
+            "it is named twice"
+        } else if def.use_ != civ_land::PlotUse::Dwelling || def.when.to_let || !built {
+            "only homes the people profile's people build can stand on the first day"
+        } else if !known(def.technique) {
+            "nobody the start brings knows how to build it"
+        } else {
+            buildings.push((i, Bands(b.bands.clone())));
+            continue;
+        };
+        refuse(c, "buildings", &b.program, why);
+        ok = false;
+    }
+    let good = |id: &str| catalog.goods.iter().position(|g| g.id == id);
+    let mills = civ_agents::population::household_mills(catalog);
+    let mut machines: Vec<(usize, Bands)> = Vec::new();
+    for m in &file.machines {
+        let Some(g) = good(&m.good) else {
+            missing(c, parsed, rel, "equipped.machines", &m.good);
+            ok = false;
+            continue;
+        };
+        let mut ways = mills.iter().filter(|(_, wheel)| *wheel == g).peekable();
+        let why = if machines.iter().any(|(x, _)| *x == g) {
+            "it is named twice"
+        } else if ways.peek().is_none() {
+            "only a household's mill turned by falling water can be set on the first day"
+        } else if !ways.any(|&(r, _)| known(catalog.recipes[r].technique)) {
+            "nobody the start brings knows how to work it"
+        } else {
+            machines.push((g, Bands(m.bands.clone())));
+            continue;
+        };
+        refuse(c, "machines", &m.good, why);
+        ok = false;
+    }
+    let kcal = |g: usize| catalog.goods.get(g).map_or(0.0, |x| x.kcal_per_kg);
+    let mut stores: Vec<(usize, f64, Bands)> = Vec::new();
+    for s in &file.stores {
+        let Some(g) = good(&s.good) else {
+            missing(c, parsed, rel, "equipped.stores", &s.good);
+            ok = false;
+            continue;
+        };
+        let eaten = catalog.goods[g].eaten != civ_agents::params::Eaten::Never;
+        let makes_food = catalog.recipes.iter().any(|r| {
+            known(r.technique)
+                && r.inputs.iter().any(|i| i.0 == g)
+                && r.outputs.iter().any(|o| kcal(o.0) > 0.0)
+        });
+        let why = if stores.iter().any(|(x, _, _)| *x == g) {
+            "it is named twice"
+        } else if people.is_some_and(|p| p.params.band.provisions_good == g) {
+            "`equipped.provisions_days` says how much of that they bring"
+        } else if kcal(g) <= 0.0 {
+            "it is not food"
+        } else if !(eaten || makes_food) {
+            "nobody the start brings knows how to make food of it"
+        } else {
+            stores.push((g, s.days, Bands(s.bands.clone())));
+            continue;
+        };
+        refuse(c, "stores", &s.good, why);
+        ok = false;
+    }
+    if let Some(p) = people {
+        let most = p.params.band.provisions_days;
+        let ready = file.provisions_days.unwrap_or(most);
+        let days = ready + file.stores.iter().map(|s| s.days).sum::<f64>();
+        if days > most + 1e-9 {
+            c.push(
+                "E3001",
+                rel,
+                None,
+                format!(
+                    "`equipped` brings {days} days of food in all, and founders bring {most}: a \
+                     store takes the place of ready food (`equipped.provisions_days`)"
+                ),
+            );
+            ok = false;
+        }
+    }
+    ok.then_some(Equipped {
+        bands: file.bands,
+        provisions_days: file.provisions_days,
+        buildings,
+        machines,
+        stores,
+    })
 }
 
 /// Compiles the cultures (brief `culture-priors.md`): each value, norm and ideology must exist

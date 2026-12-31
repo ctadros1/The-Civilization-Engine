@@ -31350,6 +31350,7 @@ impl<'a> Meta<'a> {
   pub const VT_START_ID: ::flatbuffers::VOffsetT = 32;
   pub const VT_CULTURES: ::flatbuffers::VOffsetT = 34;
   pub const VT_FINDING_PACE: ::flatbuffers::VOffsetT = 36;
+  pub const VT_EQUIPPED: ::flatbuffers::VOffsetT = 38;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -31378,6 +31379,7 @@ impl<'a> Meta<'a> {
     builder.add_generator_version(args.generator_version);
     if let Some(x) = args.preset_id { builder.add_preset_id(x); }
     if let Some(x) = args.world_name { builder.add_world_name(x); }
+    builder.add_equipped(args.equipped);
     builder.finish()
   }
 
@@ -31501,6 +31503,13 @@ impl<'a> Meta<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<u32>(Meta::VT_FINDING_PACE, Some(1000)).unwrap()}
   }
+  #[inline]
+  pub fn equipped(&self) -> bool {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<bool>(Meta::VT_EQUIPPED, Some(false)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Meta<'_> {
@@ -31526,6 +31535,7 @@ impl ::flatbuffers::Verifiable for Meta<'_> {
      .visit_field::<::flatbuffers::ForwardsUOffset<&str>>("start_id", Self::VT_START_ID, false)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, ::flatbuffers::ForwardsUOffset<FoundingCulture>>>>("cultures", Self::VT_CULTURES, false)?
      .visit_field::<u32>("finding_pace", Self::VT_FINDING_PACE, false)?
+     .visit_field::<bool>("equipped", Self::VT_EQUIPPED, false)?
      .finish();
     Ok(())
   }
@@ -31548,6 +31558,7 @@ pub struct MetaArgs<'a> {
     pub start_id: Option<::flatbuffers::WIPOffset<&'a str>>,
     pub cultures: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, ::flatbuffers::ForwardsUOffset<FoundingCulture<'a>>>>>,
     pub finding_pace: u32,
+    pub equipped: bool,
 }
 impl<'a> Default for MetaArgs<'a> {
   #[inline]
@@ -31570,6 +31581,7 @@ impl<'a> Default for MetaArgs<'a> {
       start_id: None,
       cultures: None,
       finding_pace: 1000,
+      equipped: false,
     }
   }
 }
@@ -31648,6 +31660,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> MetaBuilder<'a, 'b, A> {
     self.fbb_.push_slot::<u32>(Meta::VT_FINDING_PACE, finding_pace, 1000);
   }
   #[inline]
+  pub fn add_equipped(&mut self, equipped: bool) {
+    self.fbb_.push_slot::<bool>(Meta::VT_EQUIPPED, equipped, false);
+  }
+  #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> MetaBuilder<'a, 'b, A> {
     let start = _fbb.start_table();
     MetaBuilder {
@@ -31682,6 +31698,7 @@ impl ::core::fmt::Debug for Meta<'_> {
       ds.field("start_id", &self.start_id());
       ds.field("cultures", &self.cultures());
       ds.field("finding_pace", &self.finding_pace());
+      ds.field("equipped", &self.equipped());
       ds.finish()
   }
 }

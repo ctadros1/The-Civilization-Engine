@@ -824,6 +824,9 @@ COMMON RULES. Determinism: own RNG key by world, person and day. Physics test on
 
 ## B10. Equipped starts: labelled scenarios
 
+**First landing written 2026-12-30** (the mill town, `claude/mill-town-start`; save 244, wire 1.128, content API 258)
+and first run on 2026-12-31; what it decided and the rule it is read by are in the plan, §9, what it showed in §7. The motor town is left.
+
 - **Branch:** `claude/equipped-starts`. **Size:** M. **Waits for:** B21, B25.
 - **Saves and wire:** save: one additive mark; wire: additive
 - **What changes in lived worlds:** None in ordinary worlds. A labelled scenario begins with a working town.

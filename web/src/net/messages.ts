@@ -113,6 +113,11 @@ export interface StartInfo {
   techniques: number[];
   /** What it adds, in the kernel's words, one sentence each. */
   adds: string[];
+  /** Wire 1.128: what a world made with it says of itself, for a labelled scenario (machines or
+   * homes in place on the first day); empty for a start that is knowledge alone. */
+  scenarioMark: string;
+  /** Wire 1.128: the founding bands a scenario is meant for; 0 for none. */
+  bands: number;
 }
 
 /** A culture a founding group may be created under (wire 1.123; brief culture-priors.md): a
@@ -220,6 +225,9 @@ export interface WorldInfo {
   startName: string;
   /** Wire 1.125: how fast things are found out there, in thousandths of the content's pace. */
   findingPace: number;
+  /** Wire 1.128: what a world made from a labelled scenario says of itself, in the kernel's words;
+   * empty for any other. */
+  scenarioMark: string;
 }
 
 export interface Clock {
@@ -809,6 +817,8 @@ export interface SaveEntry {
   fromGeneration: number;
   /** Wire 1.119: that save's simulation minute (0 when unknown). */
   fromSimMinute: number;
+  /** Wire 1.128: its world's mark, if a labelled scenario made it; empty for any other. */
+  scenarioMark: string;
 }
 
 /** A walk: a route with the minutes after departure at each vertex (ADR-0003 §2). */
@@ -3522,6 +3532,8 @@ export function decodeWelcome(payload: Uint8Array): Welcome {
       description: t.description() ?? "",
       techniques: Array.from(t.techniquesArray() ?? []),
       adds: Array.from({ length: t.addsLength() }, (_, k) => t.adds(k) ?? ""),
+      scenarioMark: t.scenarioMark() ?? "",
+      bands: t.bands(),
     });
   }
   const cultures: CultureInfo[] = [];
@@ -3604,6 +3616,7 @@ function worldInfo(w: W.WorldInfo): WorldInfo {
     startId: w.startId() ?? "",
     startName: w.startName() ?? "",
     findingPace: w.findingPace(),
+    scenarioMark: w.scenarioMark() ?? "",
   };
 }
 
@@ -4350,6 +4363,7 @@ function saveEntries(list: W.SaveList): SaveEntry[] {
       parentFolder: s.parentFolder() ?? "",
       fromGeneration: Number(s.fromGeneration()),
       fromSimMinute: Number(s.fromSimMinute()),
+      scenarioMark: s.scenarioMark() ?? "",
     });
   }
   return out;

@@ -1068,6 +1068,10 @@ pub enum ChronicleKind {
     /// A world saved before the content laid down bodies of some good gained them as it was loaded
     /// (B18): `number` the bodies, and `name` the good in words ("iron ore").
     DepositsGained,
+    /// What a labelled scenario's founders found in place on the first day, or were not given and
+    /// why (slice B10): `settlement` theirs, `place` where a mill or a home stands, `number` 1 for
+    /// a thing in place and 0 for one refused, and `name` the whole sentence.
+    Equipped,
 }
 
 /// What happened to a road line, in a [`ChronicleKind::RoadLine`] entry. Numeric in saves: append
@@ -1786,6 +1790,7 @@ pub fn render(event: &ChronicleEvent, name_of: &dyn Fn(PermanentId) -> String) -
                 event.name
             ))]
         }
+        ChronicleKind::Equipped => vec![Span::Text(event.name.clone())],
         ChronicleKind::Influence => {
             let verb = match crate::influence::InfluenceKind::from_code(event.number.round() as u8)
             {
@@ -2172,6 +2177,25 @@ mod tests {
              where a new world of its seed has them."
         );
         assert!(told(1.0).starts_with("1 body of iron ore came"));
+    }
+
+    /// What a labelled scenario's founders found in place, or were not given (slice B10), is told
+    /// in the sentence it was put down in.
+    #[test]
+    fn what_a_scenario_put_in_place_is_told_as_it_was_put_down() {
+        let said = "No mill stood ready near Heronbank: no ground there would do.";
+        let e = ChronicleEvent {
+            seq: 3,
+            at: SimTime::ZERO,
+            kind: ChronicleKind::Equipped,
+            people: Vec::new(),
+            settlement: PermanentId::from_raw(7),
+            place: None,
+            number: 0.0,
+            name: said.to_owned(),
+            firm: None,
+        };
+        assert_eq!(plain(&render(&e, &|_| String::new())), said);
     }
 
     /// The twenty-sixth coverage pass: a move's goods left behind by a household with nobody left

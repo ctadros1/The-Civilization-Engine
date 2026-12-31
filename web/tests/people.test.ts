@@ -459,8 +459,18 @@ describe("people payloads", () => {
     const adds = W.StartInfo.createAddsVector(w, [
       w.createString("One founder in ten also knows firing brick and tile"),
     ]);
-    const start = W.StartInfo.createStartInfo(w, startId, startName, startText, startTechniques, adds);
-    const starts = W.Welcome.createStartsVector(w, [start]);
+    const start = W.StartInfo.createStartInfo(w, startId, startName, startText, startTechniques, adds, 0, 0);
+    // Wire 1.128: a labelled scenario, with its mark and the bands it is meant for.
+    const townId = w.createString("later:start/mill_town");
+    const townName = w.createString("Mill town");
+    const townMark = w.createString("This world was started with machines and buildings already in place.");
+    W.StartInfo.startStartInfo(w);
+    W.StartInfo.addId(w, townId);
+    W.StartInfo.addName(w, townName);
+    W.StartInfo.addScenarioMark(w, townMark);
+    W.StartInfo.addBands(w, 3);
+    const town = W.StartInfo.endStartInfo(w);
+    const starts = W.Welcome.createStartsVector(w, [start, town]);
     const cultureId = w.createString("core:culture/households_first");
     const cultureName = w.createString("Households first");
     const cultureText = w.createString("Its founders tend to hold a household's say dearer.");
@@ -484,6 +494,17 @@ describe("people payloads", () => {
         description: "A few founders also know firing.",
         techniques: [4, 9],
         adds: ["One founder in ten also knows firing brick and tile"],
+        scenarioMark: "",
+        bands: 0,
+      },
+      {
+        id: "later:start/mill_town",
+        name: "Mill town",
+        description: "",
+        techniques: [],
+        adds: [],
+        scenarioMark: "This world was started with machines and buildings already in place.",
+        bands: 3,
       },
     ]);
     expect(welcome.cultures).toEqual([

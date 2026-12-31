@@ -2556,6 +2556,29 @@ for those who smelt (authoring priors). `core:start/pulses`: lentils for nine hu
 food people plan to grow (research 08-15 §2.4's 20 kg of beans or peas a person a year; a tuning
 value).
 
+#### `[equipped]`: a labelled scenario
+
+Content API 258 (slice B10; the owner approved it on 2026-12-23 as labelled scenarios, never the
+default) adds an optional table to a start: what stands and is held on the first day. A start that has
+one is a scenario: the Create page lists it apart, and its world carries the mark "This world was
+started with machines and buildings already in place. What it shows is not evidence that a world
+would reach them." for good. Nothing is given after the first day.
+
+| Key | Meaning |
+|---|---|
+| `bands` | The founding bands it is meant for (1 to 30), which the Create page fills in. |
+| `provisions_days` | Optional: days of ready food its people bring, in place of the people profile's `[band] provisions_days`. |
+| `machines` | `[{ good, bands }]`: one to each band, at the site a household there would choose for it by its water at the leanest month, its race dug. Only a household's mill turned by falling water for now, whose recipe asks a technique the start or the profile gives. |
+| `buildings` | `[{ program, bands }]`: homes. Each household stands the home its people would lay out, where it is of one of the programs named and the ground allows it. Only homes the profile's people build, by a technique the start or the profile gives. |
+| `stores` | `[{ good, days, bands }]`: so many days of its people's food in each household's store. Food eaten as it is, or that a known recipe makes food of. |
+
+`bands` in a row names the bands that have it, the first being 1; left out, all do. Ready food and
+stores together may come to no more days than the profile's founders bring. The validator refuses an
+unknown id (E2006), and anything the kernel cannot stand, nobody the start brings can build or work,
+or that is named twice (E3001). What the ground does not allow is not placed, and the chronicle says
+so. The later pack has one, `later:start/mill_town`: three bands who know the water wheel and the
+jointed frame, a mill to each, and grain in place of all but two weeks of their ready food.
+
 ### `culture`
 
 Content API 245 (the owner's decisions of 2026-12-10, item 10; `docs/briefs/culture-priors.md`

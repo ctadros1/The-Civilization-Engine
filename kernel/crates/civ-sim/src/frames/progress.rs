@@ -267,6 +267,7 @@ pub fn progress_response(sim: &Sim) -> Vec<u8> {
     let places = fbb.create_vector(&list);
     let world = facts::facts(&mut fbb, &facts::world_rows(sim));
     let pace = facts::fact(&mut fbb, &facts::pace_row(sim));
+    let scenario = sim.scenario_mark().map(|m| fbb.create_string(m));
     let body = wire::Progress::create(
         &mut fbb,
         &wire::ProgressArgs {
@@ -276,8 +277,7 @@ pub fn progress_response(sim: &Sim) -> Vec<u8> {
             places: Some(places),
             facts: Some(world),
             pace: Some(pace),
-            // Its place is kept here for the slice that gives a world a labelled beginning (B10).
-            scenario: None,
+            scenario,
         },
     );
     response(fbb, wire::ResponseBody::Progress, body)

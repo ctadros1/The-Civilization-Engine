@@ -404,18 +404,26 @@ fn a_homes_design_counts_rent_only_where_lets_were_seen() {
 
 /// A block of rooms (slice B21) is weighed only by who knows storeyed framing, and only where rooms
 /// have been let and some are roofless. Its landlord lives in it, its old home comes down as it
-/// moves in, and a household without a roof lodges with it.
+/// moves in, and a household without a roof lodges with it. A household keeps what it builds with
+/// until what it has begun is finished, so it is asked once it has finished the hut it began, and
+/// in a second set-up where it has begun none and lives in one given it.
 #[test]
 fn rooms_to_let_are_built_where_rooms_let_and_lived_in_by_their_landlord() {
+    rooms_are_built_and_let(true);
+    rooms_are_built_and_let(false);
+}
+
+/// The scene above: `finishes` the hut its builder began on the first day, or has begun none.
+fn rooms_are_built_and_let(finishes: bool) {
     let rooms = "core:building/yard_rooms";
     let (mut sim, ids) = village(5_000.0);
     let builder = ids[2];
-    let hut = give_home(
-        &mut sim,
-        builder,
-        "core:building/hut",
-        Shape::Round { radius: 310 },
-    );
+    let (begun, plot) = {
+        let b = sim.land().buildings.iter().find(|b| b.household == builder);
+        let b = b.expect("the hut it began");
+        assert!(!b.finished());
+        (b.id, b.plot)
+    };
     // Means enough for any home, and little that spoils to want a storehouse for.
     for (id, kg) in [
         ("core:good/provisions", 300.0),
@@ -441,6 +449,7 @@ fn rooms_to_let_are_built_where_rooms_let_and_lived_in_by_their_landlord() {
     };
     sim.introduce_technique(who, "core:technique/jointed_frame", false)
         .expect("taught");
+    let at = |sim: &Sim, id: PermanentId| sim.land().buildings.iter().find(|b| b.id == id).cloned();
     // With a home of thirty square metres, what it would build by the hours a day it could give.
     let home = Some(30.0);
     let designs = |sim: &mut Sim| -> Vec<(f64, String)> {
@@ -454,6 +463,21 @@ fn rooms_to_let_are_built_where_rooms_let_and_lived_in_by_their_landlord() {
                 .collect()
         })
     };
+    // Nothing while its own hut is unfinished, for all it holds to build with.
+    assert_eq!(designs(&mut sim), Vec::new(), "its hut unfinished");
+    let hut = if finishes {
+        for _ in 0..Stage::ALL.len() {
+            sim.with_ctx_for_tests(|pop, ctx| pop.build_work_for_tests(ctx, who, begun, 1e5));
+        }
+        begun
+    } else {
+        let land = sim.land_mut_for_tests();
+        land.buildings.retain(|b| b.id != begun);
+        land.plots.retain(|p| p.id != plot);
+        let round = Shape::Round { radius: 310 };
+        give_home(&mut sim, builder, "core:building/hut", round)
+    };
+    assert!(at(&sim, hut).expect("its hut").finished());
     let none = |found: &[(f64, String)], when: &str| {
         assert!(!found.is_empty(), "it would build something, {when}");
         assert!(found.iter().all(|(_, p)| p != rooms), "{when}: {found:?}");
@@ -484,7 +508,6 @@ fn rooms_to_let_are_built_where_rooms_let_and_lived_in_by_their_landlord() {
     let id = sim
         .with_ctx_for_tests(|pop, ctx| pop.begin_for_tests(ctx, builder, hours, home))
         .expect("begun");
-    let at = |sim: &Sim, id: PermanentId| sim.land().buildings.iter().find(|b| b.id == id).cloned();
     let b = at(&sim, id).expect("it");
     assert_eq!(b.spec.program, rooms);
     assert!(b.spec.storeys >= 3, "{} storeys", b.spec.storeys);

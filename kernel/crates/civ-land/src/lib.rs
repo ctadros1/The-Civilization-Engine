@@ -975,6 +975,14 @@ impl Land {
             .low_flow_share(&params.water, c.surplus_mm_per_day, &c.years_surplus_mm)
     }
 
+    /// Begins to work [`Land::low_flow_share`] out before anybody asks for it, on a thread of its
+    /// own ([`Water::work_low_flow_ahead`]).
+    pub fn work_low_flow_ahead(&mut self, params: &LandParams) {
+        let c = &self.climatology;
+        self.water
+            .work_low_flow_ahead(&params.water, c.surplus_mm_per_day, &c.years_surplus_mm);
+    }
+
     /// The water table's head under terrain cell `cell` of a map `map_width` cells wide, metres,
     /// and the rate a well's column of radius `radius_m` there refills toward it a day, over a
     /// radius of influence `influence_m` (M6a slice AY, ADR-0021 §3).

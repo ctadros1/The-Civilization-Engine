@@ -715,6 +715,7 @@ impl Sim {
             land,
             Population::new(),
         );
+        sim.work_ahead();
         progress(Progress {
             stage: "The first people arrive",
             fraction: 1.0,
@@ -776,6 +777,15 @@ impl Sim {
         }
         sim.name_founding(content);
         Ok(sim)
+    }
+
+    /// Begins, on a thread of its own, what a day would else stand still for: the rivers' low flow,
+    /// which the first household to weigh a water mill asks for ([`Land::low_flow_share`]). The
+    /// world lives the same whenever it is done.
+    pub(crate) fn work_ahead(&mut self) {
+        if civ_agents::population::makes_by_water(&self.rules.catalog) {
+            self.land.work_low_flow_ahead(&self.rules.land);
+        }
     }
 
     /// Lays down, in a world being loaded, the bodies of the content's deposit rules added since

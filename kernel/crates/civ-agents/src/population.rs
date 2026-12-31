@@ -132,7 +132,9 @@ pub use fire::softening;
 pub use founding::FoundParts;
 pub use learning::WontTeach;
 pub use letting_go::names_kept_days;
-pub use mills::{GivenMill, MillReckoning, MillTrips, MillWeighed, household_mills};
+pub use mills::{
+    GivenMill, MillReckoning, MillTrips, MillWeighed, household_mills, makes_by_water,
+};
 pub use payments::Burden;
 pub use picking::PickPlace;
 pub use polity::{SitPools, Sitters, periodic_turn};

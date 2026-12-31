@@ -5264,6 +5264,7 @@ fn encode_land(land: &Land, rules: &Rules) -> Vec<u8> {
         &save::GroundwaterArgs {
             heads: Some(heads),
             runoff_mm: land.water.runoff_mm,
+            low_flow_share: land.water.low_flow_asked().unwrap_or(-1.0),
         },
     );
     // The ground tips lie on (ADR-0038's amendment of 2026-11-18), absent while none.
@@ -5611,6 +5612,10 @@ fn decode_land(
             Some(w) => {
                 land.water.heads = w.heads().map(|v| v.iter().collect()).unwrap_or_default();
                 land.water.runoff_mm = w.runoff_mm();
+                let low = w.low_flow_share();
+                if low >= 0.0 {
+                    land.water.know_low_flow(low);
+                }
             }
             None => {
                 let mean = land.climatology.surplus_mm_per_day;

@@ -37,9 +37,9 @@ fn content() -> &'static ContentRegistry {
     })
 }
 
-/// A lived village of seed 3, forty days on.
-fn village() -> Sim {
-    let mut sim = Sim::create_for_tests(
+/// A village of seed 3 as it is founded.
+fn founded() -> Sim {
+    Sim::create_for_tests(
         &NewWorld {
             name: "Millrace".to_owned(),
             seed: 3,
@@ -55,7 +55,12 @@ fn village() -> Sim {
         content(),
         [7; 16],
     )
-    .expect("generates");
+    .expect("generates")
+}
+
+/// A lived village of seed 3, forty days on.
+fn village() -> Sim {
+    let mut sim = founded();
     sim.advance_minutes(40 * DAY).expect("advances");
     sim
 }
@@ -277,6 +282,39 @@ fn left_h(r: &MillReckoning, years: f64) -> f64 {
 
 fn review(sim: &mut Sim, household: PermanentId) {
     sim.with_ctx_for_tests(|pop, ctx| pop.review_mill_for_tests(ctx, household));
+}
+
+/// Slice B29, the reading of 2026-12-31: how low the rivers fall takes years of the ground's water
+/// to say, a minute and more on some maps, and the household that first weighed a mill stood the
+/// world still for it. It is worked out beside the world from the day it is made or loaded, and a
+/// save keeps it once a household has asked, so that nobody works it out again.
+#[test]
+fn the_rivers_low_flow_is_worked_out_before_a_household_asks_and_kept_once_it_has() {
+    let reloaded = |sim: &mut Sim| {
+        let d = tempfile::tempdir().expect("dir");
+        let saves = SaveDir::create(d.path(), civ_schema::SAVE_EXTENSION).expect("saves");
+        let saved = persist::save(sim, &saves, SaveKind::Manual, "low flow").expect("saves");
+        persist::load(&saved.path, content()).expect("loads")
+    };
+    let mut sim = founded();
+    let water = &sim.land().water;
+    assert!(water.low_flow_begun(), "a new world begins it");
+    assert_eq!(water.low_flow_asked(), None, "nobody has asked");
+    let mut loaded = reloaded(&mut sim);
+    let water = &loaded.land().water;
+    assert!(water.low_flow_begun(), "and so does one loaded unasked");
+    assert_eq!(
+        water.low_flow_asked(),
+        None,
+        "a save says only what was asked"
+    );
+    let asks =
+        |sim: &mut Sim| sim.with_ctx_for_tests(|_, ctx| ctx.land.low_flow_share(ctx.land_params));
+    let share = asks(&mut sim);
+    assert!(share > 0.0 && share < 1.0, "{share}");
+    assert_eq!(asks(&mut loaded).to_bits(), share.to_bits());
+    let kept = reloaded(&mut sim);
+    assert_eq!(kept.land().water.low_flow_asked(), Some(share));
 }
 
 /// Slice B29: a household whose neighbours grind nothing builds for its own flour alone, where that

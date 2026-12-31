@@ -1642,6 +1642,12 @@ pub(super) fn toll_ways(catalog: &crate::params::Catalog) -> Vec<PoweredWay> {
         .collect()
 }
 
+/// Whether anything in the catalog is made by falling water at a household's own mill, so that
+/// somebody may come to weigh one.
+pub fn makes_by_water(catalog: &crate::params::Catalog) -> bool {
+    !powered_ways(catalog).is_empty()
+}
+
 /// The mills a household keeps and its neighbours may grind at, each the recipe it works and the
 /// wheel it turns on, by index: what a labelled scenario may set (slice B10).
 pub fn household_mills(catalog: &crate::params::Catalog) -> Vec<(usize, usize)> {

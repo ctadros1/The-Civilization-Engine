@@ -17,7 +17,9 @@
 //!
 //! Volumes are cubic metres, heads and elevations metres above the map's datum, time in days.
 
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::thread::JoinHandle;
 
 use civ_core::rng::Rng64;
 use civ_core::time::DAYS_PER_YEAR;
@@ -378,6 +380,115 @@ impl Aquifer {
     }
 }
 
+/// An aquifer laid out for the many sub-steps of a day: what each patch's sub-step reads, a number
+/// a patch, so that a row of patches is worked through without a question asked of each. It gives
+/// the very heads and volumes, to the bit, that asking every patch would ([`Aquifer::inflow`]).
+struct Bed {
+    /// Conductance to the patch's water, and that water's level: nothing where it has none.
+    c_water: Vec<f64>,
+    stage: Vec<f64>,
+    /// What a metre of head holds, the head the water seeps out over, and 1. A patch of water alone
+    /// has no head to move: 1, no height, and nothing.
+    storage_m2: Vec<f64>,
+    top: Vec<f64>,
+    moves: Vec<f64>,
+    /// The patches that trade with water, in order.
+    wet: Vec<u32>,
+    /// A row's conductance over the map's edge.
+    none: Vec<f64>,
+}
+
+impl Bed {
+    fn of(aq: &Aquifer) -> Bed {
+        let each = |f: &dyn Fn(usize) -> f64| (0..aq.len()).map(f).collect::<Vec<f64>>();
+        Bed {
+            c_water: each(&|p| aq.stage[p].map_or(0.0, |_| aq.c_water[p])),
+            stage: each(&|p| aq.stage[p].unwrap_or(0.0)),
+            storage_m2: each(&|p| if aq.fixed(p) { 1.0 } else { aq.storage_m2[p] }),
+            top: each(&|p| match aq.seep[p] {
+                Some((_, z)) if !aq.fixed(p) => f64::from(z),
+                _ => f64::INFINITY,
+            }),
+            moves: each(&|p| if aq.fixed(p) { 0.0 } else { 1.0 }),
+            wet: (0..aq.len())
+                .filter(|&p| aq.fixed(p) || aq.stage[p].is_some())
+                .map(|p| p as u32)
+                .collect(),
+            none: vec![0.0; aq.cols as usize],
+        }
+    }
+
+    /// What each patch of `aq` gains a day at heads `h` under `r` metres of recharge, m³, into
+    /// `gain`.
+    fn gains(&self, aq: &Aquifer, h: &[f64], r: f64, gain: &mut [f64]) {
+        let cols = aq.cols as usize;
+        for at in (0..h.len()).step_by(cols.max(1)) {
+            // The first and the last of a row have a map's edge beside them.
+            for p in [at, at + cols - 1] {
+                gain[p] = (aq.inflow(h, p).0 + r * aq.land_m2[p]) * self.moves[p];
+            }
+            if cols < 3 {
+                continue;
+            }
+            let row = at + 1..at + cols - 1;
+            let n = row.len();
+            let (above, north) = if at == 0 {
+                (&h[row.clone()], &self.none[..n])
+            } else {
+                let up = row.start - cols..row.end - cols;
+                (&h[up.clone()], &aq.c_south[up])
+            };
+            let (below, south) = if at + cols == h.len() {
+                (&h[row.clone()], &self.none[..n])
+            } else {
+                (
+                    &h[row.start + cols..row.end + cols],
+                    &aq.c_south[row.clone()],
+                )
+            };
+            let (here, west, east) = (&h[row.clone()], &h[at..][..n], &h[at + 2..][..n]);
+            let (c_west, c_east) = (&aq.c_east[at..][..n], &aq.c_east[row.clone()]);
+            let (c_water, stage) = (&self.c_water[row.clone()], &self.stage[row.clone()]);
+            let (land, moves) = (&aq.land_m2[row.clone()], &self.moves[row.clone()]);
+            for (i, gain) in gain[row].iter_mut().enumerate() {
+                // In the order of [`Aquifer::inflow`], so that the sums round as it does.
+                let q = 0.0
+                    + c_east[i] * (east[i] - here[i])
+                    + c_west[i] * (west[i] - here[i])
+                    + south[i] * (below[i] - here[i])
+                    + north[i] * (above[i] - here[i])
+                    + c_water[i] * (stage[i] - here[i]);
+                *gain = (q + r * land[i]) * moves[i];
+            }
+        }
+    }
+
+    /// Moves the heads `h` by `dt` days of `gain`, and adds what seeps out where they would stand
+    /// over the ground to `seeped_m3`.
+    fn rise(&self, dt: f64, gain: &[f64], h: &mut [f64], seeped_m3: &mut f64) {
+        /// Patches moved at once: few of them seep, and most lots hold none that does.
+        const LOT: usize = 64;
+        let lots = h.chunks_mut(LOT).zip(gain.chunks(LOT));
+        let ground = self.storage_m2.chunks(LOT).zip(self.top.chunks(LOT));
+        for ((h, gain), (storage, top)) in lots.zip(ground) {
+            let mut over = 0;
+            for (((h, gain), storage), top) in h.iter_mut().zip(gain).zip(storage).zip(top) {
+                *h += gain * dt / storage;
+                over |= u64::from(*h > *top);
+            }
+            if over == 0 {
+                continue;
+            }
+            for ((h, storage), top) in h.iter_mut().zip(storage).zip(top) {
+                if *h > *top {
+                    *seeped_m3 += (*h - top) * storage;
+                    *h = *top;
+                }
+            }
+        }
+    }
+}
+
 /// What a day did to the world's water.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WaterDay {
@@ -420,6 +531,34 @@ pub struct Water {
     /// [`Water::low_flow_share`], once somebody has asked. Neither saved nor compared: it follows
     /// from the ground and the landscape's weather, whatever day it is asked on.
     low: OnceLock<f64>,
+    /// The same being worked out before anybody asks ([`Water::work_low_flow_ahead`]).
+    ahead: Option<Arc<Ahead>>,
+}
+
+/// The rivers' low flow being worked out on a thread of its own, so that no world stands still for
+/// it. Whoever asks before it is done waits for what is left; a world let go of stops it.
+#[derive(Debug)]
+struct Ahead {
+    /// The landscape's mean surplus and its years' that it reckons by.
+    mean_surplus_mm: f64,
+    surpluses: Arc<[f64]>,
+    stop: Arc<AtomicBool>,
+    work: Mutex<Option<JoinHandle<Option<f64>>>>,
+}
+
+impl Ahead {
+    /// What came of it, once: `None` if somebody has had it, or it could not be worked out.
+    fn take(&self) -> Option<f64> {
+        let mut work = self.work.lock().unwrap_or_else(PoisonError::into_inner);
+        work.take()?.join().ok()?
+    }
+}
+
+impl Drop for Ahead {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        self.take();
+    }
 }
 
 impl PartialEq for Water {
@@ -447,6 +586,7 @@ impl Water {
             last_surplus_mm: 0.0,
             scratch: Vec::new(),
             low: OnceLock::new(),
+            ahead: None,
         }
     }
 
@@ -455,6 +595,16 @@ impl Water {
     /// world is made and when a save from before groundwater loads (ADR-0021 §2): a world then
     /// lives on from the long-run mean. Returns the sweeps it took.
     pub fn settle(&mut self, params: &WaterParams, mean_surplus_mm: f64) -> u32 {
+        self.settle_while(params, mean_surplus_mm, &|| true)
+    }
+
+    /// [`Water::settle`], for as long as `go_on` says so.
+    fn settle_while(
+        &mut self,
+        params: &WaterParams,
+        mean_surplus_mm: f64,
+        go_on: &dyn Fn() -> bool,
+    ) -> u32 {
         let aq = &self.aquifer;
         let n = aq.len();
         let r = (mean_surplus_mm.max(0.0) * params.recharge_share.clamp(0.0, 1.0)) / 1000.0;
@@ -469,7 +619,7 @@ impl Water {
             .collect();
         let cols = aq.cols as usize;
         let mut sweeps = 0;
-        while sweeps < SETTLE_SWEEPS {
+        while sweeps < SETTLE_SWEEPS && go_on() {
             sweeps += 1;
             let mut moved: f64 = 0.0;
             for p in 0..n {
@@ -520,6 +670,12 @@ impl Water {
     /// patches and to the water, seepage, then the runoff store. Every volume is accounted for:
     /// what the aquifer gains is recharge less what reached the water and what seeped out.
     pub fn day(&mut self, params: &WaterParams, surplus_mm: f64) -> WaterDay {
+        let bed = Bed::of(&self.aquifer);
+        self.day_over(&bed, params, surplus_mm)
+    }
+
+    /// [`Water::day`] over `bed`, its own aquifer's.
+    fn day_over(&mut self, bed: &Bed, params: &WaterParams, surplus_mm: f64) -> WaterDay {
         self.last_surplus_mm = surplus_mm.max(0.0);
         let aq = &self.aquifer;
         let n = aq.len();
@@ -530,37 +686,24 @@ impl Water {
         let surplus = surplus_mm.max(0.0);
         let share = params.recharge_share.clamp(0.0, 1.0);
         let r = surplus * share / 1000.0;
-        let steps = aq.substeps.max(1);
-        let dt = 1.0 / f64::from(steps);
+        let dt = 1.0 / f64::from(aq.substeps.max(1));
         self.scratch.resize(n, 0.0);
-        for _ in 0..steps {
+        for _ in 0..aq.substeps.max(1) {
             // Every flow from the heads at the start of the sub-step, then every head moves.
-            for p in 0..n {
-                let (q, from_water) = aq.inflow(&self.heads, p);
-                self.scratch[p] = if aq.fixed(p) {
-                    // A patch of water alone takes in what its neighbours give it.
-                    out.to_water_m3 += q * dt;
-                    0.0
-                } else {
-                    out.to_water_m3 -= from_water * dt;
-                    q + r * aq.land_m2[p]
-                };
-            }
-            for p in 0..n {
+            for &p in &bed.wet {
+                let p = p as usize;
                 if aq.fixed(p) {
-                    continue;
+                    // A patch of water alone takes in what its neighbours give it.
+                    out.to_water_m3 += aq.inflow(&self.heads, p).0 * dt;
+                } else {
+                    out.to_water_m3 -= bed.c_water[p] * (bed.stage[p] - self.heads[p]) * dt;
                 }
-                out.recharge_m3 += r * aq.land_m2[p] * dt;
-                let mut head = self.heads[p] + self.scratch[p] * dt / aq.storage_m2[p];
-                if let Some((_, z)) = aq.seep[p]
-                    && head > f64::from(z)
-                {
-                    out.seeped_m3 += (head - f64::from(z)) * aq.storage_m2[p];
-                    head = f64::from(z);
-                }
-                self.heads[p] = head;
             }
+            bed.gains(aq, &self.heads, r, &mut self.scratch);
+            bed.rise(dt, &self.scratch, &mut self.heads, &mut out.seeped_m3);
         }
+        let taking = (0..n).filter(|&p| !aq.fixed(p));
+        out.recharge_m3 = taking.map(|p| r * aq.land_m2[p]).sum();
         let land = aq.total_land_m2.max(1.0);
         let input = surplus * (1.0 - share) + (out.to_water_m3 + out.seeped_m3) / land * 1000.0;
         let k = params.recession_days.max(1e-3);
@@ -606,45 +749,78 @@ impl Water {
     /// `surpluses`, whole years of the landscape's daily surplus, mm, of mean `mean_surplus_mm`,
     /// send down the rivers through this ground from where the mean settles it, a year lived first
     /// to leave the mean behind. The world's own water is neither moved nor read, so a world
-    /// loaded says what the world it was saved from did. Worked out once, for whoever asks first:
-    /// years of the map's ground water, a second or so on the largest map. 1 with no surplus, or no
-    /// whole year, to reckon by.
+    /// loaded says what the world it was saved from did. Worked out once, for whoever asks first,
+    /// unless it is being worked out already ([`Water::work_low_flow_ahead`]): years of the map's
+    /// ground water, seconds on a large map, and many where one patch is nearly all water and its
+    /// few cells of land ask for hundreds of sub-steps a day. 1 with no surplus, or no whole year,
+    /// to reckon by.
     pub fn low_flow_share(
         &self,
         params: &WaterParams,
         mean_surplus_mm: f64,
         surpluses: &[f64],
     ) -> f64 {
-        let year = DAYS_PER_YEAR as usize;
-        if mean_surplus_mm <= 0.0 || surpluses.len() < year {
-            return 1.0;
-        }
         *self.low.get_or_init(|| {
-            let mut water = Water {
-                aquifer: self.aquifer.clone(),
-                ..Water::default()
-            };
-            water.settle(params, mean_surplus_mm);
-            for &mm in &surpluses[..year] {
-                water.day(params, mm);
-            }
-            let mut leanest: Vec<f64> = surpluses
-                .chunks_exact(year)
-                .map(|days| {
-                    let mut months = [(0.0f64, 0.0f64); 12];
-                    for (d, &mm) in days.iter().enumerate() {
-                        water.day(params, mm);
-                        let (sum, n) = &mut months[month_of(d as i64)];
-                        *sum += water.flow_factor(params, mean_surplus_mm);
-                        *n += 1.0;
-                    }
-                    let means = months.iter().filter(|m| m.1 > 0.0).map(|m| m.0 / m.1);
-                    means.fold(f64::INFINITY, f64::min)
-                })
-                .collect();
-            leanest.sort_by(f64::total_cmp);
-            (leanest[(leanest.len() - 1) / 2] + leanest[leanest.len() / 2]) / 2.0
+            let ahead = self
+                .ahead
+                .as_ref()
+                .filter(|a| a.mean_surplus_mm == mean_surplus_mm && a.surpluses[..] == *surpluses);
+            ahead.and_then(|a| a.take()).unwrap_or_else(|| {
+                let aquifer = self.aquifer.clone();
+                low_flow(aquifer, params, mean_surplus_mm, surpluses, &|| true).unwrap_or(1.0)
+            })
         })
+    }
+
+    /// Begins to work out [`Water::low_flow_share`] on a thread of its own, unless it is known or
+    /// begun. When it is done changes nothing: who asks has the same answer, sooner or later.
+    pub fn work_low_flow_ahead(
+        &mut self,
+        params: &WaterParams,
+        mean_surplus_mm: f64,
+        surpluses: &[f64],
+    ) {
+        if self.low.get().is_some() || self.ahead.is_some() {
+            return;
+        }
+        let stop = Arc::new(AtomicBool::new(false));
+        let (aquifer, params) = (self.aquifer.clone(), params.clone());
+        let (surpluses, stopped) = (Arc::<[f64]>::from(surpluses), Arc::clone(&stop));
+        let years = Arc::clone(&surpluses);
+        let work = std::thread::Builder::new()
+            .name("low-flow".to_owned())
+            .spawn(move || {
+                let go_on = || !stopped.load(Ordering::Relaxed);
+                low_flow(aquifer, &params, mean_surplus_mm, &years, &go_on)
+            });
+        // Without a thread to spare, whoever asks first works it out.
+        self.ahead = work.ok().map(|work| {
+            Arc::new(Ahead {
+                mean_surplus_mm,
+                surpluses,
+                stop,
+                work: Mutex::new(Some(work)),
+            })
+        });
+    }
+
+    /// The rivers' low flow, if somebody has asked for it: what a save keeps, so that a world loaded
+    /// does not work it out again. Never what is still, or already, worked out ahead unasked: that
+    /// would have a save say how fast its machine was.
+    pub fn low_flow_asked(&self) -> Option<f64> {
+        self.low.get().copied()
+    }
+
+    /// Whether the rivers' low flow is known or being worked out, so that whoever asks waits for
+    /// what is left of it at most: for tests.
+    #[doc(hidden)]
+    pub fn low_flow_begun(&self) -> bool {
+        self.low.get().is_some() || self.ahead.is_some()
+    }
+
+    /// Takes `share`, a save's [`Water::low_flow_asked`], for the rivers' low flow.
+    pub fn know_low_flow(&mut self, share: f64) {
+        self.low = OnceLock::from(share);
     }
 
     /// The head under patch `p`, metres, if the aquifer has heads.
@@ -716,6 +892,49 @@ impl Water {
         }
         out
     }
+}
+
+/// [`Water::low_flow_share`] over `aquifer`, for as long as `go_on` says so; `None` if it stopped.
+fn low_flow(
+    aquifer: Aquifer,
+    params: &WaterParams,
+    mean_surplus_mm: f64,
+    surpluses: &[f64],
+    go_on: &dyn Fn() -> bool,
+) -> Option<f64> {
+    let year = DAYS_PER_YEAR as usize;
+    if mean_surplus_mm <= 0.0 || surpluses.len() < year {
+        return Some(1.0);
+    }
+    let bed = Bed::of(&aquifer);
+    let mut water = Water {
+        aquifer,
+        ..Water::default()
+    };
+    water.settle_while(params, mean_surplus_mm, go_on);
+    for &mm in &surpluses[..year] {
+        if !go_on() {
+            return None;
+        }
+        water.day_over(&bed, params, mm);
+    }
+    let mut leanest = Vec::with_capacity(surpluses.len() / year);
+    for days in surpluses.chunks_exact(year) {
+        let mut months = [(0.0f64, 0.0f64); 12];
+        for (d, &mm) in days.iter().enumerate() {
+            if !go_on() {
+                return None;
+            }
+            water.day_over(&bed, params, mm);
+            let (sum, n) = &mut months[month_of(d as i64)];
+            *sum += water.flow_factor(params, mean_surplus_mm);
+            *n += 1.0;
+        }
+        let means = months.iter().filter(|m| m.1 > 0.0).map(|m| m.0 / m.1);
+        leanest.push(means.fold(f64::INFINITY, f64::min));
+    }
+    leanest.sort_by(f64::total_cmp);
+    Some((leanest[(leanest.len() - 1) / 2] + leanest[leanest.len() / 2]) / 2.0)
 }
 
 #[cfg(test)]
@@ -800,6 +1019,7 @@ mod tests {
             last_surplus_mm: 0.0,
             scratch: Vec::new(),
             low: OnceLock::new(),
+            ahead: None,
         }
     }
 
@@ -850,6 +1070,128 @@ mod tests {
         // With nothing to reckon by, the mean.
         assert_eq!(settled().low_flow_share(&p, 0.0, &ten_years(spring)), 1.0);
         assert_eq!(settled().low_flow_share(&p, 1.0, &[]), 1.0);
+    }
+
+    /// A day asked patch by patch, as [`Water::day`] was worked before [`Bed`] (2026-12-31): the
+    /// heads after it, and what reached the water and what seeped out.
+    fn day_by_patches(aq: &Aquifer, h: &mut [f64], r: f64) -> (f64, f64) {
+        let dt = 1.0 / f64::from(aq.substeps);
+        let mut gain = vec![0.0; aq.len()];
+        let (mut to_water, mut seeped) = (0.0, 0.0);
+        for _ in 0..aq.substeps {
+            for (p, gain) in gain.iter_mut().enumerate() {
+                let (q, from_water) = aq.inflow(h, p);
+                *gain = if aq.fixed(p) {
+                    to_water += q * dt;
+                    0.0
+                } else {
+                    to_water -= from_water * dt;
+                    q + r * aq.land_m2[p]
+                };
+            }
+            for p in (0..aq.len()).filter(|&p| !aq.fixed(p)) {
+                h[p] += gain[p] * dt / aq.storage_m2[p];
+                if let Some((_, z)) = aq.seep[p]
+                    && h[p] > f64::from(z)
+                {
+                    seeped += (h[p] - f64::from(z)) * aq.storage_m2[p];
+                    h[p] = f64::from(z);
+                }
+            }
+        }
+        (to_water, seeped)
+    }
+
+    /// Slice B29, the reading of 2026-12-31: a row of patches worked through at once comes to the
+    /// very heads and volumes that asking each does, whatever the map's shape, its water and its
+    /// edges; the save's heads, and all that lives by them, are not moved by it.
+    #[test]
+    fn a_day_by_rows_is_the_day_by_patches_to_the_bit() {
+        for (cols, rows) in [(1, 1), (1, 7), (2, 5), (3, 3), (9, 6), (70, 4)] {
+            let ground = |p: usize| 30.0 - 0.7 * (p % 9) as f32 + 0.31 * (p % 4) as f32;
+            let n = (cols * rows) as usize;
+            let wet: Vec<(usize, f64)> = (0..n).step_by(4).map(|p| (p, 24.0)).collect();
+            let mut aq = aquifer(cols, rows, 37.0, 0.13, ground, &wet);
+            // Some of it is water alone, and one patch has a few cells of land.
+            for p in (0..n).step_by(8) {
+                aq.land_m2[p] = 0.0;
+                aq.storage_m2[p] = 0.0;
+                aq.seep[p] = None;
+            }
+            if n > 4 {
+                aq.storage_m2[4] = 20.0;
+                aq.substeps = 12;
+            }
+            let mut heads: Vec<f64> = (0..n).map(|p| f64::from(ground(p)) - 0.4).collect();
+            let mut w = water(aq, heads.clone());
+            let mut any = 0.0;
+            for d in 0..40 {
+                let mm = if d % 9 == 0 { 25.0 } else { 0.3 };
+                let (to_water, seeped) = day_by_patches(&w.aquifer, &mut heads, mm * 0.5 / 1000.0);
+                let day = w.day(&params(0.5), mm);
+                let at = format!("{cols} by {rows}, day {d}");
+                assert_eq!(day.to_water_m3.to_bits(), to_water.to_bits(), "{at}");
+                assert_eq!(day.seeped_m3.to_bits(), seeped.to_bits(), "{at}");
+                let same = heads.iter().zip(&w.heads);
+                assert!(
+                    same.clone().all(|(a, b)| a.to_bits() == b.to_bits()),
+                    "{at}"
+                );
+                any += seeped;
+            }
+            assert!(n == 1 || any > 0.0, "{cols} by {rows}: nothing seeped");
+        }
+    }
+
+    /// Slice B29, the reading of 2026-12-31: what the rivers' low flow asks may be worked out before
+    /// anybody asks for it, on a thread of its own, and is the same; what is not asked for is not
+    /// known, so that no save says how fast its machine was; and a world let go of stops the work.
+    #[test]
+    fn the_low_flow_worked_out_ahead_is_the_low_flow_and_is_known_only_once_asked() {
+        let ground = |p: usize| 30.0 - 2.0 * (p % 6) as f32;
+        let river: Vec<(usize, f64)> = (0..5).map(|y| (y * 6 + 5, 18.0)).collect();
+        let settled = || {
+            let mut w = water(aquifer(6, 5, 20.0, 0.15, ground, &river), Vec::new());
+            w.settle(&params(0.5), 1.0);
+            w
+        };
+        let (p, rain) = (params(0.5), ten_years(|d| if d < 90 { 4.0 } else { 0.0 }));
+        let asked = settled().low_flow_share(&p, 1.0, &rain);
+        let mut ahead = settled();
+        ahead.work_low_flow_ahead(&p, 1.0, &rain);
+        let work = ahead.ahead.clone().expect("begun");
+        assert_eq!(ahead.low_flow_asked(), None, "nobody has asked");
+        // Whoever asks has what the thread found: nothing is left there after.
+        assert_eq!(
+            ahead.low_flow_share(&p, 1.0, &rain).to_bits(),
+            asked.to_bits()
+        );
+        assert_eq!(ahead.low_flow_asked(), Some(asked));
+        assert!(
+            work.work.lock().expect("whole").is_none(),
+            "it was waited for"
+        );
+        // Nor does it answer for another landscape's years.
+        let mut other = settled();
+        other.work_low_flow_ahead(&p, 1.0, &ten_years(|_| 1.0));
+        assert_eq!(
+            other.low_flow_share(&p, 1.0, &rain).to_bits(),
+            asked.to_bits()
+        );
+        // What a save kept is taken at its word, and nothing is worked out for it.
+        let mut loaded = settled();
+        loaded.know_low_flow(0.25);
+        loaded.work_low_flow_ahead(&p, 1.0, &rain);
+        assert!(loaded.ahead.is_none());
+        assert_eq!(loaded.low_flow_share(&p, 1.0, &rain), 0.25);
+        // A world let go of: years of it, and it ends within a day of them.
+        let mut long = settled();
+        long.aquifer.substeps = MAX_SUBSTEPS;
+        long.work_low_flow_ahead(&p, 1.0, &rain);
+        let stop = Arc::clone(&long.ahead.as_ref().expect("begun").stop);
+        drop(long);
+        assert!(stop.load(Ordering::Relaxed));
+        assert_eq!(Arc::strong_count(&stop), 1, "the thread has ended");
     }
 
     #[test]

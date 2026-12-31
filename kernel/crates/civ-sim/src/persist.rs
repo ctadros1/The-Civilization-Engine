@@ -1087,6 +1087,7 @@ pub fn load(path: &Path, content: &ContentRegistry) -> Result<Sim, LoadError> {
     sim.last_snapshot = Some(info.snapshot_id);
     sim.generation = info.generation;
     sim.dirty = changed;
+    sim.work_ahead();
     Ok(sim)
 }
 

@@ -33615,6 +33615,7 @@ impl<'a> ::flatbuffers::Follow<'a> for Groundwater<'a> {
 impl<'a> Groundwater<'a> {
   pub const VT_HEADS: ::flatbuffers::VOffsetT = 4;
   pub const VT_RUNOFF_MM: ::flatbuffers::VOffsetT = 6;
+  pub const VT_LOW_FLOW_SHARE: ::flatbuffers::VOffsetT = 8;
 
   #[inline]
   pub unsafe fn init_from_table(table: ::flatbuffers::Table<'a>) -> Self {
@@ -33626,6 +33627,7 @@ impl<'a> Groundwater<'a> {
     args: &'args GroundwaterArgs<'args>
   ) -> ::flatbuffers::WIPOffset<Groundwater<'bldr>> {
     let mut builder = GroundwaterBuilder::new(_fbb);
+    builder.add_low_flow_share(args.low_flow_share);
     builder.add_runoff_mm(args.runoff_mm);
     if let Some(x) = args.heads { builder.add_heads(x); }
     builder.finish()
@@ -33646,6 +33648,13 @@ impl<'a> Groundwater<'a> {
     // which contains a valid value in this slot
     unsafe { self._tab.get::<f64>(Groundwater::VT_RUNOFF_MM, Some(0.0)).unwrap()}
   }
+  #[inline]
+  pub fn low_flow_share(&self) -> f64 {
+    // Safety:
+    // Created from valid Table for this object
+    // which contains a valid value in this slot
+    unsafe { self._tab.get::<f64>(Groundwater::VT_LOW_FLOW_SHARE, Some(-1.0)).unwrap()}
+  }
 }
 
 impl ::flatbuffers::Verifiable for Groundwater<'_> {
@@ -33656,6 +33665,7 @@ impl ::flatbuffers::Verifiable for Groundwater<'_> {
     v.visit_table(pos)?
      .visit_field::<::flatbuffers::ForwardsUOffset<::flatbuffers::Vector<'_, f64>>>("heads", Self::VT_HEADS, false)?
      .visit_field::<f64>("runoff_mm", Self::VT_RUNOFF_MM, false)?
+     .visit_field::<f64>("low_flow_share", Self::VT_LOW_FLOW_SHARE, false)?
      .finish();
     Ok(())
   }
@@ -33663,6 +33673,7 @@ impl ::flatbuffers::Verifiable for Groundwater<'_> {
 pub struct GroundwaterArgs<'a> {
     pub heads: Option<::flatbuffers::WIPOffset<::flatbuffers::Vector<'a, f64>>>,
     pub runoff_mm: f64,
+    pub low_flow_share: f64,
 }
 impl<'a> Default for GroundwaterArgs<'a> {
   #[inline]
@@ -33670,6 +33681,7 @@ impl<'a> Default for GroundwaterArgs<'a> {
     GroundwaterArgs {
       heads: None,
       runoff_mm: 0.0,
+      low_flow_share: -1.0,
     }
   }
 }
@@ -33686,6 +33698,10 @@ impl<'a: 'b, 'b, A: ::flatbuffers::Allocator + 'a> GroundwaterBuilder<'a, 'b, A>
   #[inline]
   pub fn add_runoff_mm(&mut self, runoff_mm: f64) {
     self.fbb_.push_slot::<f64>(Groundwater::VT_RUNOFF_MM, runoff_mm, 0.0);
+  }
+  #[inline]
+  pub fn add_low_flow_share(&mut self, low_flow_share: f64) {
+    self.fbb_.push_slot::<f64>(Groundwater::VT_LOW_FLOW_SHARE, low_flow_share, -1.0);
   }
   #[inline]
   pub fn new(_fbb: &'b mut ::flatbuffers::FlatBufferBuilder<'a, A>) -> GroundwaterBuilder<'a, 'b, A> {
@@ -33707,6 +33723,7 @@ impl ::core::fmt::Debug for Groundwater<'_> {
     let mut ds = f.debug_struct("Groundwater");
       ds.field("heads", &self.heads());
       ds.field("runoff_mm", &self.runoff_mm());
+      ds.field("low_flow_share", &self.low_flow_share());
       ds.finish()
   }
 }

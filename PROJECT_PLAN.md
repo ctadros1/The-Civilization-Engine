@@ -15325,8 +15325,8 @@ same line too, and mended there (`9b43dfb6`). Numbers taken: save **244**, wire 
   by the wheel (51 at its owner's home, 840 for neighbours) of 4,284 made by all three bands, two of which have no mill.
   Neighbours came from the first week; the owner first ground at home on day 31.
 - **Still to be run:** the web's browser tests, and the reading by the rule of §9 on the homelab.
-- **Left of B10:** the motor town (after B21 and B25); vehicles and lines in the table; a granary; offering seed 1 beside
-  the scenario on the Create page.
+- **Left of B10:** the motor town (after B21 and B25); vehicles and lines in the table; a granary. World seed 1 is
+  offered by the scenario's own words since batch 1231d.
 
 ---
 
@@ -15411,6 +15411,39 @@ none of more than 5,000 people.** The wire is now **1.127**; saves stay **243** 
   asked for in the middle of such a day, and no host turns them on yet.
 - **Owed first:** `VIEW` at 20,000 people (`bench_live`), and the digests of two lived worlds against `a81c6fe7`, which are
   expected to be equal. Then what 1231b owes, its long runs and every other scene module; and the other browser tests.
+
+---
+
+**Batch 1231d: the mill town start and the release line's mended scenes joined on 1231c (2026-12-31, on
+`claude/batch-1231d`, from `e806f2b8`). It compiles; of what is named below six scenes are red, all of them known on the
+release line and mended there, and the rest passes. No long world of it has been lived.** Saves are now **244**, the
+wire **1.128**, the content API **258**.
+- **Joined, in this order:** `claude/mill-town-start` (`a6f29b8f`, slice B10's first landing; its own entry is above and in
+  §9), and `claude/release-mends` at `286de067`: what the credit, trade law and collector scenes set up, moved by people's trying (B06).
+- **How the join was held:** the script of 1231b's join, over every file either side changed: no added line is missing or doubled
+  but where the numbers meet, in the README's line, the wire's note and the page's constant, which now name 127 and 128 both.
+  Another counts the lists of `memory.rs`: 9, 33 and 36, none named twice. A save's sections are still 49: 244 is a field of
+  `meta`. No number taken here stood among those claimed elsewhere; 223, 224, 233, 238 and 239 stay refused.
+- **Found in joining, and mended:** the credit scenes did not compile. Their mend was written where a field had one crop, and
+  since the second crop (B20) the kernel reads fields crop by crop. They now ask the kernel's own reckoning of the harvest to
+  come; the bar is the same, and nothing of how families borrow is changed.
+- **On the Create page** the mill town says that in many worlds no river has a place for a mill, and names world seed 1 as one where
+  all three groups have one, in the river valley at the default size (by the survey of seeds 1 to 12). Nothing is typed for
+  the observer. A new scene makes that world as the page does and finds three mills, so the words cannot go stale
+  unseen (§9, "The mill town names a world seed").
+- **Run here** (`simcheck` for the tests): clippy with warnings denied, the workspace and all targets; the format; the generated schema
+  code, up to date. Crates, passed: `civ-agents` 441, `civ-core` 41, `civ-grammar` 42, `civ-land` 177, `civ-sim` 52, `civ-world` 77, `civ-host` 180 and its arc 3 and socket 9, `civ-content` 14, 105 and 9,
+  `civ-ffi` 2 and 8 more over the C interface, `civ-schema` 3. Scenes, passed: mill_town 7, roundtrip 115, old_saves 2, start 5,
+  culture 6, deposits 7, progress 6, view 2 (and review 4, whose names the filter takes too), mills 15, credit 32, trade_law 4,
+  collector 2, fetch 37; and of mending 16 of 19, style 3 of 4, wells 12 of 14. The web: built, its types checked, 360
+  tests of its own, and eight browser tests in three files, `founding` (4), `progress` (2) and `observer` (2), on the browser installed
+  here and with the test build of the host.
+- **Red, and left:** `mending::` a tied neighbour who refuses the asker, a world saved after an asker's builders pass the build ages,
+  and one saved the hour its last builder dies; `style::` a front built to taste; `wells::` a closing nobody suspects any longer, and a world
+  saved as a household finishes its well. They are the six that `claude/release-mends` has mended since (`5c0592b9`,
+  `5c1b53c7`, `63d140ed`, `2d31a994`). The two of `fetch::` mended there too (`116a129d`) pass here without it.
+- **Owed first:** the rest of `claude/release-mends`, and these six again after it; every other scene module; the other browser
+  tests. **Owed after:** the reading of the mill town by the rule of §9, and what 1231b and 1231c owe.
 
 ## 8. Risks and open questions
 
@@ -22102,9 +22135,15 @@ One line each. Don't re-litigate without a reason written next to the entry.
   8. **Nobody decides anything until all is in place.** *Reason:* a first plan made without the mill would dig one. Ordinary worlds keep the old order to the letter, so that they live as before.
   9. **Mill town names no homes, though the table takes them.** *Reason:* the slice asks for a mill and grain; standing homes are a second thing to go wrong in the first reading.
   10. **A site refused is told and left so: no camp is moved for water, and no seed is chosen for the observer.** *Reason:* people choose where they camp. Which seeds have a mill is in §7; a seed written into the content would go stale with the next change to the land.
+  *Since batch 1231d (2026-12-31):* the start's words name world seed 1, with a scene that holds them to it; the entry is below.
   11. **The dashboard needs no guard.** *Reason:* its worlds name no start, so a scenario cannot come into it.
   12. **No ADR.** *Reason:* one additive saved field and one optional table are cheap to take back.
 
   **NUDGE entries (guesses, none tuned on a world):** one founder in ten knows the wheel, and one in ten the frame, as in kilns and copper; 14 days of ready food, two weeks to set up house in. The 531 days of grain are what is left of the profile's 545, and no guess of their own.
 
   **The rule, written before any run.** Seeds 1, 2 and 3 of the river valley at the default size, three bands each, lived a season (91 days) in detail. **Accepted** only if all hold: (1) the three worlds lived the season; (2) a mill stood on the first day in at least one; (3) the accounts balance on the first minute and after the season; (4) every mill that stood was turned; (5) flour was ground by the wheel in every world that has one; (6) nobody starved in the season. **A wheel that stands and is not used is a failure**, and is traced, not tuned away. Line 2 alone red refuses nothing: it asks for more seeds. Told and not judged: flour, hunger and deaths to the end of three years by household, and the same bands with no scenario, since founding bands starve without one too.
+
+- **The mill town names a world seed that has three mills (2026-12-31; slice B10; §7 "Batch 1231d"):** Decided by Claude under standing owner authority (2026-12-31).
+  1. **The start's own description says that in many worlds no river has a place for a mill, and that world seed 1 has one for all three groups, in the river valley at the default size.** *Reason:* 5 of 12 worlds have none, and whoever wants to watch a mill should not have to guess. The page shows a start's description and knows no start by name, so the words belong to the content.
+  2. **Nothing is typed for the observer.** *Reason:* the person chooses; the seed drawn when the dialog opens stays.
+  3. **A scene makes that world as the page does and asks for three mills.** *Reason:* a change to the land or to how a site is chosen may make the words untrue, which was the case against naming a seed (the entry above, 10); now it cannot happen unseen.

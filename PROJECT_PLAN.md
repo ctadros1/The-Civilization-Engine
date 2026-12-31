@@ -15012,7 +15012,7 @@ siting and its words (steps 3 and 4) are **not** built.
     its polity, which builds one bank at a time, never builds another. It keeps out no water it was built for.
   - *Earth in the bank that no pit gave.* Each visit's earth was rounded into the pit's 32-bit total. Over the
     thousands of visits of a large bank the roundings can pass the litre the check forgives: with working hours that
-    vary, seldom under 500 m³ and mostly over 1,700; with every visit alike, from some 300. **While the bank is being
+    vary, seldom under 500 m³ and mostly over 1,700; with every visit alike, from some 150. **While the bank is being
     laid the shortage comes and goes**, so its first failing day may be years before the first failing year's end; once
     built it stays as it is until mended. The ground lost and gained the right earth; only the record is short, and
     that is enough to stop a load.

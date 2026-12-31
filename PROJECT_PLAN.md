@@ -14674,6 +14674,31 @@ an election in which more than 50 stand.
   them, civ-host's tests, Gate C, the dashboards and the browser's (web and saves untouched). **Not
   merged with the batch**, which has moved since (B17).
 
+#### Slice B08, "make what is short": its first trial read (2026-12-31)
+
+**The verdict is NO-GO.** The rule was written before the run, at the top of
+`kernel/crates/civ-sim/examples/m11_world.rs`: go if, within the years lived, some taught settlement
+finishes a whole dynamo or gas engine. In eight years none did. (Homelab run 52862959774 at `33c76caf`:
+seed 1, six bands of 120, three of them taught, 2,920 days; 720 people became 803, the six settlements
+nine; 2 h 5 min.) So nothing that waits on such a machine is built (B25), and none is given to anyone.
+The rule leaves one pass of tuning, logged as a `NUDGE`, and a second trial; the mending of a fault is
+not tuning. ADR-0048 still waits for the owner's word on its discount before it is merged.
+
+What the months say:
+
+- **Nobody ever weighed a machine over its life.** In all 291 settlement-months "weighed over its life
+  by" is 0, "at it this month" is 0 people, and what is short is "nothing" but once (timber, one
+  household, 269 kg). The new pull of this slice was never felt: what was built was built by the want
+  there was before it.
+- **Thorndale and Stonefield never wanted a dynamo:** neither has a fall of water made ready (0
+  installations in every year), and nobody held an engine. No gas engine was wanted anywhere.
+- **Sedgehollow built one, and it went from the page.** One household owns a fall with its race dug. Its
+  dynamo stood at 0.004 on day 1590 and 0.418 on day 2400, and on day 2430 nobody there held any of one.
+  From day 2790 another begins, 0.038 built at the end.
+- **The iron ore lay.** That household kept by it 1,900 to 2,000 kg of ore and had 5,972 and 5,570 kg in
+  the fifth and sixth years, with 114 to 120 kg of copper, and 0 kg of iron where 193 to 201 were kept
+  for. The household of the eighth year stands the same: 2,031 kg of ore, 115 kg of copper, 1 kg of iron.
+
 ---
 
 ## 8. Risks and open questions

@@ -55,6 +55,14 @@ no boat and no domestic animal. M8a measured routing as about an eighth of a day
 - **No beasts in M8.** Pack animals and ox carts need herds, fodder, breeding, training and
   death; without a husbandry design they cannot appear and nothing stands in for them. The gap is
   recorded; plan §5.4's pack animal waits for it.
+- *Amended (2026-12-31, slice B20d; decided by Claude under standing owner authority):* a husbandry design
+  now exists, for beasts kept for milk, meat, hides, wool and dung: sheep and goats, and cattle. A herd is
+  a count of heads in its household's stores, of a good of a purpose of its own (`beast`), of all ages and
+  both sexes. It is not on the map; it asks feed and hours every day, grazes by the season and by its
+  settlement's unfarmed ground, eats straw after that, and is killed whole. **It still pulls and
+  carries nothing.** Oxen, pack animals and ploughs need training, a teamster's hours, and a beast
+  that stands somewhere as a cart does; a count in a store cannot be harnessed, lent or met on a way. So M8's
+  modes stay as they were, and nothing stands in for the missing pull. That is the next step's to design.
 
 ### 3. Goods in transit
 
@@ -198,7 +206,8 @@ no boat and no domestic animal. M8a measured routing as about an eighth of a day
 
 ## Revisit when
 
-- A husbandry design lands (beasts, pack animals, ox carts).
+- Beasts are to pull or carry (pack animals, ox carts, ploughs). A husbandry design for milk and meat
+  landed on 2026-12-31 (slice B20d) and was looked at here: see §2's amendment.
 - Carts congest enough that vehicle classes and time windows are worth a law.
 - Bottleneck events cost more than a tenth of an Accelerated day.
 - Drainage is designed (wet ground and ways).

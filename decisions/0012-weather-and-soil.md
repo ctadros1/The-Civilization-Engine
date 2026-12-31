@@ -157,7 +157,9 @@ screen). Their main points:
 
 ## Revisit when
 
-- Livestock arrives: dung, folding and fodder.
+- Livestock arrives: dung, folding and fodder. (Looked at on 2026-12-31, slice B20d: dung goes on the
+  household's heap and from there to its fields, straw is fed after grass. The nitrogen in what beasts graze is
+  not taken from the soil it grew on, and beasts are not folded on fields. Both stay open.)
 - A legume or a second crop arrives: rotations.
 - M6's water: rivers by season, floods, wells, ditches and terraces.
 - M5's regions: spatial weather.

@@ -15291,6 +15291,71 @@ other work's).
   a place with more knowers practises more; the ignored year of spread days; L01's full workloads and a pause timed from a
   real viewer; for the batch the chain, Gate C and a paired dashboard. L06's long proof waits for a switch in the host.
 
+**Beasts for families, slice B20d (2026-12-31, on `claude/beasts`, from `a81c6fe7`; [wave-d-prep.md](docs/briefs/wave-d-prep.md)
+"B20"). Written without compiling: nothing was built, no test and no world was run.** Content API 257 → **260** (258 and 259 are
+other work's). No save number (nothing new is saved: a herd is a count in a store, its care is read from the tallies)
+and no wire number.
+- **What it is:** a good may be of the purpose `beast`, counted in heads. Two are: sheep and goats, and cattle. What one eats,
+  asks and gives stands in its content file. `core:start/herds` has some founding families drive a few in; **the default start
+  brings none**, and there every new rule returns at its first line. What founders should bring is still the owner's question.
+- **A herd lives a week at a time**, on the day of the week its household is looked at, so about a seventh of them each midnight.
+  It grazes by the month and by what its settlement's unfarmed ground gives, shared by what each herd asks. Then it eats
+  its household's straw, beyond 200 kg kept for the roof, and none while a home is being built or mended. It gives milk, wool
+  and dung, bears and dies. Under half of what it needs it wastes, and its household kills one a week.
+- **A family whose food will not reach its harvest, and is under ten days, kills whole beasts**, the smallest carcass first,
+  each counted as what they eat before it rots or dry in one sitting. At that same worth its herd counts as food
+  where hunger is judged: leaving, giving up, the outlook, credit, relief, factions' aid, stewards, plans for children.
+- **Care** is an activity, `Tend the beasts`, at home and by daylight, wanted the more hours are owed; both kinds of day live it
+  and take it off the day. Untended beasts give no milk or wool. A season begins with nothing owed.
+- **They walk when a family moves**, and take no room in its load; they are inherited and merged like any good; at a split they go
+  whole. A store never holds a trace: less than half a head is none.
+- **How a family without beasts gets any: it cannot yet, but by marriage, by being taken in, or as an heir.** A market here deals in
+  loads one person carries, by the kilogram, so selling a whole beast is not small. Those who come later bring none.
+- **On pages:** heads and the hours of care, in the rows that were there, for a household and for a settlement; a person's
+  page lists beasts apart from stores.
+- **Every place that decides by a good's purpose, and its answer for beasts:**
+  - *Changed, on purpose:* offered for sale, no; kept, all, and none wanted (`market.rs`); price, the hours its food would cost
+    (`price_beasts`); shared at a split, whole (`life.rs`); carried on a move, on foot and beside the load (`giving_up.rs`, both loads);
+    gathered from land, as a material nobody asks for (`decide.rs`, `population.rs`, twice); the validator and the policies' words
+    (`good.rs`, `policy.rs`); a person's page and the amounts of the market (`web`).
+  - *Read, and "no" is right as it falls:* food, fuel and their shares (stores of food and fuel, meals, cooking, `spare_food_of`, custody,
+    crime, war, raids, relief in kind, rounds, sickness, provisions of a walk): a beast has no food value of its own until it is killed.
+    Tools and what serves as one (`make.rs`, `trying.rs`): it serves as none. Materials and what buildings are made of
+    (`build.rs`, `made_of.rs`, `residues`): none takes one. What spoils and what roofs keep: it neither rots nor takes room. Workshops,
+    engines, gas, wires, drives, vehicles: none takes one. Licences, staples, duties and laws by purpose (`privileges.rs`, `duties.rs`,
+    `rules.rs`, `polity.rs`): they go by offers at doors, and a beast is never offered. Money (`money.rs`): spare only if offered.
+  - *Wrong in life, and left so, said here:* a beast is not stolen or driven off in a raid, and does not burn with its house; a levy
+    in kind takes none; hides and wool have no use yet, so a household keeps or sells them as material.
+- **Coarse, and declared:** counts are of a herd of all ages at mean rates, with no draw, so a lone cow bears its third of a calf;
+  a week is lived whole at its end; the grass is not taken from what people gather there, nor its nitrogen from the soil; the
+  ground is that within a field's walk of the hearth, each patch its nearest settlement's; meat comes on one day of the week.
+- **Shown** (research 08-02 §5, herds kept by hand south of the Sahara, 1973 to 2000, not first farmers'): live weights, births, deaths,
+  milk drawn, carcasses, feed by weight. **Inferred:** rates a head of a mixed herd; that a field's walk of ground is hundreds of hectares, so
+  the grazing limit will seldom bite early. **Only supposed:** every number under NUDGE in §9.
+- **Scenes** (`beasts::`, 12, none run): what founders bring against the same founders without; the default start holds, counts and
+  tends none; grass, straw and neither; the limit of a settlement's ground; killing for hunger; no leaving beside a herd; what a
+  carcass counts as; a move; a year's dung; both kinds of day; a year's goods; a save in the middle. Seven unit tests
+  of the arithmetic, two of the loader, one line of the web's.
+- **The reading** (`civ-sim --example herds`), **by a rule written before any run.** Seeds 1, 2 and 3, five years, by household, two bands
+  of 60, each lived three ways: the default start; the herds start; and that start with the food it cut given back, which keeps what
+  the beasts do apart from what the cut does. First the digests of the default start against `a81c6fe7`: equal but for `meta`
+  and what holds the content's ids, **or stop there**. Then `table` says of each line:
+  1. *No fault:* no week of a herd in a plain world, and none that ate more than it asked. Else a fault, and nothing else is read.
+  2. *Herds last:* some family still keeps beasts at the end in two seeds of three. If not, the numbers of feed, hunger or
+     killing are looked at, not the count brought.
+  3. *No worse off:* deaths over the five years no more than a quarter above the plain worlds', and the share of life spent hungry
+     no more than 0.05 above. Under 30 deaths in both together nothing is said. If it fails with `herds` and
+     holds with `uncut`, the cut is too deep; if with both, the beasts cost more than they give.
+  4. *A part of what is eaten:* milk, and meat beyond the plain worlds', above nothing and at most half of the food eaten.
+  5. *Hours:* a keeper's care above nothing and at most a quarter of its hours of work.
+  6. *The grazing limit:* told as reached or not reached. Neither is a failure.
+  No number is moved to bring a line nearer. Three seeds are few: a line that fails asks for more seeds first. Nothing here can
+  propose beasts for the default start; that is the owner's.
+- **Must be run first:** clippy on everything; the lib tests of civ-agents, civ-content and civ-sim; `beasts::`, `resolution::`, `roundtrip::`, `giving_up::`,
+  `second_crop::`, `start::`, `discovery::`, `market::`; the digests; the web's build and unit tests.
+- **Left:** buying and selling whole beasts; oxen, ploughs, lent teams, breeds, disease, pasture on the map (not in this slice);
+  yarn of wool (the recipe that spins takes bast, and wool would be a second one); any use of hides; beasts for those who come later.
+
 ---
 
 ## 8. Risks and open questions
@@ -19246,7 +19311,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
 - **Re-working cropped ground (2026-10-03, revised):** preparing ground cropped before takes 300 h/ha instead of 600, half the 720 h research 08-02 §3.2 gives to prepare and sow fully hoed ground (§8: full digging and light hoeing are separate techniques, and the difference can dominate a household's capacity). Breaking new ground stays at 1,000 h/ha. With 600 h the spring's labour held two of six test bands to about 10 ha, short of a year's food for forty.
 - **Founding provisions (2026-10-03, revised again with slice E):** 545 days, up from 365. Breaking ground by hand, a band crops all it needs only by its third harvest. Once people could die, three of six test bands starved out within five years on a year's provisions (with the values these entries revise). Eighteen months carries a band to its third harvest (05-06 §5.4: budget to the next reliable food supply).
 - **Wire 1.5, save schema 6 and content API 5 (2026-10-03):** PersonInfo gains the partner, family notes in words and when someone left; a kin link says whether they left (additive). Saves gain each person's partner, reproductive state (conception, due date, father, whether it will be lost, recovery), fecundity and nursing child; when a person left; the unions; and the chronicle kinds Born, Died, Paired, TakenIn and Left (codes 8–12). Abandoned fields, plots and huts, which belong to no living household, are valid in a save. Content gains `[fertility]`, `[family]`, the hunger and maternal terms of `[mortality]` and the household's leaving rule, so older packs no longer load (content API 5).
-- **NUDGE: provisions stand in for herds (2026-10-03):** real colonists drove in sheep, goats and cattle, a living store with its own labour and risks (08-01 §1.4, 08-02 §5). M1 has no livestock, so the band's extra half year of provisions stands in for the herd. Revisit when animals arrive.
+- **NUDGE: provisions stand in for herds (2026-10-03):** real colonists drove in sheep, goats and cattle, a living store with its own labour and risks (08-01 §1.4, 08-02 §5). M1 has no livestock, so the band's extra half year of provisions stands in for the herd. Revisit when animals arrive. **They have (2026-12-31, B20d):** a start that brings beasts takes their food off the provisions, by the beasts each family brings; the default start brings none, so its provisions stand as they were.
 - **NUDGE: founding risk (2026-10-03):** with the values above, in five-year runs of six seeds (6 km river valley), four bands grew or held (39–50 people from 40). One lost six of its nine households to departure, and three people to hunger, in its fourth June, after three harvests that fell short of its needs. The band of the woodland seed left the valley in its third spring. Founding failure is plausible (05-06 §5.2), but how often it happens is not calibrated; revisit with a second crop, livestock, preserving and help from other settlements.
 - **Worn ground and trails (2026-10-03, slice F, ADR-0004 §4):** each 8 m cell keeps a wear value. A walk across it adds α(1 − w), and unused wear halves in an authored time: the exact solution of research 10-03's dw/dt = αq(1 − w) − βw with walks as instants, so wear cannot leave 0–1. Starting values from 10-03 §2.2's uncalibrated sensitivity ranges: α = 0.01 and a 120-day half-life, so a cell walked about every four days settles at trail wear. A cell becomes trail at 0.3 and stays trail until it fades below 0.15. Wear is kept in sparse 64 × 64-cell tiles and only on land: a trail stops at a river's bank. A trip wears the cells under its route when it ends. Once a month the paths are surveyed: tiles fade, faded tiles are forgotten, the routing view is rebuilt, and the trails are traced into polylines. Tracing uses a morphological closing, Zhang–Suen thinning with Lü and Wang's correction (plain Zhang–Suen eats the stepped lines straight walks leave), and chains from end to end and junction to junction, simplified to a cell. Walking is faster the more worn the ground (`offtrail_factor` up to the full speed, a 40 % saving, the top of 10-03 §2.2's 10–40 %), so used ground attracts more use. The chronicle notes a settlement's first trail out: 150 m or more, passing within 80 m of its hearth.
 - **Straight walking (2026-10-03, slice F):** an A* route on the eight-direction grid is pulled straight wherever a straight line is walkable and no slower. The line is sampled every half cell over bilinear ground, with the same slope, water and wear costs. Without it every route ran at 0°, 45° or 90° and the trails formed an eight-pointed star; with it desire lines run in any direction (10-03 §1.1: some exploration across traversable ground is needed for desire lines to appear), and trails form where wear makes a detour pay.
@@ -21958,3 +22023,19 @@ One line each. Don't re-litigate without a reason written next to the entry.
   12. **Crafts wanted alike are asked for in the order of a draw for each, by household, day and the craft's content id.** *Reason:* a review found content's order choosing which answer to a trouble every household learnt, the fault mended for trying in B06 (15); the key by content id lets a technique be added without moving another's draw.
   13. **Letters for a paid office come after the crafts a household wants, beside one where it could send a second learner, and else only where no craft was to be had.** *Reason:* they came after a craft before too, but only a good bought twice asked for one; now many things do, and each would have put letters off for a year. A household that can send but one learner still sends them for the craft it needs.
   14. **A fee is weighed when the lesson is asked for, and owed whole at midnight, even out of the days of food the household tries to keep.** *Reason:* the day's meals come between, and the teacher has given the hours; at most it eats into those days by one day's lessons, and the next lesson waits.
+- **Beasts for families (2026-12-31; slice B20d, §7; [wave-d-prep.md](docs/briefs/wave-d-prep.md) "B20"; ADR-0029 §2, amended):** Decided by Claude under standing owner authority (2026-12-31). Written, not compiled and not run.
+  1. **A herd is a count of heads in a household's stores, of a purpose of its own.** *Reason:* it is then booked, inherited, moved and saved as every good is, and each rule that asks a good's purpose can be answered for it.
+  2. **Counts may be fractions, at mean rates with no draw, but none under half a head; kills and shares go whole.** *Reason:* a herd of three has no yearly births to count, a draw would move others, and a rule that asks "has it any" must come to no.
+  3. **Beasts come only with `core:start/herds`, unevenly, and a world without it does nothing for beasts.** *Reason:* what the default founders bring is the owner's to say, and lives there stay as they are.
+  4. **Each family's provisions fall by the food its own beasts would be, and never by more than half.** *Reason:* the provisions have stood for the herds since 2026-10-03, so both would count them twice; a cut for all alike would starve those who bring none.
+  5. **A herd lives its week on its household's look day.** *Reason:* one pass adds up what each settlement's herds ask and only a seventh are stepped; no household walks the others.
+  6. **The herd's own family kills when its food is under ten days and short of its harvest, the smallest carcass first; no culling before winter.** *Reason:* seven days to the next look and three to spare; less of a small carcass rots; people who cull by plan would need to foresee the winter, which nobody here is given yet.
+  7. **A carcass counts singly, by what the family eats of it before it rots or dries in a sitting.** *Reason:* reckoned as one heap killed in a day, a hungry family of five would by hand sum kill about twice as many to waste the rest. Its meat does come in one day, so the end of such a week is leaner than counted.
+  8. **A herd counts at that worth wherever hunger, leaving, giving up, credit, relief or a child is weighed.** *Reason:* nobody leaves to starve beside a herd; at all its meat, a cow would promise a month it does not give.
+  9. **Beasts are not sold.** *Reason:* a deal is what one person carries, by the kilogram; whole beasts walked home need a rule of their own.
+  10. **Care is owed by the season's looks and capped at a week's.** *Reason:* a herd inherited late would else ask for all its past at once; the price is that a season begins with nothing owed.
+  11. **Straw is the roof's first.** *Reason:* a family would else feed its thatch to a cow in January.
+  12. **Milk is kept as curds and eaten raw.** *Reason:* fresh milk lasts a day, and no dairy work is modelled.
+  13. **No recipe for yarn of wool.** *Reason:* the spinning recipe takes bast; a second input would be a second recipe in the later pack and move what is tried there.
+  14. **`NUDGE:` what no report gives,** each beside its number: the months of grass (all of it April to October, half in March and November); 500 kg of dry matter a hectare a year; straw worth 0.6 of grass; wasting under half fed, two months to starve for small beasts and three for cattle; 200 kg of straw kept; care 0.1 h a day for a sheep or goat and 0.5 for a cow; dung of 0.6 and 5 kg of nitrogen a year reaching the heap; hides of 1.5 and 15 kg; 1 kg of wool and 10 kg of milk a head of sheep and goats; milk at 650 kcal and half gone in a week; the turns at tending and their effort. *Reason:* a first guess each, in one pass.
+  15. **`NUDGE:` half the founding families bring one to four sheep or goats and a fifth one or two cattle; what they take off the food is at most half of it.** *Reason:* research 08-02 §5.5 gives a scenario of up to 10 and 3 and asks that some have none; people on the move bring fewer.

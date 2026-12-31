@@ -141,7 +141,7 @@ fn the_seed_the_start_offers_has_a_mill_for_every_band() {
 /// dug and its owner one of them who knows its way, or the chronicle says why it has none.
 #[test]
 fn at_the_first_minute_each_band_has_a_mill_or_is_told_why_not() {
-    let mut stood = 0;
+    let (mut stood, mut unpaid) = (0, 0);
     for seed in [1, 3] {
         let sim = town(seed);
         let wheel = good(&sim, "water_wheel");
@@ -168,6 +168,7 @@ fn at_the_first_minute_each_band_has_a_mill_or_is_told_why_not() {
                 assert!(mills.is_empty(), "one mill to a band");
                 assert_eq!(told[0].number, 0.0);
                 assert!(told[0].name.starts_with("No mill"), "{}", told[0].name);
+                unpaid += usize::from(told[0].name.contains("to pay for its keeping"));
                 continue;
             };
             stood += 1;
@@ -190,7 +191,45 @@ fn at_the_first_minute_each_band_has_a_mill_or_is_told_why_not() {
         );
         println!("seed {seed}: {:?}", sim.told_in_place());
     }
-    println!("{stood} mills stood");
+    println!("{stood} mills stood, {unpaid} would not have paid");
+    // Both are among the six bands: without one of each, half of this would show nothing.
+    assert!(stood > 0, "no band was given a mill");
+    assert!(
+        unpaid > 0,
+        "a wheel that spares less than its keeping is not given"
+    );
+}
+
+/// Founders have no day of grinding behind them, so what a mill would be worth is read from what all
+/// of them would eat: the neighbours who would bring it their grain, as well as its owner's people.
+#[test]
+fn a_band_s_mill_is_weighed_by_the_flour_all_its_people_would_eat() {
+    let mut bare = content().clone();
+    let start = bare.starts.iter_mut().find(|s| s.id == START);
+    let equipped = start.and_then(|s| s.equipped.as_mut()).expect("a scenario");
+    equipped.machines.clear();
+    let (mut given, mut called) = (0, 0);
+    for seed in 1..=8 {
+        let mut sim = create(&bare, seed, START).expect("generates");
+        assert!(sim.land().installations.is_empty(), "none is given yet");
+        let wheel = good(&sim, "water_wheel");
+        let bands: Vec<PermanentId> = sim.land().settlements.iter().map(|s| s.id).collect();
+        for band in bands {
+            let Ok(mill) = sim.with_ctx_for_tests(|pop, ctx| pop.give_mill(ctx, band, wheel))
+            else {
+                continue;
+            };
+            given += 1;
+            let told = mill.told;
+            println!("seed {seed}: {told:?}");
+            assert!(told.own_kg > 0.0, "its own people eat: {told:?}");
+            called += usize::from(told.homes > 0 && told.custom_kg > 0.0);
+        }
+        if called > 0 {
+            return;
+        }
+    }
+    panic!("of {given} mills none was reckoned to grind for a neighbour");
 }
 
 /// Everything they start with came in by the accounts: from the first minute what is held is what

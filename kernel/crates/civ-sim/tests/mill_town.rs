@@ -11,7 +11,7 @@ use civ_agents::person::{Flow, Flows};
 use civ_agents::population::unaccounted;
 use civ_content::{Bands, ContentRegistry};
 use civ_core::PermanentId;
-use civ_sim::{NewWorld, SCENARIO_MARK, Sim, SimError, persist};
+use civ_sim::{DEFAULT_MAP_SIZE, NewWorld, SCENARIO_MARK, Sim, SimError, persist};
 use commons_persist::{SaveDir, SaveKind};
 
 const DAY: i64 = 1440;
@@ -98,6 +98,43 @@ fn problems(sim: &Sim) -> Vec<String> {
     let habitats = sim.rules().land.habitats.len();
     out.extend(sim.land().problems(sim.map(), habitats, u64::MAX));
     out
+}
+
+/// The Create page offers world seed 1 as one where all three bands have a mill, by the words of the
+/// start's description, for in many worlds no band has one. Made as that page makes it: the river
+/// valley, the default size, bands of the default size, and nobody told where the others camped.
+#[test]
+fn the_seed_the_start_offers_has_a_mill_for_every_band() {
+    let start = content().start(START).expect("the mill town");
+    assert!(
+        start
+            .description
+            .contains("World seed 1 is one where all three groups have one"),
+        "{}",
+        start.description
+    );
+    let sim = Sim::create_for_tests(
+        &NewWorld {
+            name: "Mill town".to_owned(),
+            seed: 1,
+            preset_id: "core:worldgen/river_valley".to_owned(),
+            size_cells: DEFAULT_MAP_SIZE,
+            band_size: 0,
+            neighbours: vec![0, 0],
+            neighbours_known: false,
+            start_id: START.to_owned(),
+            cultures: Vec::new(),
+            regime_id: String::new(),
+        },
+        content(),
+        [7; 16],
+    )
+    .expect("generates");
+    let ready = (0..sim.land().installations.len())
+        .filter(|&i| sim.land().installation_ready(i))
+        .count();
+    let settlements = sim.land().settlements.len();
+    assert_eq!((settlements, ready), (3, 3), "{:?}", sim.told_in_place());
 }
 
 /// On the first minute each band has a mill whose wheel stands and turns at low water, its race

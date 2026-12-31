@@ -2577,7 +2577,9 @@ stores together may come to no more days than the profile's founders bring. The 
 unknown id (E2006), and anything the kernel cannot stand, nobody the start brings can build or work,
 or that is named twice (E3001). What the ground does not allow is not placed, and the chronicle says
 so. The later pack has one, `later:start/mill_town`: three bands who know the water wheel and the
-jointed frame, a mill to each, and grain in place of all but two weeks of their ready food.
+jointed frame, a mill to each, and grain in place of all but two weeks of their ready food. Its description
+says that in many worlds no river has a place for a mill, and names a world seed that has three; a scene
+holds it to that.
 
 ### `culture`
 

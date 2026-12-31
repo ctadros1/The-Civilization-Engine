@@ -174,8 +174,13 @@ test("a labelled scenario fills in its bands and its world says what it is where
     await openDialog(page);
     const start = page.getByLabel("Known techniques");
     const groups = page.getByLabel("Neighbouring groups");
+    const seedBefore = await page.getByLabel("Seed").inputValue();
     await start.selectOption({ label: "Mill town" });
     await expect(page.locator("#nw-start-mark")).toHaveText(mark);
+    // That many worlds have no mill is said, with a seed that has; nothing is typed for the observer.
+    await expect(page.locator("#nw-start-description")).toContainText("In many worlds no river has a place for a mill");
+    await expect(page.locator("#nw-start-description")).toContainText("World seed 1 is one");
+    await expect(page.getByLabel("Seed")).toHaveValue(seedBefore);
     await expect(groups).toHaveValue(/^(\d+), \1$/);
     await expect(page.locator("#nw-cultures select")).toHaveCount(3);
     // Leaving it takes away what it filled in; groups the observer typed are left alone.

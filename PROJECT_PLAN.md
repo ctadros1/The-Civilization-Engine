@@ -15265,8 +15265,8 @@ refused), the wire **1.126**, the content API **257** (256 is other work's).
   viewer; for the batch the chain, Gate C and a paired dashboard. L06's long proof waits for a switch in the host.
 
 **Slice B12, first batch: goods and word between places in skipped time (2026-12-30, on `claude/skipped-links`, from
-`78a771bd`). Written without compiling: nothing was built, and no test, scene or world of it was run.** Off, and nothing
-turns it on. Save **245** (added only; 244 is other work's and refused). No wire number and no content number: no content changed.
+`78a771bd`). Compiled, doubted and mended by a second reader (2026-12-31); no paired reading and no digest against the
+base has been run.** Off, and nothing turns it on. Save **245** (added only; 244 is other work's and refused). No wire number and no content number: no content changed.
 - **What it does, once it is on:** a member of a household whose day is lived at once may go on foot to another place and be home
   the same day: to sit at its hearth, to buy at a seller's door, or to carry a payment owed. It is their own weighed choice, at most one
   a day. Minutes, effort and lost company are paid when it is drawn. The far end is lived after every place's day, by
@@ -15277,10 +15277,15 @@ turns it on. Save **245** (added only; 244 is other work's and refused). No wire
 - **A bound:** with it on, a household holds 48 prices of elsewhere and tells 16 in a meeting.
 - **Scenes** (`civ-sim/tests/journeys.rs`): set and unset, the days are as ever; one place's grain pays for a sickle from the next, and not
   without journeys; a price and a craft are heard of in the next place, and not without; the books balance over a day and over a save
-  between two journeys; the same world whole or spread, 25 days; the bound; a place lived by the minute is visited.
+  between two journeys; the same world whole or spread, 25 days; the bound; a place lived by the minute is visited; the walk's
+  effort and the company found last the day; whoever is away is not met at home where days are spread. All pass, with
+  the `resolution`, `spread_day` and `roundtrip` scenes; clippy is clean. Each rule but the visit to a place by the minute
+  was broken once on purpose, and its scene failed. No scene holds an errand planned by boat or cart before the switch was set.
+- **Shown** is only that: small worlds of two camps, 40 days at most, with kin and wants set by the scene. How often places meet
+  in a world left to itself, and what it does to lives, is not known.
 - **Meets B08** (the making of what is short) in `market.rs`, `plan_errand`: one line more, by which a household whose day
   has journeys weighs the walk alone. Both sides stay.
-- **Owed, in this order:** a compiler; clippy, the crates' tests and the scenes; digests with the switch off against `78a771bd`,
+- **Owed, in this order:** the crates' whole tests; digests with the switch off against `78a771bd`,
   equal but for `meta` and what `dayqueue` says of a day under way; then the paired reading by the rule in §9 (`links_between`, an example);
   then Gate C with it on. **Left of B12:** vehicles, boats and rides; `tell`; grain to a mill in another place; a
   switch in the host.
@@ -21952,7 +21957,7 @@ One line each. Don't re-litigate without a reason written next to the entry.
   12. **Crafts wanted alike are asked for in the order of a draw for each, by household, day and the craft's content id.** *Reason:* a review found content's order choosing which answer to a trouble every household learnt, the fault mended for trying in B06 (15); the key by content id lets a technique be added without moving another's draw.
   13. **Letters for a paid office come after the crafts a household wants, beside one where it could send a second learner, and else only where no craft was to be had.** *Reason:* they came after a craft before too, but only a good bought twice asked for one; now many things do, and each would have put letters off for a year. A household that can send but one learner still sends them for the craft it needs.
   14. **A fee is weighed when the lesson is asked for, and owed whole at midnight, even out of the days of food the household tries to keep.** *Reason:* the day's meals come between, and the teacher has given the hours; at most it eats into those days by one day's lessons, and the next lesson waits.
-- **Goods and word between places in skipped time (2026-12-30; breadth-first slice B12, first batch; `docs/briefs/breadth-first-slices.md`, `docs/briefs/wave-d-prep.md`; [ADR-0032](decisions/0032-resolution-per-settlement.md), amended the same day; branch `claude/skipped-links` from `78a771bd`; nothing was compiled or run):** Decided by Claude under standing owner authority (2026-12-30).
+- **Goods and word between places in skipped time (2026-12-30; breadth-first slice B12, first batch; `docs/briefs/breadth-first-slices.md`, `docs/briefs/wave-d-prep.md`; [ADR-0032](decisions/0032-resolution-per-settlement.md), amended the same day; branch `claude/skipped-links` from `78a771bd`; compiled and its scenes run on 2026-12-31, no reading yet):** Decided by Claude under standing owner authority (2026-12-30).
   1. **No new model, and no number of trips for a pair of places.** A member's own weighed trips are lived as journeys. *Reason:* a rate for each pair would write how often places meet, which is what a world is to show.
   2. **Each trip on foot is wanted as often as the hours of a part of the day would hold it, one at most, and one keyed draw decides.** *Reason:* it is the share the household day gives any other thing that is done once; a trip cannot be done by a fraction.
   3. **One journey a day for a person, and one to buy for a household.** *Reason:* nobody is in two places, and by the minute too one of a household goes at a time.

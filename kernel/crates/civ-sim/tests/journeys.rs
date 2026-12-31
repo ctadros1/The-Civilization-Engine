@@ -19,8 +19,7 @@ use civ_sim::Sim;
 
 use crate::fetch::{Scene, bought_by, contact, good, households_of, plant_reports, scene, world};
 use crate::spread_day::{
-    advance_to, assert_same, assert_same_by_the_days_end, by_household, load, places, residents,
-    save,
+    advance_to, assert_same, assert_same_by_the_days_end, load, places, residents, save,
 };
 
 /// Days a scene waits at most for a trip its people choose for themselves.
@@ -160,13 +159,19 @@ fn assert_sound(sim: &Sim, of: &SavedJourneys) {
     }
 }
 
+/// Off, and set and unset again before a midnight, nobody so much as weighs a journey, in places
+/// whose people would: with it on the same days hold them.
 #[test]
 fn journeys_set_and_unset_before_a_midnight_leave_the_days_as_ever() {
-    let (mut straight, mut undone) = (by_household(false), by_household(false));
+    let [mut straight, mut undone, mut on] = [0; 3].map(|_| kin_in_two_places());
     assert!(!straight.household_journeys(), "off unless set");
+    by_household_from_now(&mut straight, false);
+    by_household_from_now(&mut undone, false);
+    by_household_from_now(&mut on, true);
     for day in 1..=5 {
         undone.set_household_journeys(true);
         undone.set_household_journeys(false);
+        advance_to(&mut on, 1, 12 * 60);
         for sim in [&mut straight, &mut undone] {
             advance_to(sim, 1, 12 * 60);
             assert_eq!(todays(sim), SavedJourneys::default());
@@ -174,6 +179,8 @@ fn journeys_set_and_unset_before_a_midnight_leave_the_days_as_ever() {
         }
         assert_same(&format!("day {day}"), &straight, &undone);
     }
+    let wanted = on.people().journey_counts().wanted;
+    assert!(wanted > 0.0, "on, they are weighed");
 }
 
 /// Lives the scene of the sickles by household for up to [`WAIT`] days, until somebody of the

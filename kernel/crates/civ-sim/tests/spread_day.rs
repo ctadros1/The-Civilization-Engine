@@ -62,7 +62,7 @@ pub(crate) fn places(sim: &Sim) -> Vec<PermanentId> {
 }
 
 /// [`two_settlements`], both lived by household from now on, their days spread or whole.
-pub(crate) fn by_household(spread: bool) -> Sim {
+fn by_household(spread: bool) -> Sim {
     let mut sim = two_settlements();
     sim.set_household_days_spread(spread);
     let all = places(&sim);

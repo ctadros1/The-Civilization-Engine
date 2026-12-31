@@ -14683,7 +14683,8 @@ an election in which more than 50 stand.
 - **What is so now** (§9, "Metal toward a machine"). It buys as much as what it holds of the
   payment beyond its keep will buy, a load at most and from a kilogram up; less only where less is all
   it is short of. What is dug, gathered or burnt for a machine, which was bought by any crumb before,
-  has the same least. Metal for a tool, or for a machine not worth asking toward, is bought as before.
+  has the same least. Metal for a tool alone, or for a machine not worth asking toward, is bought as before;
+  what a tool lacks of a metal also asked for toward a machine is bought with it, by the new rule.
 - **Mended on the way.** As first written the least was set against the *order*, which is cut to what
   the household can pay. One whose flint was all it had to pay with, enough for half a kilogram, had
   therefore ordered less than that, and would have gone to a door for it: the kilogram never held for
@@ -14708,12 +14709,14 @@ an election in which more than 50 stand.
   `33c76caf`), was lived without this rule. A second will be lived with it. Its go and no-go stay as they
   were written before the first, at the top of `kernel/crates/civ-sim/examples/m11_world.rs`. The rule
   changes nothing where no machine is weighed over its life, for then nothing is asked for.
-- **Checks** (`simcheck`): fmt; clippy `-D warnings` (civ-agents and civ-sim, all targets); the lib tests
-  of civ-agents (421); 82 of the 83 scenes of `over_years::`, `market::`, `metal::`, `mending::`,
-  `salvage::` and `trade`. Each of the five new scenes was seen to fail with its rule taken out. **Red, and
-  not by this rule:** `salvage::every_kilogram_of_ash_picked_to_sell_...` ("and sold it") fails alike in a
-  build of `51a48f5f`, which has not this rule; its set-up is mended by `f2e1c297`, which is not on this
-  branch. **Left to a run elsewhere:** every other scene module, digests, the dashboards, the second trial.
+- **Checks** (`simcheck`, on the final code): fmt; clippy `-D warnings` (civ-agents and civ-sim, all
+  targets); the lib tests of civ-agents (421); 84 of the 85 scenes of `over_years::`, `market::`, `metal::`,
+  `mending::`, `salvage::` and `trade` (two of `fetch::` with them). Each of the seven new scenes was seen to
+  fail with its rule taken out, and the two of the second reading before their mends. **Red, and not by this
+  rule:** `salvage::every_kilogram_of_ash_picked_to_sell_...` ("and sold it") fails alike in a
+  build of `51a48f5f`, which has not this rule; `f2e1c297`, which is not on this branch, mends that scene's
+  set-up in the batches; the two were not tried together. **Left to a run elsewhere:** every other scene
+  module, digests, the dashboards, the second trial.
 
 ---
 

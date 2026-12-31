@@ -719,15 +719,14 @@ struct Toward {
     finished: BTreeMap<(PermanentId, usize), i64>,
     /// By household and machine, in any settlement: what it has of one part built.
     begun: BTreeMap<(PermanentId, usize), Begun>,
-    /// By household and good: what it had made of the makings when the month began.
+    /// By household and good: what it had made of the machines and their makings when the month
+    /// began.
     made: BTreeMap<(PermanentId, usize), f64>,
 }
 
 /// A machine part built, as last seen.
 struct Begun {
     amount: f64,
-    /// How much of it stood when the month began.
-    at_month: f64,
     people: Vec<PermanentId>,
     settlement: Option<PermanentId>,
 }
@@ -831,12 +830,10 @@ impl Toward {
             for &(t, _) in &self.machines {
                 let amount = h.stores.get(t).copied().unwrap_or(0.0);
                 if amount > 0.0 {
-                    let was = self.begun.get(&(h.id, t));
                     now.insert(
                         (h.id, t),
                         Begun {
                             amount,
-                            at_month: was.map_or(0.0, |w| w.at_month),
                             people: h.members.clone(),
                             settlement: h.settlement,
                         },
@@ -904,17 +901,17 @@ impl Toward {
             }
             builders.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
             for (held, h, keeps) in builders.into_iter().take(MOST_BUILDERS) {
-                let was = self.begun.get(&(h, *t)).map_or(0.0, |b| b.at_month);
-                let words = self.builder_words(sim, (h, *t), (held, was), parts, &keeps);
+                let words = self.builder_words(sim, (h, *t), held, parts, &keeps);
                 say(format!("    {words}"));
             }
         }
-        for b in self.begun.values_mut() {
-            b.at_month = b.amount;
-        }
         self.made.clear();
         for (_, h) in sim.people().households.iter() {
-            for &g in &self.makings {
+            for &g in self
+                .makings
+                .iter()
+                .chain(self.machines.iter().map(|(t, _)| t))
+            {
                 let kg = h.flows.get(Flow::Made, g);
                 if kg > 0.0 {
                     self.made.insert((h.id, g), kg);
@@ -923,13 +920,12 @@ impl Toward {
         }
     }
 
-    /// Household `h`, which has `held` of machine `t`, `was` of it when the month began, and would
-    /// keep `keeps` of each good, in words.
+    /// Household `h`, which has `held` of machine `t` and would keep `keeps` of each good, in words.
     fn builder_words(
         &self,
         sim: &mut Sim,
         (h, t): (PermanentId, usize),
-        (held, was): (f64, f64),
+        held: f64,
         parts: &[usize],
         keeps: &[f64],
     ) -> String {
@@ -951,11 +947,11 @@ impl Toward {
             .filter(|&&g| of(x, g) >= 0.05)
             .map(|&g| format!("{} {:.1}", name(g), of(x, g)))
             .collect();
+        let made_of =
+            |g: usize| x.flows.get(Flow::Made, g) - self.made.get(&(h, g)).copied().unwrap_or(0.0);
         let made: Vec<String> = (self.makings.iter())
             .filter_map(|&g| {
-                let now = x.flows.get(Flow::Made, g);
-                let was = self.made.get(&(h, g)).copied().unwrap_or(0.0);
-                let kg = now - was;
+                let kg = made_of(g);
                 (kg >= 0.01).then(|| format!("{} {kg:.2}", name(g)))
             })
             .collect();
@@ -989,8 +985,8 @@ impl Toward {
             .collect();
         format!(
             "{} {}: household {h}, {} people, {know} knowing the craft, {}, {}, falls of its own: \
-             {}; {held:.4} built ({:+.4} this \
-             month); holds {}; made this month: {}; wants yet: {}; one would save {:.0} h a year for \
+             {}; {held:.4} built ({:.4} of it by \
+             them this month); holds {}; made this month: {}; wants yet: {}; one would save {:.0} h a year for \
              {:.0} years, {:.0} h in all, times {:.2} for its food, and take {}",
             name(t),
             x.settlement
@@ -1003,7 +999,7 @@ impl Toward {
             },
             if lamp { "a lamp" } else { "no lamp" },
             or_nothing(&falls),
-            held - was,
+            made_of(t),
             or_nothing(&held_of),
             or_nothing(&made),
             or_nothing(&wanting),

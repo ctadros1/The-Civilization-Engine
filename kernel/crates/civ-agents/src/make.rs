@@ -793,11 +793,14 @@ pub fn open_fires(
     today: i64,
     (stores, flows): (&mut Vec<f64>, &mut Flows),
 ) {
+    if stores.len() < goods.len() {
+        stores.resize(goods.len(), 0.0);
+    }
     for b in fires {
         let Some(r) = recipes.get(b.recipe) else {
             continue;
         };
-        let mut made = vec![0.0; stores.len()];
+        let mut made = vec![0.0; goods.len()];
         give(r, &mut made, goods, b.units, b.quality);
         for (g, kg) in made.into_iter().enumerate() {
             flows.add(Flow::Made, g, kg);

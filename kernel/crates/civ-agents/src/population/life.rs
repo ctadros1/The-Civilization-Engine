@@ -982,7 +982,6 @@ impl Population {
                 u.ended = Some(now);
             }
         }
-        self.open_fires_on_leaving(ctx, household);
         self.settle_household(ctx, household);
         if let Some(mut gone) = self.take_household(household) {
             self.homes_moved += 1;

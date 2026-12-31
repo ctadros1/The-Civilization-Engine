@@ -1581,15 +1581,20 @@ impl Population {
         let (owner, founder, settlement, line) = (f.owner, f.founder, f.settlement, f.lines[0]);
         self.settle_firm(ctx, id);
         let keep = params.firm.book_entries;
-        // Its fires burn on for its owners; with nobody left to keep them, what they have made is
-        // left behind with the rest.
+        // Its fires burn on for its owners where they live by it. Owners who live elsewhere are
+        // brought what those burnt out made, with the rest; with nobody left to keep it, that is
+        // left behind too.
         let fires = self
             .firm_mut(id)
             .map(|f| std::mem::take(&mut f.batches))
             .unwrap_or_default();
-        if let Some(x) = self.household_mut(owner) {
+        if let Some(x) = self
+            .household_mut(owner)
+            .filter(|x| x.settlement == settlement)
+        {
             x.batches.extend(fires);
         } else if let Some(f) = self.firm_mut(id) {
+            let before = f.stores.clone();
             make::open_fires(
                 &fires,
                 &ctx.catalog.recipes,
@@ -1597,6 +1602,22 @@ impl Population {
                 now.day_index(),
                 (&mut f.stores, &mut f.flows),
             );
+            for (g, kg) in f.stores.iter().enumerate() {
+                let made = kg - before.get(g).copied().unwrap_or(0.0);
+                if made > 0.0 {
+                    f.books.record(
+                        Entry {
+                            at: now,
+                            kind: BookKind::Made,
+                            good: g as u16,
+                            amount: made as f32,
+                            other: None,
+                        },
+                        0.0,
+                        keep,
+                    );
+                }
+            }
         }
         if self.household(owner).is_some() {
             let legs: Vec<Leg> = self

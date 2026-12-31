@@ -215,9 +215,9 @@ fn good(id: &str) -> usize {
     content().catalog.good_index(&id).expect("a good")
 }
 
-/// Puts two smelts in household `hh`'s name, eight units of bloom one and three the other: the
-/// first burnt out today, the second still burning.
-fn two_smelts(sim: &mut Sim, hh: PermanentId) {
+/// Two smelts, eight units of bloom one and three the other: the first burnt out today, the second
+/// still burning.
+fn smelts(sim: &Sim) -> Vec<civ_agents::person::Batch> {
     let bloom = good("iron_bloom");
     let recipes = &content().catalog.recipes;
     let smelt = recipes
@@ -225,13 +225,19 @@ fn two_smelts(sim: &mut Sim, hh: PermanentId) {
         .position(|r| r.outputs.iter().any(|o| o.0 == bloom) && r.elapsed_days > 0.0)
         .expect("a smelt");
     let today = sim.now().day_index();
-    let fires =
-        [(8.0, today), (3.0, today + 1)].map(|(units, ends_day)| civ_agents::person::Batch {
+    [(8.0, today), (3.0, today + 1)]
+        .map(|(units, ends_day)| civ_agents::person::Batch {
             recipe: smelt,
             units,
             quality: 1.0,
             ends_day,
-        });
+        })
+        .to_vec()
+}
+
+/// Puts [`smelts`] and .418 of a dynamo in household `hh`'s name.
+fn two_smelts(sim: &mut Sim, hh: PermanentId) {
+    let fires = smelts(sim);
     let x = sim
         .people_mut_for_tests()
         .households
@@ -239,7 +245,7 @@ fn two_smelts(sim: &mut Sim, hh: PermanentId) {
         .map(|(_, x)| x)
         .find(|x| x.id == hh)
         .expect("a household");
-    x.batches = fires.to_vec();
+    x.batches = fires;
     x.stores[good("dynamo")] = 0.418;
 }
 
@@ -255,7 +261,7 @@ fn booked(sim: &Sim, g: usize) -> [f64; 3] {
     use civ_agents::person::Flow;
     let flows = sim.people().flows();
     [
-        sim.people().goods_held()[g],
+        sim.people().goods_held().get(g).copied().unwrap_or(0.0),
         flows.get(Flow::Made, g),
         flows.get(Flow::Abandoned, g),
     ]
@@ -317,5 +323,97 @@ fn a_household_taken_in_brings_what_it_has_begun() {
         };
         assert_eq!(fires.len(), left, "far {far}");
         rose(was, booked(&sim, bloom), more);
+    }
+}
+
+/// With nobody of its own left to take it in, a household's fires are booked as the rest it held
+/// is: what they have made is gone with it, and what one still burning would have made is left.
+#[test]
+fn the_fires_of_a_household_that_dies_out_are_booked() {
+    use civ_agents::person::Flow;
+    let mut sim = village(3);
+    let bloom = good("iron_bloom");
+    let last = homes(&sim).last().expect("a household").0;
+    let members = |sim: &Sim, h| sim.people().household(h).map(|x| x.members.clone());
+    for (h, _) in homes(&sim) {
+        if h != last {
+            for p in members(&sim, h).unwrap_or_default() {
+                sim.die_for_tests(p);
+            }
+        }
+    }
+    two_smelts(&mut sim, last);
+    let was = booked(&sim, bloom);
+    let gone = sim.people().flows().get(Flow::Departed, bloom);
+    let (held, flows) = (sim.people().goods_held(), sim.people().flows());
+    for p in members(&sim, last).expect("the last") {
+        sim.die_for_tests(p);
+    }
+    let pop = sim.people();
+    assert!(pop.household(last).is_none());
+    rose(was, booked(&sim, bloom), [-was[0], 11.0, 3.0]);
+    let gone = pop.flows().get(Flow::Departed, bloom) - gone;
+    assert!((gone - 8.0 - was[0]).abs() < 1e-9, "{gone}");
+    let gaps = civ_agents::population::unaccounted(
+        held.len(),
+        (&held, &flows),
+        (&pop.goods_held(), &pop.flows()),
+    );
+    assert!(gaps.is_empty(), "unaccounted for: {gaps:?}");
+}
+
+/// A workshop that closes: its fires burn on for its owners who live by it, owners who live
+/// elsewhere are brought what they have made, and with no owner left that is left behind.
+#[test]
+fn the_fires_of_a_workshop_that_closes_are_its_owners() {
+    use civ_agents::firm::{BookKind, Exit};
+    use civ_agents::person::Flow;
+    let bloom = good("iron_bloom");
+    for case in ["by it", "elsewhere", "gone"] {
+        let mut sim = villages(3, &[30]);
+        let list = homes(&sim);
+        let (maker, at) = list[0];
+        let who = sim.people().household(maker).expect("it").members[0];
+        let firm = sim
+            .with_ctx_for_tests(|pop, ctx| pop.found_firm_for_tests(ctx, maker, who, bloom))
+            .expect("a works");
+        let owner = match case {
+            "by it" => maker,
+            "elsewhere" => list.iter().find(|h| h.1 != at).expect("others").0,
+            _ => PermanentId::from_raw(u64::MAX >> 1).expect("nobody"),
+        };
+        let fires = smelts(&sim);
+        let pop = sim.people_mut_for_tests();
+        let f = pop.firms.iter_mut().find(|f| f.id == firm).expect("firm");
+        f.owner = owner;
+        f.batches = fires;
+        let was = booked(&sim, bloom);
+        let gone = sim.people().flows().get(Flow::Departed, bloom);
+        sim.with_ctx_for_tests(|pop, ctx| pop.close_firm_for_tests(ctx, firm, Exit::Idle));
+        let f = sim.people().firm(firm).expect("its record");
+        assert!(f.batches.is_empty(), "{case}");
+        let entered = f.books.entries.iter();
+        let made: f32 = entered
+            .filter(|e| e.kind == BookKind::Made && usize::from(e.good) == bloom)
+            .map(|e| e.amount)
+            .sum();
+        let gone = sim.people().flows().get(Flow::Departed, bloom) - gone;
+        let (left, more, lost) = match case {
+            "by it" => (2, [0.0; 3], 0.0),
+            "elsewhere" => (0, [8.0, 11.0, 3.0], 0.0),
+            _ => (0, [0.0, 11.0, 3.0], 8.0),
+        };
+        if case != "gone" {
+            let (held, fires) = stores(&sim, owner);
+            assert_eq!(fires.len(), left, "{case}");
+            assert!(
+                (held[bloom] - more[0]).abs() < 1e-9,
+                "{case}: {}",
+                held[bloom]
+            );
+        }
+        rose(was, booked(&sim, bloom), more);
+        assert!((gone - lost).abs() < 1e-9, "{case}: {gone} gone");
+        assert_eq!(f64::from(made), more[0] + lost, "{case}: its books");
     }
 }

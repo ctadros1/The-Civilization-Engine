@@ -1334,6 +1334,53 @@ fn a_household_leaving_walks_to_the_exit_and_is_booked_there() {
     );
 }
 
+/// What a household's fires have made is weighed with the rest when it gives up: it takes no more of
+/// it than it can carry, and leaves the rest and what still burns, all booked.
+#[test]
+fn a_household_giving_up_takes_of_what_its_fires_made_what_it_can_carry() {
+    use civ_agents::person::{Batch, Flow};
+    let (mut sim, household, _, _) = leaving_scene();
+    sim.advance_minutes(20).expect("lives");
+    assert!(sim.people().moves.contains_key(&household));
+    let catalog = &sim.rules().catalog;
+    let bloom = catalog.good_index("core:good/iron_bloom").expect("bloom");
+    let smelt = catalog
+        .recipes
+        .iter()
+        .position(|r| r.outputs.iter().any(|o| o.0 == bloom) && r.elapsed_days > 0.0)
+        .expect("a smelt");
+    let today = sim.now().day_index();
+    let fires = [(800.0, today), (3.0, today + 2)].map(|(units, ends_day)| Batch {
+        recipe: smelt,
+        units,
+        quality: 1.0,
+        ends_day,
+    });
+    for (_, x) in sim.people_mut_for_tests().households.iter_mut() {
+        if x.id == household {
+            x.batches = fires.to_vec();
+        }
+    }
+    let (held, was) = (sim.people().goods_held(), sim.people().flows());
+    to_minute(&mut sim, 23 * 60);
+    let pop = sim.people();
+    assert!(pop.household(household).is_none());
+    let more = |kind| pop.flows().get(kind, bloom) - was.get(kind, bloom);
+    assert_eq!(more(Flow::Made), 803.0);
+    let (left, taken) = (more(Flow::Abandoned), more(Flow::Departed));
+    assert!(taken < 400.0, "{taken} kg of it carried off");
+    assert!(
+        (left + taken - 803.0 - held[bloom]).abs() < 1e-6,
+        "{left} left"
+    );
+    let gaps = civ_agents::population::unaccounted(
+        held.len(),
+        (&held, &was),
+        (&pop.goods_held(), &pop.flows()),
+    );
+    assert!(gaps.is_empty(), "unaccounted for: {gaps:?}");
+}
+
 /// Saves `sim`, loads it, and checks every section of the loaded world is the same, and that the
 /// two go on alike for `minutes`.
 fn saves_and_goes_on_alike(sim: &mut Sim, minutes: i64) {

@@ -21987,3 +21987,23 @@ One line each. Don't re-litigate without a reason written next to the entry.
   *Cost, by reading and not measured:* each journey looks through the buildings of the whole world for new ones in sight of the far door (`note_sights`), as every such trip by the minute does, and may search for a route of its own. It is after every household's day and once a journey, never once a household; line 8 of the rule reads it.
 
   *Later:* vehicles, boats and rides on journeys; `tell`, which the press and the radio wait for; grain to a mill in another place; a switch in the host and in the observer; a line on a person's page saying where they have been.
+
+  **READ (homelab run 52879934871, 2026-12-31; `55f9dd71` against `78a771bd`): the slice may land with its switch off, and THE SWITCH STAYS OFF: one line of the rule cannot be read.**
+  - *Digests, switch off:* the village by the minute, the ten bands and the household day are equal but for `meta`.
+  - *Checks:* clippy clean; 444 `civ-agents` and all other library tests green; 56 scenes of the slice green; 245 of 247 scenes near it, the two red (`settlements::`, families fleeing hunger) being the base's own, mended on `claude/hunger-moves`.
+  - *The reading, ten worlds, 120 days, each four ways:*
+
+  | Line | Read | |
+  |---|---|---|
+  | 1. Nobody goes without journeys | 0 trips | holds |
+  | 2. The books balance | 0 days out | holds |
+  | 3. Prices held | 48 at most | holds |
+  | 4. Those who set out come there | 136 of 136 | holds |
+  | 5. A journey takes what it was charged | 1.00 | holds |
+  | 6. Visits against by the minute | 1.03 (.186 against .182 and .178 in a thousand days of a life) | holds |
+  | 7. Purchases against by the minute | 1 and 1 by the minute, none by journeys | **unread: 30 are wanted** |
+  | 8. Cost of a day | 1.06 times | holds |
+
+  - *Decided by Claude under standing owner authority (2026-12-31):* it joins a batch with the switch off, and Gate C with it on is not run yet. *Reason:* the rule says that a line which cannot be read keeps it off.
+  - *What line 7 needs.* Young bands hardly trade between places: 2 purchases in 1,200 world-days by the minute, so some thirty times as many days would be wanted. Longer worlds of this kind are not the way. Read it again on worlds that have a reason to trade (the mill town start, or a start with one place short of what the other makes), with the same line and no other number.
+  - *Seen, judged by no line:* households hold word of elsewhere a little over half as often with journeys as by the minute (15,560 reports against 27,986 and 27,921). Whether the bound of 48 does it or that a visit talks once is not known; to be looked at before the switch is proposed.

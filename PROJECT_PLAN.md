@@ -15002,7 +15002,7 @@ siting and its words (steps 3 and 4) are **not** built.
   52825392835). World 5, lived by household on 1f97108d, said "bank 929 has invalid geometry, links or earth
   accounting" at every year's end from the thirteenth to the fiftieth. The check is the kernel's own, so the fault is
   too, and any world with a flood bank may meet it; it is not of living by household, though it was seen there. **What
-  it costs:** loading runs the same check, so from the day it fails *no save of that world loads*, autosaves
+  it costs:** loading runs the same check, so while it fails *no save of that world loads*, autosaves
   included, though each is written without a word. Two causes were found by reading, and each was shown by working
   the same sums outside the engine; which of them met bank 929 is not known until the run below:
   - *The ground a bank reserves can leave its foot out.* `BankSegment::envelope` rounds to centimetres, and a foot on a
@@ -15011,8 +15011,11 @@ siting and its words (steps 3 and 4) are **not** built.
     is begun and refuses all earth: it stays at nothing, its people go on being called to it and lose the hours, and
     its polity, which builds one bank at a time, never builds another. It keeps out no water it was built for.
   - *Earth in the bank that no pit gave.* Each visit's earth was rounded into the pit's 32-bit total. Over the
-    thousands of visits of a bank of some 400 m³ or more the roundings pass the litre the check forgives; a bank of
-    150 m³ seldom gets there. The ground lost and gained the right earth; only the record is short, and that is enough to stop a load.
+    thousands of visits of a large bank the roundings can pass the litre the check forgives: with working hours that
+    vary, seldom under 500 m³ and mostly over 1,700; with every visit alike, from some 300. **While the bank is being
+    laid the shortage comes and goes**, so its first failing day may be years before the first failing year's end; once
+    built it stays as it is until mended. The ground lost and gained the right earth; only the record is short, and
+    that is enough to stop a load.
   - *Read and not found able to break it:* wear and washed soil (held to what is there), seepage (0 to 1), settling,
     mending's own sums, two banks of one pit, a pit another digger digs, a bank removed (none ever is), a share done
     against the earth laid (sound to 16,000 m³, twice the largest design), saved numbers (kept in 64 bits).
@@ -15020,11 +15023,15 @@ siting and its words (steps 3 and 4) are **not** built.
     is set to what its bank took, when they stand a rounding apart and no more. Three scenes in `banks.rs`. No other
     bank's ground changes. A world saved with bank 929's fault still will not load, and a site already proposed with
     ground too small keeps it. The check now says which condition failed and by what numbers; it forgives no more.
-  - *To read:* `bank_watch` (civ-sim's examples) lives world 5 as that run did and looks every midnight. **The rule,
-    written before the run:** the world is that one if it holds 92 people at year 10 and bank 929 fails in year 13;
-    the cause is the condition the check then names, and if it names neither of these two the fault stays open; the
-    mend may go in if no bank fails in fifty years of worlds 1 to 5, each last save loads, its scenes pass with it
-    and fail without it. The fault is closed only then.
+  - *To read:* `bank_watch` (civ-sim's examples) lives world 5 as that run did and looks every midnight
+    to the first failure, then every year's end to the first that fails. **The rule, written before the run:** the
+    world is that one if it holds 92 people at year 10 and the first year's end with a failed bank is the
+    thirteenth's, and names bank 929 (first written as "bank 929 fails in year 13", which would have refused the very
+    same world, had the shortage come and gone before; changed before any run); the cause is the condition the check
+    names, at the first failing midnight and at that year's end, and if either names another than these two the fault
+    stays open; the mend may go in if no bank fails at any midnight in fifty years of worlds 1 to 5, some bank is
+    built in them, each last save loads, its scenes pass with it and those two fail without it and no other. The
+    fault is closed only then.
 - **Pots of the first year, read not run** (the log of 52759311277 and older ones). About four pots a head answer
   food really held: founders bring some 380 kg each and nothing to keep it in. No fault that multiplies the want was
   found, and a village without sacks goes on replacing its pots. That sacks take the pots' place later is likely, and

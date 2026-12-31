@@ -2,7 +2,10 @@
 //! banks every midnight with the land's own check (plan §7, "A bank that failed its own check"). At
 //! the first midnight a bank fails it, the bank, its earthwork and its pit are printed as they stood
 //! the midnight before and as they stand, with the hours given to it and what the chronicle told of
-//! that day, and the world is saved and loaded once, to see whether the save can be. It ends there.
+//! that day, and the world is saved and loaded once, to see whether the save can be. Earth no pit
+//! gave can come and go again while a bank is laid, and the dashboard looked only at years' ends: so
+//! the world is lived on to the first year's end at which a bank fails, which is what a dashboard
+//! would have told, and it ends there.
 //!
 //! ```sh
 //! cargo run --release -p civ-sim --example bank_watch -- <seed> <years> <saves folder>
@@ -192,6 +195,7 @@ fn watch(seed: u64, years: i64, saves: &Path) -> Result<bool, String> {
         sim.people().living()
     );
     let mut before = banks_of(&sim);
+    let mut failed = false;
     for day in 1..=years * (MINUTES_PER_YEAR / MINUTES_PER_DAY) {
         let told = sim.people().chronicle.len();
         sim.advance_minutes(MINUTES_PER_DAY)
@@ -214,14 +218,20 @@ fn watch(seed: u64, years: i64, saves: &Path) -> Result<bool, String> {
                 println!("BUILT bank {}, {when}: {}", s.bank.work, words(s));
             }
         }
-        let wrong = faults(&sim);
-        if let Some(first) = wrong.first() {
+        let year_ends = lived % MINUTES_PER_YEAR == 0;
+        // After the first failure only the years' ends are looked at, as the dashboard did.
+        let wrong = if failed && !year_ends {
+            Vec::new()
+        } else {
+            faults(&sim)
+        };
+        let named = |s: &Seen| {
+            let name = format!("bank {} ", s.bank.work);
+            wrong.iter().any(|w| w.starts_with(&name))
+        };
+        if let (false, Some(first)) = (failed, wrong.first()) {
             println!("FAILED {when}: {} faults, first: {first}", wrong.len());
-            for s in &after {
-                let name = format!("bank {} ", s.bank.work);
-                if !wrong.iter().any(|w| w.starts_with(&name)) {
-                    continue;
-                }
+            for s in after.iter().filter(|s| named(s)) {
                 let was = before.iter().find(|x| x.bank.work == s.bank.work);
                 println!(
                     "BEFORE bank {}: {}",
@@ -248,9 +258,9 @@ fn watch(seed: u64, years: i64, saves: &Path) -> Result<bool, String> {
                 }
             }
             println!("{}", save_and_load(&mut sim, saves, &content)?);
-            return Ok(false);
+            failed = true;
         }
-        if lived % MINUTES_PER_YEAR == 0 {
+        if year_ends {
             println!(
                 "YEAR {year}: {} people, {} banks, {} built, {} breached",
                 sim.people().living(),
@@ -261,11 +271,25 @@ fn watch(seed: u64, years: i64, saves: &Path) -> Result<bool, String> {
                     .count(),
                 after.iter().filter(|s| s.bank.breached).count()
             );
+            if let Some(first) = wrong.first() {
+                println!(
+                    "END OF YEAR {year} FAILED: {} faults, first: {first}",
+                    wrong.len()
+                );
+                for s in after.iter().filter(|s| named(s)) {
+                    println!("THEN bank {}: {}", s.bank.work, words(s));
+                }
+                return Ok(false);
+            }
         }
         before = after;
     }
     for s in &before {
         println!("AT THE END bank {}: {}", s.bank.work, words(s));
+    }
+    if failed {
+        println!("NO YEAR'S END FAILED in {years} years, though a midnight did");
+        return Ok(false);
     }
     println!("NO BANK FAILED in {years} years");
     println!("{}", save_and_load(&mut sim, saves, &content)?);

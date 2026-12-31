@@ -1466,9 +1466,11 @@ impl Population {
             let mut heavy = Vec::new();
             let mut too_heavy = Vec::new();
             for &(p, value_h) in &accepts {
-                if p == g || one_go.len() == MAX_PAYMENTS {
+                if p == g {
                     continue;
                 }
+                // With every place taken, only the terms the places leave out are still counted.
+                let full = one_go.len() == MAX_PAYMENTS;
                 let price = ask / value_h;
                 // A tool is paid whole or worn, not in splinters: at least half a tool.
                 if goods[p].tool.is_some() && price * unit < MIN_OFFER_TOOL {
@@ -1483,10 +1485,12 @@ impl Population {
                 };
                 let weight = price * unit * self.unit_kg(ctx, p, None);
                 if weight <= carry {
-                    one_go.push(row);
+                    if !full {
+                        one_go.push(row);
+                    }
                 } else if by_the_load || (whole(g) && loads_of(weight, carry) <= MOST_LOADS) {
                     heavy.push((loads_of(weight, carry), row));
-                } else {
+                } else if !full {
                     too_heavy.push(p);
                 }
             }

@@ -362,6 +362,20 @@ fn full() -> &'static ContentRegistry {
     })
 }
 
+/// Household `h` has more than twice every tool it keeps, so it takes none in payment. One that
+/// takes four kinds has terms in them alone: no tool has a weight, so a garment for twenty sickles
+/// goes in one load, and the four places are full before any grain (plan §7, "A payment is carried,
+/// not refused").
+fn well_found(sim: &mut Sim, h: PermanentId) {
+    let goods = &content().catalog.goods;
+    let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, h));
+    let tools: Vec<(usize, f64)> = (0..goods.len())
+        .filter(|&g| goods[g].tool.is_some() && goods[g].id != GARMENT && keep[g] > 0.0)
+        .map(|g| (g, 2.0 * keep[g] + 1.0))
+        .collect();
+    set(sim, h, &tools);
+}
+
 /// A weaver's garments at full hours, and a neighbour with grain for them.
 struct Shop {
     sim: Sim,
@@ -393,12 +407,18 @@ fn a_garment_for_grain() -> Shop {
     set(&mut sim, seller, &[(garment, GARMENTS)]);
     feed(&mut sim, seller, 30.0);
     feed(&mut sim, buyer, 800.0);
+    well_found(&mut sim, seller);
     let rows =
         sim.with_ctx_for_tests(|pop, ctx| pop.terms_for_tests(ctx, seller, &[(garment, 5.0)]));
     let row = *rows
         .iter()
         .find(|o| usize::from(o.payment) == grain)
-        .unwrap_or_else(|| panic!("no terms for grain: {rows:?}"));
+        .unwrap_or_else(|| {
+            let takes = sim.with_ctx_for_tests(|pop, ctx| pop.takes_for_tests(ctx, seller));
+            let goods = &content().catalog.goods;
+            let named: Vec<_> = takes.iter().map(|t| (&goods[t.0].id, t.1)).collect();
+            panic!("no terms for grain: {rows:?} of {named:?}")
+        });
     let carry = sim.rules().people.household.carry_kg;
     let loads = loads_for(f64::from(row.price), carry);
     assert!(loads > 1, "{} kg of grain for a garment", row.price);
@@ -470,26 +490,24 @@ fn a_family_buys_a_garment_for_more_grain_than_one_person_carries() {
                 .iter()
                 .position(|a| a.behavior == Behavior::Trade)
                 .expect("trading");
-            (0..90).any(|_| {
-                sim.advance_to_midnight().expect("advances");
-                put_up(&mut sim, seller, row);
-                (0..24 * 6 - 1).any(|_| {
-                    sim.advance_minutes(10).expect("advances");
-                    let mut out = 0;
-                    for (_, p) in sim.people().people.iter() {
-                        if p.household == buyer
-                            && usize::from(p.act.def) == trade
-                            && p.act.target == Target::Household(seller)
-                        {
-                            walked.insert(loads_carried(&p.act.steps));
-                            let to_come = &p.act.steps[usize::from(p.act.step)..];
-                            out +=
-                                u32::from(to_come.iter().any(|s| matches!(s, Step::Work { .. })));
-                        }
+            (0..90 * MINUTES_PER_DAY).any(|_| {
+                sim.advance_minutes(1).expect("advances");
+                if sim.now().minutes() % i64::from(MINUTES_PER_DAY) == 0 {
+                    put_up(&mut sim, seller, row);
+                }
+                let mut out = 0;
+                for (_, p) in sim.people().people.iter() {
+                    if p.household == buyer
+                        && usize::from(p.act.def) == trade
+                        && p.act.target == Target::Household(seller)
+                    {
+                        walked.insert(loads_carried(&p.act.steps));
+                        let to_come = &p.act.steps[usize::from(p.act.step)..];
+                        out += u32::from(to_come.iter().any(|s| matches!(s, Step::Work { .. })));
                     }
-                    assert!(out <= 1, "{out} of them carry the same payment at once");
-                    held(&sim, buyer, garment) > 0.0
-                })
+                }
+                assert!(out <= 1, "{out} of them carry the same payment at once");
+                held(&sim, buyer, garment) > 0.0
             })
         };
         assert!(bought, "nothing bought, by household: {resolved}");
@@ -510,6 +528,55 @@ fn a_family_buys_a_garment_for_more_grain_than_one_person_carries() {
         let gave = costs[grain].expect("a cost") * paid;
         let most = worth * f64::from(trade.units);
         assert!(gave > 0.0 && gave <= 1.05 * most, "{gave} h for {most} h");
+    }
+}
+
+/// One of a household carries such a payment at a time: while one is on the way with it, nobody
+/// else of theirs sets out with the same loads, though within two days one does where nobody is.
+#[test]
+fn no_two_of_a_household_carry_the_same_payment_at_once() {
+    for on_the_way in [false, true] {
+        let Shop {
+            mut sim,
+            buyer,
+            grown,
+            seller,
+            loads,
+            ..
+        } = a_garment_for_grain();
+        assert!(grown.len() > 1, "{} grown", grown.len());
+        let activities = &sim.rules().catalog.activities;
+        let trade = activities
+            .iter()
+            .position(|a| a.behavior == Behavior::Trade)
+            .expect("trading");
+        if on_the_way {
+            // Held at the first of its walks: what was planned for them is of an older version.
+            let door = |h: PermanentId| sim.people().household(h).expect("them").home;
+            let there = Step::Walk { to: door(seller) };
+            let back = Step::Walk { to: door(buyer) };
+            let mut steps = [there, back].repeat(loads as usize - 1);
+            steps.extend([there, Step::Work { minutes: 30 }, back]);
+            for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
+                if p.id == grown[0] {
+                    p.act.def = trade as u16;
+                    p.act.target = Target::Household(seller);
+                    p.act.steps = steps.clone();
+                    p.act.step = 0;
+                    p.act.version = p.act.version.wrapping_add(1);
+                }
+            }
+        }
+        let others = &grown[usize::from(on_the_way)..];
+        let sets_out = (0..2 * MINUTES_PER_DAY).any(|_| {
+            sim.advance_minutes(1).expect("advances");
+            sim.people().people.iter().any(|(_, p)| {
+                others.contains(&p.id)
+                    && usize::from(p.act.def) == trade
+                    && loads_carried(&p.act.steps) > 1
+            })
+        });
+        assert_eq!(sets_out, !on_the_way);
     }
 }
 
@@ -597,6 +664,14 @@ fn a_seller_short_of_much_posts_every_term_of_one_load_it_did_before() {
     let short = ["firewood", "clay", "timber"].map(|x| (core(x), 0.0));
     set(&mut sim, h, &short);
     feed(&mut sim, h, 5.0);
+    // Tools are taken too, in one load whatever they weigh: a quern and a spear, but wanted less
+    // than the wood and the food, as they have a little more than they keep of them, and no other,
+    // as they have more than twice that.
+    well_found(&mut sim, h);
+    let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, h));
+    let some = ["quern", "spear"].map(|x| (core(x), 1.25 * keep[core(x)]));
+    assert!(some.iter().all(|x| x.1 > 0.0));
+    set(&mut sim, h, &some);
     let wares = [good(GARMENT), good(BLANKET), core("sickle"), core("axe")];
     let offered = wares.map(|g| (g, 3.0));
     let (takes, rows) = sim.with_ctx_for_tests(|pop, ctx| {
@@ -617,7 +692,7 @@ fn a_seller_short_of_much_posts_every_term_of_one_load_it_did_before() {
             loads_for(price, carry)
         }
     };
-    let mut heavier = 0;
+    let (mut heavier, mut behind) = (0, 0);
     for g in wares {
         let of_it: Vec<&Offer> = rows.iter().filter(|o| usize::from(o.good) == g).collect();
         let ask = f64::from(of_it.first().expect("terms").ask_h);
@@ -637,10 +712,42 @@ fn a_seller_short_of_much_posts_every_term_of_one_load_it_did_before() {
         let light: Vec<usize> = now.iter().filter(|x| x.1 == 1).map(|x| x.0).collect();
         assert_eq!(light, before, "{}: {now:?}", goods[g].id);
         assert!(now.is_sorted_by_key(|x| x.1), "{now:?}");
+        // What they would have first of all is a heavier one, and comes after for its weight.
+        let first = takes.iter().find(|t| t.0 != g).expect("something");
+        behind += u32::from(!light.is_empty() && loads(first.0, ask / first.1) > 1);
         let could = takes.iter().filter(|t| t.0 != g);
         heavier += could.filter(|t| loads(t.0, ask / t.1) > 1).count();
     }
     assert!(heavier > 0, "nothing it takes is heavier than a load");
+    assert!(
+        behind > 0,
+        "nothing heavy would have come before a light one"
+    );
+}
+
+/// A weaver short of food who has no more tools than they keep offers a garment for tools alone,
+/// however many: they go in one load, as no tool has a weight, and take every place. The count says
+/// that terms for grain were left out for want of a place, and that none were refused for weight.
+#[test]
+fn terms_for_grain_that_tools_leave_no_place_for_are_counted() {
+    let (garment, grain) = (good(GARMENT), good("core:good/grain"));
+    let mut sim = world(full(), 3, 30);
+    let (h, grown) = a_household(&sim);
+    teach(&mut sim, &grown, &CRAFTS);
+    set(&mut sim, h, &[(garment, GARMENTS)]);
+    feed(&mut sim, h, 30.0);
+    sim.people_mut_for_tests().terms_weighed = Default::default();
+    sim.with_ctx_for_tests(|pop, ctx| pop.review_offers_for_tests(ctx, h));
+    let hh = sim.people().household(h).expect("them");
+    let of_it = |o: &&Offer| usize::from(o.good) == garment;
+    let rows: Vec<&Offer> = hh.offers.iter().filter(of_it).collect();
+    let goods = &content().catalog.goods;
+    let tool = |o: &&Offer| goods[usize::from(o.payment)].tool.is_some();
+    assert!(rows.len() == 4 && rows.iter().all(tool), "{rows:?}");
+    let key = (garment as u16, grain as u16);
+    let count = &sim.people().terms_weighed;
+    assert_eq!(count.no_place.get(&key), Some(&1));
+    assert_eq!(count.refused.get(&key), None);
 }
 
 /// The sections of two worlds that differ, but for the one that names the world.

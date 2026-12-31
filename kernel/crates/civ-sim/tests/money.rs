@@ -368,33 +368,50 @@ fn a_smith_short_of_metal_buys_less_than_a_kilogram_of_it_for_one_load_of_grain(
         sim.advance_minutes(DAY).expect("advances");
         let (smith, seller, settlement) = pair(&sim);
         let [copper, grain] = ["copper", "grain"].map(|g| good(&sim, &format!("core:good/{g}")));
-        // The seller has lately bought fifty kilograms of grain for each of copper, and has
-        // little to eat.
+        // The seller has lately bought fifty kilograms of grain for each of copper, has little to
+        // eat, and no copper by it beyond what it would spend, so a kilogram is worth all that to
+        // it.
         bought_with_copper(&mut sim, seller, smith, settlement);
         sim.with_ctx_for_tests(|pop, ctx| pop.money_day_for_tests(ctx));
         let provisions = good(&sim, "core:good/provisions");
         set(
             &mut sim,
             seller,
-            &[(copper, 30.0), (grain, 0.0), (provisions, 10.0)],
+            &[(copper, 0.0), (grain, 0.0), (provisions, 10.0)],
         );
+        // And more than twice every tool it keeps, so it takes none in payment: a tool has no
+        // weight, so terms in tools would fill the four places before any grain.
+        let keeps = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, seller));
+        let goods = sim.rules().catalog.goods.clone();
+        let tools: Vec<(usize, f64)> = (0..goods.len())
+            .filter(|&g| goods[g].tool.is_some() && keeps[g] > 0.0)
+            .map(|g| (g, 2.0 * keeps[g] + 1.0))
+            .collect();
+        set(&mut sim, seller, &tools);
         let rows =
             sim.with_ctx_for_tests(|pop, ctx| pop.terms_for_tests(ctx, seller, &[(copper, 10.0)]));
         let row: Offer = *rows
             .iter()
             .find(|o| usize::from(o.payment) == grain)
-            .expect("a row for grain");
+            .unwrap_or_else(|| {
+                let takes = sim.with_ctx_for_tests(|pop, ctx| pop.takes_for_tests(ctx, seller));
+                let goods = &sim.rules().catalog.goods;
+                let named: Vec<_> = takes.iter().map(|t| (&goods[t.0].id, t.1)).collect();
+                panic!("no terms for grain: {rows:?} of {named:?}")
+            });
         let carry = sim.rules().people.household.carry_kg;
         assert!(f64::from(row.price) > carry, "{} kg a kilogram", row.price);
 
+        set(&mut sim, seller, &[(copper, 30.0)]);
+
         // The smith knows no axe but a copper one, and has none, nor copper to cast it.
         let index = |id: &str| sim.rules().catalog.technique_index(id).expect("a craft");
-        let knapping = index("core:technique/knapping");
+        let shaping = index("core:technique/stone_shaping");
         let casting = index("core:technique/copper_smelting");
         let now = sim.now();
         for (_, p) in sim.people_mut_for_tests().people.iter_mut() {
             if p.household == smith {
-                p.knows.retain(|k| usize::from(k.technique) != knapping);
+                p.knows.retain(|k| usize::from(k.technique) != shaping);
                 p.learn(casting, 1_000.0, p.id, 1.0, now);
             }
         }

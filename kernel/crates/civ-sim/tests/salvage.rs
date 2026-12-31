@@ -1157,10 +1157,11 @@ fn salvage_is_picked_to_sell_when_a_buyer_wants_it_and_not_when_nobody_does() {
         "worth picking to sell"
     );
     // Lived on, the seller picks ash out of its own heap, offers it at its review and the
-    // brickmaker buys it.
+    // brickmaker buys it, within as many days as the other scenes of this sale are given: it is
+    // on offer from the fifth, and is the brickmaker's best purchase for days before it is bought.
     let mut picked = false;
     let mut sold = None;
-    for _ in 0..10 * 24 {
+    for _ in 0..16 * 24 {
         sim.advance_minutes(60).expect("advances");
         picked |= ash_carried_by(&sim, seller) > 0.0 || ash_held(&sim, seller) > 0.0;
         let s = sim.people().polities[0].settlement;

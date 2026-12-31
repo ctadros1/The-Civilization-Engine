@@ -1047,7 +1047,16 @@ impl Population {
         let rows = match settlement {
             Some(s) => {
                 let count = &mut weighed;
-                self.post_terms(ctx, s, &costs, &costs, &holding, &stock, &old, count)
+                self.post_terms(
+                    ctx,
+                    (owner, s),
+                    &costs,
+                    &costs,
+                    &holding,
+                    &stock,
+                    &old,
+                    count,
+                )
             }
             None => Vec::new(),
         };

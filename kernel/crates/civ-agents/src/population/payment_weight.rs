@@ -25,6 +25,85 @@ pub struct Sold {
     pub loads: u64,
 }
 
+/// One good a seller takes in payment, and what it is worth to it: whole while it is short of it,
+/// and as it holds more than it keeps, what it keeps over what it holds, as its wants have it
+/// ([`Holding::want`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Taken {
+    pub good: usize,
+    /// What the next unit is worth to it, hours.
+    pub value_h: f64,
+    /// What a unit is worth while it is short of it, hours.
+    whole_h: f64,
+    /// What it holds and what it keeps; it keeps without end what it takes to pass on.
+    held: f64,
+    keep: f64,
+}
+
+impl Taken {
+    /// Good `good` a unit of which costs its taker `whole_h` hours and is wanted by `want`, of
+    /// which it holds `held` and keeps `keep`: without end what it takes to pass on.
+    pub fn new(good: usize, (whole_h, want): (f64, f64), (held, keep): (f64, f64)) -> Self {
+        Taken {
+            good,
+            value_h: whole_h * want,
+            whole_h,
+            held,
+            keep,
+        }
+    }
+
+    /// What it is short of.
+    fn short(&self) -> f64 {
+        (self.keep - self.held).max(0.0)
+    }
+
+    /// The amount of it worth `hours` to its taker, by what each unit of it is worth in turn.
+    pub fn amount_worth(&self, hours: f64) -> f64 {
+        let first = hours / self.value_h;
+        if first <= self.short() {
+            return first;
+        }
+        // Past the keep the next unit is worth `whole_h x keep / held`: summed, a logarithm.
+        let past = hours / self.whole_h - self.short();
+        self.short() + self.keep.max(self.held) * ((past / self.keep).exp() - 1.0)
+    }
+
+    /// What `amount` of it is worth to its taker, hours: [`Self::amount_worth`] the other way.
+    pub fn worth_of(&self, amount: f64) -> f64 {
+        let short = self.short();
+        if amount <= short {
+            return amount * self.value_h;
+        }
+        let past = (amount - short) / self.keep.max(self.held);
+        self.whole_h * (short + self.keep * past.ln_1p())
+    }
+
+    /// The price in it of a good its taker asks `ask` hours a unit for, sold `lot` units at a time.
+    pub fn price(&self, ask: f64, lot: f64) -> f64 {
+        let first = ask / self.value_h;
+        if first * lot <= self.short() {
+            first
+        } else {
+            self.amount_worth(ask * lot) / lot
+        }
+    }
+
+    /// The price in it of such a good where `paid` of it is what a lot goes for.
+    pub fn price_paid(&self, ask: f64, paid: f64) -> f64 {
+        if paid <= self.short() {
+            ask / self.value_h
+        } else {
+            paid * ask / self.worth_of(paid)
+        }
+    }
+
+    /// Whether its taker, once it has `amount` more, still wants it by `accept` or more.
+    pub fn still_wanted_with(&self, amount: f64, accept: f64) -> bool {
+        self.keep.is_infinite() || self.keep >= accept * (self.held + amount) - 1e-9
+    }
+}
+
 /// The most loads of a payment one trip is weighed for. A person's place among the steps of what
 /// they do is counted in a byte: so many walks there and back, each crossing a river, are
 /// `(2 × 40 + 2) × 3 = 246` steps.
@@ -270,21 +349,21 @@ struct CouldSell {
     at: (f32, f32),
     units: f64,
     ask_h: f64,
-    takes: Vec<(usize, f64)>,
+    takes: Vec<Taken>,
 }
 
 impl Population {
     /// Kilograms a unit of good `p` weighs as a payment from the hands of `payer`, or from anybody's
-    /// where none is named. A good is counted in kilograms; a tool in standard tools, which no
-    /// payment was ever weighed by (0); a note is a slip of paper (0); and a coin in pieces, by what
+    /// where none is named. A good is counted in kilograms; a tool or a vessel by the piece, which
+    /// weighs what goes into one ([`crate::params::Catalog::piece_kg`]); a note is a slip of paper (0); and a coin in pieces, by what
     /// its mint struck: the heaviest `payer` holds, else the newest issue's, else what a law to
     /// strike it says.
     pub(super) fn unit_kg(&self, ctx: &Ctx, p: usize, payer: Option<PermanentId>) -> f64 {
         let Some(d) = ctx.catalog.goods.get(p) else {
             return 1.0;
         };
-        if d.tool.is_some() {
-            return 0.0;
+        if d.tool.is_some() || d.store.is_some() {
+            return ctx.catalog.piece_kg.get(p).copied().unwrap_or(0.0);
         }
         match &d.money {
             Some(m) if m.note => 0.0,
@@ -431,7 +510,7 @@ impl Population {
                 at: hh.home,
                 units,
                 ask_h: cost * margin,
-                takes: self.what_it_takes(ctx, s, &costs, &holding),
+                takes: self.what_it_takes(ctx, (hh.id, s), &costs, &holding),
             });
         }
         out
@@ -467,10 +546,12 @@ impl Population {
             let walk_h = reach
                 .and_then(|r| r.seconds_to(cell_of(ctx.map, s.at)))
                 .map(|x| f64::from(x) / 3600.0);
-            for &(p, value_h) in &s.takes {
-                let paid = s.ask_h / value_h * units;
+            for t in &s.takes {
+                let p = t.good;
+                let paid = t.amount_worth(s.ask_h * units);
                 let whole = goods.get(p).is_none_or(|d| d.tool.is_none()) || paid >= MIN_OFFER_TOOL;
-                if p == g || !whole || paid > held(p) - keep(p) {
+                let wanted = t.still_wanted_with(paid, ctx.params.market.accept_want);
+                if p == g || !whole || !wanted || paid > held(p) - keep(p) {
                     continue;
                 }
                 out.payable = 1;
@@ -490,8 +571,8 @@ impl Population {
         out
     }
 
-    /// What household `household` takes in payment now, and what a unit of each is worth to it, the
-    /// one it would have first of all first ([`Self::what_it_takes`]): for tests.
+    /// What household `household` takes in payment now, and what the next unit of each is worth to
+    /// it, the one it would have first of all first ([`Self::what_it_takes`]): for tests.
     #[doc(hidden)]
     pub fn takes_for_tests(&self, ctx: &Ctx, household: PermanentId) -> Vec<(usize, f64)> {
         let Some(hh) = self.household(household) else {
@@ -504,7 +585,10 @@ impl Population {
         let own = self.own_costs_of(ctx, hh);
         let costs = self.pay_costs(ctx, hh, &stores, own);
         let holding = self.holding_of(ctx, hh, &stores);
-        self.what_it_takes(ctx, settlement, &costs, &holding)
+        self.what_it_takes(ctx, (household, settlement), &costs, &holding)
+            .iter()
+            .map(|t| (t.good, t.value_h))
+            .collect()
     }
 
     /// The purchase household `household` would make in its settlement were every seller
@@ -625,6 +709,53 @@ mod tests {
     }
 
     #[test]
+    fn a_payment_is_worth_less_the_more_of_it_there_is() {
+        // Two hours a unit, four kept, and one held: three are worth it whole.
+        let t = Taken::new(3, (2.0, 1.0), (1.0, 4.0));
+        for hours in [0.1, 0.7, 3.0, 6.0] {
+            assert_eq!(
+                t.amount_worth(hours),
+                hours / 2.0,
+                "short of it: as it ever was"
+            );
+        }
+        // The fourth adds the worth of the fifth held: less than two hours and more than 4 / 5 of
+        // them.
+        let fourth = t.worth_of(4.0) - 6.0;
+        assert!(fourth < 2.0 && fourth > 2.0 * 4.0 / 5.0, "{fourth}");
+        // By a sum of many small parts, and the two ways of asking agree.
+        let parts = 100_000;
+        let step = 9.0 / f64::from(parts);
+        let summed: f64 = (0..parts)
+            .map(|i| {
+                let held = 1.0 + (f64::from(i) + 0.5) * step;
+                2.0 * (4.0 / held).min(1.0) * step
+            })
+            .sum();
+        assert!((t.worth_of(9.0) - summed).abs() < 1e-6, "{summed}");
+        for amount in [0.5, 3.0, 4.0, 9.0, 40.0] {
+            let back = t.amount_worth(t.worth_of(amount));
+            assert!((back - amount).abs() < 1e-9 * amount, "{back} for {amount}");
+        }
+        // A price by the lot, and by what is paid for one: within what it is short of, to the bit
+        // what it was; past it, the same lot by both.
+        assert_eq!((t.price(0.7, 5.0), t.price_paid(0.7, 2.9)), (0.35, 0.35));
+        let dear = t.price(3.0, 5.0);
+        assert!(dear > 1.5 && (t.price_paid(3.0, dear * 5.0) - dear).abs() < 1e-9);
+        // One held past its keep already: the next is worth what its wants say.
+        let full = Taken::new(3, (2.0, 0.8), (5.0, 4.0));
+        assert_eq!(full.value_h, 1.6);
+        assert!((full.worth_of(1e-6) / 1e-6 - 1.6).abs() < 1e-5);
+        // It takes up to twice what it keeps where half its want is enough, and not past it.
+        assert!(t.still_wanted_with(7.0, 0.5) && !t.still_wanted_with(7.1, 0.5));
+        // What it takes to pass on is worth as much each time, however much of it there is.
+        let money = Taken::new(9, (0.5, 1.0), (300.0, f64::INFINITY));
+        assert_eq!(money.amount_worth(1000.0), 2000.0);
+        assert_eq!(money.worth_of(2000.0), 1000.0);
+        assert!(money.still_wanted_with(1e6, 0.5));
+    }
+
+    #[test]
     fn a_payment_goes_in_as_many_loads_as_it_weighs() {
         for (weight, loads) in [
             (0.0, 1),
@@ -648,7 +779,8 @@ mod tests {
         }
         // Coins of eight grams: 2,500 to a load, and 50 kg of a good at 50 coins a kilogram.
         assert!((one_load(20.0, 50.0, 0.008) - 50.0).abs() < 1e-9);
-        // A note or a tool is never too heavy.
+        // Sickles of eight hundred grams: twenty-five to a load. A note is never too heavy.
+        assert!((one_load(20.0, 1.0, 0.8) - 25.0).abs() < 1e-9);
         assert_eq!(one_load(20.0, 50.0, 0.0), f64::INFINITY);
     }
 

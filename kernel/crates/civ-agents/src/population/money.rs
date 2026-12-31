@@ -391,7 +391,7 @@ impl Population {
         let mut count = super::payment_weight::TermsWeighed::default();
         self.post_terms(
             ctx,
-            settlement,
+            (household, settlement),
             &costs,
             &costs,
             &holding,

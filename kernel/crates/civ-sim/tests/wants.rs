@@ -362,10 +362,8 @@ fn full() -> &'static ContentRegistry {
     })
 }
 
-/// Household `h` has more than twice every tool it keeps, so it takes none in payment. One that
-/// takes four kinds has terms in them alone: no tool has a weight, so a garment for twenty sickles
-/// goes in one load, and the four places are full before any grain (plan §7, "A payment is carried,
-/// not refused").
+/// Household `h` has more than twice every tool it keeps, so it takes none in payment, and no terms
+/// in tools stand before those in grain.
 fn well_found(sim: &mut Sim, h: PermanentId) {
     let goods = &content().catalog.goods;
     let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, h));
@@ -664,9 +662,8 @@ fn a_seller_short_of_much_posts_every_term_of_one_load_it_did_before() {
     let short = ["firewood", "clay", "timber"].map(|x| (core(x), 0.0));
     set(&mut sim, h, &short);
     feed(&mut sim, h, 5.0);
-    // Tools are taken too, in one load whatever they weigh: a quern and a spear, but wanted less
-    // than the wood and the food, as they have a little more than they keep of them, and no other,
-    // as they have more than twice that.
+    // Tools are taken too: a quern and a spear, but wanted less than the wood and the food, as they
+    // have a little more than they keep of them, and no other, as they have more than twice that.
     well_found(&mut sim, h);
     let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, h));
     let some = ["quern", "spear"].map(|x| (core(x), 1.25 * keep[core(x)]));
@@ -682,23 +679,42 @@ fn a_seller_short_of_much_posts_every_term_of_one_load_it_did_before() {
     });
     let carry = sim.rules().people.household.carry_kg;
     let goods = &content().catalog.goods;
-    // No coin was ever struck here: a kilogram of all it takes weighs one, and a tool is no load.
+    // No coin was ever struck here: a kilogram of all it takes weighs one, and a tool what it is
+    // made of.
     let coin = core("coin");
     assert!(takes.len() > 4 && takes.iter().all(|t| t.0 != coin));
     let loads = |p: usize, price: f64| {
-        if goods[p].tool.is_some() {
-            1
-        } else {
-            loads_for(price, carry)
+        let kg = full().catalog.piece_kg[p];
+        loads_for(price * if kg > 0.0 { kg } else { 1.0 }, carry)
+    };
+    // What of `p`, the next of which is worth `next` hours, is worth `ask` hours, a little at a
+    // time, until they would take no more of it: none, then. Food they are far short of.
+    let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, h));
+    let price_in = |(p, next): (usize, f64), ask: f64| {
+        if goods[p].kcal_per_kg > 0.0 {
+            return Some(ask / next);
         }
+        let (has, keeps) = (held(&sim, h, p), keep[p]);
+        let whole = next / (keeps / has).min(1.0);
+        let (mut paid, mut left) = (0.0, ask);
+        let part = ask / next / 1e5;
+        while left > 0.0 {
+            left -= part * whole * (keeps / (has + paid + 0.5 * part)).min(1.0);
+            paid += part;
+            if keeps < 0.5 * (has + paid) {
+                return None;
+            }
+        }
+        Some(paid)
     };
     let (mut heavier, mut behind) = (0, 0);
     for g in wares {
         let of_it: Vec<&Offer> = rows.iter().filter(|o| usize::from(o.good) == g).collect();
         let ask = f64::from(of_it.first().expect("terms").ask_h);
-        let fits = |(p, value): (usize, f64)| {
-            let price = ask / value;
-            p != g && loads(p, price) == 1 && (goods[p].tool.is_none() || price >= 0.5)
+        let fits = |t: (usize, f64)| {
+            let p = t.0;
+            let whole = |price: f64| goods[p].tool.is_none() || price >= 0.5;
+            p != g && price_in(t, ask).is_some_and(|x| whole(x) && loads(p, x) == 1)
         };
         let before = takes.iter().copied().filter(|&t| fits(t));
         let before: Vec<usize> = before.map(|t| t.0).take(4).collect();
@@ -709,45 +725,104 @@ fn a_seller_short_of_much_posts_every_term_of_one_load_it_did_before() {
             .map(|(p, price)| (p, loads(p, price)))
             .collect();
         assert!(now.len() <= 4);
+        for o in &of_it {
+            let p = usize::from(o.payment);
+            let taken = *takes.iter().find(|t| t.0 == p).expect("they take it");
+            let (posted, worth) = (f64::from(o.price), price_in(taken, ask).expect("wanted"));
+            assert!((posted / worth - 1.0).abs() < 1e-3, "{posted} for {worth}");
+        }
         let light: Vec<usize> = now.iter().filter(|x| x.1 == 1).map(|x| x.0).collect();
         assert_eq!(light, before, "{}: {now:?}", goods[g].id);
         assert!(now.is_sorted_by_key(|x| x.1), "{now:?}");
-        // What they would have first of all is a heavier one, and comes after for its weight.
-        let first = takes.iter().find(|t| t.0 != g).expect("something");
-        behind += u32::from(!light.is_empty() && loads(first.0, ask / first.1) > 1);
-        let could = takes.iter().filter(|t| t.0 != g);
-        heavier += could.filter(|t| loads(t.0, ask / t.1) > 1).count();
+        // Something heavier they would have before a light one, and it comes after for its weight.
+        let load = |t: &(usize, f64)| price_in(*t, ask).map_or(0, |x| loads(t.0, x));
+        let asked: Vec<u32> = takes.iter().filter(|t| t.0 != g).map(load).collect();
+        let last = asked.iter().rposition(|&x| x == 1).unwrap_or(0);
+        behind += u32::from(asked[..last].iter().any(|&x| x > 1));
+        heavier += asked.iter().filter(|&&x| x > 1).count();
     }
     assert!(heavier > 0, "nothing it takes is heavier than a load");
     assert!(
         behind > 0,
         "nothing heavy would have come before a light one"
     );
+    // Of what they have to spare themselves, some is offered for four things that go in one load
+    // each, and heavier terms had no place: the count says so.
+    sim.people_mut_for_tests().terms_weighed = Default::default();
+    sim.with_ctx_for_tests(|pop, ctx| pop.review_offers_for_tests(ctx, h));
+    let count = &sim.people().terms_weighed;
+    let (&(g, p), _) = count.no_place.iter().next().expect("one left no place");
+    let hh = sim.people().household(h).expect("them");
+    let of_it: Vec<&Offer> = hh.offers.iter().filter(|o| o.good == g).collect();
+    assert!(of_it.len() == 4 && of_it.iter().all(|o| o.payment != p));
 }
 
-/// A weaver short of food who has no more tools than they keep offers a garment for tools alone,
-/// however many: they go in one load, as no tool has a weight, and take every place. The count says
-/// that terms for grain were left out for want of a place, and that none were refused for weight.
+/// Every good asked for in payment is still wanted once it is paid, and weighs what it is made of. A
+/// weaver short of food who has the tools they keep, and no more, asks for a garment no more of any
+/// tool than leaves them at twice that, and takes grain for it; before, they asked for a score of
+/// sickles, and for nothing to eat (plan §9, "What is asked for in payment is worth its price to the
+/// seller"). A thing that costs a tool or so is sold for one as it was.
 #[test]
-fn terms_for_grain_that_tools_leave_no_place_for_are_counted() {
-    let (garment, grain) = (good(GARMENT), good("core:good/grain"));
+fn a_family_asks_for_no_more_of_a_tool_than_it_would_still_want() {
+    let goods = &content().catalog.goods;
     let mut sim = world(full(), 3, 30);
     let (h, grown) = a_household(&sim);
     teach(&mut sim, &grown, &CRAFTS);
-    set(&mut sim, h, &[(garment, GARMENTS)]);
     feed(&mut sim, h, 30.0);
-    sim.people_mut_for_tests().terms_weighed = Default::default();
-    sim.with_ctx_for_tests(|pop, ctx| pop.review_offers_for_tests(ctx, h));
-    let hh = sim.people().household(h).expect("them");
-    let of_it = |o: &&Offer| usize::from(o.good) == garment;
-    let rows: Vec<&Offer> = hh.offers.iter().filter(of_it).collect();
-    let goods = &content().catalog.goods;
+    let keep = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, h));
+    let kept: Vec<(usize, f64)> = (0..goods.len())
+        .filter(|&g| goods[g].tool.is_some() && goods[g].id != GARMENT && keep[g] > 0.0)
+        .map(|g| (g, keep[g]))
+        .collect();
+    set(&mut sim, h, &kept);
+    let offered = [(good(GARMENT), 3.0), (good("core:good/hoe"), 3.0)];
+    let (keep, rows) = sim.with_ctx_for_tests(|pop, ctx| {
+        (
+            pop.keep_for_tests(ctx, h),
+            pop.terms_for_tests(ctx, h, &offered),
+        )
+    });
+    let of = |g: usize| rows.iter().filter(move |o| usize::from(o.good) == g);
     let tool = |o: &&Offer| goods[usize::from(o.payment)].tool.is_some();
-    assert!(rows.len() == 4 && rows.iter().all(tool), "{rows:?}");
-    let key = (garment as u16, grain as u16);
-    let count = &sim.people().terms_weighed;
-    assert_eq!(count.no_place.get(&key), Some(&1));
-    assert_eq!(count.refused.get(&key), None);
+    for o in rows.iter().filter(tool) {
+        let p = usize::from(o.payment);
+        let after = held(&sim, h, p) + f64::from(o.price);
+        let (name, of_it) = (&goods[p].id, &goods[usize::from(o.good)].id);
+        assert!(
+            after <= 2.0 * keep[p] + 1e-6,
+            "{} of {name} for {of_it}: {after} with what they have, and they keep {}",
+            o.price,
+            keep[p]
+        );
+    }
+    let garment: Vec<&Offer> = of(offered[0].0).collect();
+    let to_eat = |o: &&&Offer| goods[usize::from(o.payment)].kcal_per_kg > 0.0;
+    assert!(garment.iter().any(|o| to_eat(&o)), "{garment:?}");
+    assert!(of(offered[1].0).any(|o| tool(&o)), "a hoe for no tool");
+}
+
+/// Everything counted by the piece that can be carried off weighs something, by what its recipe
+/// takes: nothing is authored for it.
+#[test]
+fn a_tool_weighs_what_goes_into_it() {
+    let catalog = &full().catalog;
+    let kg = |id: &str| catalog.piece_kg[good(id)];
+    for (g, d) in catalog.goods.iter().enumerate() {
+        let made = catalog.recipes.iter();
+        let made = made.flat_map(|r| &r.outputs).any(|o| o.0 == g);
+        match &d.tool {
+            Some(t) if !t.fixed && made => {
+                assert!(catalog.piece_kg[g] > 0.0, "{} weighs nothing", d.id);
+            }
+            None if d.store.is_none() => assert_eq!(catalog.piece_kg[g], 0.0, "{}", d.id),
+            _ => {}
+        }
+    }
+    // A flake and its haft; a stone; cloth and the cord that sews it; metal, its charcoal burned.
+    assert!((kg("core:good/sickle") - 0.8).abs() < 1e-9);
+    assert!((kg("core:good/quern") - 30.0).abs() < 1e-9);
+    assert!((kg(GARMENT) - 0.71).abs() < 1e-9);
+    assert!((kg("core:good/iron_hoe") - 1.8).abs() < 1e-9);
 }
 
 /// The sections of two worlds that differ, but for the one that names the world.

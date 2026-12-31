@@ -982,6 +982,10 @@ pub struct Catalog {
     /// What goods do by effect, and the wants they meet: side tables, so a good without an effect
     /// costs nothing (slice B02).
     pub effects: crate::effects::Effects,
+    /// Kilograms one of each good weighs, by good, for goods counted by the piece (tools and
+    /// vessels); 0 for the rest, counted in kilograms, and for a piece no recipe makes. Worked out
+    /// from the recipes ([`Self::weigh_pieces`]), never authored.
+    pub piece_kg: Vec<f64>,
 }
 
 /// A well system (content kind `well`, M6a slice AY, step three; ADR-0021 §3; research 03-02
@@ -1037,6 +1041,33 @@ impl WellDef {
 }
 
 impl Catalog {
+    /// Says what a piece of each good counted by the piece weighs ([`Self::piece_kg`]): what goes
+    /// into one, less what is burned making it, by the lightest recipe there is. What is chipped
+    /// or shaved off is counted in: no recipe says how much that is.
+    pub fn weigh_pieces(&mut self) {
+        let piece = |g: usize| {
+            self.goods
+                .get(g)
+                .is_some_and(|d| d.tool.is_some() || d.store.is_some())
+        };
+        let mut kg = vec![0.0f64; self.goods.len()];
+        for r in &self.recipes {
+            let into: f64 = r
+                .inputs
+                .iter()
+                .filter(|&&(g, _)| !piece(g) && self.goods.get(g).is_some_and(|d| d.fuel.is_none()))
+                .map(|&(_, amount)| amount)
+                .sum();
+            for &(g, made) in r.outputs.iter().filter(|&&(g, _)| piece(g)) {
+                let one = into / made;
+                if one.is_finite() && one > 0.0 && (kg[g] <= 0.0 || one < kg[g]) {
+                    kg[g] = one;
+                }
+            }
+        }
+        self.piece_kg = kg;
+    }
+
     /// The index of the vehicle with content id `id`, if any.
     pub fn vehicle_index(&self, id: &str) -> Option<usize> {
         self.vehicles.iter().position(|v| v.id == id)

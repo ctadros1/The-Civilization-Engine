@@ -1887,7 +1887,7 @@ fn resolve(
         }
     }
     let effects = resolve_effects(c, parsed, &goods, &crops, &activities, &skills, &techniques);
-    let catalog = Catalog {
+    let mut catalog = Catalog {
         activities,
         goods,
         crops,
@@ -1905,7 +1905,9 @@ fn resolve(
         wells,
         diseases,
         effects,
+        piece_kg: Vec::new(),
     };
+    catalog.weigh_pieces();
     knowledge_problems(c, parsed, &catalog, land.as_ref());
     (people, land, catalog)
 }

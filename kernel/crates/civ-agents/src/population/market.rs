@@ -12,7 +12,7 @@ use civ_world::nav::TravelField;
 
 use super::learning::Asking;
 use super::payment_weight::{
-    MOST_LOADS, TermsWeighed, Trip, in_their_places, loads_of, one_load, wanted_as_pay,
+    MOST_LOADS, Taken, TermsWeighed, Trip, in_their_places, loads_of, one_load, wanted_as_pay,
 };
 use super::{Ctx, Population, cell_of, fuel_per_day, stores_now, worth};
 use crate::condition;
@@ -73,6 +73,10 @@ const OFFER_FOOD_HALF_LIFE_DAYS: f64 = 365.0;
 pub(crate) struct Holding {
     pub keep: Vec<f64>,
     pub want: Vec<f64>,
+    /// What it holds of each good, as the holding was asked of it.
+    pub held: Vec<f64>,
+    /// The food it holds, kcal.
+    pub food: f64,
     /// Of `keep`, what it keeps of each good for its workshops' fuel (§8 18, eighth): kilograms.
     pub works: Vec<f64>,
     pub spare_years: f64,
@@ -86,6 +90,8 @@ impl Holding {
         let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<u64>>();
         bits(&self.keep) == bits(&other.keep)
             && bits(&self.want) == bits(&other.want)
+            && bits(&self.held) == bits(&other.held)
+            && self.food.to_bits() == other.food.to_bits()
             && bits(&self.works) == bits(&other.works)
             && self.spare_years.to_bits() == other.spare_years.to_bits()
             && self.food_keep.to_bits() == other.food_keep.to_bits()
@@ -997,6 +1003,8 @@ impl Population {
             want[note] = want[note].max(self.note_want(ctx, hh, &want));
         }
         Holding {
+            held: (0..n).map(held).collect(),
+            food,
             keep,
             want,
             works,
@@ -1153,7 +1161,7 @@ impl Population {
         let mut weighed = TermsWeighed::default();
         let rows = self.post_terms(
             ctx,
-            settlement,
+            (id, settlement),
             &costs,
             anchors.as_deref().unwrap_or(&costs),
             &holding,
@@ -1402,11 +1410,15 @@ impl Population {
     /// its neighbours already pay in, what keeps longest and what is worth most for its weight
     /// (research 08-06 §1.3: acceptance follows familiarity, durability and portability). What it
     /// left out for its weight is counted in `weighed`, a reading.
+    ///
+    /// A price is the amount that is worth the ask to it, for the least lot: each unit of a payment
+    /// is worth less than the one before once it has what it keeps ([`Taken`]); and it asks for no
+    /// more of a good than it would still take.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn post_terms(
         &self,
         ctx: &Ctx,
-        settlement: PermanentId,
+        (seller, settlement): (PermanentId, PermanentId),
         costs: &[Option<f64>],
         anchors: &[Option<f64>],
         holding: &Holding,
@@ -1416,7 +1428,7 @@ impl Population {
     ) -> Vec<Offer> {
         let (params, goods) = (ctx.params, &ctx.catalog.goods);
         let mp = &params.market;
-        let accepts = self.what_it_takes(ctx, settlement, costs, holding);
+        let accepts = self.what_it_takes(ctx, (seller, settlement), costs, holding);
         let whole = |g: usize| goods[g].tool.is_some();
         let carry = params.household.carry_kg;
         let (unmet, sold): (Vec<f64>, Vec<f64>) = match self.market(settlement) {
@@ -1465,13 +1477,26 @@ impl Population {
             let mut one_go = Vec::new();
             let mut heavy = Vec::new();
             let mut too_heavy = Vec::new();
-            for &(p, value_h) in &accepts {
+            for taken in &accepts {
+                let p = taken.good;
                 if p == g {
                     continue;
                 }
                 // With every place taken, only the terms the places leave out are still counted.
                 let full = one_go.len() == MAX_PAYMENTS;
-                let price = ask / value_h;
+                let kg = self.unit_kg(ctx, p, None);
+                // What the least lot costs: what is worth as much to the seller, each unit of it
+                // in its turn; of a material, no more than one load of it, for what that buys.
+                let mut price = taken.price(ask, unit);
+                let mut paid = price * unit;
+                if by_the_load && paid * kg > carry {
+                    paid = carry / kg;
+                    price = taken.price_paid(ask, paid);
+                }
+                // Nobody asks for more of a good than they would still take.
+                if !taken.still_wanted_with(paid, mp.accept_want) {
+                    continue;
+                }
                 // A tool is paid whole or worn, not in splinters: at least half a tool.
                 if goods[p].tool.is_some() && price * unit < MIN_OFFER_TOOL {
                     continue;
@@ -1483,7 +1508,7 @@ impl Population {
                     units: units as f32,
                     ask_h: ask as f32,
                 };
-                let weight = price * unit * self.unit_kg(ctx, p, None);
+                let weight = price * unit * kg;
                 if weight <= carry {
                     if !full {
                         one_go.push(row);
@@ -1508,29 +1533,56 @@ impl Population {
         rows
     }
 
-    /// What a seller of `settlement` takes in payment, and what a unit of each is worth to it, in
-    /// hours, the one it would have first of all first ([`Self::post_terms`]).
+    /// What `taker`, a seller of `settlement`, takes in payment, and what it is worth to it, the one
+    /// it would have first of all first ([`Self::post_terms`]).
+    ///
+    /// A payment is worth what it is wanted for, so less the more of it there is; but for what is
+    /// taken to be passed on, which is a money alone: its settlement's, coin and notes, and a metal
+    /// marked as money once it has bought its taker something ([`Self::pay_worth`] says what a unit
+    /// is worth then, and how that falls past the balance its taker spends from).
     pub(super) fn what_it_takes(
         &self,
         ctx: &Ctx,
-        settlement: PermanentId,
+        (taker, settlement): (PermanentId, PermanentId),
         costs: &[Option<f64>],
         holding: &Holding,
-    ) -> Vec<(usize, f64)> {
+    ) -> Vec<Taken> {
         let goods = &ctx.catalog.goods;
         let mp = &ctx.params.market;
         let money = self.money_of(Some(settlement), mp);
         let want_of = |p: usize| wanted_as_pay(holding, money, p);
+        let passed_on = |p: usize| {
+            money == Some(p)
+                || goods[p].money.as_ref().is_some_and(|m| {
+                    m.coin || m.note || self.money_belief(taker, p).is_some_and(|b| b.paid > 1e-9)
+                })
+        };
+        // What it holds of a good and what it keeps, as its want reckons them: food by the energy of
+        // all of it.
+        let stock = |p: usize| {
+            let d = &goods[p];
+            if passed_on(p) {
+                (holding.held[p], f64::INFINITY)
+            } else if d.purpose == GoodUse::Food && d.kcal_per_kg > 0.0 {
+                (
+                    holding.food / d.kcal_per_kg,
+                    holding.food_keep / d.kcal_per_kg,
+                )
+            } else {
+                (holding.held[p], holding.keep[p])
+            }
+        };
         // What it takes in payment: what it wants, or its settlement's money, each valued at
         // its own cost.
-        let mut accepts: Vec<(usize, f64)> = goods
+        let mut accepts: Vec<Taken> = goods
             .iter()
             .enumerate()
             .filter(|(_, d)| !d.kept_back() && !d.tool.as_ref().is_some_and(|t| t.fixed))
             .filter_map(|(p, _)| {
                 let want = want_of(p);
                 let cost = costs.get(p).copied().flatten()?;
-                (want >= mp.accept_want && cost > 0.0).then_some((p, cost * want))
+                (want >= mp.accept_want && cost > 0.0)
+                    .then(|| Taken::new(p, (cost, want), stock(p)))
             })
             .collect();
         let accepted: Vec<f64> = self
@@ -1544,7 +1596,8 @@ impl Population {
         // A money wanted comes before other goods wanted as much: one who must pay in it, or
         // spends in it, seeks it (M10d slice EF, second part; ADR-0035 §8).
         let money_good = |p: usize| goods[p].money.is_some();
-        accepts.sort_by(|a, b| {
+        accepts.sort_by(|x, y| {
+            let (a, b) = ((x.good, x.value_h), (y.good, y.value_h));
             want_of(b.0)
                 .total_cmp(&want_of(a.0))
                 .then(money_good(b.0).cmp(&money_good(a.0)))
@@ -2039,7 +2092,7 @@ impl Population {
                 };
                 debug_assert!(!closed, "an offer of good {g} passed a test closed to it");
                 // What is bought by the kilogram is limited to a payment one person can carry.
-                let units = if goods[p].tool.is_none() && d.tool.is_none() && o.price > 0.0 {
+                let units = if d.tool.is_none() && o.price > 0.0 {
                     let kg = self.unit_kg(ctx, p, Some(hh.id));
                     units.min(one_load(params.household.carry_kg, f64::from(o.price), kg))
                 } else {
@@ -3179,9 +3232,7 @@ impl Population {
                     // One is not cut to what a load of the payment buys.
                     return None;
                 }
-                if pd.tool.is_none() {
-                    units = units.min(one_load(load, price, self.unit_kg(ctx, p, Some(hh.id))));
-                }
+                units = units.min(one_load(load, price, self.unit_kg(ctx, p, Some(hh.id))));
                 if units.is_nan()
                     || units < least
                     || (pd.tool.is_some() && units * price < MIN_OFFER_TOOL)
@@ -3698,9 +3749,7 @@ impl Population {
             } else if loads_of(price * self.unit_kg(ctx, p, Some(hh.id)), carry) > 1 {
                 continue;
             }
-            if pd.tool.is_none() {
-                units = units.min(one_load(carry, price, self.unit_kg(ctx, p, Some(hh.id))));
-            }
+            units = units.min(one_load(carry, price, self.unit_kg(ctx, p, Some(hh.id))));
             if units.is_nan()
                 || units < least
                 || (pd.tool.is_some() && units * price < MIN_OFFER_TOOL)

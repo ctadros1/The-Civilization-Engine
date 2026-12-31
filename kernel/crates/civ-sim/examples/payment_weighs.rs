@@ -7,12 +7,14 @@
 //! worked their fields.
 //!
 //! ```sh
-//! payment_weighs <seed> <people> <months> taught|untaught <budget minutes>   # one world
+//! payment_weighs <seed> <people> <months> taught|some|untaught <budget minutes>   # one world
 //! payment_weighs table <files with one side's worlds>... -- <the other side's>...   # the rule
 //! ```
 //!
 //! The readings are asked at a month's end and stand apart from the world: two builds that live
-//! alike print alike. Teaching is the observer's doing.
+//! alike print alike. Teaching is the observer's doing: every grown person (`taught`, the rule's
+//! worlds), or those of one family in three (`some`, a reading the rule does not ask for), so that
+//! there are families who cannot make a garment themselves.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -48,11 +50,12 @@ fn main() {
         table(&without, &with);
         return;
     }
-    let usage = "<seed> <people> <months> taught|untaught <budget minutes>";
+    let usage = "<seed> <people> <months> taught|some|untaught <budget minutes>";
     let number = |i: usize| -> u64 { args.get(i).and_then(|a| a.parse().ok()).expect(usage) };
     let taught = match args.get(3).map(String::as_str) {
-        Some("taught") => true,
-        Some("untaught") => false,
+        Some("taught") => 1,
+        Some("some") => 3,
+        Some("untaught") => 0,
         _ => panic!("{usage}"),
     };
     let people = u32::try_from(number(1)).expect(usage);
@@ -108,14 +111,23 @@ fn by_household(sim: &mut Sim, places: &mut usize) {
     }
 }
 
-fn run(seed: u64, people: u32, months: u64, taught: bool, budget: Duration) {
+fn run(seed: u64, people: u32, months: u64, one_in: usize, budget: Duration) {
     let began = Instant::now();
     let mut sim = founded(seed, people);
-    if taught {
+    if one_in > 0 {
         let now = sim.now();
+        let mut homes: Vec<PermanentId> = {
+            let homes = sim.people().households.iter().map(|(_, h)| h);
+            homes
+                .filter(|h| !h.members.is_empty())
+                .map(|h| h.id)
+                .collect()
+        };
+        homes.sort_unstable();
+        let homes: Vec<PermanentId> = homes.into_iter().step_by(one_in).collect();
         let grown = sim.people().people.iter().map(|(_, p)| p);
         let who: Vec<PermanentId> = grown
-            .filter(|p| p.age_years(now) >= 15.0)
+            .filter(|p| p.age_years(now) >= 15.0 && homes.contains(&p.household))
             .map(|p| p.id)
             .collect();
         for p in who {
@@ -232,7 +244,7 @@ fn run(seed: u64, people: u32, months: u64, taught: bool, budget: Duration) {
     let words: Vec<String> = sums.iter().map(|(n, x)| format!("{n}={x:.4}")).collect();
     println!(
         "{SUMS} seed={seed} taught={} {}",
-        u8::from(taught),
+        u8::from(one_in == 1),
         words.join(" ")
     );
     println!("{:.0} s in all", began.elapsed().as_secs_f64());
@@ -247,6 +259,9 @@ fn means(sim: &mut Sim, g: usize, technique: Option<usize>) -> Vec<FamilyMeans> 
 
 /// What a garment is put up for, and what every family would ask for one.
 fn asked_for(sim: &mut Sim, garment: usize) {
+    let market = &sim.rules().people.market;
+    let first = sim.land().settlements.first().map(|s| s.id);
+    let money = sim.people().money_of(first, market);
     let names: Vec<String> = {
         let goods = &sim.rules().catalog.goods;
         let short = |id: &str| id.rsplit('/').next().unwrap_or(id).to_owned();
@@ -278,7 +293,8 @@ fn asked_for(sim: &mut Sim, garment: usize) {
         goods.iter().map(|g| g.kcal_per_kg > 0.0).collect()
     };
     // By payment good: the families that ask for it, the least and the most of it they ask, and
-    // how many of them would then hold more than twice what they keep.
+    // how many of them would then hold more than twice what they keep, but for the settlement's
+    // money and food.
     let mut asked: BTreeMap<usize, (u32, f64, f64, u32)> = BTreeMap::new();
     let (mut none, mut food) = (0, 0);
     sim.with_ctx_for_tests(|pop, ctx| {
@@ -292,7 +308,7 @@ fn asked_for(sim: &mut Sim, garment: usize) {
                 let held = pop.household(id).map_or(0.0, |h| h.stores[p]);
                 let x = asked.entry(p).or_insert((0, f64::INFINITY, 0.0, 0));
                 *x = (x.0 + 1, x.1.min(n), x.2.max(n), x.3);
-                x.3 += u32::from(!edible[p] && held + n > 2.0 * keep[p] + 1e-6);
+                x.3 += u32::from(!edible[p] && money != Some(p) && held + n > 2.0 * keep[p] + 1e-6);
             }
         }
     });
@@ -306,8 +322,9 @@ fn asked_for(sim: &mut Sim, garment: usize) {
         })
         .collect();
     println!(
-        "  would ask, of {} families ({none} no terms, {food} some food): {}",
+        "  would ask, of {} families ({none} no terms, {food} some food; the money here is {}): {}",
         ids.len(),
+        money.map_or("none", |g| names[g].as_str()),
         words.join("; ")
     );
 }

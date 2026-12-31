@@ -379,8 +379,8 @@ fn a_smith_short_of_metal_buys_less_than_a_kilogram_of_it_for_one_load_of_grain(
             seller,
             &[(copper, 0.0), (grain, 0.0), (provisions, 10.0)],
         );
-        // And more than twice every tool it keeps, so it takes none in payment: a tool has no
-        // weight, so terms in tools would fill the four places before any grain.
+        // And more than twice every tool it keeps, so it takes none in payment, and no terms in
+        // tools stand before those in grain.
         let keeps = sim.with_ctx_for_tests(|pop, ctx| pop.keep_for_tests(ctx, seller));
         let goods = sim.rules().catalog.goods.clone();
         let tools: Vec<(usize, f64)> = (0..goods.len())

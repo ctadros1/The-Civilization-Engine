@@ -751,6 +751,167 @@ mod tests {
         assert!((climb - (8.0 + 16.0)).abs() < 1e-3, "{climb}");
     }
 
+    /// [`Terrain::reach`] with nothing passed over.
+    fn reach_plainly(
+        t: &Terrain,
+        wheels: &Wheels,
+        res: &dyn Fn(u32) -> Option<f64>,
+        from: &[(u32, f64)],
+        toward: bool,
+    ) -> FastMap<u32, f64> {
+        let mut best: FastMap<u32, f64> = from.iter().copied().collect();
+        let first = from.iter().map(|&(cell, seconds)| Open { seconds, cell });
+        let mut open: BinaryHeap<Open> = first.collect();
+        while let Some(Open { seconds, cell }) = open.pop() {
+            let Some(here) = res(cell).filter(|_| best.get(&cell) == Some(&seconds)) else {
+                continue;
+            };
+            for (next, metres) in t.steps(cell, res) {
+                let (a, b) = ((cell, here), (next, res(next).expect("a step onto it")));
+                let (a, b) = if toward { (b, a) } else { (a, b) };
+                let Some(s) = t.step_s(wheels, a, b, metres).map(|s| seconds + s) else {
+                    continue;
+                };
+                if best.get(&next).is_none_or(|&b| s < b) {
+                    best.insert(next, s);
+                    open.push(Open {
+                        seconds: s,
+                        cell: next,
+                    });
+                }
+            }
+        }
+        best
+    }
+
+    /// [`Terrain::ease_tree`] by cell, with nothing passed over and every cell asked after anew.
+    fn ease_plainly(
+        t: &Terrain,
+        (full, empty): (&Wheels, &Wheels),
+        res: &dyn Fn(u32) -> Option<f64>,
+        open: &dyn Fn(u32) -> bool,
+        from: &[(u32, f64)],
+        costs: EaseCosts,
+    ) -> FastMap<u32, (f64, u32)> {
+        let way = full.way_c;
+        let goes = |c: u32| res(c).or_else(|| open(c).then_some(way));
+        let hours = |s: f64| s * costs.trips / 3600.0;
+        let leg = leg_s_m(full) + leg_s_m(empty);
+        let step = |a: u32, b: u32, metres: f64| {
+            let both = |ca: f64, cb: f64, eased: bool| {
+                let home = t.step_over(full, (b, cb), (a, ca), metres, eased)?;
+                Some(home + t.step_over(empty, (a, ca), (b, cb), metres, eased)?)
+            };
+            let (ra, rb) = (res(a), res(b));
+            if let (Some(ca), Some(cb)) = (ra, rb)
+                && let Some(s) = both(ca, cb, t.is_eased(a) && t.is_eased(b))
+            {
+                return Some(hours(s));
+            }
+            if ra.is_some() != rb.is_some()
+                && let Some(s) = both(ra.unwrap_or(way), rb.unwrap_or(way), false)
+            {
+                return Some(hours(s) + 0.5 * metres * costs.work_h_m);
+            }
+            let along = t.eased_step_m(a, b, metres)?;
+            Some(hours(both(way, way, true)?) + along * costs.work_h_m)
+        };
+        let mut at: FastMap<u32, (f64, u32)> = FastMap::default();
+        let mut left = BinaryHeap::new();
+        for &(c, m) in from {
+            let h = hours(m * leg);
+            if h <= costs.most_h && goes(c).is_some() {
+                at.insert(c, (h, c));
+                left.push(Open {
+                    seconds: h,
+                    cell: c,
+                });
+            }
+        }
+        while let Some(Open { seconds: h, cell }) = left.pop() {
+            if at[&cell].0 != h {
+                continue;
+            }
+            for (next, metres) in t.steps(cell, &goes) {
+                let total = step(cell, next, metres).map(|s| h + s);
+                if let Some(total) = total.filter(|&s| s <= costs.most_h)
+                    && at.get(&next).is_none_or(|b| total < b.0)
+                {
+                    at.insert(next, (total, cell));
+                    left.push(Open {
+                        seconds: total,
+                        cell: next,
+                    });
+                }
+            }
+        }
+        at
+    }
+
+    /// Rough ground with a river across it, a deck, trails, an eased way, homes no way goes
+    /// through and flats where many ways are as good: each search finds the same hours, to the last
+    /// bit, and goes the same way, as one that passes over nothing.
+    #[test]
+    fn the_searches_find_what_a_plain_one_finds() {
+        let mut laid_somewhere = 0;
+        for seed in 0..12u64 {
+            let mut x = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+            let mut draw = |n: u64| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x % n
+            };
+            // Level in a third of the worlds, so that ways tie.
+            let rough = if seed % 3 == 0 { 0.0 } else { 0.4 };
+            let z: Vec<f32> = (0..W * H).map(|_| draw(5) as f32 * rough).collect();
+            let mut water = vec![WATER_LAND; (W * H) as usize];
+            for y in 0..H {
+                water[(y * W + 22) as usize] = civ_world::WATER_RIVER;
+            }
+            let decks = [(3 * W + 22, z[(3 * W + 21) as usize])];
+            let eased: Vec<u32> = (12..18).map(|c| 3 * W + c).collect();
+            let lie: Vec<u64> = (0..W * H).map(|_| draw(6)).collect();
+            let t = Terrain {
+                decks: &decks,
+                ..ground(&z, &water, &eased)
+            };
+            let res = |c: u32| match lie.get(c as usize)? {
+                _ if c == decks[0].0 || eased.contains(&c) => Some(0.02),
+                _ if water[c as usize] != WATER_LAND => None,
+                0 | 1 => Some(0.05),
+                _ => None,
+            };
+            let open = |c: u32| {
+                lie.get(c as usize).is_some_and(|&l| l != 5) && water[c as usize] == WATER_LAND
+            };
+            let (full, empty) = (cart(150.0), cart(0.0));
+            let from = cells_near(&t, middle(14, 3));
+            for toward in [false, true] {
+                let legs: Vec<(u32, f64)> = from.iter().map(|&(c, m)| (c, m * 0.9)).collect();
+                assert_eq!(
+                    t.reach(&full, &res, &legs, toward),
+                    reach_plainly(&t, &full, &res, &legs, toward),
+                    "world {seed}, toward {toward}"
+                );
+            }
+            for most_h in [2.0, 40.0, 1.0e6] {
+                let costs = EaseCosts {
+                    trips: 200.0,
+                    work_h_m: 0.41,
+                    most_h,
+                };
+                let tree = t.ease_tree((&full, &empty), &res, &open, &from, costs);
+                let plain = ease_plainly(&t, (&full, &empty), &res, &open, &from, costs);
+                let found = (0..W * H).map(|c| (c, tree.at.get(c)));
+                let found: FastMap<u32, (f64, u32)> = found.filter(|f| f.1.0 < 1e300).collect();
+                assert_eq!(found, plain, "world {seed}, at most {most_h} hours");
+                laid_somewhere += plain.keys().filter(|&&c| res(c).is_none()).count();
+            }
+        }
+        assert!(laid_somewhere > 1000, "ways are laid: {laid_somewhere}");
+    }
+
     #[test]
     fn ground_too_steep_to_ease_is_never_laid() {
         let water = vec![WATER_LAND; (W * H) as usize];

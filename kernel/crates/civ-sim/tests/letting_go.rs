@@ -10,11 +10,12 @@ use std::sync::OnceLock;
 use civ_agents::agreements::{Agreement, AgreementState, Due, DueState};
 use civ_agents::crime::{Case, CaseStage, Obligation, Owed, Standing};
 use civ_agents::polity::{
-    IssueKind, Law, LawStatus, Membership, Outcome, PlanLaid, Polity, RaiseSite, Stance,
-    StanceRecord,
+    CrossingSite, IssueKind, Law, LawStatus, Membership, Outcome, PlanLaid, Polity, RaiseSite,
+    Stance, StanceRecord, WellSite,
 };
 use civ_agents::population::names_kept_days;
 use civ_agents::seats::{Candidate, Election, ElectionStage, ElectionWhy, SeatMethod, Seats};
+use civ_agents::uses::Place;
 use civ_content::ContentRegistry;
 use civ_core::time::{DAYS_PER_YEAR, MINUTES_PER_DAY};
 use civ_core::{PermanentId, SimTime};
@@ -629,7 +630,8 @@ fn a_world_let_go_of_old_names_goes_on_alike_from_its_save() {
     }
 }
 
-/// A law's plan, and what was raised in common by it, outlive the law in the polity's records.
+/// A law's plan, the places it claimed, closed or would build on, and what was raised in common by
+/// it, outlive the law in the polity's records; one by a law found nowhere is still refused.
 /// Batch 1231b's five fifty-year worlds each held a plan by a law put by since, and four a
 /// building, and none of their saves would load.
 #[test]
@@ -674,12 +676,30 @@ fn what_laws_put_by_long_ago_laid_down_loads_and_lives_on() {
     let raises = raises.expect("the core content has one that raises a building");
     let kind = policies[raises].kind;
     let program = policies[raises].raise.expect("as found").program as u16;
+    let bridge = sim.rules().catalog.bridge_index("core:bridge/log_beam");
+    let crossing = CrossingSite {
+        cell: 7,
+        system: bridge.expect("a log footbridge") as u16,
+        span_m: 4.0,
+        labour_h: 60.0,
+    };
+    let well = WellSite {
+        cell: 9,
+        rect: plan.layout.parcels[0].rect,
+        system: 0,
+        target_m: 6.0,
+        labour_h: 200.0,
+    };
     let polity = &mut sim.people_mut_for_tests().polities[0];
     let law = polity.laws.iter_mut().find(|l| l.id == ids[1]);
     let law = law.expect("a planted law");
     (law.policy, law.kind) = (raises as u16, kind);
     polity.plans = vec![(ids[0], plan)];
     polity.raises = vec![(ids[1], RaiseSite { program, ..site })];
+    polity.claimed = vec![(ids[0], Place::Patch(5))];
+    polity.closed = vec![(ids[0], Place::Source(6))];
+    polity.sites = vec![(ids[0], crossing)];
+    polity.wells = vec![(ids[0], well)];
     sweep(&mut sim);
     let p = &sim.people().polities[0];
     assert_eq!(ids_of(&p.old_laws), ids[..3], "its law is put by");
@@ -690,6 +710,8 @@ fn what_laws_put_by_long_ago_laid_down_loads_and_lives_on() {
     assert_eq!(differing(&sim, &loaded, false), none, "as saved");
     let polity = &loaded.people().polities[0];
     assert_eq!((&polity.plans, &polity.raises), (&p.plans, &p.raises));
+    assert_eq!((&polity.claimed, &polity.closed), (&p.claimed, &p.closed));
+    assert_eq!((&polity.sites, &polity.wells), (&p.sites, &p.wells));
     sim.set_speed(SPEED_MAX).expect("Max");
     loaded.set_speed(SPEED_MAX).expect("Max");
     for day in 1..=3 {
@@ -697,6 +719,20 @@ fn what_laws_put_by_long_ago_laid_down_loads_and_lives_on() {
         loaded.advance_to_midnight().expect("advances");
         assert_eq!(differing(&sim, &loaded, false), none, "on day {day}");
     }
+
+    // By a law found nowhere, it is refused.
+    let nowhere = sim.allocate_id_for_tests();
+    sim.people_mut_for_tests().polities[0].plans[0].0 = nowhere;
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("temp dir");
+    let saves = SaveDir::create(dir.path(), civ_schema::SAVE_EXTENSION).expect("save dir");
+    let refused = match persist::save(&mut sim, &saves, SaveKind::Manual, "no such law") {
+        Err(e) => format!("{e:?}"),
+        Ok(saved) => match persist::load(&saved.path, content()) {
+            Err(e) => format!("{e:?}"),
+            Ok(_) => "loaded".to_owned(),
+        },
+    };
+    assert!(refused.contains("missing law"), "{refused}");
 }
 
 #[test]

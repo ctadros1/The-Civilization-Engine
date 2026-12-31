@@ -70,10 +70,10 @@ impl CartWorth {
 type WaysSeen = Vec<(PermanentId, u32, bool, bool, bool)>;
 
 /// The ground a settlement's carts are looked for on, as it lies: all that their travel field and
-/// the ways worth easing read of it that ever changes. Its heights and its water do not.
+/// the ways worth easing read of it that ever changes. Its heights and its water do not. A way only
+/// begun changes nothing of it.
 #[derive(Debug, PartialEq)]
 struct CartGround {
-    ways: WaysSeen,
     /// The cells near it whose way is eased across the slope, ascending.
     eased: Vec<u32>,
     /// The decks near it, by cell, with their heights.
@@ -94,7 +94,6 @@ impl CartGround {
         let decks = land.crossings.list.iter().filter(|c| c.open());
         let decks = decks.flat_map(|c| c.cells.iter().copied());
         CartGround {
-            ways: Population::ways_seen(ctx, def.width_m),
             eased: land
                 .ways
                 .eased()
@@ -125,9 +124,18 @@ struct KeptField {
     /// The paths' survey, the crossings and the ways when its ground was last looked at.
     seen: (u32, u32, u32),
     ground: Arc<CartGround>,
+    /// The ways as begun and laid by then, and their number: a household weighing a way asks
+    /// whether one is being laid there, which the ground does not say.
+    ways: (u64, WaysSeen),
     serial: u64,
     field: Arc<HaulField>,
+    /// The best trip over it by home and field's middle, as asked: read from nothing else, so
+    /// gone with it.
+    trips: FastMap<TripEnds, Option<Trip>>,
 }
+
+/// A home and a field's middle, as [`bits`] gives them.
+type TripEnds = ([u32; 2], [u32; 2]);
 
 /// What a settlement's ways worth easing were found from: the travel field, the homes no way is
 /// laid through, and the trips and hours they are weighed by.
@@ -144,6 +152,7 @@ struct TreeStamp {
 struct WeighStamp {
     vehicle: usize,
     field: u64,
+    ways: u64,
     tree: u64,
     walks: u64,
     home: [u32; 2],
@@ -334,7 +343,7 @@ impl Population {
     }
 
     /// The travel field of vehicle `vehicle` (a cart, `def`) from `hearth`, `key`'s, its number
-    /// and the ground it was worked out on: kept while that ground stands. Its ground is looked at
+    /// and that of the ways as they stand: kept while its ground stands. Its ground is looked at
     /// again when paths are surveyed, a deck opens or falls or a way changes, and most of those
     /// leave it as it was. What only walkers mind, a flood on a ford or a gate, is no matter to it.
     fn haul_field(
@@ -342,7 +351,7 @@ impl Population {
         ctx: &Ctx,
         (key, hearth): (PermanentId, (f32, f32)),
         (vehicle, def): (usize, &VehicleDef),
-    ) -> (u64, Arc<HaulField>, Arc<CartGround>) {
+    ) -> (u64, Arc<HaulField>, u64) {
         let land = &*ctx.land;
         let seen = (
             land.wear.rev(),
@@ -350,54 +359,114 @@ impl Population {
             land.ways.revision(),
         );
         let hearth_bits = bits(hearth);
-        let mut kept = self.hauls.lock().unwrap_or_else(|e| e.into_inner());
+        let mut hauls = self.hauls.lock().unwrap_or_else(|e| e.into_inner());
+        let kept = &mut *hauls;
         let here = kept.fields.get_mut(&(key, vehicle));
         let here = here.filter(|k| k.hearth == hearth_bits);
         if let Some(k) = &here
             && k.seen == seen
         {
-            return (k.serial, k.field.clone(), k.ground.clone());
+            return (k.serial, k.field.clone(), k.ways.0);
         }
         let ground = CartGround::now(ctx, hearth, def);
+        let ways = Self::ways_seen(ctx, def.width_m);
+        let res = |c: u32| ground.takes.get(&c).copied();
         if let Some(k) = here
             && *k.ground == ground
         {
+            debug_assert!(
+                *k.field == Self::haul_field_now(ctx, hearth, def, &res),
+                "a cart's ground changed without its field knowing"
+            );
+            if k.ways.1 != ways {
+                kept.serial += 1;
+                k.ways = (kept.serial, ways);
+            }
             k.seen = seen;
-            return (k.serial, k.field.clone(), k.ground.clone());
+            return (k.serial, k.field.clone(), k.ways.0);
         }
-        let res = |c: u32| ground.takes.get(&c).copied();
         let field = Arc::new(Self::haul_field_now(ctx, hearth, def, &res));
-        let ground = Arc::new(ground);
-        let serial = kept.number();
+        let (serial, ways_no) = (kept.number(), kept.number());
         kept.fields.insert(
             (key, vehicle),
             KeptField {
                 hearth: hearth_bits,
                 seen,
-                ground: ground.clone(),
+                ground: Arc::new(ground),
+                ways: (ways_no, ways),
                 serial,
                 field: field.clone(),
+                trips: FastMap::default(),
             },
         );
-        (serial, field, ground)
+        (serial, field, ways_no)
+    }
+
+    /// The best trip to a field, `at` its middle, and home to the door of `home` over the travel
+    /// field `haul`, `kept_as`'s of that number. A household asks for all its fields at every
+    /// decision, so each is worked out once while the travel field stands.
+    fn haul_trip(
+        &self,
+        terrain: &Terrain,
+        (kept_as, serial, haul): ((PermanentId, usize), u64, &HaulField),
+        (home, at): ((f32, f32), (f32, f32)),
+    ) -> Option<Trip> {
+        let ends = (bits(home), bits(at));
+        let mut hauls = self.hauls.lock().unwrap_or_else(|e| e.into_inner());
+        let kept = hauls.fields.get_mut(&kept_as);
+        let mut kept = kept.filter(|k| k.serial == serial);
+        if let Some(trip) = kept.as_ref().and_then(|k| k.trips.get(&ends)) {
+            return *trip;
+        }
+        let trip = haul.best_trip(&cells_near(terrain, at), &cells_near(terrain, home));
+        if let Some(k) = &mut kept {
+            k.trips.insert(ends, trip);
+        }
+        trip
     }
 
     /// The numbers of each settlement's travel field and ways worth easing as whoever asks now is
-    /// given them, and what is wrong with them against each worked out afresh on the ground as it
-    /// lies: for tests.
+    /// given them; how many fields the carts at their owners' doors can bring from; and what is
+    /// wrong with any of these, or with what a cart is worth to a household, against each worked
+    /// out afresh on the ground as it lies: for tests.
     #[doc(hidden)]
-    pub fn hauls_against_fresh_for_tests(&self, ctx: &Ctx) -> (Vec<(u64, u64)>, Vec<String>) {
-        let (mut numbers, mut wrong) = (Vec::new(), Vec::new());
+    pub fn hauls_against_fresh_for_tests(
+        &self,
+        ctx: &Ctx,
+    ) -> (Vec<(u64, u64)>, usize, Vec<String>) {
+        let (mut numbers, mut trips, mut wrong) = (Vec::new(), 0, Vec::new());
         let Some(cart) = Self::harvest_cart(ctx) else {
-            return (numbers, wrong);
+            return (numbers, trips, wrong);
         };
         let mut done = BTreeSet::new();
-        for (_, x) in self
+        for (hh, x) in self
             .households
             .iter()
             .filter(|(_, x)| !x.members.is_empty())
         {
+            let worth = self.weigh_harvest_cart(ctx, x, cart);
             let (key, hearth) = Self::hauls_from(ctx, x);
+            let (serial, field, _) = self.haul_field(ctx, (key, hearth), cart);
+            let (tree_no, tree) = self.ease_ways(ctx, x, cart, serial);
+            let fielded = self.fields_of(ctx.land, x.id).next().is_some();
+            if fielded && worth != self.cart_worth_now(ctx, x, cart.1, &field, &tree) {
+                wrong.push(format!("what a cart is worth to {}", x.id));
+            }
+            // As kept, for a household with its cart at its door.
+            self.harvest_by_cart(ctx, hh);
+            if Self::cart_at_door(ctx, x).is_some_and(|(v, _)| v == cart.0) {
+                let terrain = ctx.land.cart_terrain(ctx.map, &[]);
+                let door = cells_near(&terrain, x.home);
+                for f in self.fields_of(ctx.land, x.id) {
+                    let at = f.rect.centre_m();
+                    let haul = ((key, cart.0), serial, &*field);
+                    let trip = self.haul_trip(&terrain, haul, (x.home, at));
+                    if trip != field.best_trip(&cells_near(&terrain, at), &door) {
+                        wrong.push(format!("the trip to a field of {}", x.id));
+                    }
+                    trips += usize::from(trip.is_some());
+                }
+            }
             if !done.insert(key) {
                 continue;
             }
@@ -406,18 +475,16 @@ impl Population {
                 hearth,
                 cart.1.wheels(0.0, ctx.params.nav.tobler_ms(0.0)),
             );
-            let (serial, field, _) = self.haul_field(ctx, (key, hearth), cart);
             if *field != Self::haul_field_now(ctx, hearth, cart.1, &lies) {
                 wrong.push(format!("the travel field of {key}"));
             }
-            let (tree_no, tree) = self.ease_ways(ctx, x, cart, serial);
             let (stamp, costs) = self.easing_asked(ctx, x, cart, serial);
             if *tree != Self::ease_tree_now(ctx, hearth, cart.1, (&stamp, costs), &lies) {
                 wrong.push(format!("the ways worth easing of {key}"));
             }
             numbers.push((serial, tree_no));
         }
-        (numbers, wrong)
+        (numbers, trips, wrong)
     }
 
     /// Hours a kilogram of grain takes household `hh` to bring home by the cart at its door, by
@@ -449,9 +516,9 @@ impl Population {
             return Vec::new();
         }
         let from = Self::hauls_from(ctx, x);
-        let (_, haul, _) = self.haul_field(ctx, from, (vehicle, def));
+        let (serial, haul, _) = self.haul_field(ctx, from, (vehicle, def));
+        let haul = ((from.0, vehicle), serial, &*haul);
         let terrain = ctx.land.cart_terrain(ctx.map, &[]);
-        let door = cells_near(&terrain, x.home);
         // By field: hours a kilogram by cart and on foot, and what lies there to be brought home.
         let mut fields: Vec<(PermanentId, f64, f64, f64)> = Vec::new();
         for f in self.fields_of(ctx.land, x.id) {
@@ -466,8 +533,8 @@ impl Population {
                 continue;
             };
             let foot = Self::foot_h_per_kg(ctx, crop, walk);
-            let near = cells_near(&terrain, f.rect.centre_m());
-            let Some(trip) = haul.best_trip(&near, &door) else {
+            let ends = (x.home, f.rect.centre_m());
+            let Some(trip) = self.haul_trip(&terrain, haul, ends) else {
                 continue;
             };
             let cart = cart_h_per_kg(def, sheaf_of(crop), trip);
@@ -637,7 +704,7 @@ impl Population {
         (vehicle, def): (usize, &VehicleDef),
     ) -> Option<CartWorth> {
         let from = Self::hauls_from(ctx, x);
-        let (field, haul, _) = self.haul_field(ctx, from, (vehicle, def));
+        let (field, haul, ways) = self.haul_field(ctx, from, (vehicle, def));
         let (tree_no, tree) = self.ease_ways(ctx, x, (vehicle, def), field);
         let year = civ_land::calendar_year(ctx.now.day_index());
         let expected = |f: &Field| {
@@ -647,6 +714,7 @@ impl Population {
         let stamp = WeighStamp {
             vehicle,
             field,
+            ways,
             tree: tree_no,
             walks: ctx.land.route_revision(ctx.nav.travel_revision()),
             home: bits(x.home),

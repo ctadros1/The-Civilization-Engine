@@ -590,10 +590,11 @@ fn a_steep_way_is_eased_only_where_it_pays_and_passed_only_once_it_is() {
     assert_eq!(rate(&mut cliff), foot, "all of it on foot");
 }
 
-/// The numbers of the carts' travel fields and of the ways worth easing, none of which is other
-/// than worked out afresh.
+/// The numbers of the carts' travel fields and of the ways worth easing, none of which, nor the
+/// trips to the family's fields, nor what a cart is worth to anyone, is other than worked out
+/// afresh.
 fn hauls(farm: &mut Farm, when: &str) -> Vec<(u64, u64)> {
-    let (numbers, wrong) = farm
+    let (numbers, _, wrong) = farm
         .sim
         .with_ctx_for_tests(|pop, ctx| pop.hauls_against_fresh_for_tests(ctx));
     assert_eq!(wrong, Vec::<String>::new(), "{when}");
@@ -604,7 +605,8 @@ fn hauls(farm: &mut Farm, when: &str) -> Vec<(u64, u64)> {
 /// What carts can go on, and the ways worth easing for them, are kept while the ground they were
 /// worked out on stands, and are the same as worked out afresh whatever befalls it: water over the
 /// fords and a survey that finds nothing new leave them; a way laid, a new trail, and a deck that
-/// opens or falls change them.
+/// opens or falls change them. The world is changed only within the simulation's own context: a
+/// test's hand on the land or the people lets go of all that is kept, and numbers it anew.
 #[test]
 fn what_is_kept_of_a_carts_ground_is_what_it_would_be_afresh() {
     let mut farm = row(141, 0.17);
@@ -617,6 +619,56 @@ fn what_is_kept_of_a_carts_ground_is_what_it_would_be_afresh() {
         });
     };
 
+    // The field half way there, and then the home with its cart half a kilometre off any way: other
+    // trips over the same travel field.
+    let trips = |farm: &mut Farm| {
+        let kept = farm
+            .sim
+            .with_ctx_for_tests(|pop, ctx| pop.hauls_against_fresh_for_tests(ctx));
+        assert_eq!(kept.2, Vec::<String>::new());
+        (kept.0.iter().map(|n| n.0).collect::<Vec<_>>(), kept.1)
+    };
+    let fields: Vec<u64> = first.iter().map(|n| n.0).collect();
+    assert_eq!(trips(&mut farm), (fields.clone(), 0), "too steep a way");
+    let (w, far, door) = (farm.sim.map().width, farm.middle, farm.door);
+    let mean = |a: u32, b: u32| (a / w).midpoint(b / w) * w + (a % w).midpoint(b % w);
+    let half = mean(farm.hearth, far);
+    let field_to = |farm: &mut Farm, cell: u32| {
+        let at = cell_centre(farm.sim.map(), cell as usize);
+        let id = farm.field;
+        farm.sim.with_ctx_for_tests(|_, ctx| {
+            for f in ctx.land.fields.iter_mut().filter(|f| f.id == id) {
+                f.rect.x = (at.0 * 100.0) as i32 - f.rect.w / 2;
+                f.rect.y = (at.1 * 100.0) as i32 - f.rect.h / 2;
+            }
+        });
+    };
+    field_to(&mut farm, half);
+    assert_eq!(trips(&mut farm), (fields.clone(), 1), "a nearer field");
+    let (n, across) = (
+        (500.0 / farm.sim.map().cell_size_m) as u32,
+        far.abs_diff(farm.hearth) < w,
+    );
+    let aside = match across {
+        true if farm.hearth / w > n => farm.hearth - n * w,
+        true => farm.hearth + n * w,
+        false if farm.hearth % w > n => farm.hearth - n,
+        false => farm.hearth + n,
+    };
+    for (at, brings) in [(aside, 0), (door, 1)] {
+        let home = cell_centre(farm.sim.map(), at as usize);
+        let h = farm.household;
+        farm.sim.with_ctx_for_tests(|pop, ctx| {
+            let ours = pop.households.iter_mut().filter(|(_, x)| x.id == h);
+            ours.for_each(|(_, x)| x.home = home);
+            let ours = ctx.land.carts.list.iter_mut().filter(|c| c.owner == h);
+            ours.for_each(|c| c.at = at);
+        });
+        assert_eq!(trips(&mut farm), (fields.clone(), brings), "a home moved");
+    }
+    field_to(&mut farm, far);
+    let first = hauls(&mut farm, "as at first");
+
     // Two metres of water over every river, today: nobody wades, and carts never did.
     let dry = farm.sim.nav().travel_revision();
     let rivers: Vec<bool> = farm
@@ -626,10 +678,11 @@ fn what_is_kept_of_a_carts_ground_is_what_it_would_be_afresh() {
         .iter()
         .map(|&w| w == WATER_RIVER)
         .collect();
-    let land = farm.sim.land_mut_for_tests();
     let deep = |river: &bool| if *river { 2.0 } else { 0.0 };
-    land.flood_depths = rivers.iter().map(deep).collect();
-    land.flood_revision = land.flood_revision.wrapping_add(1);
+    farm.sim.with_ctx_for_tests(|_, ctx| {
+        ctx.land.flood_depths = rivers.iter().map(deep).collect();
+        ctx.land.flood_revision = ctx.land.flood_revision.wrapping_add(1);
+    });
     farm.sim.lay_decks_for_tests();
     assert_ne!(farm.sim.nav().travel_revision(), dry, "walkers mind it");
     assert_eq!(hauls(&mut farm, "in flood"), first, "carts do not");
@@ -641,6 +694,8 @@ fn what_is_kept_of_a_carts_ground_is_what_it_would_be_afresh() {
     review(&mut farm);
     let ways = eased(&farm);
     assert!(!ways.is_empty(), "a way laid out");
+    let begun = hauls(&mut farm, "a way only begun");
+    assert_eq!(begun, same, "which takes no wheels yet");
     let h = farm.household;
     let who = farm.sim.people().household(h).expect("the family").members[0];
     let mut laid = same.clone();
@@ -660,7 +715,6 @@ fn what_is_kept_of_a_carts_ground_is_what_it_would_be_afresh() {
     assert_ne!(laid, same, "the ground eased");
 
     // A trail trodden away from the ways, seen at the next survey.
-    let w = farm.sim.map().width;
     let (x, y) = (farm.hearth % w, farm.hearth / w);
     let trodden: Vec<u32> = (0..12).map(|k| (y + 3 + k) * w + x + 3 + k).collect();
     farm.sim.with_ctx_for_tests(|_, ctx| {

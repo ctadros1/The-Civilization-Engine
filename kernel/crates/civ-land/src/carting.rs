@@ -733,6 +733,46 @@ mod tests {
     }
 
     #[test]
+    fn a_step_goes_to_each_neighbour_that_takes_wheels_and_never_between_two_of_a_stream() {
+        // A stream down the ground's middle but for a gap, and rough ground here and there.
+        let (w, h) = (7u32, 6u32);
+        let mut water = vec![WATER_LAND; (w * h) as usize];
+        for y in [0, 1, 3, 5] {
+            water[(y * w + 3 + y % 2) as usize] = WATER_RIVER;
+        }
+        let elevation = vec![0.0; water.len()];
+        let t = Terrain {
+            elevation: &elevation,
+            water: &water,
+            decks: &[],
+            eased: &[],
+            width: w,
+            height: h,
+            cell_m: 8.0,
+        };
+        let takes = |c: u32| (water[c as usize] == WATER_LAND && c % 11 != 5).then_some(0.05);
+        let mut most = 0;
+        for a in 0..w * h {
+            let mut want = Vec::new();
+            for b in 0..w * h {
+                let (across, along) = ((a % w).abs_diff(b % w), (a / w).abs_diff(b / w));
+                let (one, two) = ((a / w) * w + b % w, (b / w) * w + a % w);
+                let stream = |c: u32| water[c as usize] != WATER_LAND;
+                if across.max(along) == 1 && takes(b).is_some() {
+                    if across + along == 1 {
+                        want.push((b, 8.0));
+                    } else if !stream(one) && !stream(two) {
+                        want.push((b, 8.0 * std::f64::consts::SQRT_2));
+                    }
+                }
+            }
+            assert_eq!(t.steps(a, &takes).collect::<Vec<_>>(), want, "from {a}");
+            most = most.max(want.len());
+        }
+        assert_eq!(most, 8);
+    }
+
+    #[test]
     fn a_cart_goes_at_a_walk_on_the_level_slower_uphill_and_not_up_or_down_what_is_too_steep() {
         let w = cart();
         // Level way: 37 N against 75 W would be 2 m/s, past the 1.3 m/s walk.
